@@ -1,0 +1,575 @@
+"""UserPromptExpansion auto-fire hook for Group EM entry (naked Python, no bash).
+
+Purpose: when a session types `/group-em`, this hook fires ahead of
+`UserPromptSubmit`, runs the entry op (`coordinator/bin/group-em-enter.py`),
+and injects the assembled result as `additionalContext` — so the Group EM is
+already claimed and the roster and digest already built by the time the
+session's own turn begins. Without it, `SKILL.md` can only *tell* the reading
+session to run a command, which is the discharge-test failure the entry op was
+built to close: a skill body is a document, and a mode nobody fires is a mode
+assembled from memory.
+
+This hook follows `pickup-autofire.py` / `mise-autofire.py` — same bare-verb
+normalization, same fail-open discipline, same envelope. It runs the entry CLI by
+path, in-process through `_engine_forward`, never as a child process.
+
+Contract (mirrors the sibling hooks in this directory):
+  stdin   -- UserPromptExpansion JSON (command_name, command_args, cwd,
+             session_id, prompt_id, ...)
+  stdout  -- one `hookSpecificOutput` JSON envelope with `additionalContext`
+             when a `group-em` verb was matched and entry produced a result;
+             NOTHING otherwise (silent pass)
+  exit 0  -- always. Never a blocking gate on the session's own prompt.
+
+THE ENTRY OP MUTATES, AND THAT IS THE POINT. Unlike a brief-computing hook,
+this one claims the Group EM nomination as a side effect. That is exactly what
+`/group-em` invocation means — the skill is PM-gated at the point a human types
+it, so firing on the typed verb inherits that gate rather than inventing one.
+It enters only from the machine-local group-em home (`_gem_home.is_home`); from any other
+directory, or when the home is refused, it renders NOT ENTERED and runs nothing, so the engine's
+box holder record always names the home. It writes no record itself. It fires on nothing else:
+no `Stop` trigger, no timer, no other command. Wiring it to anything but the typed verb would re-derive the stood-down watcher that
+`SKILL.md` § Anti-scope forbids.
+
+SESSION ID IS PROPAGATED, NEVER AMBIENT. The payload carries the originating
+`session_id`; it is passed explicitly via `--session-id`. The entry op would
+otherwise read `CLAUDE_SESSION_ID` from this hook process's environment, which
+is not reliably the invoking session's under concurrency — and a Group EM claimed
+under the wrong id is worse than no claim, because it looks correct.
+
+A REFUSAL IS REPORTED, NEVER SWALLOWED. Exit 5 (a live incumbent), exit 6 (an
+engine that returned a digest under a refused standing) and exit 7 (unreachable
+engine, no silent fallback) each produce their own `additionalContext` naming
+what happened. A hook that fired, was refused, and said nothing would leave the
+session believing it holds a Group EM it does not.
+
+NEGATIVE SPEC — what this hook deliberately does NOT do:
+
+- **Never passes `--supersede`.** Taking the role from a live peer is
+  direction-class and belongs to a human. The hook reports the refusal and the
+  incumbent; it never resolves it.
+- **Never passes `--local`.** The engine path is the default and an
+  unreachable engine refuses. A hook silently selecting the divergent
+  in-tree ladder is precisely the fallback the CLI exists to refuse.
+- **Never sends to a peer.** It assembles. `gate1`/`gate2` stay unresolved and
+  the injected text says so; every send remains an explicit per-send act.
+- **Never blocks.** Any failure — unreadable stdin, unresolvable CLI, timeout,
+  malformed output — degrades to silence and exit 0.
+"""
+
+from __future__ import annotations
+from types import ModuleType
+
+import io
+import json
+import os
+import sys
+from pathlib import Path
+
+_GROUP_EM_COMMAND_NAMES = {"group-em"}
+_CONTEXT_BUDGET_CHARS = 10_000
+
+_PM_CALL_DEFAULT = "resolving this is the PM's call"
+
+# Exit codes on which the entry CLI prints nothing to stdout; each must still render loudly,
+# or the hook degrades to the bare watch line and the session never learns entry failed.
+_NOT_ENTERED_HEADS = {
+    6: "stale engine payload refused",
+    7: "engine refused",
+    8: "human entry unproven",
+}
+
+
+def _normalize_command_name(name: str | None) -> str:
+    """Normalize a raw `command_name` to its bare verb. Identical shape to
+    `pickup-autofire.py::_normalize_command_name` -- strips any `<namespace>:` prefix by taking
+    the segment after the LAST `:`, so both `"coordinator:group-em"` and a bare typed verb
+    normalize to the same string. Also strips a leading `/` -- a literally-typed slash-command
+    value is otherwise a distinct string from the same bare verb and would silently miss the
+    membership test below."""
+    if not isinstance(name, str):
+        return ""
+    return name.lstrip("/").rsplit(":", 1)[-1]
+
+
+# _resolve_watch_module/render_watch_line live in the shared _watch_module.py beside the other
+# _-prefixed modules in this directory; see that module's docstring for why the per-hook-
+# independence posture does not cover this case.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import _gem_home  # noqa: E402
+import _watch_module  # noqa: E402
+
+render_watch_line = _watch_module.render_watch_line
+
+
+def resolve_enter_cli() -> Path | None:
+    """Locate `group-em-enter.py` from this hook's own position in the plugin tree. Resolved
+    from `__file__`, never cwd: the hook fires from whatever directory the invoking session
+    happens to be in, and `--plugin-dir` can root this tree anywhere."""
+    candidate = Path(__file__).resolve().parents[2] / "bin" / "group-em-enter.py"
+    return candidate if candidate.is_file() else None
+
+
+def _load_box_notice() -> ModuleType | None:
+    """`bin/group-em-box-notice.py`, loaded by path from this hook's own tree; None when absent."""
+    path = Path(__file__).resolve().parents[2] / "bin" / "group-em-box-notice.py"
+    if not path.is_file():
+        return None
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("_gem_autofire_box_notice", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def _box_blocks(
+    repo_root: str, session_id: str, payload: dict, reentry: bool = False
+) -> list[str]:
+    """The box-wide additions to the entry context: the owed notice sends and the box specs.
+    Fail-open per block. `reentry` is accepted for the SessionStart caller and unused."""
+    blocks: list[str] = []
+    try:
+        notice_mod = _load_box_notice()
+        if notice_mod is not None:
+            away = frozenset(
+                p.get("session_id")
+                for p in (payload.get("roster") or [])
+                if str(p.get("state") or "").startswith("PAUSED:away")
+            )
+            notice = notice_mod.build_notice(
+                "entered", repo_root, session_id, skip_session_ids=away
+            )
+            blocks.append(notice_mod.render_sends_block(notice))
+    except Exception:  # noqa: BLE001
+        pass
+    try:
+        specs_block = _box_specs_block(payload)
+        if specs_block:
+            blocks.append(specs_block)
+    except Exception:  # noqa: BLE001
+        pass
+    return blocks
+
+
+_BOX_SPECS_RESPAWN_FLOOR_S = 600
+
+
+def _load_bin_module(filename: str, name: str) -> ModuleType | None:
+    """A `bin/` script by path from this hook's own tree; None when absent."""
+    path = Path(__file__).resolve().parents[2] / "bin" / filename
+    if not path.is_file():
+        return None
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location(name, path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def _spawn_box_specs_refresher() -> None:
+    """Start `bin/group-em-box-specs-refresh.py` detached; never waited on, no ssh from here."""
+    import subprocess
+
+    script = Path(__file__).resolve().parents[2] / "bin" / "group-em-box-specs-refresh.py"
+    if not script.is_file():
+        return
+    from _win_portability import no_console_spawn_kwargs
+
+    spawn_kwargs = no_console_spawn_kwargs()
+    if sys.platform == "win32":
+        spawn_kwargs["creationflags"] = spawn_kwargs.get("creationflags", 0) | getattr(
+            subprocess, "CREATE_NEW_PROCESS_GROUP", 0
+        )
+    subprocess.Popen(
+        [sys.executable, str(script)],
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        close_fds=True,
+        start_new_session=sys.platform != "win32",
+        **spawn_kwargs,
+    )
+
+
+def _machine_local_gpu() -> str | None:
+    """This box's `hardware.gpu` (+ `vram_gb`) from the machine-local concern files, read as
+    files (`hardware.local.toml` over `hardware.toml`); None when unset. No subprocess."""
+    import tomllib
+
+    import _engine_root
+
+    reg_dir = _engine_root._settings_home_registry_dir()
+    for name in ("hardware.local.toml", "hardware.toml"):
+        try:
+            with (reg_dir / name).open("rb") as fh:
+                hw = tomllib.load(fh).get("hardware")
+        except (OSError, tomllib.TOMLDecodeError):
+            continue
+        gpu = hw.get("gpu") if isinstance(hw, dict) else None
+        if isinstance(gpu, str) and gpu.strip():
+            vram = str(hw.get("vram_gb") or "").strip()
+            return f"{gpu.strip()} {vram}GB" if vram else gpu.strip()
+    return None
+
+
+def _box_specs_block(payload: dict) -> str | None:
+    """The per-box specs block rendered from the cache, with the refresher spawned detached when
+    the cache is missing or stale. Reads files only; the sole subprocess is the detached spawn."""
+    import time
+    from datetime import datetime
+
+    specs = _load_bin_module("group-em-box-specs.py", "_gem_autofire_box_specs")
+    if specs is None:
+        return None
+    path = specs.cache_path()
+    cache = specs.read_cache(path)
+    try:
+        raw_peers = json.loads(path.read_text(encoding="utf-8")).get("peers")
+    except (OSError, ValueError, AttributeError):
+        raw_peers = None
+    peers = [p for p in raw_peers if isinstance(p, str)] if isinstance(raw_peers, list) else []
+    now = datetime.now().astimezone()
+    try:
+        age = time.time() - path.stat().st_mtime
+    except OSError:
+        age = None
+    names = peers or list(cache["boxes"])
+    if age is None:
+        stale = True
+    elif age < _BOX_SPECS_RESPAWN_FLOOR_S:
+        stale = False
+    else:
+        stale = age > specs.DEFAULT_MAX_AGE_S or specs.cache_needs_refresh(cache, names, now)
+    if stale:
+        try:
+            _spawn_box_specs_refresher()
+        except Exception:  # noqa: BLE001
+            pass
+    considered = payload.get("roster_considered")
+    sessions = considered + 1 if isinstance(considered, int) else None
+    try:
+        machine_gpu = _machine_local_gpu()
+    except Exception:  # noqa: BLE001
+        machine_gpu = None
+    me = specs.self_record(cache, sessions, machine_gpu=machine_gpu)
+    return specs.render_box_block(cache, me, None, now, peers=names or None)
+
+
+class _EnterResult:
+    def __init__(self, returncode: int, stdout: str, stderr: str) -> None:
+        self.returncode = returncode
+        self.stdout = stdout
+        self.stderr = stderr
+
+
+def _run_enter(
+    script: Path,
+    repo_root: str,
+    session_id: str,
+    prompt_id: str | None = None,
+    home_start: bool = False,
+) -> "_EnterResult | None":
+    """Run the entry CLI in-process through the engine forwarder with stdout/stderr captured.
+    Rewrites `sys.path`, `sys.argv` and both std streams for the duration; all four are
+    restored in `finally`. Returns None when the forward raises.
+
+    `prompt_id` is the payload's own, never synthesised: the engine refuses entry without it
+    (exit 8) and verifies it against the transcript's human `/group-em` row at read time.
+    `home_start` is the other proof: the engine verifies the session's own transcript began in
+    the group-em home (`session-start-group-em-autoenter.py`)."""
+    argv = [str(script), "--repo", repo_root, "--session-id", session_id, "--json"]
+    if prompt_id:
+        argv += ["--prompt-id", prompt_id]
+    if home_start:
+        argv.append("--home-start")
+    saved_path = list(sys.path)
+    saved_argv = list(sys.argv)
+    saved_out, saved_err = sys.stdout, sys.stderr
+    out, err = io.StringIO(), io.StringIO()
+    try:
+        sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "bin" / "lib"))
+        from _engine_forward import forward
+
+        sys.argv = argv
+        sys.stdout, sys.stderr = out, err
+        code = forward(str(script))
+        return _EnterResult(code, out.getvalue(), err.getvalue())
+    except Exception:  # noqa: BLE001
+        return None
+    finally:
+        sys.stdout, sys.stderr = saved_out, saved_err
+        sys.argv = saved_argv
+        sys.path[:] = saved_path
+
+
+def render_additional_context(
+    payload: dict,
+    exit_code: int,
+    stderr: str,
+    box_blocks: list[str] | None = None,
+    budget: int = _CONTEXT_BUDGET_CHARS,
+) -> str:
+    """Render the injected turn context. A refusal renders as loudly as a success -- see the
+    module docstring's refusal clause. Truncated from the tail to stay inside the budget; the
+    standing verdict and the gate reminder are never dropped, because a session that loses the
+    Group EM line believes it holds one, and a session that loses the gate line is the one the
+    send gate exists to stop."""
+    if exit_code in _NOT_ENTERED_HEADS:
+        detail = (stderr or "").strip().splitlines()
+        reason = detail[-1] if detail else "no detail reported"
+        head = _NOT_ENTERED_HEADS[exit_code]
+        return (
+            f"## Group EM entry: NOT ENTERED ({head})\n\n"
+            f"{reason}\n\n"
+            "The Group EM was NOT claimed and no roster or digest exists. Do not act as this "
+            "repo's Group EM until entry succeeds."
+        )
+
+    standing = (payload or {}).get("standing") or {}
+    if not standing.get("claimed"):
+        message = standing.get("message") or "nomination refused"
+        pm_call = standing.get("needs_pm_decision") or _PM_CALL_DEFAULT
+        return (
+            "## Group EM entry: REFUSED\n\n"
+            f"{message}\n\n"
+            f"{pm_call}\n\n"
+            "No roster or digest was built. Entry is last-writer-wins and vacates any incumbent "
+            "before re-entering, so a refusal that reaches here is NOT a standing-ownership "
+            "problem -- do not reach for an override. Something else refused."
+        )
+
+    roster = payload.get("roster") or []
+    digest = payload.get("digest") or {}
+    entries = digest.get("entries") or []
+    suppressed = digest.get("suppressed") or []
+    candidates = sum(1 for peer in roster if peer.get("candidate"))
+
+    # `roster` IS NOT THE PEER POPULATION -- it is `build_candidate_roster`'s output
+    # (candidate | unclassifiable | contradicted), a numerator whose denominator the engine
+    # reports separately as `roster_considered` (see `coordinator_core/ops/group_em_enter.py`'s
+    # module docstring, which says so in capitals). Rendering `len(roster)` as "peer(s)" told
+    # the holder a busy repo was nearly empty, and `0 of 11` and `0 of 0` -- looked-and-found-
+    # nothing versus never-enumerated -- collapsed into the same line. Both were chased as
+    # separate bugs across three repos on 2026-09-02 before the render was found.
+    considered = payload.get("roster_considered")
+    if isinstance(considered, int) and not isinstance(considered, bool):
+        roster_line = (
+            f"Roster: {len(roster)} of {considered} peer(s) considered, "
+            f"{candidates} candidate(s)"
+        )
+    else:
+        # Never fabricate the denominator, and never print a bare count in its place -- that is
+        # the exact ambiguity this branch exists to avoid. Say the denominator is missing.
+        roster_line = (
+            f"Roster: {len(roster)} shortlisted, {candidates} candidate(s) — "
+            f"ENUMERATED COUNT UNAVAILABLE (`roster_considered` absent from the payload), so "
+            f"this says nothing about how many peers exist"
+        )
+
+    lines = [
+        "## Group EM entry: ACTIVE",
+        "",
+        f"Group EM: {standing.get('message') or 'claimed'}",
+        roster_line,
+    ]
+    if standing.get("displaced_holder"):
+        # The one message this mode owes rather than offers. A displaced holder that is still
+        # running believes it is this repo's Group EM and will act on that; the ordinary send
+        # gates ask whether an interrupt is worth its cost to the receiver, and a peer acting
+        # under a role it no longer holds is the case where the answer is not in doubt.
+        lines.append(
+            f"DISPLACED: {standing['displaced_holder']} — "
+            + (
+                "still running and does not know yet. Tell it, this turn: it holds no standing and "
+                "must not act as Group EM. This send is owed, not offered."
+                if standing.get("displaced_holder_live")
+                else "not running; nobody to tell."
+            )
+        )
+    for peer in roster[:10]:
+        mark = "*" if peer.get("candidate") else " "
+        lines.append(
+            f"  {mark} {peer.get('session_id')}  {peer.get('state')} ({peer.get('reason')})"
+        )
+    if len(roster) > 10:
+        lines.append(f"  ... and {len(roster) - 10} more")
+
+    lines.append(f"Digest: {len(entries)} offerable, {len(suppressed)} suppressed")
+    for entry in entries[:10]:
+        lines.append(f"  - {entry.get('session_id')}  {entry.get('trigger')}")
+
+    unrecorded = digest.get("unrecorded") or []
+    if unrecorded:
+        lines.append(
+            f"  ! cooldown UNARMED for {len(unrecorded)} peer(s) -- their throttle did not write"
+        )
+
+    intake = payload.get("intake") or {}
+    if intake.get("rejected"):
+        # A rejected intake row is a PRODUCER defect, and the whole reason the
+        # fold refuses to skip malformed lines quietly. Surfacing the count at
+        # entry is what turns the quarantine file into something someone reads.
+        lines.append(
+            f"  ! obligations-inbound: {intake['rejected']} malformed row(s) quarantined to "
+            ".coordinator-local/subagent-share/<sid>/obligations-inbound.rejected.jsonl -- producer bug"
+        )
+    if intake.get("deferred"):
+        lines.append(
+            f"  ! obligations-inbound: {intake['deferred']} session(s) deferred; their rows fold "
+            "on the next tick"
+        )
+
+    baseline = payload.get("baseline") or {}
+    if baseline and not baseline.get("first_tick"):
+        lines.append(
+            f"Baseline: +{len(baseline.get('spawned') or [])} spawned, "
+            f"-{len(baseline.get('exited') or [])} exited, "
+            f"~{len(baseline.get('changed') or [])} changed"
+        )
+
+    gate_line = (
+        "GATES UNRESOLVED. `gate1`/`gate2` are unset and nothing here resolves them. "
+        "Declare both in prose per send, and never loop over `entries` sending."
+    )
+    # No hook can arm the watch itself -- a background shell is a model tool. Whether arming
+    # happened is reported by the watch verdict, never acted on here.
+    arm_line = (
+        'ARM THE WATCH, NOW, AS YOUR FIRST ACT: run '
+        '`"$COORDINATOR_SETTINGS_HOME/bin/group-em-watch" --repo-root <root> '
+        '--group-em-session-id <your sid> --until-event --tick-interval-seconds 30` as a '
+        "run_in_background Bash from this conversation; its completion is the wake; relaunch "
+        "it on each completion; never wrap it in a Monitor. Wakes are events "
+        "(watch lines, peer SendMessages, notify_when_idle); arm no cron tick."
+    )
+    trim_line = (
+        "BOX MEMORY IS YOURS TO FREE: on low Available, run `trim-file-cache --apply` yourself "
+        "(it fires BoxCacheTrim, no elevation; `box-memory-trim-ws <pid>` for one process), "
+        "re-measure, then admit or deny. Never ask the PM to run it."
+    )
+    # Box blocks are owed sends and a workflow fire: obligations, so they ride the tail. The arm
+    # line LEADS it: a fleet-inbox block can run past 20KB and the harness previews only the first
+    # 2KB of an oversized hook output, so anything after the box blocks is never read.
+    tail = "\n\n".join([arm_line, *(box_blocks or []), trim_line, gate_line])
+    head = "\n".join(lines)
+    text = head + "\n\n" + tail
+    if len(text) > budget:
+        # Truncation drops roster rows, never the tail: a session that loses the gate line is
+        # the one the send gate exists to stop, and a session that loses the arm line stops
+        # watching without noticing. Both are obligations, not listings.
+        # The head's first line is the standing verdict (ACTIVE / NOT ENTERED); it survives even
+        # when the tail alone fills the budget.
+        keep = max(len(head.split("\n", 1)[0]), budget - len(tail) - 24)
+        text = head[:keep] + "\n... (truncated)\n\n" + tail
+    return text
+
+
+def _outside_home_context(repo_root: str) -> str | None:
+    """NOT ENTERED context when `repo_root` is not the group-em home (or the home is refused);
+    None when entry may proceed."""
+    try:
+        home = _gem_home.resolve_home()
+    except _gem_home.HomeRefused as refused:  # other failures propagate to compute_context's caller
+        return (
+            "## Group EM entry: NOT ENTERED (group-em home refused)\n\n"
+            f"{refused}\n\n"
+            "The Group EM was NOT claimed. Fix `coordinator.group_em_home` so it lies outside "
+            "every checkout, then start a session in the home; it enters on its own."
+        )
+    if _gem_home.is_home(repo_root):
+        return None
+    ensure = (Path(__file__).resolve().parents[2] / "bin" / "group-em-home.py").as_posix()
+    return (
+        "## Group EM entry: NOT ENTERED (outside the group-em home)\n\n"
+        f"The Group EM enters only from the group-em home: {home}\n"
+        f"Create it with `python {ensure} ensure`, then start a session there; it enters on its own.\n\n"
+        "The Group EM was NOT claimed and no roster or digest exists."
+    )
+
+
+def compute_context(stdin_text: str) -> str | None:
+    """The `additionalContext` text for a UserPromptExpansion payload; None for a silent pass."""
+    try:
+        payload = json.loads(stdin_text) if stdin_text else {}
+        if not isinstance(payload, dict):
+            payload = {}
+    except Exception:  # noqa: BLE001
+        payload = {}
+
+    if _normalize_command_name(payload.get("command_name")) not in _GROUP_EM_COMMAND_NAMES:
+        return None  # not a group-em invocation -- silent pass
+
+    cwd = payload.get("cwd")
+    repo_root = cwd if isinstance(cwd, str) and cwd else os.getcwd()
+    # Read independently of everything below, so an unreachable engine cannot silence it.
+    # Computed only once the command is confirmed as a group-em invocation, so an unrelated
+    # command still stays silent.
+    watch_line = render_watch_line(repo_root)
+
+    session_id = payload.get("session_id")
+    if not isinstance(session_id, str) or not session_id:
+        return watch_line or None  # no id to claim under; still report the watch verdict
+
+    script = resolve_enter_cli()
+    if script is None:
+        return watch_line or None  # transport failure -- CLI unresolvable, fail open
+
+    not_entered = _outside_home_context(repo_root)
+    if not_entered is not None:
+        return f"{watch_line}\n\n{not_entered}" if watch_line else not_entered
+
+    prompt_id = payload.get("prompt_id")
+    result = _run_enter(
+        script, repo_root, session_id, prompt_id=prompt_id if isinstance(prompt_id, str) else None
+    )
+    if result is None:
+        return watch_line or None  # forward raised -- fail open
+
+    try:
+        entered = json.loads(result.stdout) if result.stdout.strip() else {}
+        if not isinstance(entered, dict):
+            entered = {}
+    except Exception:  # noqa: BLE001
+        entered = {}
+
+    if not entered and result.returncode not in _NOT_ENTERED_HEADS:
+        return watch_line or None  # nothing else to report -- still fail open on the watch line
+
+    boxes: list[str] = []
+    if result.returncode == 0 and (entered.get("standing") or {}).get("claimed"):
+        boxes = _box_blocks(repo_root, session_id, entered)
+    context = render_additional_context(entered, result.returncode, result.stderr or "", boxes)
+    if watch_line and context:
+        context = f"{watch_line}\n\n{context}"
+    elif watch_line and not context:
+        context = watch_line
+    return context or None
+
+
+def main() -> int:
+    try:
+        raw = sys.stdin.read()
+    except Exception:  # noqa: BLE001
+        return 0  # fail-open -- stdin unreadable
+    context = compute_context(raw)
+    if not context:
+        return 0
+    try:
+        print(
+            json.dumps(
+                {
+                    "hookSpecificOutput": {
+                        "hookEventName": "UserPromptExpansion",
+                        "additionalContext": context,
+                    }
+                }
+            )
+        )
+    except OSError:
+        pass
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

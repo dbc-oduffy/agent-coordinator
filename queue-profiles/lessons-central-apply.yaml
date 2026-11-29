@@ -1,0 +1,128 @@
+
+
+row_id_key: "@stem"
+
+batch_key: [target_wiki]
+
+absent_sentinels:
+  target_wiki: [unknown]
+
+priority:
+  field: created
+  order: asc
+
+verdicts:
+  - apply
+  - stale
+
+graph:
+  triage:
+    kind: triage
+    edges:
+      apply: fix
+      stale: refute-close
+    on_fail: needs-judgment
+
+  refute-close:
+    kind: refute-close
+    edges:
+      confirmed: commit
+    
+    
+    on_fail: needs-judgment
+
+  fix:
+    kind: fix
+    edges:
+      done: verify
+    on_fail: baton
+
+  verify:
+    kind: verify
+    edges:
+      pass: commit
+    
+    
+    on_fail: verify-failed
+    verify:
+      default: agent
+
+  commit:
+    kind: commit
+    edges: {}
+    on_fail: commit-failed
+
+closure:
+  status_field: status
+  closed_values:
+    fix: applied
+    refute-close: discarded
+  stamp_fields: [closed_at, closed_by]
+
+triage_policy: |
+  Wikis are the default destination. Never emit doctrine-edit or
+  memory-pointer -- the PM's apply ruling authorizes the destination the
+  route run's triage record already named, not a restatement the PM did
+  not see.
+
+  mechanical_contract_evidence:
+    - "A mechanical-contract lesson (an env-var value, a path rule, an API signature, an exit code) needs an executable witness: a passing test, live tool behaviour, or official docs."
+    - "With none, or with a witness that contradicts it, the row does not apply as authorized -- it hands back needs-judgment naming the missing witness."
+
+  reachable_target:
+    - "A wiki-append/wiki-new target must be reachable from a surface an agent traverses (a wiki index, a skill step, a dispatch preamble)."
+    - "An orphaned target is linked from its index in the same fix, or the row is rerouted to a linked wiki, named in the fix's triage record."
+
+  wiki_page_bookkeeping:
+    - "A fix that adds or renames a wiki page regenerates the generated indexes in the same fix: PYTHONPATH=<machine-local get repos.project_rag> python3 -m project_rag_scripts.build_wiki_navigation --root coordinator/docs/wiki --repo-root . -- never a hand edit of an _index.md. The generator reads `git ls-files` only, so a new page is invisible to it (and test_wiki_index_current stays red) until it is in the index: run `git add --intent-to-add -- <new page>` before regenerating."
+    - "A fix that adds a coordinator-tripwires/ page adds its row to state/audits/2026-09-06-doctrine-rule-class-register.yaml (id rcr-sha1(file NUL rule)[:8], inserted before counts:, counts bumped) and its `- [UPPER-SLUG](file.md)` row to coordinator/docs/wiki/coordinator-tripwires/README.md by hand (never --regenerate) in the same fix; any other new wiki page also gets its register row."
+
+  stale:
+    - "stale applies when the rule the row proposes already lives in its target_wiki. refute-close must confirm it before commit."
+
+  never_fabricate_a_routing_id:
+    - "Every record cites a manifest row id."
+
+  verify_map:
+    default:
+      - agent
+      - coordinator/tests/test_doctrine_surfaces_are_not_changelogs.py
+      - coordinator/tests/test_doctrine_surface_weight.py
+      - coordinator/tests/test_doctrine_surface_split_index_matches_corpus.py
+      - coordinator/tests/test_wiki_index_current.py
+      - coordinator/tests/test_wiki_registration_coverage.py
+      - coordinator/tests/test_doctrine_rule_class_register.py
+
+  every_row_ends_in_exactly_one_verdict: true
+
+appetite:
+  hunt:
+    where: [[["pm_decision", "==", "apply"], ["target_wiki", "present"]]]
+    concurrency: 4
+    extra_verification: true
+    batch_size: {default: 4}
+    triage_depth: standard
+    window: 1
+    max_agent_calls: 20
+
+  standard:
+    where: [[["pm_decision", "==", "apply"]]]
+    concurrency: 6
+    extra_verification: false
+    batch_size: {default: 4}
+    triage_depth: standard
+    window: 2
+    max_agent_calls: 40
+
+  sweep:
+    where: [[["pm_decision", "==", "apply"]]]
+    concurrency: 8
+    extra_verification: true
+    batch_size: {default: 4}
+    triage_depth: shallow
+    window: 4
+    max_agent_calls: 200
+
+archive_path: "state/lessons-outbox/drained/"
+
+schema: lessons-outbox.schema.json

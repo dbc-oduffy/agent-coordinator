@@ -1,0 +1,135 @@
+{
+  "agy": {
+    "commands_to_skills": true,
+    "copy_dirs": [
+      "bin",
+      "hooks",
+      "scripts",
+      "snippets"
+    ],
+    "hook_drop_fields": [
+      "description"
+    ],
+    "hook_events": [
+      "PostInvocation",
+      "PostToolUse",
+      "PreInvocation",
+      "PreToolUse",
+      "SessionStart",
+      "Stop"
+    ],
+    "hooks_path": "hooks.json",
+    "ignore_top_level": [
+      ".claude-plugin",
+      ".git",
+      ".github",
+      "__pycache__",
+      "ceremony_tests",
+      "node_modules",
+      "templates",
+      "tests"
+    ],
+    "manifest_path": "plugin.json",
+    "max_text_bytes": 24000,
+    "plugin_root_token": "${PLUGIN_ROOT}",
+    "rules_path": "rules/coordinator-doctrine.md",
+    "rules_trigger": "always_on",
+    "source_manifest_path": ".claude-plugin/plugin.json",
+    "tiers": {
+      "haiku": "flash_lite",
+      "opus": "pro",
+      "sonnet": "flash"
+    },
+    "token_suffixes": [
+      ".json",
+      ".md"
+    ],
+    "tool_hook_events": [
+      "PostToolUse",
+      "PreToolUse"
+    ],
+    "tools": {
+      "Bash": "run_command",
+      "Edit": "edit_file",
+      "Glob": "find_by_name",
+      "Grep": "grep_search",
+      "MultiEdit": "multi_replace_file_content",
+      "NotebookEdit": "notebook_edit",
+      "Read": "read_file",
+      "Write": "write_file"
+    },
+    "valid_tiers": [
+      "flash",
+      "flash_lite",
+      "inherit",
+      "pro"
+    ]
+  },
+  "codex": {},
+  "grok": {},
+  "vibe": {
+    "commands_to_skills": true,
+    "copy_dirs": [
+      "bin",
+      "hooks",
+      "scripts",
+      "snippets"
+    ],
+    "hook_drop_fields": [
+      "description"
+    ],
+    "hook_events": [
+      "session_start",
+      "pre_tool",
+      "post_tool",
+      "pre_agent",
+      "post_agent"
+    ],
+    "hook_fail_default": "open",
+    "hook_payload_case": "snake_case",
+    "hook_strict_required": true,
+    "hooks_format": "toml",
+    "hooks_path": "ai.mistral.vibe/hooks.toml",
+    "ignore_top_level": [
+      ".claude-plugin",
+      ".git",
+      ".github",
+      "__pycache__",
+      "ceremony_tests",
+      "node_modules",
+      "templates",
+      "tests"
+    ],
+    "manifest_path": "plugin.json",
+    "max_text_bytes": 24000,
+    "plugin_root_token": "${PLUGIN_ROOT}",
+    "rules_home": "~/.vibe/AGENTS.md",
+    "rules_path": "AGENTS.md",
+    "rules_trigger": "always_on",
+    "source_manifest_path": ".claude-plugin/plugin.json",
+    "tiers": {
+      "haiku": "deepseek-v4-1-flash-1017",
+      "opus": "mistral-large-4-0",
+      "sonnet": "mistral-large-4-0"
+    },
+    "token_suffixes": [
+      ".json",
+      ".md",
+      ".toml"
+    ],
+    "tool_hook_events": [
+      "post_tool",
+      "pre_tool"
+    ],
+    "tools": {
+      "Bash": "bash",
+      "Edit": "edit",
+      "Read": "read_file",
+      "Write": "write_file"
+    },
+    "valid_tiers": [
+      "deepseek-v4-1-flash-1017",
+      "mistral-large-4-0"
+    ]
+  }
+}

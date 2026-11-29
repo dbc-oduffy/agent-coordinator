@@ -1,0 +1,395 @@
+{
+  "agent_install_contract_version": 3,
+  "repo_id": "agent-coordinator",
+  "setup_skill": "/coordinator:setup",
+  "standalone_setup_script": {
+    "posix": "../agent-klabauter/scripts/setup.py",
+    "windows": "../agent-klabauter/scripts/setup.cmd",
+    "entry_point_contract": {
+      "non_interactive_flag": "--i-am-agent",
+      "check_only_flag": "--check",
+      "deterministic_exit": true
+    }
+  },
+  "programmatic_entry_point": {
+    "posix": "coordinator_core/install/maximalist.py",
+    "entry_point_contract": {
+      "non_interactive_flag": "--non-interactive",
+      "check_only_flag": "--check-only",
+      "deterministic_exit": true
+    }
+  },
+  "direct_deps": [
+    {
+      "id": "agent-klabauter",
+      "version": "0.1.0",
+      "severity": "hard",
+      "sibling_dir_name": "agent-klabauter",
+      "upstream_url": "https://github.com/dbc-oduffy/agent-klabauter",
+      "functional_probe_kind": "claude_klabauter_seam_resolvable",
+      "functional_probe_args": {},
+      "consumer_install_args": []
+    }
+  ],
+  "required_mcp_surfaces": [
+    {
+      "id": "context7",
+      "kind": "plugin",
+      "tier": "advisory",
+      "description": "Claude Code plugin context7@claude-plugins-official, enabled fleet-wide via settings.json enabledPlugins. Serves the MCP server plugin:context7:context7 (tools mcp__plugin_context7_context7__resolve-library-id / __query-docs) for live library/API documentation lookups.",
+      "why": "Recommended for docs-checker (its entire job is verifying API claims via Context7 — inert without it), enricher, executor, staff-eng, eng-director, staff-ux, staff-data-sci, and senior-front-end, which name these tools in their frontmatter and are degraded to guessing without them.",
+      "probe": {
+        "kind": "json_object_key_true",
+        "location": "install_root",
+        "relative_path": "settings.json",
+        "json_path": "enabledPlugins",
+        "key": "context7@claude-plugins-official"
+      },
+      "install": {
+        "mode": "manual",
+        "remediation": "run the install script's context7 step (it registers the claude-plugins-official marketplace, then installs the plugin), or by hand: claude plugin marketplace add anthropics/claude-plugins-official, then claude plugin install context7@claude-plugins-official."
+      },
+      "reference": "coordinator/docs/wiki/mcp-topology.md"
+    },
+    {
+      "id": "gemini-notebook-mcp",
+      "kind": "external_server",
+      "tier": "advisory",
+      "description": "External MCP server gemini-notebook-mcp (CLI: nlm), installed and registered by its own upstream setup under the key gemini-notebook-mcp, exposing tools under the mcp__gemini-notebook-mcp__ prefix.",
+      "why": "Powers deep-research Pipeline D; pipelines A/B/C are unaffected without it.",
+      "probe": {
+        "kind": "command_succeeds",
+        "cmd": "command -v nlm",
+        "shell": true,
+        "windows": "where.exe nlm"
+      },
+      "install": {
+        "mode": "manual",
+        "remediation": "install and register per the upstream README, https://github.com/jacob-bd/gemini-notebook-mcp-cli (install, nlm login and its own setup; no venv required). The install command runs none of it."
+      },
+      "reference": "coordinator/docs/wiki/mcp-topology/notebooklm-for-your-research.md"
+    }
+  ],
+  "required_local_surfaces": [
+    {
+      "id": "statusline-registration",
+      "description": "The `statusLine` key in `~/.claude/settings.json`, registering coordinator/bin/statusline.py as the Claude Code harness's status-line command. This is a MACHINE-LOCAL registration written INTO the operator's ~/.claude, not a repo artifact -- a `git pull` cannot carry it, so it must be re-performed on every machine and goes missing silently when work is authored on one host and pulled on another (distinct from required_mcp_surfaces, which probes marketplace-plugin/external-server enablement, and required_env_vars, which probes shell environment).",
+      "why": "coordinator/bin/statusline.py is the sole producer of the per-session context-window sidecar under $COORDINATOR_SETTINGS_HOME/state/context-window/, and the harness statusline stdin is the ONLY surface exposing live context usage (see coordinator/docs/wiki/claude-md-surfaces/anthropic-harness-capability-map.md, the /usage row). Claude-klabauter's context-pressure advisory is a declared consumer of that sidecar's shape -- without this registration it silently loses its only source of live context usage and the operator loses the context gauge.",
+      "tier": "semi-hard",
+      "probe": {
+        "kind": "json_key_present",
+        "location": "install_root",
+        "relative_path": "settings.json",
+        "json_path": "statusLine"
+      },
+      "install": {
+        "mode": "manual",
+        "remediation": "run the install script's status_lines step: it writes statusLine to ~/.claude/settings.json and, when a different statusLine command was already there, relocates that object verbatim to $COORDINATOR_SETTINGS_HOME/statusline-inner.json, which statusline.py delegates to."
+      },
+      "reference": "coordinator/docs/wiki/claude-md-surfaces/anthropic-harness-capability-map.md"
+    },
+    {
+      "id": "settings-env",
+      "description": "The `env` block of `~/.claude/settings.json` carrying the all-machines values from templates/settings-manifest.md (CLAUDE_CODE_ENABLE_TODO_TOOLS, FNM_LOGLEVEL). Values, not key presence, are what gate the tools.",
+      "why": "A missing or wrong value removes the Task* task graph from every session on the box while the settings read as configured.",
+      "tier": "semi-hard",
+      "probe": {
+        "kind": "json_object_key_true",
+        "location": "install_root",
+        "relative_path": "settings.json",
+        "json_path": "env",
+        "key": "CLAUDE_CODE_ENABLE_TODO_TOOLS"
+      },
+      "install": {
+        "mode": "manual",
+        "remediation": "run the install script's settings_env step, or: python3 coordinator/bin/check-settings-env.py --apply (lands next session)."
+      },
+      "reference": "coordinator/templates/settings-manifest.md"
+    },
+    {
+      "id": "hook-delivery",
+      "description": "Coordinator hooks reaching sessions: delivered by the plugin's hooks/hooks.json, or generated into settings.json by gen-settings-hooks when the plugin does not deliver them.",
+      "why": "Without a delivery path no guard or SessionStart doctrine fires; with both, every hook fires twice.",
+      "tier": "semi-hard",
+      "probe": {
+        "kind": "json_object_key_true",
+        "location": "install_root",
+        "relative_path": "settings.json",
+        "json_path": "enabledPlugins",
+        "key": "coordinator@agent-coordinator"
+      },
+      "install": {
+        "mode": "manual",
+        "remediation": "run the install script's hooks_marker step: plugin delivery is recorded as INHERITED and nothing is generated; on a machine without plugin delivery, answer hooks_marker=create."
+      },
+      "reference": "coordinator/docs/wiki/install-playbook-rationale.md"
+    }
+  ],
+  "required_env_vars": [
+    "CLAUDE_CODE_ENABLE_TODO_TOOLS",
+    "FNM_LOGLEVEL"
+  ],
+  "override_flags": {
+    "skip_dep_check": "--skip-dep-check",
+    "accept_hallucination_risk": "--accept-missing-deps-risk"
+  },
+  "provider_capabilities": {
+    "role": "upstream-provider",
+    "plugin_self_registration": true,
+    "refresh_primitive": "bin/refresh-plugin-live-install.sh",
+    "hoistable_at_step_zero": true
+  },
+  "installer_floor": {
+    "floor_prerequisite_ids": ["git", "claude_code"],
+    "install_root_drivable": true
+  },
+  "tested_platforms": ["linux", "macos", "windows"],
+  "present_platforms": ["macos", "linux", "windows"],
+  "configurable_locations": [
+    {
+      "name": "install_root",
+      "discovery": {
+        "candidates": [
+          "CLAUDE_HOME env_var override (test sandboxes, CI runners, alt installs)",
+          "HOME (POSIX-canonical)",
+          "USERPROFILE (Windows-canonical fallback)",
+          "language-stdlib Path.home() last resort"
+        ]
+      },
+      "default": "~/.claude (i.e. <resolved-home>/.claude)",
+      "override": {
+        "env": "CLAUDE_HOME"
+      }
+    },
+    {
+      "name": "repos_root",
+      "discovery": {
+        "candidates": [
+          "explicit REPO_<SLUG> env-var or CLI flag override",
+          "tracked search-roots autodiscovery via marketplace.json identity marker",
+          "tracked path-exceptions table (OS-keyed slug -> parent-path overrides)",
+          "registry.local.toml repos.<slug> last-resort fallback"
+        ]
+      },
+      "default": "sibling-repo discovery via marketplace.json marker under tracked search-roots",
+      "override": {
+        "env": "REPO_<SLUG>"
+      }
+    }
+  ],
+  "packageability_compliance": {
+    "declared": true
+  },
+  "system_prerequisites": [
+    {
+      "id": "git",
+      "tier": "hard",
+      "probe": {
+        "kind": "command_succeeds",
+        "cmd": "command -v git",
+        "shell": true,
+        "windows": "where.exe git",
+        "ref": "_co_probe_git"
+      },
+      "install": {
+        "mode": "manual",
+        "remediation": "install git: winget install Git.Git (Windows) / brew install git (macOS)"
+      },
+      "reference": "docs/install/AGENT.md"
+    },
+    {
+      "id": "claude_code",
+      "tier": "semi-hard",
+      "probe": {
+        "kind": "command_succeeds",
+        "cmd": "command -v claude || test -x \"$HOME/.local/bin/claude\"",
+        "shell": true,
+        "windows": "if (Get-Command claude -ErrorAction SilentlyContinue) { exit 0 } elseif (Test-Path \"$env:USERPROFILE\\.local\\bin\\claude.cmd\") { exit 0 } else { exit 1 }",
+        "windows_shell": true
+      },
+      "install": {
+        "mode": "auto-with-confirmation",
+        "posix": "npm install -g @anthropic-ai/claude-code",
+        "windows": "npm install -g @anthropic-ai/claude-code",
+        "remediation": "install the Claude Code CLI — coordinator's canonical, preferred runtime (preferred over the desktop app): npm install -g @anthropic-ai/claude-code. A session started from any directory reaches ~/.claude; the install opens ~/.claude in your file manager so you can see the files that govern your sessions."
+      },
+      "reference": "https://docs.claude.com/en/docs/claude-code"
+    },
+    {
+      "id": "python",
+      "tier": "hard",
+      "probe": {
+        "kind": "command_succeeds",
+        "cmd": "command -v python3 || command -v python",
+        "shell": true,
+        "windows": "if (Get-Command python3 -ErrorAction SilentlyContinue) { exit 0 } elseif (Get-Command python -ErrorAction SilentlyContinue) { exit 0 } elseif (Get-Command py -ErrorAction SilentlyContinue) { exit 0 } else { exit 1 }",
+        "windows_shell": true,
+        "ref": "_co_probe_python"
+      },
+      "install": {
+        "mode": "manual",
+        "remediation": "Disable WindowsApps python/python3 App Execution aliases (Settings > Apps > App execution aliases) then install Python 3.11+ from https://www.python.org/downloads/"
+      },
+      "reference": "coordinator/scripts/lib/prereq_probe.sh"
+    },
+    {
+      "id": "bash",
+      "tier": "advisory",
+      "probe": {
+        "kind": "command_succeeds",
+        "cmd": "bash -c '(( BASH_VERSINFO[0] > 4 || (BASH_VERSINFO[0] == 4 && BASH_VERSINFO[1] >= 3) ))'",
+        "shell": true,
+        "windows": "bash -c '(( BASH_VERSINFO[0] > 4 || (BASH_VERSINFO[0] == 4 && BASH_VERSINFO[1] >= 3) ))'; if ($LASTEXITCODE -eq 0) { exit 0 } else { exit 1 }",
+        "windows_shell": true
+      },
+      "install": {
+        "mode": "manual",
+        "remediation": "the install itself runs on bash 3.2 (macOS stock), but coordinator-safe-commit needs bash >= 4.3 on every commit: brew install bash (macOS) — most Linux/WSL/Git-Bash is already 4.3+; ensure the modern bash precedes /bin/bash in PATH. coordinator-safe-commit uses local -n namerefs (bash 4.3+) and runs on every commit; scripts also use declare -A / mapfile."
+      },
+      "reference": "coordinator/scripts/lib/prereq_probe.sh"
+    },
+    {
+      "id": "gh",
+      "tier": "semi-hard",
+      "probe": {
+        "kind": "command_succeeds",
+        "cmd": "command -v gh",
+        "shell": true,
+        "windows": "where.exe gh",
+        "ref": "_co_probe_gh"
+      },
+      "install": {
+        "mode": "manual",
+        "remediation": "install GitHub CLI: winget install GitHub.cli (Windows) / brew install gh (macOS)"
+      },
+      "reference": "coordinator/scripts/lib/prereq_probe.sh"
+    },
+    {
+      "id": "node",
+      "tier": "advisory",
+      "probe": {
+        "kind": "command_succeeds",
+        "cmd": "command -v node",
+        "shell": true,
+        "windows": "where.exe node",
+        "ref": "_co_probe_node"
+      },
+      "install": {
+        "mode": "auto-with-confirmation",
+        "posix": "command -v brew >/dev/null 2>&1 && brew install node || { echo 'Homebrew not found — install Node.js LTS via your platform package manager (apt/dnf) or nvm: https://github.com/nvm-sh/nvm' >&2; exit 1; }",
+        "windows": "winget install -e --id OpenJS.NodeJS.LTS",
+        "remediation": "install Node.js LTS: brew install node (macOS) / apt|dnf install nodejs or nvm (Linux/WSL) / winget install -e --id OpenJS.NodeJS.LTS (Windows)"
+      },
+      "reference": "coordinator/scripts/lib/prereq_probe.sh"
+    },
+    {
+      "id": "clone_auth",
+      "tier": "semi-hard",
+      "probe": {
+        "kind": "command_succeeds",
+        "cmd": "command -v gh || command -v glab",
+        "shell": true,
+        "windows": "if (Get-Command gh -ErrorAction SilentlyContinue) { exit 0 } elseif (Get-Command glab -ErrorAction SilentlyContinue) { exit 0 } else { exit 1 }",
+        "windows_shell": true,
+        "ref": "_co_probe_clone_auth"
+      },
+      "install": {
+        "mode": "manual",
+        "remediation": "configure git-host auth — recommended: gh auth login (GitHub) or glab auth login (GitLab); or add an SSH key / Git Credential Manager for your host"
+      },
+      "reference": "coordinator/scripts/lib/prereq_probe.sh"
+    },
+    {
+      "id": "uv",
+      "tier": "advisory",
+      "probe": {
+        "kind": "command_succeeds",
+        "cmd": "command -v uv",
+        "shell": true,
+        "windows": "where.exe uv",
+        "ref": "_co_probe_uv"
+      },
+      "install": {
+        "mode": "manual",
+        "remediation": "install uv: py -m pip install uv (Windows) / brew install uv (macOS) / pipx install uv (pipx)"
+      },
+      "reference": "coordinator/scripts/lib/prereq_probe.sh"
+    },
+    {
+      "id": "pwsh",
+      "tier": "advisory",
+      "probe": {
+        "kind": "command_succeeds",
+        "cmd": "command -v pwsh",
+        "shell": true,
+        "windows": "where.exe pwsh",
+        "ref": "_co_probe_pwsh"
+      },
+      "install": {
+        "mode": "manual",
+        "remediation": "install PowerShell 7: winget install Microsoft.PowerShell (Windows) / brew install powershell (macOS)"
+      },
+      "reference": "coordinator/scripts/lib/prereq_probe.sh"
+    },
+    {
+      "id": "longpaths",
+      "tier": "advisory",
+      "probe": {
+        "kind": "command_succeeds",
+        "cmd": "git config --global --get core.longpaths",
+        "ref": "_co_probe_longpaths"
+      },
+      "install": {
+        "mode": "manual",
+        "remediation": "git config --global core.longpaths true"
+      },
+      "reference": "coordinator/scripts/lib/prereq_probe.sh"
+    },
+    {
+      "id": "git_lfs",
+      "tier": "advisory",
+      "probe": {
+        "kind": "command_succeeds",
+        "cmd": "git lfs version",
+        "ref": "_co_probe_git_lfs"
+      },
+      "install": {
+        "mode": "manual",
+        "remediation": "enable Git LFS so LFS-backed repos clone real objects: brew install git-lfs (macOS) / winget install GitHub.GitLFS (Windows), then git lfs install"
+      },
+      "reference": "coordinator/scripts/lib/prereq_probe.sh"
+    },
+    {
+      "id": "ue",
+      "tier": "advisory",
+      "probe": {
+        "kind": "command_succeeds",
+        "cmd": "command -v UnrealEditor",
+        "shell": true,
+        "windows": "where.exe UnrealEditor",
+        "ref": "_co_probe_ue"
+      },
+      "install": {
+        "mode": "manual",
+        "remediation": "install Unreal Engine via Epic Games Launcher if a downstream game-dev workflow requires it (not required for the base coordinator plugin)"
+      },
+      "reference": "coordinator/scripts/lib/prereq_probe.sh"
+    },
+    {
+      "id": "1password_cli",
+      "tier": "advisory",
+      "probe": {
+        "kind": "command_succeeds",
+        "cmd": "command -v op",
+        "shell": true,
+        "windows": "where.exe op",
+        "ref": "_co_probe_1password_cli"
+      },
+      "install": {
+        "mode": "manual",
+        "remediation": "install the 1Password CLI (op) if you use the 1Password SSH agent for GitHub auth: brew install 1password-cli (macOS) / winget install AgileBits.1Password.CLI (Windows) — see docs/wiki/install-playbook-rationale/github-auth-setup.md § Tier 1. Without 1Password, ignore this entirely; nothing breaks without it."
+      },
+      "reference": "coordinator/docs/wiki/install-playbook-rationale/github-auth-setup.md"
+    }
+  ]
+}

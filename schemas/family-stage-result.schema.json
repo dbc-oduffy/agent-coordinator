@@ -1,0 +1,30 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://coordinator.local/schemas/family-stage-result.schema.json",
+  "x-schema-name": "family-stage-result",
+  "x-schema-version": "1.0.0",
+  "description": "The return shape of one workflow stage run by a model family (claude, grok, codex, agy or mistral) through the family-stage-runner agent. A RETURN shape validated by the caller, not a document on disk. The stage's output lives in the file output_path names; this record carries the path, the exit code and a verdict, never the output itself. A non-Claude family runs a stage only when the stage brief names it (coordinator/docs/wiki/non-claude-workers/mixed-model-workflows.md).",
+  "type": "object",
+  "required": ["family", "stage", "exit_code", "output_path", "verdict"],
+  "additionalProperties": false,
+  "properties": {
+    "family": { "type": "string", "enum": ["claude", "grok", "codex", "agy", "mistral"] },
+    "stage": { "type": "string", "enum": ["size", "plan", "review", "write", "scout", "research", "other"] },
+    "exit_code": { "type": "integer" },
+    "output_path": {
+      "type": "string",
+      "pattern": "^scratch/(?!.*\\.\\.)",
+      "maxLength": 300,
+      "description": "Repo-relative path under scratch/ holding the family CLI's captured output."
+    },
+    "verdict": { "type": "string", "enum": ["OK", "WARN", "BLOCKED", "FAILED"] },
+    "blocked_reason": { "type": "string", "maxLength": 300 },
+    "wall_time_s": { "type": ["number", "null"], "minimum": 0, "description": "Wall-clock seconds the family CLI (or the claude stage) ran." },
+    "tokens_in": { "type": ["integer", "null"], "minimum": 0, "description": "Vendor-reported input tokens; null when the CLI reports no usage (usage_note says why). Never 0 for unmeasured." },
+    "tokens_out": { "type": ["integer", "null"], "minimum": 0, "description": "Vendor-reported output tokens; null when unmeasured, as tokens_in." },
+    "est_usd": { "type": ["number", "null"], "minimum": 0, "description": "Cost at the vendor's list price for the reported tokens; null when tokens are unmeasured." },
+    "model": { "type": ["string", "null"], "maxLength": 120, "description": "Model the vendor reported serving the stage; null when it reported none." },
+    "diagnostic_bypass": { "type": "boolean", "description": "True only when the brief set the diagnostic bypass switch: the family ran in its own bypass-permission mode to separate 'cannot' from 'harness denies'. Evidence, never a deliverable." },
+    "usage_note": { "type": "string", "maxLength": 300, "description": "Why a usage field is null." }
+  }
+}

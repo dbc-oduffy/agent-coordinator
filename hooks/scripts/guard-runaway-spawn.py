@@ -1,0 +1,434 @@
+"""Refuse uncapped ad hoc launches and detached commands without bound ownership.
+
+PreToolUse Bash|PowerShell JSON on stdin; a refusal is a deny envelope on stdout,
+exit zero. Ambient hook environment is never evidence for a tool's environment.
+Only the exact owner_template forms establish ownership; they confer no authority
+over any other process. Unreadable Python files are not executed or traversed.
+"""
+
+from __future__ import annotations
+
+import ast
+import base64
+import importlib.util
+import json
+import os
+from pathlib import Path
+import re
+import shlex
+import sys
+
+from _engine_root import resolve_claude_klabauter_root
+from _runaway_patterns import THREAD_CAP_ENV_KEYS, detached_spawn, find_uncapped_pool, thread_cap
+
+_SPEC = importlib.util.spec_from_file_location(
+    "_runaway_segment_parser", Path(__file__).with_name("guard-msys-ps-wait.py"))
+_PARSER = importlib.util.module_from_spec(_SPEC)
+_SPEC.loader.exec_module(_PARSER)
+_INTEREST = re.compile(
+    r"\b(?:python(?:3(?:\.\d+)?)?|nohup|setsid|disown|start-process|git)\b|\bstart\s+/b\b",
+    re.I,
+)
+_ASSIGN = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*)=(.*)$", re.S)
+_PS_ASSIGN = re.compile(r"^\$env:([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)$", re.I | re.S)
+_PYTHON = re.compile(r"python(?:3(?:\.\d+)?)?w?$")
+_MAX_SOURCE = 256 * 1024
+
+
+def _name(value: str) -> str:
+    return value.replace("\\", "/").rsplit("/", 1)[-1].lower().removesuffix(".exe")
+
+
+def _segments(command: str):
+    # Keep boundaries as well as the incumbent's tokens: a pipeline or subshell
+    # cannot establish the environment of its following command.
+    quote = ""
+    start = 0
+    i = 0
+    while i < len(command):
+        char = command[i]
+        if quote:
+            if char == quote:
+                quote = ""
+            elif char == "\\" and quote == '"':
+                i += 1
+        elif char in "'\"":
+            quote = char
+        elif char == "#" and (i == 0 or command[i - 1].isspace()):
+            end = command.find("\n", i)
+            end = len(command) if end < 0 else end
+            yield command[start:i].strip(), "\n"
+            start = end + 1
+            i = end
+        elif char in ";\n|&()`":
+            # PowerShell's call operator is not a shell command boundary.
+            if char == "&" and not command[start:i].strip():
+                start = i + 1
+            else:
+                sep = char
+                if command[i:i + 2] in ("&&", "||"):
+                    sep = command[i:i + 2]
+                    i += 1
+                yield command[start:i + 1 - len(sep)].strip(), sep
+                start = i + 1
+        elif char == "\\" and i + 1 < len(command) and command[i + 1] in ";&|()":
+            i += 1
+        i += 1
+    yield command[start:].strip(), ""
+
+
+def _tokens(text: str) -> list[str]:
+    segments = _PARSER._segments(text)
+    return segments[0] if len(segments) == 1 else []
+
+
+def _positive(value: str | None, cap: int) -> bool:
+    return bool(value and re.fullmatch(r"[0-9]+", value) and 0 < int(value) <= cap)
+
+
+def _command(tokens: list[str], inherited: dict[str, str]):
+    env = dict(inherited)
+    index = 0
+    while index < len(tokens):
+        token = tokens[index]
+        assignment = _ASSIGN.fullmatch(token)
+        if assignment:
+            env[assignment[1].upper()] = assignment[2]
+            index += 1
+            continue
+        name = _name(token)
+        if name in {"env", "command", "exec", "nohup", "setsid", "time"}:
+            index += 1
+            if name == "env":
+                while index < len(tokens) and tokens[index].startswith("-"):
+                    option = tokens[index]
+                    if option in ("-i", "--ignore-environment"):
+                        env.clear()
+                    elif option in ("-u", "--unset") and index + 1 < len(tokens):
+                        index += 1
+                        env.pop(tokens[index].upper(), None)
+                    elif option.startswith("--unset="):
+                        env.pop(option.split("=", 1)[1].upper(), None)
+                    elif option != "--":
+                        env.clear()
+                    index += 1
+            continue
+        return name, tokens[index + 1:], env
+    return "", [], env
+
+
+def _script(args: list[str]) -> str | None:
+    for token in args:
+        if token in ("-c", "-m", "-"):
+            return None
+        if not token.startswith("-"):
+            return token if token.lower().endswith(".py") else None
+    return None
+
+
+def _detached_target(name: str, args: list[str]) -> tuple[str, list[str]]:
+    if name == "start" and args and args[0].lower() == "/b":
+        tail = args[1:]
+        if tail and tail[0] == "":
+            tail = tail[1:]
+        return (_name(tail[0]), tail[1:]) if tail else ("", [])
+    if name != "start-process":
+        return name, args
+    target = ""
+    argv = []
+    index = 0
+    while index < len(args):
+        token = args[index]
+        option = token.lower()
+        if option in ("-filepath", "-argumentlist", "-windowstyle", "-workingdirectory"):
+            if index + 1 >= len(args):
+                return "", []
+            if option == "-filepath":
+                target = args[index + 1]
+            elif option == "-argumentlist":
+                argv = _tokens(args[index + 1])
+            index += 2
+        elif option in ("-passthru", "-wait", "-nonewwindow"):
+            index += 1
+        elif not target and not option.startswith("-"):
+            target = token
+            index += 1
+        else:
+            return "", []
+    return _name(target), argv
+
+
+def _source(script: str, cwd: str) -> tuple[Path, str | None]:
+    path = Path(_PARSER._norm(script))
+    if not path.is_absolute():
+        path = Path(cwd) / path
+    try:
+        with path.open("rb") as handle:
+            raw = handle.read(_MAX_SOURCE + 1)
+        return path, raw.decode("utf-8-sig") if len(raw) <= _MAX_SOURCE else None
+    except (OSError, ValueError, UnicodeError):
+        return path, None
+
+
+def _engine(name: str, args: list[str], cwd: str) -> bool:
+    if name in {"coordinator-invoke", "gem-save-box"}:
+        return True
+    if not _PYTHON.fullmatch(name):
+        return False
+    root = resolve_claude_klabauter_root()
+    if not root:
+        return False
+    root = Path(root).resolve()
+    if "-m" in args:
+        index = args.index("-m") + 1
+        if index < len(args) and re.fullmatch(r"coordinator_core(?:\.[A-Za-z_][\w]*)*", args[index]):
+            module = root.joinpath(*args[index].split("."))
+            return module.with_suffix(".py").is_file() or (module / "__main__.py").is_file()
+        return False
+    script = _script(args)
+    if not script:
+        return False
+    path, _ = _source(script, cwd)
+    path = path.resolve()
+    return path.is_file() and any(path.is_relative_to(root / part)
+                                 for part in ("coordinator/bin", "coordinator_core"))
+
+
+def _explicit_pool(source: str) -> bool:
+    try:
+        tree = ast.parse(source)
+    except (SyntaxError, ValueError):
+        return False
+    names = {"Pool", "ProcessPoolExecutor"}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom):
+            names.update(alias.asname or alias.name for alias in node.names
+                         if alias.name in names)
+    return any(isinstance(node, ast.Call) and
+               ((isinstance(node.func, ast.Name) and node.func.id in names) or
+                (isinstance(node.func, ast.Attribute) and node.func.attr in names))
+               for node in ast.walk(tree))
+
+
+def _git_cap(args: list[str], env: dict[str, str], cap: int) -> bool:
+    value = None
+    count = env.get("GIT_CONFIG_COUNT", "0")
+    if count.isdecimal() and int(count) <= 128:
+        for index in range(int(count)):
+            if env.get(f"GIT_CONFIG_KEY_{index}", "").lower() == "pack.threads":
+                value = env.get(f"GIT_CONFIG_VALUE_{index}")
+    for index, arg in enumerate(args):
+        setting = args[index + 1] if arg == "-c" and index + 1 < len(args) else ""
+        if arg.startswith("-c") and arg != "-c":
+            setting = arg[2:]
+        if arg.startswith("--config-env="):
+            key, _, variable = arg[len("--config-env="):].partition("=")
+            if key.lower() == "pack.threads":
+                value = env.get(variable.upper())
+            continue
+        if setting.lower().startswith("pack.threads="):
+            value = setting.split("=", 1)[1]
+    return _positive(value, cap)
+
+
+def _repo(cwd: str) -> Path:
+    current = Path(cwd).resolve()
+    for path in (current, *current.parents):
+        if (path / ".git").exists():
+            return path
+    raise ValueError("repository root unavailable for scratch/run-owners")
+
+
+def owner_template(launch: str, cwd: str, session: str, tool: str) -> str:
+    """Render the sole supported ownership form, binding child PID/session/argv.
+
+    Bash requires a simple argv command, optionally prefixed by env assignments.
+    PowerShell accepts preceding literal $env assignments and a simple argv.
+    Both wait for the child, remove their unique record, and stop only that child
+    on a record-write failure. A pre-existing record is never used as evidence.
+    """
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", session):
+        raise ValueError("current session_id required")
+    parts = [(raw, sep) for raw, sep in _segments(launch) if raw]
+    if not parts or any(sep not in ("", ";") for _, sep in parts):
+        raise ValueError("ownership template requires one simple launch")
+    if tool == "Bash" and len(parts) != 1:
+        raise ValueError("Bash ownership template requires command-local assignments")
+    if tool == "PowerShell" and any(not _PS_ASSIGN.fullmatch(raw) for raw, _ in parts[:-1]):
+        raise ValueError("only literal environment assignments may precede the launch")
+    tokens = _tokens(parts[-1][0])
+    if not tokens or any(not re.fullmatch(r"[\w./:=+\\-]+", t) for t in tokens):
+        raise ValueError("ownership argv must contain simple literal tokens")
+    executable, _, _ = _command(tokens, {})
+    if not (_PYTHON.fullmatch(executable) or executable == "git"):
+        raise ValueError("ownership template supports Python and git launches")
+    root = _repo(cwd)
+    owner_dir = (root / "scratch" / "run-owners").resolve()
+    if not owner_dir.is_relative_to(root):
+        raise ValueError("scratch/run-owners resolves outside the repository")
+    directory = owner_dir.as_posix()
+    marker = base64.urlsafe_b64encode(launch.encode()).decode()
+    header = f"# owned-launch:{marker}\n"
+    if tool == "Bash":
+        fail = 'kill "$child_pid"; wait "$child_pid"; rm -f "$owner_record"; exit 1;'
+        return (header + f"mkdir -p {shlex.quote(directory)} || exit 1; "
+                f"nohup env {launch} & child_pid=$!; "
+                f"owner_record=$(mktemp {shlex.quote(directory + '/' + session + '.XXXXXX')}) "
+                f"|| {{ {fail} }}; "
+                f"printf '%s\\n' \"$child_pid\" {shlex.quote(session)} {shlex.quote(launch)} "
+                f' > "$owner_record" || {{ {fail} }}; '
+                'trap \'kill "$child_pid"; wait "$child_pid"; rm -f "$owner_record"; exit 1\' INT TERM; '
+                'wait "$child_pid"; child_status=$?; trap - INT TERM; '
+                'rm -f "$owner_record"; exit "$child_status"')
+    quote = lambda text: "'" + text.replace("'", "''") + "'"
+    prefix = "; ".join(raw for raw, _ in parts[:-1])
+    argv = ",".join(quote(t) for t in tokens[1:])
+    arguments = f" -ArgumentList @({argv})" if argv else ""
+    return (header + (prefix + "; " if prefix else "") +
+            f"$owner_dir={quote(directory)}; "
+            "New-Item -ItemType Directory -Force -Path $owner_dir -ErrorAction Stop | Out-Null; "
+            f"$owner_record=Join-Path $owner_dir ({quote(session + '.')}+[guid]::NewGuid().ToString()+'.json'); "
+            "$child=$null; $stream=$null; $record_created=$false; try { "
+            f"$child=Start-Process -FilePath {quote(tokens[0])}{arguments} -PassThru -WindowStyle Hidden -ErrorAction Stop; "
+            "$stream=[IO.File]::Open($owner_record,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write); $record_created=$true; "
+            f"$data=@{{pid=$child.Id;session={quote(session)};command={quote(launch)}}}|ConvertTo-Json -Compress; "
+            "$bytes=[Text.Encoding]::UTF8.GetBytes($data); $stream.Write($bytes,0,$bytes.Length); "
+            "$stream.Dispose(); $stream=$null; $child.WaitForExit(); $child.Refresh(); exit $child.ExitCode "
+            "} catch { if ($child -and !$child.HasExited) { $child.Kill(); $child.WaitForExit() }; throw "
+            "} finally { if ($stream) { $stream.Dispose() }; "
+            "if ($record_created) { Remove-Item -LiteralPath $owner_record -Force } }")
+
+
+def _reason(command: str, cwd: str, session: str, tool: str, depth: int = 0) -> str | None:
+    if depth > 3:
+        return "nested shell launch exceeds bounded inspection; issue the launch directly"
+    if command.startswith("# owned-launch:"):
+        try:
+            marker = command.splitlines()[0].split(":", 1)[1]
+            launch = base64.urlsafe_b64decode(marker).decode()
+            if command == owner_template(launch, cwd, session, tool):
+                return _reason(launch, cwd, session, tool, depth + 1)
+        except (ValueError, UnicodeError, OSError):
+            pass
+        return "owner template does not bind the current child, session, command and unique record"
+    if not _INTEREST.search(command):
+        return None
+    cap = thread_cap()
+    persistent: dict[str, str] = {}
+    for raw, boundary in _segments(command):
+        if not raw:
+            if boundary not in (";", "\n", "&&", ""):
+                persistent.clear()
+            continue
+        assignment = _PS_ASSIGN.fullmatch(raw) if tool == "PowerShell" else None
+        if assignment:
+            persistent[assignment[1].upper()] = assignment[2].strip().strip("'\"")
+            if boundary not in (";", "\n", "&&", ""):
+                persistent.clear()
+            continue
+        tokens = _tokens(raw)
+        if not tokens:
+            persistent.clear()
+            continue
+        if tool == "Bash" and tokens[0] == "export":
+            for token in tokens[1:]:
+                match = _ASSIGN.fullmatch(token)
+                if match:
+                    persistent[match[1].upper()] = match[2]
+                else:
+                    persistent.pop(token.upper(), None)
+            if boundary not in (";", "\n", "&&", ""):
+                persistent.clear()
+            continue
+        name, args, env = _command(tokens, persistent)
+        if name in ("start-process", "start"):
+            target, target_args = _detached_target(name, args)
+            if _engine(target, target_args, cwd):
+                persistent.clear()
+                continue
+        # Identity is checked per executable, before ad hoc restrictions.
+        if _engine(name, args, cwd):
+            persistent.clear()
+            continue
+        if detached_spawn(tokens):
+            template = ""
+            if _PYTHON.fullmatch(name):
+                launch = shlex.join([name, *args])
+                if tool == "PowerShell":
+                    launch = "; ".join(f"$env:{key}='{cap}'" for key in THREAD_CAP_ENV_KEYS) + "; " + launch
+                else:
+                    launch = " ".join(f"{key}={cap}" for key in THREAD_CAP_ENV_KEYS) + " " + launch
+                try:
+                    template = "\nSupported owner template:\n" + owner_template(launch, cwd, session, tool)
+                except (ValueError, OSError):
+                    pass
+            return ("detached spawn needs an owner record; use owner_template(launch, cwd, "
+                    "session_id, tool) from this hook for the exact supported template. "
+                    "It records the actual child PID ($! / Start-Process -PassThru.Id), "
+                    "session and command under <repo>/scratch/run-owners, waits, cleans up, "
+                    "and terminates only its own child if record creation fails. "
+                    "Alternatively run foreground; a quoted path or existing pid file is insufficient." + template)
+        if name in {"bash", "sh", "pwsh", "powershell", "eval"}:
+            body = " ".join(args) if name == "eval" else None
+            for index, arg in enumerate(args[:-1]):
+                if arg.lower() in ("-c", "-command"):
+                    body = args[index + 1]
+                    break
+            if body:
+                reason = _reason(body, cwd, session,
+                                 "PowerShell" if name in {"pwsh", "powershell"} else tool,
+                                 depth + 1)
+                if reason:
+                    return reason
+        if _PYTHON.fullmatch(name):
+            script = _script(args)
+            explicit = False
+            if script:
+                _, source = _source(script, cwd)
+                if source is not None:
+                    lines = find_uncapped_pool(source)
+                    if lines:
+                        return f"{script}:{lines[0]} uncapped Pool/ProcessPoolExecutor or cpu_count sizing; specify processes=N/max_workers=N"
+                    explicit = _explicit_pool(source)
+            if script and not explicit and not all(_positive(env.get(key), cap) for key in THREAD_CAP_ENV_KEYS):
+                if tool == "PowerShell":
+                    remedy = "; ".join(f"$env:{key}='{cap}'" for key in THREAD_CAP_ENV_KEYS) + "; " + raw
+                else:
+                    remedy = " ".join(f"{key}={cap}" for key in THREAD_CAP_ENV_KEYS) + " " + raw
+                return "current-launch thread caps missing or invalid; use: " + remedy
+        if name == "git":
+            # Skip option values before identifying the actual git subcommand.
+            index = 0
+            while index < len(args) and args[index].startswith("-"):
+                index += 2 if args[index] in ("-c", "-C", "--git-dir", "--work-tree") else 1
+            if index < len(args) and args[index] in ("gc", "repack") and not _git_cap(args[:index], env, cap):
+                return f"git pack thread cap missing or invalid; use git -c pack.threads={cap} " + " ".join(args)
+        # Only immediately preceding assignments establish launch evidence.
+        persistent.clear()
+    return None
+
+
+def main(stdin=None, stdout=None) -> int:
+    """Read one hook payload, emitting only a PreToolUse deny when applicable."""
+    stdin = sys.stdin if stdin is None else stdin
+    stdout = sys.stdout if stdout is None else stdout
+    try:
+        payload = json.load(stdin)
+        if not isinstance(payload, dict) or payload.get("tool_name") not in ("Bash", "PowerShell"):
+            return 0
+        tool_input = payload.get("tool_input")
+        if not isinstance(tool_input, dict) or not isinstance(tool_input.get("command"), str):
+            return 0
+        cwd = payload.get("cwd") or os.getcwd()
+        reason = _reason(tool_input["command"], cwd, payload.get("session_id", ""), payload["tool_name"])
+        if reason:
+            json.dump({"hookSpecificOutput": {"hookEventName": "PreToolUse",
+                      "permissionDecision": "deny",
+                      "permissionDecisionReason": "[guard] box-degrading runaway spawn: " + reason}}, stdout)
+    except (ValueError, TypeError, OSError) as exc:
+        print(f"[guard-runaway-spawn] invalid hook payload: {exc}", file=sys.stderr)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

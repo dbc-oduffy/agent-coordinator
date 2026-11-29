@@ -1,0 +1,118 @@
+# Install Playbook — Rationale, Worked Examples, Failure-Mode Detail
+
+> Companion to `INSTALL.md`. That file keeps the command, its expected output, and at most one
+> line of why; this page carries the mechanism detail that would otherwise bloat the playbook.
+> Cross-referenced by heading name from `INSTALL.md`.
+<!-- Review: review-integrator (overengineering-reviewer finding 5) — deletion-default pass. Kept
+the SSH clone behaviour, gitCommitSha snapshot pinning, and the percolation provisioning table;
+cut failure-mode essays duplicating what INSTALL.md already states inline. -->
+
+## Step 1d — SSH clone and snapshot pinning
+
+The repo is public, but this step still needs a working git credential — it clones over SSH.
+`claude plugin marketplace add owner/repo` resolves the shorthand to `git@github.com:owner/repo.git`
+and prints `Cloning via SSH:` as it does so. That is Claude Code's behaviour, not a coordinator
+setting, and the requirements table's `gh auth login` does **not** satisfy it — an HTTPS-configured box
+(`gh config get git_protocol` prints `https`) may have no `~/.ssh/id_*` at all. Check gh auth with
+`gh api user`, not `gh auth status` (false-negative wherever `GH_TOKEN` is a proxy placeholder). If this step fails with `git@github.com: Permission denied (publickey)`, add an SSH key to
+the GitHub account, or clone over HTTPS and register the local directory as the marketplace source
+instead — noting the live-edit and portability caveats below.
+
+A directory source does NOT give you live edits — verify this before relying on it.
+`claude plugin install` copies the plugin into
+`~/.claude/plugins/cache/<marketplace>/<plugin>/<version>/` and pins `installed_plugins.json`'s
+`gitCommitSha` to the commit present at install time, for a directory source exactly as for a git
+one. The running plugin is that **snapshot**, not your working tree: uncommitted edits are
+invisible, and committed ones are too until you reinstall. On an actively committed clone the gap
+opens within minutes, silently. Check it yourself:
+
+```bash
+diff -r ~/.claude/plugins/cache/agent-coordinator/coordinator/*/ <clone>/coordinator/
+```
+
+## One-shot alternative (`coordinator-install`) — caveat detail
+
+**This path requires an already-resolvable engine root — it is not a cold bootstrap.** Confirm
+resolution first with `python3 coordinator/hooks/scripts/_engine_root.py` — empty output means
+take the CLI steps and reach the engine at Step 3 instead.
+
+**`--check-only` does not verify the install.** It forwards to the engine installer's `--check`,
+which reports only that the script is present and executable. It returns green on a box where the
+real invocation then fails.
+
+## Step 1e — engine-root export, and the retired token
+
+If `machine-local` does not exist yet, that is expected on a cold box — it is deposited by
+Phase 3, which has not run, so `machine-local set` is circular here. The durable route is a
+hand-written registry entry in `<settings-home>/machine-local/registry.local.toml`:
+
+```toml
+[repos]
+Claude_klabauter = "<absolute path of the agent-klabauter clone>"
+```
+
+`_engine_root.py` reads that key (nested tables are flattened to `repos.claude_klabauter`), so the
+entry survives new shells and is what the engine installer later takes over. The session-only
+alternative is `export COORDINATOR_ENGINE_ROOT="$(dirname <coordinator-clone>)/agent-klabauter"`,
+the top rung of the ladder. Run as a CLI, `_engine_root.py` prints the path and exits 0 on a hit;
+on a miss it prints nothing to stdout, names `repos.claude_klabauter` on stderr, and exits 2 — so
+an exit of 2 means this step is missing. Inside `$(...)` the exit is swallowed, so a fence that
+substitutes the path must test the printed value is non-empty. `CLAUDE_KLABAUTER_ROOT` is retired and unhonoured —
+setting it produces an error naming `COORDINATOR_ENGINE_ROOT` as the replacement.
+
+A pointer file `<settings-home>/machine-local/.claude-klabauter-root` (never `-live-root`) is also
+a published-mirror rung (`cloud-preboot-install-contract.md`), read by `engine_bootstrap.py`, not by
+`_engine_root.py`. The engine root is the published mirror on every box; the live tree is reachable
+only via an explicit `COORDINATOR_ENGINE_ROOT`.
+
+
+## Step 3 — why the ordering is not the obvious one
+
+**Known braid defect, not a design.** The clone has to come first because `/coordinator:install`'s
+own Phase 3 bootstraps coordinator's substrate from a script that lives *in the engine repo*
+(`$ENGINE_ROOT/coordinator/lib/install-substrate.py`) — an ordering that installs
+agent-coordinator before the engine clone exists fails on the first command with an unset root.
+`/coordinator:install` and `/coordinator:setup` are not aliases: Phase 3 of `/coordinator:install`
+deposits the `machine-local` resolver the engine installer's dependency check needs; running
+`/coordinator:setup` expecting it to install the substrate gets a fail-loud "engine not satisfied"
+with no explanation.
+
+
+## Percolation surface — full detail
+
+Percolation (`python3 "$(python3 coordinator/hooks/scripts/_engine_root.py)/coordinator/bin/publish.py"`
+— this driver migrated to the engine repo, resolved via the engine-root seam,
+not this repo — driven by `/percolate`) resolves its runtime root (`PERCOLATE_ROOT`) via a
+four-rung chain — see `coordinator/docs/wiki/install-playbook-rationale/percolate-setup.md § PERCOLATE_ROOT Resolution` for
+the full mechanism. A fresh-machine install produces a *working* percolation surface only if all
+three pieces below are in place; the installer delivers the first, the operator must provision the
+second and third by hand.
+
+| Piece | Delivered by | Location |
+|---|---|---|
+| Machine-agnostic topology (`publish-targets.portable`) | Installer — tracked in the repo, clones with it | `setup/publish-targets.portable` (repo root — this tracked copy is itself the authoritative source; no `coordinator/templates/setup/` mirror of it exists on disk) |
+| Per-operator secrets (`.percolate-identity`, real machine codenames) | **Operator, by hand** — never installer-generated | `setup/.percolate-identity` at this repo's root, gitignored — `publish.py` sources it from its own directory, so this is the copy that's actually read in repo-local mode |
+| Per-machine state (`percolate-state/*.lastsync`) | `publish.py` creates it on first run — no installer step | `setup/percolate-state/`, gitignored, machine-local |
+
+**Provisioning `.percolate-identity` on a new machine:** copy
+`coordinator/templates/setup/.percolate-identity.example` to `setup/.percolate-identity` at the
+repo root and populate `PERSONAL_REVIEW_PATTERNS` with this machine's real codenames. This is the
+one percolation step no installer phase performs for you — it requires knowledge (which machine
+names are private) that only the operator has. The settings-home copy is the second rung of the
+ladder in `coordinator/docs/wiki/install-playbook-rationale/percolate-setup.md`; a `~/.coordinator-claude-settings/setup/` tree is a retired orphan.
+
+**Verifying the surface is complete:** run
+`python3 "$(python3 coordinator/hooks/scripts/_engine_root.py)/coordinator/bin/publish.py" --dry-run coordinator-claude`
+from the repo root and confirm the output includes both an `Allowlist enforcement:` line and a
+`Restricted source:` line, and does **not** print a `machine-slug detection net is DOWN` warning.
+The warning firing means `.percolate-identity` is either absent or has an empty
+`PERSONAL_REVIEW_PATTERNS` — go back to the provisioning step above. A dry-run that instead reports
+the version-consistency gate as "not found" is not a clean install either — it means
+`check-version-consistency.py` (also engine-resident, same
+`$(python3 coordinator/hooks/scripts/_engine_root.py)/coordinator/bin/`) didn't resolve, and
+publishing would proceed with that surface unchecked.
+
+Repo-local resolution needs a root-level `setup/` (the plugin root is `coordinator/`, one level
+down; see the one-level-offset trap in `coordinator/docs/wiki/install-playbook-rationale/percolate-setup.md`). The installer keeps it in sync with
+`coordinator/templates/setup/`; a hand-rolled clone must copy that template to the repo root.
+</content>

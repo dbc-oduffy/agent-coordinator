@@ -1,0 +1,226 @@
+
+
+row_id_key: "@stem"
+
+
+batch_key: [proposed_target, target_wiki]
+
+absent_sentinels:
+  target_wiki: [unknown]
+
+priority:
+  field: created
+  order: asc
+
+verdicts:
+  - discard
+  - wiki-append
+  - wiki-new
+  - dedupe
+  - agent-prompt-edit
+  - hook-edit
+  - script-edit
+  - snippet-sync-update
+  - project-structural
+  - universal
+  - doe-escalation
+  - direction-call
+  - malformed
+
+
+hand_back_types:
+  - route-to-central
+  - doe-escalation
+  - direction-call
+
+graph:
+  
+  
+  triage:
+    kind: triage
+    edges:
+      discard: verify-routing-discard
+      wiki-append: verify-routing-fix
+      wiki-new: verify-routing-fix
+      dedupe: verify-routing-fix
+      agent-prompt-edit: verify-routing-fix
+      hook-edit: verify-routing-fix
+      script-edit: verify-routing-fix
+      snippet-sync-update: verify-routing-fix
+      project-structural: verify-routing-fix
+      universal: verify-routing-universal
+      doe-escalation: verify-routing-doe-escalation
+      direction-call: verify-routing-direction-call
+      malformed: verify-routing-malformed
+    on_fail: needs-judgment
+
+  
+  verify-routing-discard:
+    kind: verify
+    verify:
+      default: agent
+    edges:
+      pass: refute-close
+    on_fail: verify-failed
+
+  verify-routing-fix:
+    kind: verify
+    verify:
+      default: agent
+    edges:
+      pass: fix
+    on_fail: verify-failed
+
+  verify-routing-universal:
+    kind: verify
+    verify:
+      default: agent
+    edges:
+      pass: route-to-central
+    on_fail: verify-failed
+
+  verify-routing-doe-escalation:
+    kind: verify
+    verify:
+      default: agent
+    edges:
+      pass: doe-escalation
+    on_fail: verify-failed
+
+  verify-routing-direction-call:
+    kind: verify
+    verify:
+      default: agent
+    edges:
+      pass: direction-call
+    on_fail: verify-failed
+
+  verify-routing-malformed:
+    kind: verify
+    verify:
+      default: agent
+    edges:
+      pass: needs-judgment
+    on_fail: verify-failed
+
+  refute-close:
+    kind: refute-close
+    edges:
+      confirmed: commit
+    
+    
+    on_fail: needs-judgment
+
+  fix:
+    kind: fix
+    edges:
+      done: verify
+    on_fail: baton
+
+  verify:
+    kind: verify
+    edges:
+      pass: commit
+    
+    
+    on_fail: verify-failed
+    verify:
+      default: agent
+
+  commit:
+    kind: commit
+    edges: {}
+    on_fail: commit-failed
+
+closure:
+  status_field: status
+  closed_values:
+    fix: applied
+    refute-close: discarded
+  stamp_fields: [closed_at, closed_by]
+
+triage_policy: |
+  Wikis are the default destination. Never emit doctrine-edit or
+  memory-pointer. Route to wiki-append/wiki-new with verdict doe-escalation
+  when a doctrine-plane change is warranted.
+
+  mechanical_contract_evidence:
+    - "A mechanical-contract lesson (an env-var value, a path rule, an API signature, an exit code) needs an executable witness: a passing test, live tool behaviour, or official docs."
+    - "With none, or with a witness that contradicts it, the verdict is discard. Narrative confidence never outweighs converging authorities."
+
+  reachable_target:
+    - "A wiki-append/wiki-new target must be reachable from a surface an agent traverses (a wiki index, a skill step, a dispatch preamble)."
+    - "An orphaned target is linked from its index in the same fix, or the row is rerouted to a linked wiki."
+    - "finalize writes a refute-upheld wiki-new (page, index link, register row) by script; a wiki-new reaching the grind is overturned or unappliable, and its grind_seeds verdict (finalize-report.json) is the verdict a grind row may enter with."
+    - "A wiki-new page also gets its classified row in state/audits/2026-09-06-doctrine-rule-class-register.yaml in the same fix; test_doctrine_rule_class_register.py fails on an unregistered wiki file."
+
+  scope_routing:
+    - "scope: universal or fleet with a central-wiki target is universal."
+    - "A domain-looking universal is routed locally, and its fix writes scope: project."
+
+  already_covered:
+    - "A row whose rule is already stated at HEAD (prior_art hit) is discard, citing the hit as path:line; never a fix verdict and never dedupe-for-recurrence-note unless the survivor is an open row."
+
+  dedupe:
+    - "dedupe: the row restates an open row in other words. The fix appends a recurrence note to the survivor and closes this row."
+
+  prior_art:
+    - "Before a wiki-append, wiki-new or 'uncaptured' claim, search for the lesson's rule (its mechanism, not its wording) across coordinator/docs/wiki and the tripwire index, and cite the strongest hit. A rule already stated generically elsewhere is dedupe or discard, never a narrower duplicate."
+    - "An 'absent from this tree' or 'no hits' claim names the command and its scope. The scope is the whole repo (docs/plans, archive/, state/ included), never coordinator/ alone."
+    - "A residual cited as 'the row's how_to_apply' must quote text that is in the row."
+
+  never_fabricate_a_routing_id:
+    - "Every record cites a manifest row id."
+
+  malformed:
+    - "A row missing a schema-required field (status, scope, from_repo) is malformed and hands back needs-judgment. It is never backfilled."
+    - "A row missing only its target (proposed_target, target_wiki) is not malformed: triage names the target."
+
+  tradeoff_free_fix_in_run:
+    - "A tradeoff-free row below plan weight of kind agent-prompt-edit, hook-edit, script-edit, snippet-sync-update or project-structural is fixed in-run, like any safe fix; triage names the tests its verify runs."
+
+  direction_call:
+    - "direction-call: the default is fix, not escalate. A row is a direction call only when triage can name at least two acceptable outcomes that differ in user-visible behavior or doctrine meaning; that row goes to the PM."
+    - "A hook, script or prompt edit that fixes a named defect is never a taste call merely because it touches operator-facing surface -- a single correct answer given the evidence is a fix, not a direction call."
+
+  verify_map:
+    default:
+      - agent
+      - coordinator/tests/test_doctrine_surfaces_are_not_changelogs.py
+      - coordinator/tests/test_doctrine_surface_weight.py
+      - coordinator/tests/test_doctrine_surface_split_index_matches_corpus.py
+      - coordinator/tests/test_doctrine_rule_class_register.py
+      - "the tests triage names for the row (required for a structural-kind fix)"
+
+  every_row_ends_in_exactly_one_verdict: true
+
+appetite:
+  hunt:
+    where: [[["proposed_target", "present"], ["scope", "==", "project"]], [["target_wiki", "present"], ["scope", "==", "project"]]]
+    concurrency: 4
+    extra_verification: true
+    batch_size: {default: 20}
+    triage_depth: standard
+    window: 1
+    max_agent_calls: 20
+
+  standard:
+    where: [[["scope", "==", "project"]], [["scope", "absent"]]]
+    concurrency: 6
+    extra_verification: false
+    batch_size: {default: 40}
+    triage_depth: standard
+    window: 2
+    max_agent_calls: 20
+
+  sweep:
+    concurrency: 8
+    extra_verification: true
+    batch_size: {default: 40}
+    triage_depth: shallow
+    window: 4
+    max_agent_calls: 200
+
+archive_path: "archive/lessons/"
+
+schema: lesson-entry.schema.json

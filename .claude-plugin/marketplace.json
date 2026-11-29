@@ -1,0 +1,23 @@
+{
+  "name": "agent-coordinator",
+  "owner": {
+    "name": "Dónal O'Duffy & Claude"
+  },
+  "metadata": {
+    "description": "Engineering workflows for Claude Code, Codex, Grok, agy and Muse Code. Choose your host’s setup guide in INSTALL.md.",
+    "version": "0.1.0"
+  },
+  "plugins": [
+    {
+      "name": "coordinator",
+      "source": "./",
+      "description": "Plan changes, dispatch implementation and review tasks, and carry work between sessions. This marketplace entry installs the Claude Code plugin. INSTALL.md covers Codex, Grok, agy and Muse Code.",
+      "tags": [
+        "orchestration",
+        "agents",
+        "workflow",
+        "code-review"
+      ]
+    }
+  ]
+}

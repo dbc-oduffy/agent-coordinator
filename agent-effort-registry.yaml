@@ -1,0 +1,239 @@
+
+
+# Declared reasoning-effort tier for every agent in coordinator/agents/.
+#
+# WHY THIS FILE EXISTS. `model:` and `effort:` used to be set by two separate
+# passes, and nothing revisited one when the other changed: promoting an agent's
+# model carried its old effort along unexamined, and no artifact would notice.
+# This registry makes the pair ONE recorded decision. The gate that enforces it
+# is coordinator/tests/test_agent_effort_registry.py, which fails when an
+# agent's frontmatter and its row here disagree — so changing a model without
+# reopening the effort question turns the suite red at the moment it is written,
+# rather than relying on the operator to remember.
+#
+# EFFORT IS A FUNCTION OF BAND, NOT OF THE AGENT. Agents are assigned to a band
+# by the shape of the work they do; the band carries the effort. This is what
+# keeps the assignment standardised instead of drifting per-agent. A band is cut
+# finely enough that co-membership implies co-tiering: two agents whose evidence
+# would tier them apart do not share a band, and that co-tiering test is the
+# standard a new band is held to. To change one agent's effort, either move it
+# to a different band or argue the band's tier — both are visible changes, which
+# is the point.
+#
+# THE CEILING. `low` and `medium` are the operating range. `high` requires
+# dispensation and nothing goes beyond it, ever. This is a spend ruling, not a
+# measurement question: no experiment can overturn it, so gathering data to
+# argue for a higher tier spends money on an unusable answer. The gate enforces
+# the ceiling directly rather than leaving it as prose.
+
+
+version: 1
+
+bands:
+  retrieval:
+    effort: low
+    description: >-
+      Run a tool or a query and normalise its output. No judgment in the loop;
+      the contract explicitly forbids opinions.
+  scout:
+    effort: low
+    description: >-
+      Breadth-first location rather than analysis. A scout produces the file or
+      source inventory that a specialist then deep-reads, so its output is
+      judged on coverage rather than on insight.
+  preflight-matching:
+    effort: low
+    description: >-
+      Semantic matching of a claim set against a supplied corpus — prior art,
+      coverage, documented API behaviour. Measured 2026-07-30 at full conflict
+      recall and full composite-conflict recall at `low`, matching `medium` on
+      the same fixture at roughly half the cost. Their false-negative rate is
+      still what the review pipeline pays for; the finding is that `low` does
+      not raise it for corpus-matching work, not that the risk stopped
+      mattering.
+  preflight-openended:
+    effort: medium
+    description: >-
+      Pre-flight whose corpus is not supplied but discovered — open-ended web
+      research, where the judgment is in what to go looking for. Held at
+      `medium` because the 2026-07-30 measurement covered matching against a
+      GIVEN corpus and does not transfer to discovery.
+  apply:
+    effort: low
+    description: >-
+      Applies decisions someone else already made — reviewer findings onto a
+      target artifact — and escalates disagreement rather than resolving it.
+      The judgment is upstream.
+  execution:
+    effort: low
+    description: >-
+      Writes to the tree against a spec. Lowered from `medium` 2026-08-05 on the
+      strongest result in the 2026-07-30 corpus: on a real P2 guard bug, three
+      blind Opus judges — told nothing about tier — unanimously ranked every
+      `low` patch above every `medium` patch, and `medium` broke a fail-closed
+      security invariant the brief had named explicitly. The mechanism is that
+      more effort produces a larger diff, and a larger diff has more surface to
+      break. For a band that writes, `medium` was buying damage, not care.
+  review:
+    effort: low
+    description: >-
+      Reads a diff and decides what is worth surfacing. Lowered from `medium`
+      2026-08-05 by PM ruling. The 2026-07-30 probe measured `low` at 100% recall
+      vs `medium` at 86% on a planted-defect fixture, and 3/3 vs 2/3 on ~1,700
+      lines of live hooks, with `medium` spending ~11.4k output tokens to `low`'s
+      ~7.0k. This band was previously HELD at `medium` on the argument that both
+      arms were small surfaces and a real diff is much larger. That hold was
+      overridden deliberately, not overlooked: no real-diff measurement was ever
+      run to discharge it, and the PM judged an indefinite hold on absent data to
+      be the worse trade. If a real-diff measurement is ever run and shows
+      `medium` recovering recall at scale, this is the row to reopen.
+      `atlas-clarity-reviewer` (reads a documentation page) inherits this tier
+      unmeasured.
+  security-audit:
+    effort: low
+    description: >-
+      Scans source for a named class of defect (injection, path traversal,
+      secret leakage) and reports findings, not fixes. Pinned at `low`, the
+      `review` band's tier; not independently measured.
+      DR-133's evidence is for code review on a planted-defect fixture and live
+      hook scripts; measure before raising.
+  deep-specialist:
+    effort: medium
+    description: >-
+      Deep-reads a scout's inventory, challenges peer claims, and produces
+      verified claims. Analysis is the deliverable.
+  authoring:
+    effort: medium
+    description: >-
+      Writes a decision-bearing document others are then held to — a plan, a
+      spec that lands as an executor's brief. The judgment is in the shape of
+      the artifact rather than in reading one, so unlike `apply` and `execution`
+      there is no upstream verdict to carry out. Held at `medium` and not lower
+      because the downstream cost of a bad plan is a whole replan cycle, and not
+      higher because the size and route arrive already settled.
+  authoring-lean:
+    effort: low
+    description: >-
+      Authors a plan against a size and route the blitz-em already settled, over
+      substrate a scout already inventoried. Plan-blitz cost evidence puts the
+      single Opus plan author at 27.9% of L spend; effort `low` with a turn cap
+      is the cheaper arm, quality measured on later L runs.
+  plan-checker:
+    effort: low
+    description: >-
+      Sonnet plan-surface lenses: the `plan-reviewer` run before the Opus persona
+      on the XL lane, and before emit-and-dispatch on the S lane, and the
+      `falsifier-integrity-reviewer` reading a plan's falsifier. Deliberately
+      NOT in the `review` band: that band's tier rests on a code-review measurement, and a
+      plan body is a different surface. Held separate so the two can diverge when
+      plan-surface data arrives. No plan-body measurement exists at any tier or
+      model: the attempt
+      (docs/research/opus-and-plan-body-effort-tier-measurement/2026-09-11-opus-and-plan-body-effort-tier-measurement/synthesis.md)
+      was killed for want of an escape oracle, and the tier is DR-135's cost
+      call. Bands are named for the shape of the work, not for an artifact
+      kind.
+  persona:
+    effort: low
+    description: >-
+      The Opus reviewer personas. Judgment is the entire deliverable, the
+      standing argument for a higher tier. `low` is a COST-AND-LATENCY call
+      (DR-135), not an effort-axis finding: the effort measurement
+      (docs/research/opus-and-plan-body-effort-tier-measurement/2026-09-11-opus-and-plan-body-effort-tier-measurement/synthesis.md)
+      was killed. DR-137 holds the band at `low`: reviewer
+      misses are mostly recovered downstream (review-integrator, executors,
+      workstream-complete reviewers, targeted tests), and a `medium` band
+      cost +25% tokens and +81% wall-clock. Now measured
+      (docs/research/opus-model-tier-measurement/2026-09-11-opus-model-tier-measurement/synthesis.md): `opus` arms
+      beat `sonnet` arms on recall and blind ranking on the persona surface,
+      a STAY result. The `Personas are Opus-only.` clause in `description:`
+      blocks any move in either direction regardless of measurement; the
+      record's C10 handoff names the separate model-axis successor.
+  orchestrator:
+    effort: medium
+    description: >-
+      Opus synthesizers and sweeps that reconcile many workers' outputs into
+      one artifact (research-synthesizer, structured-synthesizer,
+      research-sweep). Set to `medium` on measurement
+      (docs/research/opus-model-tier-measurement/2026-09-11-opus-model-tier-measurement/synthesis.md): on the
+      orchestrator surface `opus/medium` recall 0.640 vs `opus/low` 0.493, and
+      blind judges ranked `opus/medium` unanimous #1, at ~1.7x wall-clock.
+      These rows run rarely, so the added latency is small in aggregate, while
+      a synthesizer that drops about 1 in 2 reconciled findings costs more
+      downstream. The `persona` band stays `low`: its gain was smaller (~0.06)
+      and noisy. Caveat: n=2 per arm on a single task; re-measure if this
+      band's cost becomes material. Model axis is a STAY: all three rows stay
+      on `opus`.
+
+agents:
+  atlassian-worker:      {model: sonnet, effort: low,    band: retrieval}
+  drive-worker:          {model: sonnet, effort: low,    band: retrieval}
+  queue-grind-op-runner: {model: haiku,  effort: low,    band: retrieval}
+  op-relay:              {model: haiku,  effort: low,    band: retrieval}
+  doc-link-checker:      {model: haiku,  effort: low,    band: retrieval}
+  test-runner:           {model: haiku,  effort: low,    band: retrieval}
+  research-worker:       {model: sonnet, effort: low,    band: retrieval}
+  family-stage-runner:   {model: sonnet, effort: low,    band: retrieval}
+
+  repo-scout:                {model: haiku, effort: low, band: scout}
+  research-scout:            {model: haiku, effort: low, band: scout}
+  notebooklm-research-scout: {model: haiku, effort: low, band: scout}
+
+
+  prior-art-checker:      {model: sonnet, effort: low,    band: preflight-matching}
+  plan-coverage-checker:  {model: sonnet, effort: low,    band: preflight-matching}
+  coverage-auditor:       {model: sonnet, effort: low,    band: preflight-matching}
+  docs-checker:           {model: haiku,  effort: low,    band: preflight-matching}
+  premise-checker:        {model: sonnet, effort: low,    band: preflight-matching}
+
+  plan-reviewer:          {model: sonnet, effort: low,    band: plan-checker}
+
+  external-pattern-checker: {model: sonnet, effort: medium, band: preflight-openended}
+  sizing-scout:           {model: sonnet, effort: medium, band: preflight-openended}
+
+  git-commit-agent:      {model: haiku,  effort: low,    band: apply}
+  group-em-assistant:    {model: sonnet, effort: low,    band: apply}
+
+  plan-author:           {model: opus,   effort: low,    band: authoring-lean}
+  plan-author-residue:   {model: sonnet, effort: medium, band: authoring}
+  residue-author:        {model: sonnet, effort: low,    band: apply}
+  roadmap-planner:       {model: opus,   effort: medium, band: authoring}
+
+  executor:              {model: sonnet, effort: low,    band: execution}
+  enricher:              {model: sonnet, effort: low,    band: execution}
+  exit-criterion-falsifier: {model: sonnet, effort: low, band: execution}
+  workflow-maker:        {model: sonnet, effort: low,    band: execution}
+  distill-writer:        {model: sonnet, effort: low,    band: execution}
+  distill-synth:         {model: sonnet, effort: low,    band: execution}
+  lesson-synth:          {model: sonnet, effort: low,    band: execution}
+  spike-worker:          {model: sonnet, effort: low,    band: execution}
+
+  code-reviewer:         {model: sonnet, effort: low,    band: review}
+  code-reviewer-weekly:  {model: sonnet, effort: low,    band: review}
+  external-reviewer:     {model: sonnet, effort: low,    band: review}
+  security-audit-worker: {model: sonnet, effort: low,    band: security-audit}
+  atlas-clarity-reviewer: {model: sonnet, effort: low,   band: review}
+  falsifier-integrity-reviewer: {model: sonnet, effort: low, band: plan-checker}
+  exit-criterion-judge:  {model: sonnet, effort: low,    band: review}
+  objective-reacher:     {model: opus,   effort: medium, band: authoring}
+
+  repo-specialist:       {model: sonnet, effort: medium, band: deep-specialist}
+  research-specialist:   {model: sonnet, effort: medium, band: deep-specialist}
+  research-brief-author: {model: sonnet, effort: medium, band: deep-specialist}
+
+  staff-eng:             {model: opus, effort: low,    band: persona}
+  staff-data-sci:        {model: opus, effort: low,    band: persona}
+  senior-front-end:      {model: opus, effort: low,    band: persona}
+  staff-ux:              {model: opus, effort: low,    band: persona}
+  eng-director:          {model: opus, effort: low,    band: persona}
+  vp-product:            {model: opus, effort: low,    band: persona}
+  apm:                   {model: opus, effort: low,    band: persona}
+  overengineering-reviewer: {model: opus, effort: low, band: persona}
+  subtractive-adjudicator: {model: opus, effort: low, band: persona}
+  blitz-em:              {model: opus, effort: low,    band: persona}
+
+  research-synthesizer:   {model: opus, effort: medium, band: orchestrator}
+  structured-synthesizer: {model: opus, effort: medium, band: orchestrator}
+  research-sweep:         {model: opus, effort: medium, band: orchestrator}
+
+  
+  
