@@ -30,6 +30,7 @@
     {"event": "PreToolUse", "matcher": "Monitor", "script": "preuse-monitor-dispatch.py", "kind": "pending-port", "reason": "Monitor pre-use fan-in; needs a hooks.* door op."},
     {"event": "PreToolUse", "matcher": "SendMessage", "script": "preuse-sendmessage-dispatch.py", "kind": "pending-port", "reason": "SendMessage pre-use fan-in; needs a hooks.* door op."},
     {"event": "PreToolUse", "matcher": "Skill", "script": "preuse-skill-dispatch.py", "kind": "pending-port", "reason": "Skill pre-use fan-in; needs a hooks.* door op."},
+    {"event": "PreToolUse", "matcher": "Skill|CronCreate|ScheduleWakeup", "script": "guard-loop-arming-cadence.py", "kind": "pending-port", "reason": "Stdlib-only loop-arming cadence rewrite with no cold-start dependency; needs a hooks.* door op."},
     {"event": "PreToolUse", "matcher": "Workflow", "script": "preuse-workflow-dispatch.py", "kind": "pending-port", "reason": "Workflow pre-use fan-in; needs a hooks.* door op."},
     {"event": "PreToolUse", "matcher": "Write|Edit|MultiEdit", "script": "pretooluse-config-abs-path-guard.py", "kind": "pending-port", "reason": "Config absolute-path write guard; needs a hooks.* door op."},
     {"event": "PreToolUse", "matcher": "Write|Edit|MultiEdit|NotebookEdit", "script": "preuse-write-dispatch.py", "kind": "pending-port", "reason": "Write pre-use fan-in shim to engine logic; needs a hooks.* door op."},

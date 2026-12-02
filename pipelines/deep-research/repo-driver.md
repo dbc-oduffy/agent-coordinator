@@ -1,5 +1,5 @@
 ---
-description: "EM-fired on a sizing; never fired from a subagent. Pipeline B (Repo Research) as a chatty Workflow — optional Opus survey for holistic orientation, scouts (Haiku for small repos, Sonnet for large) build file inventories, 4 Sonnet specialists analyze and optionally compare, 1 Opus synthesizer produces the final document. In --deepest mode: three-phase pipeline with atlas sketch and refinement."
+description: "EM-fired on a sizing; never fired from a subagent. Pipeline B (Repo Research) as a chatty Workflow — optional Opus survey for holistic orientation, scouts (Haiku for small repos, Sonnet for large) build file inventories, 4 Sonnet specialists analyze and optionally compare, 1 synthesizer produces the final document. In --deepest mode: three-phase pipeline with atlas sketch and refinement."
 allowed-tools: ["Agent", "Workflow", "Read", "Write", "Bash", "Glob", "Grep"]
 argument-hint: "<repo-path> [--compare <project-path>] [--code-compare <peer-target> --axes <axis-list>] [--survey] [--deeper] [--deepest] [--scout-model {haiku|sonnet}]"
 ---
@@ -9,7 +9,7 @@ argument-hint: "<repo-path> [--compare <project-path>] [--code-compare <peer-tar
 The EM scopes the repository, writes `{scratch-dir}/scope.md`, fires ONE background `Workflow` whose script runs the stages in order, and is **freed**. The workflow runs autonomously:
 - **Haiku scouts** (2) — inventory all files in their assigned chunks, build structured file maps
 - **Sonnet specialists** (4) — start after the scout stage and its disk gate return (2 scouts on the Haiku tier, 4 on the Sonnet tier), then deep-read files, analyze, optionally compare, and exchange challenges through mailbox files
-- **Opus synthesizer** (1, the overseer) — starts after the specialists' stage returns, then reads findings and writes final document(s)
+- **Synthesizer** (1, the overseer) — starts after the specialists' stage returns, then reads findings and writes final document(s)
 
 Scouts produce the shared thoroughness artifact that Sonnets would naturally skim past. Specialists self-govern their timing (floor, diminishing returns, ceiling). The EM does not monitor. When the Workflow completes, the EM receives its task notification, carrying the synthesizer's return value, and does quick cleanup.
 
@@ -154,11 +154,11 @@ Haiku scouts reliably inventory small chunks but fail at large scope — silentl
 
 The scout template is `${CLAUDE_PLUGIN_ROOT}/pipelines/deep-research/repo-scout-prompt-template.md`. Its chunk assignment follows the tier (Step 3 item 7) and comes from the brief's Chunks table: on the Haiku tier set the Scout column to `1` (chunks A+B) and `2` (chunks C+D), and the scouts take Variant A; on the Sonnet tier the Scout column is the chunk letter, one chunk each, the scouts take Variant B, and the `sonnet_scouts` flag is true. The template picks its variant from the scout key (number: A, letter: B). A Sonnet-tier scout carrying Variant A is the documented refusal case. The Step 5.5 recovery re-runs failed chunks through the same template with a chunk-letter key, so it takes Variant B.
 
-#### Synthesizer (Opus) — the overseer
+#### Synthesizer — the overseer
 
 The synthesizer template is `${CLAUDE_PLUGIN_ROOT}/pipelines/deep-research/repo-synthesizer-prompt-template.md`. It reads the brief's `Repository`, `Output path`, `Advisory path`, `Claims path`, `Gap analysis path` and `Comparison` fields, so those must be set in Step 3. Its fidelity-relay passes are selected by the brief's `Deepest mode` field and by whether the specialists' relay lines are in the synthesizer mailbox; nothing is dropped by hand.
 
-The synthesizer runs as `{ agentType: 'coordinator:research-synthesizer', model: 'opus' }`. Its return value is the run's completion message to the EM.
+The synthesizer runs as `{ agentType: 'coordinator:research-synthesizer' }`. Its return value is the run's completion message to the EM.
 
 ### Phase B: Atlas Sketch (only if `--deepest`)
 

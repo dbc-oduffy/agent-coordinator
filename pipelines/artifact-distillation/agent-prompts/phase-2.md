@@ -65,7 +65,7 @@ subtly rewords existing content.
 
 A [DECISION] nugget (not [SUPERSEDED]) is an ordinary nugget: it lands as a wiki op
 (`ADD_SECTION` or `UPDATE_SECTION`) on the page whose subject it is, stating the rule as it
-stands and its reason. Decision records are the PM's; you author or scaffold none. A nugget that a newer wiki ruling contradicts is stale:
+stands and its reason. Decision records are the PM's; you author or scaffold none. Route by kind: a spec or requirement goes to a wiki page; a process rule goes to a doctrine, guard or engine change; a gap goes to a memo or a lesson; if unclear, ask the PM. A nugget that a newer wiki ruling contradicts is stale:
 `SKIP` with a reason naming that page. A nugget that restates a fleet rule another repo owns
 (DoE or agent-klabauter doctrine announced by a memo) is `SKIP` with a reason starting
 `FLEET-RULE-OWNED-ELSEWHERE ` followed by the owning repo or doc; at most it gets a wiki pointer.

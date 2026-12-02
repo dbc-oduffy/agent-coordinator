@@ -22,8 +22,6 @@ export const meta = {
 const INPUT = typeof args === 'string' ? JSON.parse(args) : args
 
 const MAX_SYNTH_CALLS = 3
-const SYNTH_MODEL = (INPUT && INPUT.synthModel) || 'sonnet'
-const SYNTH_AGENT_TYPE = 'coordinator:lesson-synth'
 // Output tokens one call may add beyond its measured input; the guard reserves it before every send.
 const SYNTH_OUTPUT_ALLOWANCE = 16000
 
@@ -131,10 +129,9 @@ for (let i = 0; i < SENT_PAYLOADS.length; i++) {
   callsSent += 1
   const ret = await agent(briefFor(payload), {
     schema: SYNTH.schemas[i],
-    agentType: SYNTH_AGENT_TYPE,
+    agentType: 'coordinator:lesson-synth',
     phase: 'synth',
     label: `lesson-synth-${i + 1}`,
-    model: SYNTH_MODEL,
   })
   const measured = measuredTokensOf(ret)
   if (measured === null) {

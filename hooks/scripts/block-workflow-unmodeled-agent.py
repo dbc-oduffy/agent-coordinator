@@ -4,30 +4,38 @@ documented in coordinator/docs/wiki/em-operating-model/workflow-orchestration.md
 selection: Sonnet by default, Opus is PM-gated". An un-modeled agent() inherits the session
 model, so in an Opus session every such worker runs at ~4x cost with no visible signal.
 
-Behavior: the hook never denies a model choice (a model choice is recoverable). It pins to
-model 'sonnet' every `agent()` call that is unmodeled (no `model:` and no non-opus agentType
-pin) or effectively Opus (literal `model: 'opus'`, or an unmodeled call whose agentType
-definition pins opus), unless its agentType is rostered or in `_OPUS_ALLOWLIST_EXTRA`. An
-inline `script` is returned as `updatedInput` with the rewritten script plus an
-`additionalContext` advisory naming each reroute; no change needed is a silent allow. A
-non-literal `model:` expression is left alone. The rewrite does not depend on the session
-model.
+Rule: an agent's tier is the `model:` in its agentType definition (coordinator/agents/<name>.md)
+and nothing else; an untyped call, or a type whose definition pins no tier, is the worker tier
+(sonnet). Opus is whatever definitions pin `model: opus`. The verdict does not depend on the
+session model.
+  - Inline `script`: every site whose literal `model:` differs from its tier is overwritten
+    with the tier, and an untyped site is pinned to sonnet; the result is returned as
+    `updatedInput` with an `additionalContext` advisory naming each change. A typed site with
+    a resolved tier and no `model:` runs on its definition; a non-literal `model:` expression
+    on a typed site with a resolved tier is left alone (on an untyped site, or a type with no
+    tier, it is overwritten with sonnet). Nothing to change is a silent allow.
+  - `scriptPath` launch: the file is read and rewritten by the same rule, and returned as
+    `updatedInput` carrying the rewritten text as inline `script` with `scriptPath` dropped;
+    the file on disk is untouched. A model is never a deny. A clean file is a silent allow.
+  - `--check <path>...`: runs the same scan over the files, prints `path: site: reason` per
+    site the rewrite would change and exits 1 on any (or an unreadable file), else 0.
 
 The lexical scanner (`_scan_masks` and the constants and helpers from `_QUOTED_TOKENS`
 through `_strip_comments`) and `rewrite_agent_models` are the canonical engine port's, commit
 cb963fe0f5, taken verbatim. Named divergences from it:
   - `_compose_reroute_advisory` takes no `env`: `_message_envelope.render` has no such kwarg.
-  - A `scriptPath` launch gets the advisory only; the file and `scriptPath` are untouched.
-    The submission stage and `allow-emitted-workflow-fire.py` verify an emitted run by its
-    `scriptPath` receipt, which an inline rewrite would defeat.
+  - A `scriptPath` launch is rewritten like an inline one and returned inline; the file is
+    untouched.
+  - The verdict logic (`_scan_agent_sites`, `agent_site_violations`) is this repo's own.
   - `_scan_agent_call_options` matches `countedAgent(` call sites too (via `_AGENT_CALL_RE`),
     since those wrapper sites carry the model: keys, and skips a function declaration.
-  - Doctrine-asset paths are the repo-relative `_AGENTS_DIR`, `_ROSTER_FRAGMENT` and
-    `_REVIEW_SIGNALS`, not an installed-layout resolver.
+  - A `coordinator:` definition is read from the repo-relative `_AGENTS_DIR`; any other plugin
+    prefix resolves through `_plugin_agent_candidates` (installed_plugins.json, marketplace
+    checkout, versioned cache) and reads that definition's own `model:`.
   - `int.from_bytes`/`to_bytes` pass `"big"`; a definition's `model:` is read by `_FRONTMATTER_MODEL_RE`.
 
-The one deny kept is the absent-roster deny: a launch naming agent types the session roster
-lacks would fail at its first agent() call. It is not a model choice.
+Also denied: a launch naming agent types the session roster lacks, which would fail at its
+first agent() call.
 
 Fail-open guards (all exit 0 silent, in order):
   - COORDINATOR_OVERRIDE_WORKFLOW_MODEL_GUARD=1 set, OR a repo-root sentinel file
@@ -38,7 +46,7 @@ Fail-open guards (all exit 0 silent, in order):
   - subagent/nested call (payload carries "agent_id").
   - No script text extractable: an inline `script`, or a readable file at `scriptPath`; a
     `name:` launch carries no contents and is out of scope. An unreadable file fails open.
-  - Nothing to reroute.
+  - Nothing to pin or deny.
 
 Known limitations -- string-literal-aware:
   - `agent(` occurrences and the paren/brace depth walk skip string-literal spans (single,
@@ -414,73 +422,61 @@ def _extract_string_literal(value: str) -> "str | None":
 _COORDINATOR_AGENT_TYPE_PREFIX = "coordinator:"
 _FRONTMATTER_MODEL_RE = re.compile(r"^model:\s*(\S+)\s*$", re.MULTILINE)
 _AGENTS_DIR = _SCRIPTS_DIR.parent.parent / "agents"
-_ROSTER_FRAGMENT = _SCRIPTS_DIR.parent.parent / "contract" / "review-roster-fragment.json"
-_REVIEW_SIGNALS = _SCRIPTS_DIR.parent.parent / "contract" / "review-signals.json"
 
 
-def _tier_walked_agent_types() -> "frozenset[str]":
-    """Every `agentType` the published review roster dispatches via the tier walk
-    (`fragment['tiers'] -> tier['stages'] -> stage['agents']`). Fails CLOSED to the empty set
-    on a missing or malformed fragment: an unreadable contract exempts nobody."""
+def _plugins_home() -> Path:
+    override = os.environ.get("COORDINATOR_CLAUDE_PLUGINS_DIR")
+    if override:
+        return Path(override)
+    return Path(os.environ.get("CLAUDE_CONFIG_DIR") or (Path.home() / ".claude")) / "plugins"
+
+
+def _plugin_agent_candidates(plugin: str, name: str) -> "list[Path]":
+    """Definition files for `<plugin>:<name>` in installed-plugin order: each
+    `installed_plugins.json` installPath for the plugin, then the marketplace checkout
+    `plugins/*/<plugin>/agents` and the versioned cache `plugins/cache/*/<plugin>/*/agents`."""
+    home = _plugins_home()
+    found: "list[Path]" = []
     try:
-        with open(_ROSTER_FRAGMENT, "r", encoding="utf-8") as fh:
-            fragment = json.load(fh)
-        tiers = fragment.get("tiers")
-        if not isinstance(tiers, dict):
-            return frozenset()
-        names = set()
-        for tier in tiers.values():
-            if not isinstance(tier, dict):
+        installed = json.loads((home / "installed_plugins.json").read_text(encoding="utf-8"))
+        entries = installed.get("plugins", installed)
+        for key, records in entries.items():
+            if key.split("@", 1)[0] != plugin or not isinstance(records, list):
                 continue
-            for stage in tier.get("stages") or []:
-                if isinstance(stage, dict):
-                    names.update(a for a in stage.get("agents") or [] if isinstance(a, str))
-        return frozenset(names)
+            for record in records:
+                root = record.get("installPath") if isinstance(record, dict) else None
+                if root:
+                    found.append(Path(root) / "agents" / f"{name}.md")
     except Exception:
-        return frozenset()
-
-
-def _signal_selected_agent_types() -> "frozenset[str]":
-    """Every `selects` value in `contract/review-signals.json`'s `signals` map: a
-    signal-selectable agent is dispatched by the review workflow when its signal fires.
-    Same fail-CLOSED-to-empty posture as `_tier_walked_agent_types()`."""
+        pass
     try:
-        with open(_REVIEW_SIGNALS, "r", encoding="utf-8") as fh:
-            contract = json.load(fh)
-        signals = contract.get("signals")
-        if not isinstance(signals, dict):
-            return frozenset()
-        names = set()
-        for signal in signals.values():
-            if not isinstance(signal, dict):
-                continue
-            selects = signal.get("selects")
-            if isinstance(selects, str):
-                names.add(selects)
-        return frozenset(names)
+        found.extend(sorted(home.glob(f"*/{plugin}/agents/{name}.md")))
+        found.extend(sorted(home.glob(f"cache/*/{plugin}/*/agents/{name}.md")))
     except Exception:
-        return frozenset()
-
-
-def _rostered_agent_types() -> "frozenset[str]":
-    """Every `agentType` the published review roster dispatches: the tier walk plus every
-    signal-selectable agent. Version-controlled contract files, so a hand-written workflow
-    cannot add itself by typing. Each half fails closed independently."""
-    return _tier_walked_agent_types() | _signal_selected_agent_types()
+        pass
+    return found
 
 
 def _resolve_call_site_tier(agent_type: "str | None") -> "str | None":
     if not agent_type:
         return None
-    name = agent_type
-    if name.startswith(_COORDINATOR_AGENT_TYPE_PREFIX):
-        name = name[len(_COORDINATOR_AGENT_TYPE_PREFIX):]
+    plugin, sep, name = agent_type.partition(":")
+    if not sep:
+        plugin, name = _COORDINATOR_AGENT_TYPE_PREFIX.rstrip(":"), agent_type
     if not name:
         return None
-    path = _AGENTS_DIR / f"{name}.md"
-    try:
-        text = path.read_text(encoding="utf-8")
-    except Exception:
+    if plugin == _COORDINATOR_AGENT_TYPE_PREFIX.rstrip(":"):
+        paths = [_AGENTS_DIR / f"{name}.md"]
+    else:
+        paths = _plugin_agent_candidates(plugin, name)
+    text = None
+    for path in paths:
+        try:
+            text = path.read_text(encoding="utf-8")
+            break
+        except Exception:
+            continue
+    if text is None:
         return None
     if not text.startswith("---"):
         return None
@@ -621,23 +617,8 @@ def _sentinel_override_active() -> bool:
         return False
 
 
-# The named Opus personas that are not on the review roster: the ask keeps Opus for "the named
-# reviewers and other allowlisted", and these are the named ones the roster does not list.
-_OPUS_ALLOWLIST_EXTRA = frozenset(
-    {
-        "coordinator:apm",
-        "coordinator:overengineering-reviewer",
-        "coordinator:vp-product",
-        "coordinator:subtractive-adjudicator",
-        "coordinator:blitz-em",
-    }
-)
-
-_SONNET = "'sonnet'"
-
-
-def _opus_allowlist() -> "frozenset[str]":
-    return _rostered_agent_types() | _OPUS_ALLOWLIST_EXTRA
+_WORKER_TIER = "sonnet"
+_KNOWN_TIERS = frozenset({"opus", "sonnet", "haiku"})
 
 
 def _literal_after_key(buf: str, mask: "bytearray", j: int, key_len: int, n: int) -> "tuple[int, int, str | None, str]":
@@ -725,78 +706,144 @@ def _scan_agent_call_options(buf: str, mask: "bytearray") -> "list[dict]":
     return records
 
 
-def rewrite_agent_models(script: str) -> "tuple[str, list[str]]":
-    """Pin every effectively-Opus or unmodeled `agent()` call to model 'sonnet'.
+def _scan_agent_sites(script: str) -> "tuple[list[dict], bytearray, bytearray]":
+    """One finding per `agent()` site whose model is not fixed by its agentType definition.
 
-    The effective model is the call's own literal `model:`, else its agentType definition's
-    frontmatter model, else sonnet. Opus survives only for an allowlisted agentType. Non-literal
-    model expressions are left alone. Returns the new script and one reroute string per change."""
+    The tier is the definition's frontmatter `model:`; an untyped call, or a type whose
+    definition pins no known tier, is the worker tier. A finding carries `name`, `reason`,
+    `change` (`old->new`), `pin` (the tier it resolves to) and, for a site an inline rewrite
+    can edit, `edit` -- a `(start, end, text)` splice or an `("insert", ...)` marker. Returns
+    the findings plus the combined and comment masks."""
     string_mask, comment_mask = _scan_masks(script)
     mask = bytearray(
         (int.from_bytes(string_mask, "big") | int.from_bytes(comment_mask, "big")).to_bytes(len(script), "big")
     )
-    allow = _opus_allowlist()
-    edits: "list[tuple[int, int, str]]" = []
-    reroutes: "list[str]" = []
+    findings: "list[dict]" = []
     for idx, rec in enumerate(_scan_agent_call_options(script, mask), start=1):
         agent_type = rec["agent_type"]
         name = rec["label"] or agent_type or f"agent #{idx}"
+        tier = _resolve_call_site_tier(agent_type)
+        pin = tier if tier in _KNOWN_TIERS else _WORKER_TIER
         model = rec["model"]
+        absent = model is None
         if model is not None:
             start, end, lit, text = model
-            if lit is not None and lit.strip().lower() == "opus" and agent_type not in allow:
-                edits.append((start, end, _SONNET))
-                reroutes.append(f"{name} opus->sonnet")
-            elif lit is None and text in ("undefined", "null"):
-                edits.append((start, end, _SONNET))
-                reroutes.append(f"{name} unmodeled->sonnet")
+            if lit is not None:
+                if lit.strip().lower() != pin:
+                    findings.append({
+                        "name": name,
+                        "reason": (f"model '{lit.strip()}' disagrees with the {pin} tier of {agent_type}"
+                                   if agent_type else f"no string-literal agentType (model '{lit.strip()}')"),
+                        "change": f"{lit.strip().lower()}->{pin}", "pin": pin,
+                        "edit": (start, end, f"'{pin}'"),
+                    })
+                continue
+            if text in ("undefined", "null"):
+                absent = True
+            else:
+                if agent_type is None or tier not in _KNOWN_TIERS:
+                    findings.append({
+                        "name": name,
+                        "reason": ("no string-literal agentType" if agent_type is None
+                                   else f"agentType {agent_type} has no definition tier"),
+                        "change": f"unresolved->{pin}", "pin": pin, "edit": (start, end, f"'{pin}'"),
+                    })
+                continue
+        if absent and (agent_type is None or tier not in _KNOWN_TIERS):
+            reason = (
+                "no string-literal agentType" if agent_type is None
+                else f"agentType {agent_type} has no definition tier"
+            )
+            site = {
+                "name": name, "reason": reason, "change": f"unmodeled->{pin}", "pin": pin, "edit": None,
+            }
+            if model is not None:
+                site["edit"] = (model[0], model[1], f"'{pin}'")
+            elif not rec["other_second_arg"]:
+                site["edit"] = ("insert", rec["options_open"], rec["close"])
+            findings.append(site)
+    return findings, mask, comment_mask
+
+
+def rewrite_agent_models(script: str) -> "tuple[str, list[str]]":
+    """Overwrite each `agent()` site's model with its agentType definition's tier.
+
+    A literal `model:` that disagrees with the tier is replaced; an untyped call, or one whose
+    definition pins no tier, is pinned to the worker tier. A typed call with a resolved tier
+    and no `model:` runs on its definition and is left alone, as is a non-literal `model:`
+    expression. Returns the new script and one `name old->new` string per change."""
+    findings, mask, comment_mask = _scan_agent_sites(script)
+    edits: "list[tuple[int, int, str]]" = []
+    reroutes: "list[str]" = []
+    for finding in findings:
+        edit = finding["edit"]
+        if edit is None:
             continue
-        if rec["other_second_arg"]:
-            continue
-        tier = _resolve_call_site_tier(agent_type)
-        if tier is not None and (tier != "opus" or agent_type in allow):
-            continue
-        what = "opus->sonnet" if tier == "opus" else "unmodeled->sonnet"
-        if rec["options_open"] is not None:
-            at = rec["options_open"] + 1
-            edits.append((at, at, f" model: {_SONNET}, "))
+        pin = finding["pin"]
+        if edit[0] == "insert":
+            _, options_open, close = edit
+            if options_open is not None:
+                at = options_open + 1
+                edits.append((at, at, f" model: '{pin}', "))
+            else:
+                k = close
+                while k > 0 and (script[k - 1].isspace() or comment_mask[k - 1]):
+                    k -= 1
+                trailing_comma = k > 0 and script[k - 1] == "," and not mask[k - 1]
+                edits.append((close, close, f" {{ model: '{pin}' }}" if trailing_comma else f", {{ model: '{pin}' }}"))
         else:
-            close = rec["close"]
-            k = close
-            while k > 0 and (script[k - 1].isspace() or comment_mask[k - 1]):
-                k -= 1
-            trailing_comma = k > 0 and script[k - 1] == "," and not mask[k - 1]
-            edits.append((close, close, f" {{ model: {_SONNET} }}" if trailing_comma else f", {{ model: {_SONNET} }}"))
-        reroutes.append(f"{name} {what}")
+            edits.append(edit)
+        reroutes.append(f"{finding['name']} {finding['change']}")
     for start, end, text in sorted(edits, key=lambda e: e[0], reverse=True):
         script = script[:start] + text + script[end:]
     return script, reroutes
 
 
-def _compose_reroute_advisory(reroutes: "list[str]") -> str:
-    """The advisory naming each rerouted call (first four, then a count)."""
+def agent_site_violations(script: str) -> "list[str]":
+    """One `name: reason` string per `agent()` site that a `scriptPath` launch cannot run
+    deterministically: no string-literal agentType, a literal model that disagrees with the
+    definition tier, or a type with no definition tier and no matching literal model."""
+    findings, _, _ = _scan_agent_sites(script)
+    return [f"{f['name']}: {f['reason']}" for f in findings]
+
+
+def _compose_reroute_advisory(reroutes: "list[str]", from_file: bool = False) -> str:
+    """The advisory naming each pinned call (first four, then a count); `from_file` says the
+    script was read from `scriptPath` and launched inline."""
     shown = ", ".join(reroutes[:4]) + (f" (+{len(reroutes) - 4} more)" if len(reroutes) > 4 else "")
+    origin = " in the scriptPath file (launched inline; the file is untouched)" if from_file else ""
     message = compose(
-        f"{len(reroutes)} agent() call(s) rerouted to sonnet: {shown}. "
-        "Opus is for rostered reviewers.",
+        f"{len(reroutes)} agent() call(s) pinned to their agentType tier{origin}: {shown}. "
+        "An untyped call is worker tier (sonnet).",
         anchor=_WIKI_ANCHOR,
     )
     return render(message)
 
 
-def _compose_scriptpath_advisory(reroutes: "list[str]") -> str:
-    """The reroute advisory for a `scriptPath` launch, whose file is left untouched."""
-    shown = ", ".join(reroutes[:4]) + (f" (+{len(reroutes) - 4} more)" if len(reroutes) > 4 else "")
-    message = compose(
-        f"{len(reroutes)} agent() call(s) in the scriptPath file would run Opus or "
-        f"inherit the session model: {shown}. The file is not rewritten; add "
-        "model: 'sonnet' to each, or use a rostered reviewer.",
-        anchor=_WIKI_ANCHOR,
-    )
-    return render(message)
+def _check_files(paths: "list[str]") -> int:
+    """`--check`: print each violating site per file; 1 on any (or an unreadable file), else 0."""
+    status = 0
+    for path in paths:
+        try:
+            with open(path, "r", encoding="utf-8", errors="replace") as fh:
+                text = fh.read()
+        except Exception as exc:
+            print(f"{path}: unreadable ({exc.__class__.__name__})")
+            status = 1
+            continue
+        for violation in agent_site_violations(text):
+            print(f"{path}: {violation}")
+            status = 1
+    return status
 
 
 def main() -> int:
+    if len(sys.argv) > 1 and sys.argv[1] == "--check":
+        if len(sys.argv) < 3:
+            print("usage: block-workflow-unmodeled-agent.py --check <path>...", file=sys.stderr)
+            return 2
+        return _check_files(sys.argv[2:])
+
     # --- Safe stdin read ---
     try:
         raw = sys.stdin.read()
@@ -892,24 +939,24 @@ def _write_hook_output(specific: dict) -> None:
 
 
 def _model_guard(tool_input: dict, script: str, inline: bool) -> "dict | None":
-    """The `hookSpecificOutput` body for the model rewrite, or None when nothing is rerouted.
+    """The `hookSpecificOutput` body for the model guard, or None when every site is fixed.
 
-    An inline script is returned rewritten as `updatedInput` (every other `tool_input` field
-    kept) with the reroute advisory; a `scriptPath` launch gets the advisory only. Never a deny."""
+    The rewritten script is returned as `updatedInput` (every other `tool_input` field kept)
+    with the pin advisory, and the launch fires; a model is never a deny. A `scriptPath`
+    launch is returned with the rewritten text as inline `script` and `scriptPath` dropped;
+    the file on disk is untouched."""
     if not script:
         return None
     new_script, reroutes = rewrite_agent_models(script)
     if not reroutes:
         return None
+    updated = {**tool_input, "script": new_script}
     if not inline:
-        return {
-            "hookEventName": "PreToolUse",
-            "additionalContext": _compose_scriptpath_advisory(reroutes),
-        }
+        updated.pop("scriptPath", None)
     return {
         "hookEventName": "PreToolUse",
-        "updatedInput": {**tool_input, "script": new_script},
-        "additionalContext": _compose_reroute_advisory(reroutes),
+        "updatedInput": updated,
+        "additionalContext": _compose_reroute_advisory(reroutes, from_file=not inline),
     }
 
 

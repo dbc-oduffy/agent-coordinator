@@ -50,6 +50,10 @@
  *     reviewFamily: string,       // optional with stageFamilyBinding: this run's review family; it
  *                                   // overrides the binding's roles.review (default "codex"), so a
  *                                   // run can put any family on the review stage
+ *     ueSignal: boolean,          // optional: the diff touches Unreal Engine work
+ *     availablePlugins: string[], // optional installed plugin names; with ueSignal true and
+ *                                   // "game-dev" present, one extra game-dev:staff-game-dev leg reviews
+ *                                   // the full diff and writes findingsDir/chunk-ue-review.md
  *   }
  *   A caller still passing testOutputPath is ignored: tests run in weekly-gate-tests.py.
  *
@@ -86,12 +90,6 @@ export const meta = {
 
 const PLUGIN_ROOT = (typeof args.pluginRoot === 'string' && args.pluginRoot.trim()) ? args.pluginRoot.trim() : '<plugin-root>'
 const pluginPath = (rel) => PLUGIN_ROOT + '/' + rel
-const PLUGIN_AGENTS = args.pluginAgentsAvailable !== false
-// trap: a session opened before the lean types were installed throws on them; enricher is long installed.
-const withRole = (agentType) => {
-  if (/:lean-/.test(agentType) && args.leanAgentsAvailable !== true) agentType = 'coordinator:enricher'
-  return PLUGIN_AGENTS ? { agentType } : {}
-}
 const OBJECTIVE_RULE = 'When state/warp/<run_id>/objective.json exists, read it first and carry its axes; never report "unknown".'
 
 // No brief here reads a sizing, plan or handoff (inputs are a frozen diff, chunk lists, findings
@@ -304,7 +302,6 @@ const chunkThunks = args.skipCodeSemantics
   : args.chunks.map(chunk => () =>
       agent(chunkPrompt(chunk, args.diffPatchPath, args.findingsDir), {
         agentType: 'coordinator:code-reviewer-weekly',
-        model: 'sonnet',
         phase: 'Review',
         label: 'chunk:' + chunk.id,
       })
@@ -317,7 +314,6 @@ const securityThunk = () => agent(securityWorkerPrompt(
   args.findingsDir, 'security.md'
 ), {
   agentType: 'coordinator:security-audit-worker',
-  model: 'sonnet',
   phase: 'Review',
   label: 'security-audit-worker',
 })
@@ -328,7 +324,6 @@ const familyThunks = FAMILY_BINDING && !args.skipCodeSemantics
       try {
         raw = await agent(familyRunnerPrompt(FAMILY_BINDING, REVIEW_FAMILY, args.diffPatchPath, args.findingsDir), {
           agentType: 'coordinator:family-stage-runner',
-          model: 'sonnet',
           phase: 'Review',
           label: 'chunk:' + FAMILY_LEG_ID,
         })
@@ -344,8 +339,7 @@ const familyThunks = FAMILY_BINDING && !args.skipCodeSemantics
           try {
             // the land step runs cp/cmp/wc, so it needs a shell; code-reviewer-weekly has none
             const landed = await agent(familyLandPrompt(FAMILY_EXPECTED_REPORT(args.findingsDir), args.findingsDir), {
-              ...withRole('coordinator:lean-editor'),
-              model: 'sonnet',
+              agentType: 'coordinator:lean-editor',
               phase: 'Review',
               label: 'chunk:' + FAMILY_LEG_ID + '-land',
             })
@@ -363,7 +357,6 @@ const familyThunks = FAMILY_BINDING && !args.skipCodeSemantics
       try {
         fallbackRaw = await agent(familyFallbackPrompt(args.diffPatchPath, args.findingsDir, REVIEW_FAMILY), {
           agentType: 'coordinator:code-reviewer-weekly',
-          model: 'sonnet',
           phase: 'Review',
           label: 'chunk:' + FAMILY_LEG_ID + '-claude-fallback',
         })
@@ -384,7 +377,63 @@ const familyThunks = FAMILY_BINDING && !args.skipCodeSemantics
     }]
   : []
 
-const reviewResults = (await parallel([...chunkThunks, securityThunk, ...familyThunks])).filter(Boolean)
+
+// BEGIN ue-agent (synced from workflows/_shared/ue-agent.mjs)
+const UE_PROJECT_TYPES = ['unreal-engine', 'game-dev+unreal']
+const UE_FLAVORS = ['unreal', 'unreal-engine']
+const UE_REVIEWER_ROLES = ['reviewer', 'critique']
+const UE_FALLBACK_PLUGIN = 'game-dev'
+const UE_FALLBACK_AGENT = 'game-dev:staff-game-dev'
+
+// True when the repo is Unreal: `ueSignal` true, a `flavor` of unreal, or `project_type`/`projectType` unreal-engine or game-dev+unreal.
+function isUeRepo(args) {
+  const a = args && typeof args === 'object' ? args : {}
+  const norm = (v) => (typeof v === 'string' ? v.trim().toLowerCase() : '')
+  return a.ueSignal === true
+    || UE_FLAVORS.includes(norm(a.flavor))
+    || UE_PROJECT_TYPES.includes(norm(a.project_type))
+    || UE_PROJECT_TYPES.includes(norm(a.projectType))
+}
+
+// The contributed UE agent for a UE-domain `role` ('reviewer' or 'critique'), or null: null when the role is
+// not a UE role, the repo is not Unreal, or the plugin is not installed. With `availablePlugins` an array the
+// plugin must be named in it; absent, a contributed entry itself shows the plugin is installed.
+function ueAgentFor(role, args) {
+  const a = args && typeof args === 'object' ? args : {}
+  if (!UE_REVIEWER_ROLES.includes(typeof role === 'string' ? role.trim().toLowerCase() : '')) return null
+  if (!isUeRepo(a)) return null
+  const installed = Array.isArray(a.availablePlugins) ? a.availablePlugins : null
+  const has = (plugin) => installed === null || installed.includes(plugin)
+  const signals = Array.isArray(a.contributedSignals) ? a.contributedSignals : []
+  const ueEntry = (s) => s && typeof s.selects === 'string' && s.selects.includes(':')
+    && (s.id === 'unreal' || (Array.isArray(s.write_triggers) && s.write_triggers.some((t) => t && t.kind === 'ue-territory')))
+  const entry = signals.find((s) => ueEntry(s) && s.id === 'unreal' && has(String(s.plugin || s.selects.split(':')[0])))
+    || signals.find((s) => ueEntry(s) && has(String(s.plugin || s.selects.split(':')[0])))
+  if (entry) return entry.selects
+  return installed !== null && installed.includes(UE_FALLBACK_PLUGIN) ? UE_FALLBACK_AGENT : null
+}
+// END ue-agent
+const UE_REVIEW = ueAgentFor('reviewer', args) === 'game-dev:staff-game-dev'
+
+// invariant: the model guard reads agentType only as a quoted literal inside the options object.
+const ueThunks = UE_REVIEW && !args.skipCodeSemantics
+  ? [() => agent([
+      'You are game-dev:staff-game-dev dispatched as the Unreal Engine reviewer of a review-wave Workflow.',
+      OBJECTIVE_RULE,
+      '',
+      'Review the Unreal Engine changes in the frozen diff: ' + args.diffPatchPath,
+      'Write your findings ONLY to: ' + args.findingsDir + '/chunk-ue-review.md',
+      'Do NOT write to any other path. Do NOT commit, stage, or push. Do NOT invoke any other agent.',
+      '',
+      ...ESCALATE_LINES,
+      '',
+      'Use the standard severity scale (P0/P1/P2/nit) and structured findings format from',
+      pluginPath('agents/code-reviewer-weekly.md') + '. Verify your file exists on disk (ls -la) before',
+      'replying. Reply DONE: ' + args.findingsDir + '/chunk-ue-review.md — nothing else.',
+    ].join('\n'), { agentType: 'game-dev:staff-game-dev', phase: 'Review', label: 'chunk:ue-review' })]
+  : []
+
+const reviewResults = (await parallel([...chunkThunks, securityThunk, ...familyThunks, ...ueThunks])).filter(Boolean)
 
 log('review-wave complete: reviewers=' + reviewResults.length + ' (chunks=' + chunkThunks.length + ' + security). ' +
     (familyReview ? 'Family review leg (' + REVIEW_FAMILY + '): ' + (familyReview.fallbackUsed ? (familyReview.fallbackFailed ? 'fell back to claude, and the fallback failed (' + familyReview.fallback.error + '). ' : 'fell back to claude. ') : 'ok. ') : '') +

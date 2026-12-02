@@ -1426,7 +1426,7 @@ const escalationBlockSrc = extractBlockSource(
 function runEscalationGuard({ totalUnresolvableContradictions, crossClusterCandidates, contradictionResults, agentImpl, parallelImpl }) {
   const fn = new Function(
     'totalUnresolvableContradictions', 'crossClusterCandidates', 'contradictionResults',
-    'phase', 'agent', 'parallel', 'log', 'COMMON', 'DISTILL_WRITER_TYPE',
+    'phase', 'agent', 'parallel', 'log', 'COMMON',
     `
     const countedAgent = agent;
     return (async () => {
@@ -1438,7 +1438,7 @@ function runEscalationGuard({ totalUnresolvableContradictions, crossClusterCandi
   );
   return fn(
     totalUnresolvableContradictions, crossClusterCandidates, contradictionResults,
-    () => {}, agentImpl, parallelImpl, () => {}, '', 'coordinator:distill-writer'
+    () => {}, agentImpl, parallelImpl, () => {}, ''
   );
 }
 
@@ -1463,8 +1463,8 @@ test('3-Esc: a nonzero unresolvable-contradiction count triggers a real escalati
     crossClusterCandidates: [],
     contradictionResults: [{ cluster_tag: 'c1', unresolvable_contradictions: 2, contradiction_refs: [{ claim_id: 'claim-1' }] }],
     agentImpl: (brief, opts) => {
-      if (opts.label === 'opus-3esc') return { resolutions: [{ claim_id: 'claim-1', winner: 'src-a', rationale: 'temporal' }] };
-      if (opts.label === 'opus-3esc-fidelity') return { fidelity_verdict: 'PASS' };
+      if (opts.label === 'esc-3esc') return { resolutions: [{ claim_id: 'claim-1', winner: 'src-a', rationale: 'temporal' }] };
+      if (opts.label === 'esc-3esc-fidelity') return { fidelity_verdict: 'PASS' };
       throw new Error(`unexpected agent label: ${opts.label}`);
     },
     parallelImpl: defaultParallelImpl,
@@ -1480,7 +1480,7 @@ test('3-Esc: a nonzero cross-cluster candidate count alone triggers escalation, 
     totalUnresolvableContradictions: 0,
     crossClusterCandidates: [{ claim_id: 'c1' }],
     contradictionResults: [],
-    agentImpl: (brief, opts) => (opts.label === 'opus-3esc' ? { resolutions: [] } : { fidelity_verdict: 'PASS' }),
+    agentImpl: (brief, opts) => (opts.label === 'esc-3esc' ? { resolutions: [] } : { fidelity_verdict: 'PASS' }),
     parallelImpl: defaultParallelImpl,
   });
   assert.equal(opusEscalation.triggered, true);
@@ -2745,7 +2745,8 @@ test('planTriage: phase runs between load and scan with one haiku op-relay agent
   assert.ok(at < LIVE_CODE.indexOf("phase('scan')"));
   const call = LIVE_CODE.slice(at, LIVE_CODE.indexOf("phase('scan')"));
   assert.equal((call.match(/agent\(/g) || []).length, 1);
-  assert.match(call, /agentType: DISTILL_WRITER_TYPE[^}]*model: 'haiku'/);
+  assert.match(call, /agentType: 'coordinator:lean-shell'/);
+  assert.doesNotMatch(call, /model:/);
   assert.match(call, /halted: 'all-plans-triaged-out'/);
   assert.ok((LIVE_CODE.match(/plan_triage: PLAN_TRIAGE_REPORT/g) || []).length >= 3, 'every return carries the triage report');
   assert.ok(fs.existsSync(path.join(__dirname, '..', 'agent-prompts', 'plan-triage.md')));
@@ -3245,7 +3246,8 @@ test('meaning words: the singularizer keeps -us/-ss/-is words whole and still pa
 test('meaning homing is wired ahead of consolidateClusters with a modeled agent call', () => {
   const at = SOURCE.indexOf('await homeByMeaning(');
   assert.ok(at > 0 && at < SOURCE.indexOf('const allClusters = PREPARED_CLUSTERS'));
-  assert.match(SOURCE.slice(at, at + 400), /agent\(brief, \{[\s\S]*model: 'haiku'/);
+  assert.match(SOURCE.slice(at, at + 400), /agent\(brief, \{[\s\S]*agentType: 'coordinator:lean-shell'/);
+  assert.doesNotMatch(SOURCE.slice(at, at + 400), /model:/);
   assert.match(SOURCE, /meaningHomes: MEANING_HOMES/);
 });
 
@@ -3449,7 +3451,7 @@ test('synth units: reasons returned for the batch topic count against that one u
   assert.equal(out.assigned, 14);
 });
 
-test('synthOutcomeOf: topics_with_ops counts a topic only when a return carries an op or a decision record for it', () => {
+test('synthOutcomeOf: topics_with_ops counts a topic only when a return carries an op for it', () => {
   const { synthOutcomeOf } = synthUnitHarness();
   const { clusters, payloads } = r7bFixture();
   const none = synthOutcomeOf(clusters, [], payloads, [{ topics: [{ topic_key: 'nugget-batch-1', ops: [], no_ops_reason: 'insufficient-substance' }] }]);
@@ -3634,7 +3636,7 @@ async function runScanBlock(prepared, batches, agentImpl) {
   const parallel = async (fns) => Promise.all(fns.map((f) => f()));
   const AsyncFunction = Object.getPrototypeOf(async () => {}).constructor;
   const run = new AsyncFunction('PREPARED', 'BATCHES', 'agent', 'parallel', 'log', 'scanBriefFor', 'NUGGET_SCHEMA',
-    'DISTILL_WRITER_TYPE', 'CONCURRENCY_CAP', 'PLAN_TRIAGE_REPORT', 'RUN_ID', 'helpers', `
+    'CONCURRENCY_CAP', 'PLAN_TRIAGE_REPORT', 'RUN_ID', 'helpers', `
     const { preparedClustersOf, mechanicalFilesOf, residueBatchesOf, mergeMechanicalScan } = helpers;
     const PREPARED_CLUSTERS = preparedClustersOf(PREPARED);
     const MECHANICAL_FILES = mechanicalFilesOf(PREPARED);
@@ -3642,7 +3644,7 @@ async function runScanBlock(prepared, batches, agentImpl) {
     return { scanResults, RESIDUE_SCAN, RESIDUE_NUGGET_IDS };
   `);
   const out = await run(prepared, batches, agent, parallel, () => {}, (b) => `scan ${b.batchId}: ${b.files.join(',')}`,
-    {}, 'coordinator:distill-writer', 16, {}, 'run1', preparedHelpers);
+    {}, 16, {}, 'run1', preparedHelpers);
   return { ...out, dispatched };
 }
 

@@ -308,7 +308,7 @@ After the cross-cluster check, the Workflow reads `unresolvable_contradictions` 
 
 ## Phase 3b: Decision Nuggets (no agent, no script phase)
 
-A `[DECISION]` nugget lands as a wiki op like any other nugget; finalize's coverage derivation owns it, and one with no op and no reason is `uncited` and carries to the next run. Distill writes no decision record: records are the PM's, and `docs/decisions/` is a citation home for existing ones. Judgment-mining `new-entry` proposals live in `docs/wiki/codebase-judgment/`.
+A `[DECISION]` nugget lands as a wiki op like any other nugget; finalize's coverage derivation owns it, and one with no op and no reason is `uncited` and carries to the next run. Distill writes no decision record: records are the PM's, and `docs/decisions/` is a citation home for existing ones. Route by kind: a spec or requirement goes to a wiki page; a process rule goes to a doctrine, guard or engine change; a gap goes to a memo or a lesson; if unclear, ask the PM. Judgment-mining `new-entry` proposals live in `docs/wiki/codebase-judgment/`.
 
 ---
 
@@ -402,7 +402,7 @@ There is no deletion approval wait. The deletion gate is the Phase 3d provenance
 **Atlas staleness advisory (sensor, non-blocking) — run FIRST.** Before presenting the summary, run the read-only atlas check and surface an advisory: run `bin/check-atlas-watch-drift.py`, map the run's churn (RIPE plans + archived handoffs) to atlas systems via the seed keyword/path-prefix map, and for any churned system that is `DRIFT`/`STALE` emit a one-line "good cause to run `/architecture-audit` on `<system>` before deletion" advisory. No-map case emits a fail-loud-soft "advisory skipped" line. `/distill` is the **sensor**, never the actuator — it never invokes the audit and never blocks on it.
 
 Report (non-blocking):
-- Summary table: N guides created/updated, N decisions created, N artifacts to delete
+- Summary table: N wiki pages created/updated, N artifacts to delete
 - Deletion manifest (from Phase 3d), each DELETE row with its written provenance citation
 - `DIRECTORY_GUIDE.md` preview (from Phase 3c) and any new-guide collisions
 - Atlas staleness advisory (if any churned system is DRIFT/STALE), or the no-map skipped-line
@@ -455,7 +455,7 @@ the same flow, not two competing mechanisms.
 
    Apply-agents must use Read, Write, Edit only — no further dispatch. Every A-shard prompt names the other shards' guide groups as out-of-scope (file-disjoint, no overlap).
 
-3. **Verify apply-agent output via manifest-driven file-path set-diff.** Apply-agents under-count their own work in chat (observed on 2026-04-26). After all apply-agents return, run `git diff --stat docs/wiki/ docs/decisions/ docs/README.md` and compare the **set of FILE PATHS** in each agent's assigned manifest against the **set of FILE PATHS** in `git diff --stat`. Multiple operations on the same file collapse to one entry on both sides of the comparison. Non-empty set-diff (manifest paths not in diff) → re-dispatch that agent with the unfinished operation list. Section-level correctness of applied edits remains the Apply-Agent's responsibility and is not verified by this gate.
+3. **Verify apply-agent output via manifest-driven file-path set-diff.** Apply-agents under-count their own work in chat (observed on 2026-04-26). After all apply-agents return, run `git diff --stat docs/wiki/ docs/README.md` and compare the **set of FILE PATHS** in each agent's assigned manifest against the **set of FILE PATHS** in `git diff --stat`. Multiple operations on the same file collapse to one entry on both sides of the comparison. Non-empty set-diff (manifest paths not in diff) → re-dispatch that agent with the unfinished operation list. Section-level correctness of applied edits remains the Apply-Agent's responsibility and is not verified by this gate.
 
 4. **Commit additions:** `"distill: add/update N guides"`
 

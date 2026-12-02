@@ -33,8 +33,6 @@ const DEFAULT_BUDGET = 600000
 const CHECKPOINT_PERCENTS = [25, 50, 75]
 const TRIAGE_OUTPUT_TOKENS_PER_LESSON = 250
 const REFUTE_OUTPUT_TOKENS_PER_LESSON = 120
-const MODEL = 'sonnet'
-const AGENT_TYPE = 'coordinator:distill-synth'
 
 const REFUTE_SCHEMA = {
   type: 'object',
@@ -247,7 +245,7 @@ for (let i = 0; i < PAYLOADS.length; i++) {
     continue
   }
   const triageRet = await agent(triageBrief, {
-    schema: SYNTH.schema, agentType: AGENT_TYPE, phase: 'triage', label: `triage-${i + 1}`, model: MODEL,
+    schema: SYNTH.schema, agentType: 'coordinator:distill-synth', phase: 'triage', label: `triage-${i + 1}`,
   })
   const triage = unwrap(triageRet)
   ledger.record(triage.usage, triageProjected)
@@ -276,7 +274,7 @@ for (let i = 0; i < PAYLOADS.length; i++) {
     continue
   }
   const refuteRet = await agent(refuteBrief, {
-    schema: REFUTE_SCHEMA, agentType: AGENT_TYPE, phase: 'refute', label: `refute-${i + 1}`, model: MODEL,
+    schema: REFUTE_SCHEMA, agentType: 'coordinator:distill-synth', phase: 'refute', label: `refute-${i + 1}`,
   })
   const refute = unwrap(refuteRet)
   ledger.record(refute.usage, refuteProjected)

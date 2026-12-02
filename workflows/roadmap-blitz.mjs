@@ -10,7 +10,7 @@
  * (A-BLITZ-WAVE-THAT-GATES-ON-THE-EM-IS-NOT-A-BLITZ), plan-blitz, or stub sizer.
  *
  * args: repoRoot (ABSOLUTE), sizing, interactionMode (hands-on|pm|ceo), trailDir REQUIRED; approver,
- * corpus, runId (^[a-z0-9][a-z0-9-]*$), approval (hands-on resume), pluginAgentsAvailable,
+ * corpus, runId (^[a-z0-9][a-z0-9-]*$), approval (hands-on resume),
  * chatty + chattyReview, provisionSidecarCli, pluginRoot (ABSOLUTE; briefs cite doctrine under it).
  *
  * Returns: { gate_report_path, roadmapId, roadmapDir, approver, approval, awaitingApproval, stage,
@@ -33,8 +33,8 @@ export const meta = {
 }
 
 // BEGIN workflow-shared (synced from workflows/_shared/fanout-helpers.mjs)
-// Model tiers. Sonnet is the default; haiku only for schema-bound read-only legs on the leg-register
-// floor; opus is PM-gated and every opus site carries an `opus-ruling: <ruling ref>` and an `opus-justified: <reason>` comment.
+// Model tiers. The tier is the agentType's definition `model:`; a call names an agentType and no model literal.
+// Haiku legs are schema-bound read-only legs on the leg-register floor.
 const TIER = {HAIKU: 'haiku', SONNET: 'sonnet', OPUS: 'opus'}
 // Split items into batches of at most maxPerAgent (default 10); one batch is one agent's work.
 const batchItems = (items, {maxPerAgent = 10} = {}) => {
@@ -58,6 +58,42 @@ const fillBaton = (value, batonId, slot) => {
 // END workflow-shared
 
 const parsedArgs = (typeof args === 'string') ? JSON.parse(args) : args
+
+// BEGIN ue-agent (synced from workflows/_shared/ue-agent.mjs)
+const UE_PROJECT_TYPES = ['unreal-engine', 'game-dev+unreal']
+const UE_FLAVORS = ['unreal', 'unreal-engine']
+const UE_REVIEWER_ROLES = ['reviewer', 'critique']
+const UE_FALLBACK_PLUGIN = 'game-dev'
+const UE_FALLBACK_AGENT = 'game-dev:staff-game-dev'
+
+// True when the repo is Unreal: `ueSignal` true, a `flavor` of unreal, or `project_type`/`projectType` unreal-engine or game-dev+unreal.
+function isUeRepo(args) {
+  const a = args && typeof args === 'object' ? args : {}
+  const norm = (v) => (typeof v === 'string' ? v.trim().toLowerCase() : '')
+  return a.ueSignal === true
+    || UE_FLAVORS.includes(norm(a.flavor))
+    || UE_PROJECT_TYPES.includes(norm(a.project_type))
+    || UE_PROJECT_TYPES.includes(norm(a.projectType))
+}
+
+// The contributed UE agent for a UE-domain `role` ('reviewer' or 'critique'), or null: null when the role is
+// not a UE role, the repo is not Unreal, or the plugin is not installed. With `availablePlugins` an array the
+// plugin must be named in it; absent, a contributed entry itself shows the plugin is installed.
+function ueAgentFor(role, args) {
+  const a = args && typeof args === 'object' ? args : {}
+  if (!UE_REVIEWER_ROLES.includes(typeof role === 'string' ? role.trim().toLowerCase() : '')) return null
+  if (!isUeRepo(a)) return null
+  const installed = Array.isArray(a.availablePlugins) ? a.availablePlugins : null
+  const has = (plugin) => installed === null || installed.includes(plugin)
+  const signals = Array.isArray(a.contributedSignals) ? a.contributedSignals : []
+  const ueEntry = (s) => s && typeof s.selects === 'string' && s.selects.includes(':')
+    && (s.id === 'unreal' || (Array.isArray(s.write_triggers) && s.write_triggers.some((t) => t && t.kind === 'ue-territory')))
+  const entry = signals.find((s) => ueEntry(s) && s.id === 'unreal' && has(String(s.plugin || s.selects.split(':')[0])))
+    || signals.find((s) => ueEntry(s) && has(String(s.plugin || s.selects.split(':')[0])))
+  if (entry) return entry.selects
+  return installed !== null && installed.includes(UE_FALLBACK_PLUGIN) ? UE_FALLBACK_AGENT : null
+}
+// END ue-agent
 if (!parsedArgs || typeof parsedArgs !== 'object') {
   throw new Error(
     'roadmap-blitz received no args object (got ' + String(parsedArgs) + '). See the args contract ' +
@@ -92,7 +128,6 @@ const SIZING = str(parsedArgs.sizing)
 const TRAIL_DIR = str(parsedArgs.trailDir)
 const PROVISION_SIDECAR_CLI = str(parsedArgs.provisionSidecarCli)
 const PLUGIN_ROOT = str(parsedArgs.pluginRoot)
-const PLUGIN_AGENTS = parsedArgs.pluginAgentsAvailable !== false
 const SCOUT_CAP = 8
 const SCOUT_BATCH = 4
 
@@ -115,12 +150,6 @@ const RUN_ID = str(parsedArgs.runId) ||
   (SIZING ? SIZING.split('/').pop().replace(/\.ya?ml$/, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') : null)
 const RUN_ID_OK = !!RUN_ID && /^[a-z0-9][a-z0-9-]*$/.test(RUN_ID)
 const ROADMAP_DIR = `state/roadmap/${RUN_ID}`
-
-// trap: a session opened before the lean types were installed throws on them; enricher is long installed.
-function withRole(agentType) {
-  if (/:lean-/.test(agentType) && parsedArgs.leanAgentsAvailable !== true) agentType = 'coordinator:enricher'
-  return PLUGIN_AGENTS && agentType ? { agentType } : {}
-}
 
 /* BEGIN RETURN_TLDR_SCHEMA */
 const RETURN_TLDR_SCHEMA = {"type":"object","additionalProperties":false,
@@ -415,7 +444,7 @@ ${roles.map((role) => `    ${reviewPathFor(role)}`).join('\n')}`
 
 async function chattyStage(label, prompt, schema) {
   try {
-    return await agent(prompt, { model: 'sonnet', label: `chatty-stage:${label}`, ...withRole('coordinator:lean-editor'), phase: 'Review', schema })
+    return await agent(prompt, { label: `chatty-stage:${label}`, agentType: 'coordinator:lean-editor', phase: 'Review', schema })
   } catch (err) {
     agentIncidents.push({ role: label, kind: 'errored', detail: String((err && (err.message || err.error)) || err).slice(0, 500) })
     return null
@@ -432,7 +461,7 @@ async function chattyReviewWave(reviewers) {
   const brief = () => batchedReviewBrief(reviewers) + fillPeers(wave.memberBriefs[slots[0]], wave.peersSlot || '{PEERS}', [[slots[0], 'lean-editor']])
   const lenses = reviewers.map((r) => r.split(':')[1]).join('+')
   const dispatch = (text) => trackAgent(`review:${lenses}`, agent(text, {
-    model: 'sonnet', ...withRole('coordinator:lean-editor'), label: `chatty-review:${lenses}`, phase: 'Review', schema: REVIEW_SCHEMA,
+    agentType: 'coordinator:lean-editor', label: `chatty-review:${lenses}`, phase: 'Review', schema: REVIEW_SCHEMA,
   })).catch((err) => {
     agentIncidents.push({ role: `chatty-review:${lenses}`, kind: 'errored', detail: String((err && (err.message || err.error)) || err).slice(0, 500) })
     return null
@@ -445,7 +474,7 @@ async function chattyReviewWave(reviewers) {
   let settled = await dispatch(brief())
 
   // The survey reads every settled review, so the two fan-outs are a true barrier, not a pipeline.
-  const survey = await agent(wave.surveyPrompt, { model: 'sonnet', label: 'chatty-stage:chatty-survey', ...withRole('coordinator:lean-editor'), phase: 'Review', schema: SURVEY_SCHEMA })
+  const survey = await agent(wave.surveyPrompt, { label: 'chatty-stage:chatty-survey', agentType: 'coordinator:lean-editor', phase: 'Review', schema: SURVEY_SCHEMA })
     .catch((err) => {
       agentIncidents.push({ role: 'chatty-survey', kind: 'errored', detail: String((err && (err.message || err.error)) || err).slice(0, 500) })
       return null
@@ -522,7 +551,6 @@ if (RESUMING) {
 
 
 if (!approval) {
-  // Every roadmap-planner call below is pinned model 'opus', effort 'high' or 'medium', never inherited or low.
   synth = await trackAgent('roadmap-planner:synthesize', agent(
     `${ROLE_CONTRACTS.planner}
 
@@ -549,7 +577,7 @@ plans the inventory marked), and \`conflicts\` (count).
 ${WRITE_SCOPE_RULE}
 ${COMMON}
 ${SIDECAR_HEREDOC_RULE('roadmap-planner:synthesize')}`,
-    { model: 'opus', effort: 'high', /* opus-justified: roadmap-planner authors the roadmap; opus-ruling: G-EM-2026-10-27-R3 */ ...withRole('coordinator:roadmap-planner'),
+    { effort: 'high', agentType: 'coordinator:roadmap-planner',
       label: 'roadmap-planner:synthesize', phase: 'Synthesize', schema: SYNTH_SCHEMA },
   ))
   if (!synth || synth.status !== 'synthesized') {
@@ -566,8 +594,8 @@ ${SIDECAR_HEREDOC_RULE('roadmap-planner:synthesize')}`,
   const scouts = []
   for (let i = 0; i < groups.length; i += SCOUT_CAP) {
     const wave = groups.slice(i, i + SCOUT_CAP)
-    const done = await parallel(wave.map((group) => () => trackAgent(`scout:${group[0].id}+${group.length}`, agent(
-      `${ROLE_CONTRACTS.scout}
+    const done = await parallel(wave.map((group) => () => {
+      const scoutPrompt = `${ROLE_CONTRACTS.scout}
 
 Research these ${group.length} cluster(s) for the roadmap at ${ROADMAP_DIR}/. Read ${ROADMAP_DIR}/clusters.md
 for each cluster, and the corpus files it cites.
@@ -581,10 +609,14 @@ ${group.map((c) => `  - ${c.id} (${c.title}) -> ${corpusPathFor(c.id)}`).join('\
 Write one file per cluster with what a stub author needs: current state, constraints, prior art, open questions.
 ${COMMON}
 ${SIDECAR_HEREDOC_RULE(`scout:${group[0].id}+${group.length}`)}
-Return \`corpusPaths\`: one {clusterId, path} per cluster you wrote, the path verbatim as assigned above.`,
-      { model: 'haiku', ...withRole(group[0].external ? 'coordinator:research-scout' : 'coordinator:repo-scout'),
-        label: `scout:${group[0].id}+${group.length}`, phase: 'Substantiate', schema: SCOUT_SCHEMA },
-    )).catch(() => null)))
+Return \`corpusPaths\`: one {clusterId, path} per cluster you wrote, the path verbatim as assigned above.`
+      return trackAgent(`scout:${group[0].id}+${group.length}`, group[0].external
+        ? agent(scoutPrompt, { agentType: 'coordinator:research-scout',
+          label: `scout:${group[0].id}+${group.length}`, phase: 'Substantiate', schema: SCOUT_SCHEMA })
+        : agent(scoutPrompt, { agentType: 'coordinator:repo-scout',
+          label: `scout:${group[0].id}+${group.length}`, phase: 'Substantiate', schema: SCOUT_SCHEMA }),
+      ).catch(() => null)
+    }))
     scouts.push(...done)
   }
   const gotPaths = new Set(scouts.filter(Boolean).flatMap((s) => (s.corpusPaths || []).map((p) => p.clusterId)))
@@ -609,7 +641,7 @@ the roadmap, else an empty string).
 ${WRITE_SCOPE_RULE}
 ${COMMON}
 ${SIDECAR_HEREDOC_RULE('roadmap-planner:overview')}`,
-    { model: 'opus', effort: 'high', /* opus-justified: roadmap-planner authors the roadmap; opus-ruling: G-EM-2026-10-27-R3 */ ...withRole('coordinator:roadmap-planner'),
+    { effort: 'high', agentType: 'coordinator:roadmap-planner',
       label: 'roadmap-planner:overview', phase: 'Substantiate', schema: OVERVIEW_SCHEMA },
   ))
   if (!overview) {
@@ -621,6 +653,7 @@ ${SIDECAR_HEREDOC_RULE('roadmap-planner:overview')}`,
   const flavor = (overview.flavor || synth.flavor || '').toLowerCase()
   const reviewers = [needsDirector ? 'coordinator:eng-director' : 'coordinator:staff-eng']
   if (DOMAIN_REVIEWER[flavor]) reviewers.push(DOMAIN_REVIEWER[flavor])
+  const ueReview = ueAgentFor('reviewer', { ...parsedArgs, flavor }) === 'game-dev:staff-game-dev'
 
   const missingReviews = []
   const blockedReviews = []
@@ -628,10 +661,30 @@ ${SIDECAR_HEREDOC_RULE('roadmap-planner:overview')}`,
   const waveReview = await chattyReviewWave(reviewers)
   const review = waveReview || await trackAgent(`review:${roles.join('+')}`, agent(
     batchedReviewBrief(reviewers),
-    { model: 'sonnet', ...withRole('coordinator:lean-editor'), label: `review:${roles.join('+')}`, phase: 'Review', schema: REVIEW_SCHEMA },
+    { agentType: 'coordinator:lean-editor', label: `review:${roles.join('+')}`, phase: 'Review', schema: REVIEW_SCHEMA },
   ))
   if (!review) missingReviews.push(...roles)
   else if (review.verdict === 'BLOCKED') blockedReviews.push(...roles)
+  if (ueReview) {
+    // invariant: the model guard reads agentType only as a quoted literal inside the options object.
+    const ue = await trackAgent('review:staff-game-dev', agent(
+      `You are reviewing a roadmap authored inside one roadmap-blitz run, as the Unreal Engine reviewer. Read ${ROADMAP_DIR}/OVERVIEW.md,
+peer-team-asks.md, clusters.md and reconciliation.md, plus the research files they cite. Judge the engine-facing
+clusters, their ordering and their UE assumptions; apply your own findings to the roadmap files yourself. You never approve,
+never stage, and never write outside ${ROADMAP_DIR}/ and your sidecar.
+
+${SIDECAR_RULE('staff-game-dev')}
+${COMMON}
+${SIDECAR_HEREDOC_RULE('review:staff-game-dev')}
+Write one review record to EXACTLY this path and return the provisioned findings sidecar path as \`sidecarPath\`.
+Return verdict BLOCKED if the roadmap cannot stand:
+
+    ${reviewPathFor('staff-game-dev')}`,
+      { agentType: 'game-dev:staff-game-dev', label: 'review:staff-game-dev', phase: 'Review', schema: REVIEW_SCHEMA },
+    ))
+    if (!ue) missingReviews.push('staff-game-dev')
+    else if (ue.verdict === 'BLOCKED') blockedReviews.push('staff-game-dev')
+  }
   // A BLOCKED review halts before Approve.
   if (blockedReviews.length) {
     agentIncidents.push({ role: `review:${blockedReviews.join(',')}`, kind: 'review-blocked', detail: 'reviewer returned BLOCKED; the run halts before the approval gate' })
@@ -665,7 +718,7 @@ and you write no record; the engine records the approval.
 ${REPO_ROOT_RULE}
 ${MID_RUN_DIRECTION_RULE}
 ${OBJECTIVE_RULE}`,
-    { model: 'opus', /* opus-justified: approval gate clears or refuses the roadmap; opus-ruling: G-EM-2026-10-27-R3 */ ...withRole('coordinator:apm'), label: 'apm:approve', phase: 'Approve', schema: APPROVAL_SCHEMA },
+    { agentType: 'coordinator:apm', label: 'apm:approve', phase: 'Approve', schema: APPROVAL_SCHEMA },
   ))
   if (!decision) {
     return emptyResult({ owedRetirements, refused: [{ reason: 'the APM returned no verdict; nothing is staged' }] })
@@ -703,7 +756,7 @@ ${COMMON}
 ${SIDECAR_HEREDOC_RULE('roadmap-planner:fill-stubs')}
 ${RESUMING ? `Also return \`owedRetirements\`: the repo-relative docs/plans/ paths that ${ROADMAP_DIR}/inventory.md marks as live source plans (empty when there are none or the file is absent).\n` : ''}Return \`stageReply\` (step 1), \`paths\` (every repo-relative path you wrote in step 2) and \`filled\`
 (the count of stubs filled). You never commit or stage.`,
-  { model: 'sonnet', effort: 'medium', ...withRole('coordinator:roadmap-planner'),
+  { effort: 'medium', agentType: 'coordinator:lean-editor',
     label: 'roadmap-planner:fill-stubs', phase: 'Stage', schema: FILL_SCHEMA },
 ))
 

@@ -15,7 +15,8 @@
  * args (bound by workflow.bind_args): repoRoot (ABSOLUTE, REQUIRED; briefs anchor paths here),
  * trailDir (ABSOLUTE, REQUIRED), provisionSidecarCli (ABSOLUTE `coordinator-doc-new`, REQUIRED),
  * interactionMode (hands-on|pm|ceo; ratifierFor derives approver `vp-product`; other values throw),
- * pluginAgentsAvailable (default true), seeds: [{ id, path, kind: 'goal-seed'|'sizing', intent }].
+ * seeds: [{ id, path, kind: 'goal-seed'|'sizing', intent }].
+ * ueSignal (boolean) with availablePlugins (string[]) naming `game-dev`: one extra game-dev:staff-game-dev critique per seed.
  * scriptPath resolves through `${CLAUDE_PLUGIN_ROOT}/workflows/goal-blitz.mjs`, never a repo-relative prefix.
  *
  * Returns: { ready, pulled, rework, awaitingRatification, ratified, approver, incidents, trailDir }
@@ -36,8 +37,8 @@ export const meta = {
 }
 
 // BEGIN workflow-shared (synced from workflows/_shared/fanout-helpers.mjs)
-// Model tiers. Sonnet is the default; haiku only for schema-bound read-only legs on the leg-register
-// floor; opus is PM-gated and every opus site carries an `opus-ruling: <ruling ref>` and an `opus-justified: <reason>` comment.
+// Model tiers. The tier is the agentType's definition `model:`; a call names an agentType and no model literal.
+// Haiku legs are schema-bound read-only legs on the leg-register floor.
 const TIER = {HAIKU: 'haiku', SONNET: 'sonnet', OPUS: 'opus'}
 // Split items into batches of at most maxPerAgent (default 10); one batch is one agent's work.
 const batchItems = (items, {maxPerAgent = 10} = {}) => {
@@ -64,6 +65,42 @@ const fillBaton = (value, batonId, slot) => {
 // text. Bound under its own name: a module-scope redeclaration of `args` is a SyntaxError on any
 // host that binds it lexically.
 const parsedArgs = (typeof args === 'string') ? JSON.parse(args) : args
+
+// BEGIN ue-agent (synced from workflows/_shared/ue-agent.mjs)
+const UE_PROJECT_TYPES = ['unreal-engine', 'game-dev+unreal']
+const UE_FLAVORS = ['unreal', 'unreal-engine']
+const UE_REVIEWER_ROLES = ['reviewer', 'critique']
+const UE_FALLBACK_PLUGIN = 'game-dev'
+const UE_FALLBACK_AGENT = 'game-dev:staff-game-dev'
+
+// True when the repo is Unreal: `ueSignal` true, a `flavor` of unreal, or `project_type`/`projectType` unreal-engine or game-dev+unreal.
+function isUeRepo(args) {
+  const a = args && typeof args === 'object' ? args : {}
+  const norm = (v) => (typeof v === 'string' ? v.trim().toLowerCase() : '')
+  return a.ueSignal === true
+    || UE_FLAVORS.includes(norm(a.flavor))
+    || UE_PROJECT_TYPES.includes(norm(a.project_type))
+    || UE_PROJECT_TYPES.includes(norm(a.projectType))
+}
+
+// The contributed UE agent for a UE-domain `role` ('reviewer' or 'critique'), or null: null when the role is
+// not a UE role, the repo is not Unreal, or the plugin is not installed. With `availablePlugins` an array the
+// plugin must be named in it; absent, a contributed entry itself shows the plugin is installed.
+function ueAgentFor(role, args) {
+  const a = args && typeof args === 'object' ? args : {}
+  if (!UE_REVIEWER_ROLES.includes(typeof role === 'string' ? role.trim().toLowerCase() : '')) return null
+  if (!isUeRepo(a)) return null
+  const installed = Array.isArray(a.availablePlugins) ? a.availablePlugins : null
+  const has = (plugin) => installed === null || installed.includes(plugin)
+  const signals = Array.isArray(a.contributedSignals) ? a.contributedSignals : []
+  const ueEntry = (s) => s && typeof s.selects === 'string' && s.selects.includes(':')
+    && (s.id === 'unreal' || (Array.isArray(s.write_triggers) && s.write_triggers.some((t) => t && t.kind === 'ue-territory')))
+  const entry = signals.find((s) => ueEntry(s) && s.id === 'unreal' && has(String(s.plugin || s.selects.split(':')[0])))
+    || signals.find((s) => ueEntry(s) && has(String(s.plugin || s.selects.split(':')[0])))
+  if (entry) return entry.selects
+  return installed !== null && installed.includes(UE_FALLBACK_PLUGIN) ? UE_FALLBACK_AGENT : null
+}
+// END ue-agent
 if (!parsedArgs || typeof parsedArgs !== 'object') {
   throw new Error(
     'goal-blitz received no args object (got ' + String(parsedArgs) + '). See the args contract ' +
@@ -94,16 +131,8 @@ const PROVISION_SIDECAR_CLI =
   typeof parsedArgs.provisionSidecarCli === 'string' && parsedArgs.provisionSidecarCli.trim()
     ? parsedArgs.provisionSidecarCli.trim()
     : null
+const UE_CRITIQUE = ueAgentFor('critique', parsedArgs) === 'game-dev:staff-game-dev'
 const seeds = Array.isArray(parsedArgs.seeds) ? parsedArgs.seeds.filter((s) => s && s.id) : []
-
-// Defaults true (emit-goal-fire.py); an unresolvable agentType silently yields a generic agent.
-const PLUGIN_AGENTS = parsedArgs.pluginAgentsAvailable !== false
-
-// trap: a session opened before the lean types were installed throws on them; enricher is long installed.
-function withRole(agentType) {
-  if (/:lean-/.test(agentType) && parsedArgs.leanAgentsAvailable !== true) agentType = 'coordinator:enricher'
-  return PLUGIN_AGENTS && agentType ? { agentType } : {}
-}
 
 /* BEGIN RETURN_TLDR_SCHEMA */
 const RETURN_TLDR_SCHEMA = {"type":"object","additionalProperties":false,
@@ -348,7 +377,6 @@ async function runSeed(seed) {
   const seedId = seed.id
   const draftPath = draftPathFor(seedId)
 
-  // the VP-Product Reviewer is pinned model 'opus', effort 'high', never inherited or low. Rationale: docs/wiki/planning/goal-blitz.md.
   const drafted = await trackAgent(`vp-product:draft:${seedId}`, agent(
     `${ROLE_CONTRACTS['yk-author']}
 
@@ -376,7 +404,7 @@ ${NO_GOAL_WRITE_RULE}
 ${MID_RUN_DIRECTION_RULE}
 ${REPO_ROOT_RULE}
 ${TRAIL_RULE(draftPath)}`,
-    { model: 'opus', effort: 'high', /* opus-justified: the VP-Product Reviewer authors and integrates the OKR; opus-ruling: G-EM-2026-10-27-R3 */ ...withRole('coordinator:vp-product'),
+    { effort: 'high', agentType: 'coordinator:vp-product',
       label: `vp-product:draft:${seedId}`,
       phase: 'Draft',
       schema: DRAFT_SCHEMA,
@@ -397,7 +425,7 @@ Do not edit the draft.
 ${PROVISION_CLI_RULE}
 ${REPO_ROOT_RULE}
 ${TRAIL_RULE(critiquePathFor(seedId))}`,
-    { model: 'sonnet', ...withRole('coordinator:lean-editor'),
+    { agentType: 'coordinator:lean-editor',
       label: `apm:critique:${seedId}`,
       phase: 'Critique',
       schema: CRITIQUE_SCHEMA,
@@ -407,6 +435,24 @@ ${TRAIL_RULE(critiquePathFor(seedId))}`,
     return { seedId, verdict: 'rework', reason: 'the critic returned nothing; an uncritiqued draft is never ready' }
   }
 
+  let ueCritique = null
+  if (UE_CRITIQUE) {
+    // invariant: the model guard reads agentType only as a quoted literal inside the options object.
+    ueCritique = await trackAgent(`staff-game-dev:critique:${seedId}`, agent(
+      `You are the Unreal Engine critic of one goal-blitz draft. Read the draft at ${drafted.draftPath} and judge only its
+engine-facing key results: whether each is feasible, measurable and perceptible within its period on an Unreal project.
+Do not edit the draft; write your critique to the trail path below and return it as the findings sidecar described.
+${PROVISION_CLI_RULE}
+${REPO_ROOT_RULE}
+${TRAIL_RULE(critiquePathFor(seedId).replace(/\.md$/, '-ue.md'))}`,
+      { agentType: 'game-dev:staff-game-dev',
+        label: `staff-game-dev:critique:${seedId}`,
+        phase: 'Critique',
+        schema: CRITIQUE_SCHEMA,
+      },
+    ))
+  }
+
   const integrated = await trackAgent(`vp-product:integrate:${seedId}`, agent(
     `${ROLE_CONTRACTS['yk-author']}
 
@@ -414,7 +460,7 @@ Integrate the critic's findings into your draft. This is goal-setting's integrat
 ratifies later, at the terminal Ratify phase.
 
 Draft: ${drafted.draftPath}
-Critique: ${critique.critiquePath}
+Critique: ${critique.critiquePath}${ueCritique ? `\nUnreal Engine critique: ${ueCritique.critiquePath}` : ''}
 
 REJECT items are rewritten or dropped. FLAG items are rewritten, or accepted with a stated
 rationale. Weekly-perceptibility notes are rewritten, or deferred to an entry under
@@ -425,7 +471,7 @@ ${NO_GOAL_WRITE_RULE}
 ${MID_RUN_DIRECTION_RULE}
 ${REPO_ROOT_RULE}
 ${TRAIL_RULE(integratePathFor(seedId))}`,
-    { model: 'opus', effort: 'high', /* opus-justified: the VP-Product Reviewer authors and integrates the OKR; opus-ruling: G-EM-2026-10-27-R3 */ ...withRole('coordinator:vp-product'),
+    { effort: 'high', agentType: 'coordinator:vp-product',
       label: `vp-product:integrate:${seedId}`,
       phase: 'Integrate',
       schema: INTEGRATE_SCHEMA,
@@ -476,7 +522,7 @@ also enforced after you answer, and your disagreement is recorded rather than ac
 ${REPO_ROOT_RULE}
 ${TRAIL_RULE(readinessPathFor())}`,
     // Sonnet wearing the blitz-em ROLE_CONTRACT (blitz-em is Opus-only); REJECT/REFRAME readies are overridden after.
-    { model: 'sonnet', ...withRole('coordinator:group-em-assistant'),
+    { agentType: 'coordinator:group-em-assistant',
       label: 'readiness:goal-blitz',
       phase: 'Readiness gate',
       schema: READINESS_SCHEMA,

@@ -846,6 +846,7 @@ def lift_batches(repo: Path, batches: List[dict], wiki_slugs: Dict[str, str],
 
 SYNTH_AGENT_TYPE = "coordinator:distill-synth"
 DISTILL_WRITER_TYPE = "coordinator:distill-writer"
+LEAN_SHELL_TYPE = "coordinator:lean-shell"
 SYNTH_BATCH_BYTES = 200000  # ~50K tokens at estimate_tokens' 4 bytes per token
 MAX_SYNTH_CALLS = 3
 SYNTH_OUTLINE_CHARS = 2000
@@ -2038,7 +2039,7 @@ def prepare(repo: Path, input_file: Path, nuggets_file: Optional[Path], verdicts
         "candidates_status": cand_status,
         "classifiedFiles": list(dict.fromkeys(read_files)),
         "file_fates": file_fates,
-        "requiredAgentTypes": sorted({DISTILL_WRITER_TYPE, *([SYNTH_AGENT_TYPE] if synth["payloads"] else [])}),
+        "requiredAgentTypes": sorted({DISTILL_WRITER_TYPE, LEAN_SHELL_TYPE, *([SYNTH_AGENT_TYPE] if synth["payloads"] else [])}),
         "agent_spawns": 0,
         "timings": {k: round(v, 4) for k, v in timings.items()},
     }

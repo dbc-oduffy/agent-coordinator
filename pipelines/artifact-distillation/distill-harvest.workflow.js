@@ -40,7 +40,7 @@ export const meta = {
     { title: 'promote', detail: 'no agent: the run returns phase_reached promote-ready with a promote_manifest carrying the raw synth_results; the EM runs `distill_mechanical.py finalize` (cite-checked splice, atomic swap with rollback, source hashes stored) and re-invokes with args.promoted and args.spliceReport to continue' },
     { title: 'judgment-mining-2-5', detail: 'parallel Sonnet xM (one per topic-cluster, folded-in Phase 2.5): mines live reviewer sidecars for cross-spec convergence, emits judgment-proposals (schema-forced) for review and wiki promotion into docs/wiki/codebase-judgment/ — read-only orchestrator boundary, no nested sub-agents; runs only once Phase 2 and the Coverage Gate above are fully complete' },
     { title: 'contradiction-detection-3a', detail: 'parallel Sonnet xM (one per cluster, folded-in Phase 3a): reuses Phase 2.5\'s clusterTag grouping of Phase-2 topics to compare synthesized wiki content within each cluster for contradictions (schema-forced), plus an in-process mechanical cross-cluster contradiction check (no subagent dispatch) over every cluster\'s returned contradiction_refs' },
-    { title: 'contradiction-escalation', detail: 'conditional (fires only when any cluster reports unresolvable_contradictions > 0 or the cross-cluster check finds a candidate): single Opus agent resolves the flagged contradictions, followed by a single Sonnet fidelity-check agent verifying every flagged source id was cited — never an unconditional stage' },
+    { title: 'contradiction-escalation', detail: 'conditional (fires only when any cluster reports unresolvable_contradictions > 0 or the cross-cluster check finds a candidate): single distill-writer agent resolves the flagged contradictions, followed by a single Sonnet fidelity-check agent verifying every flagged source id was cited — never an unconditional stage' },
     { title: 'phase-3d', detail: 'single Sonnet agent (folded-in Phase 3d): resolves this Workflow\'s own mechanically-computed distillation_log_rows (DISTILLED/EPHEMERAL/SKIP) into the final DELETE/SEND_BACK/BLOCKED/PRESERVE deletion manifest — suppressed (no dispatch) when join_integrity verdict is failed, same suppression the mechanical pass is already subject to' },
     { title: 'citation-repoint', detail: 'Sonnet probe runs distill-delete-guard over DISTILLED DELETE/BLOCKED rows; rows blocked only by docs/ or tasks/ citations get an apply agent that repoints the citations at the absorbing wiki page and re-runs the guard' },
     { title: 'artifact-reentry', detail: 'off the default path: runs only with args.reentry true; otherwise every SEND_BACK artifact resolves BLOCKED naming that. Enabled, one tool-less distill-synth call per synth payload holding a SEND_BACK artifact nuggets return ops; they come back as `reentry_manifest` (promote-manifest shape) for `distill_mechanical.py finalize`, the only page writer. No re-entry row resolves DELETE in-run; bounded to SEND_BACK_REENTRY_CAP rounds, a call failure is caught and logged (never run-blocking), and any artifact still SEND_BACK after the cap becomes BLOCKED with the cap named as the reason' },
@@ -273,9 +273,6 @@ const MAX_SYNTH_CALLS = 3
 const AGENT_CEILING = (RAW_ARGS_INPUT && Number.isFinite(RAW_ARGS_INPUT.agentCeiling))
   ? RAW_ARGS_INPUT.agentCeiling
   : 40
-const SYNTH_MODEL = (RAW_ARGS_INPUT && RAW_ARGS_INPUT.synthModel) || 'sonnet'
-const SYNTH_AGENT_TYPE = 'coordinator:distill-synth'
-const DISTILL_WRITER_TYPE = 'coordinator:distill-writer'
 
 // Directory names whose files are read-only intake; equal to distill_mechanical.py _TRIAGE_ONLY_DIRS.
 const TRIAGE_ONLY_DIRS = ['daily-summaries', 'week-changelogs', 'week-changelog']
@@ -618,16 +615,15 @@ function runSynthCalls(payloads, synth) {
     payloads.map((payload, i) => () =>
       agent(synthBriefFor(payload), {
         schema: synthSchemaFor(synth, i),
-        agentType: SYNTH_AGENT_TYPE,
+        agentType: 'coordinator:distill-synth',
         phase: 'synth',
         label: `synth-${i + 1}`,
-        model: SYNTH_MODEL,
       })),
     { concurrency: CONCURRENCY_CAP })
 }
 
-// Pure: how many of the topics sent to synth came back with nothing to land (an op-less entry, a record-less
-// one, or no entry at all); the keys are named so a run that wrote nothing is never read as a quiet success.
+// Pure: how many of the topics sent to synth came back with nothing to land (an op-less entry
+// or no entry at all); the keys are named so a run that wrote nothing is never read as a quiet success.
 // `returns` (the raw synth returns) supplies each empty topic's no_ops_reason: the model's own code,
 // 'dropped' when it never named the topic, 'unreasoned' when it named it without a valid code.
 // assigned = nuggets of the sent topics; covered = those with a disposition.
@@ -1020,10 +1016,10 @@ let PLAN_TRIAGE_REPORT = ADMITTED_PLAN_COUNT > 0
   ? { status: 'skipped-all-prepared', admitted: ADMITTED_PLAN_COUNT, candidates: 0, kept: 0, dropped: 0, dropped_plans: [] }
   : { status: 'skipped-no-plans', admitted: 0, candidates: 0, kept: 0, dropped: 0, dropped_plans: [] }
 if (TRIAGE_PLAN_PATHS.length > 0) {
-  // judgment-keeper: plan triage (haiku) — judging from the run logs which cited plans moved the needle.
+  // judgment-keeper: plan triage (lean-shell) — judging from the run logs which cited plans moved the needle.
   const triageResult = await agent(
     planTriageBrief(PLAN_TRIAGE_PROMPT, TRIAGE_LOG_ROOTS, TRIAGE_PLAN_PATHS),
-    { schema: PLAN_TRIAGE_SCHEMA, agentType: DISTILL_WRITER_TYPE, phase: 'plan-triage', label: 'plan-triage', model: 'haiku' }
+    { schema: PLAN_TRIAGE_SCHEMA, agentType: 'coordinator:lean-shell', phase: 'plan-triage', label: 'plan-triage' }
   )
   const triaged = applyPlanTriage(BATCHES, TRIAGE_PLAN_PATHS, triageResult)
   BATCHES = triaged.batches
@@ -1103,7 +1099,7 @@ became of its content — NOT a process tag like "scaffolding" or a mechanical r
 counts ("harvested 2 nuggets on X, Y"). Write it the way you'd describe the artifact to a
 colleague who asked what it covered and whether it mattered.`
 
-// judgment-keeper: nugget scan and fate prose (haiku). A batch whose scan agent died or returned zero nuggets
+// judgment-keeper: nugget scan and fate prose (lean-shell). A batch whose scan agent died or returned zero nuggets
 // is scanned once more before it counts as a failure (the scanner is nondeterministic on identical input).
 const SCAN_ATTEMPTS = 2
 const scanResults = []
@@ -1118,10 +1114,9 @@ for (let attempt = 1; attempt <= SCAN_ATTEMPTS && scanPending.length > 0; attemp
     scanPending.map((batch) => () =>
       agent(scanBriefFor(batch), {
         schema: NUGGET_SCHEMA,
-        agentType: DISTILL_WRITER_TYPE,
+        agentType: 'coordinator:lean-shell',
         phase: 'scan',
         label: attempt === 1 ? batch.batchId : `${batch.batchId}-r${attempt}`,
-        model: 'haiku',
       })
     ),
     { concurrency: CONCURRENCY_CAP }
@@ -2043,10 +2038,9 @@ const { meaningHomes: MEANING_HOMES, calls: meaningCalls, failed: MEANING_FAILED
   // judgment-keeper: meaning-match homing — whether two page subjects are the same is a reading judgment.
   (brief, label) => agent(brief, {
     schema: MEANING_MATCH_SCHEMA,
-    agentType: DISTILL_WRITER_TYPE,
+    agentType: 'coordinator:lean-shell',
     phase: 'homing',
     label,
-    model: 'haiku',
   }),
   log, PAGE_FACTS)
 log(`homing: ${citedHomes} homed by cited record, ${meaningCalls} meaning-match call(s), ${Object.keys(MEANING_HOMES).length} homed in all, ` +
@@ -2190,7 +2184,7 @@ const synthResults = deriveSynthResults(
 const deferredTopics = (PREPARED.synth.deferred_topics || [])
 const deferredNuggetIds = (PREPARED.synth.deferred_nugget_ids || [])
 const synthOutcome = synthOutcomeOf(clusters, synthResults, SYNTH_PAYLOADS, synthReturns.filter(Boolean))
-log(`synth: ${synthOutcome.topics_with_ops}/${synthOutcome.topics_sent} topic(s) returned ops or records, ` +
+log(`synth: ${synthOutcome.topics_with_ops}/${synthOutcome.topics_sent} topic(s) returned ops, ` +
   `${synthOutcome.no_ops_topics} returned no ops${synthOutcome.no_ops_topics ? ` (${synthOutcome.no_ops_topic_keys.map((k) => `${k}: ${synthOutcome.no_ops_reasons[k]}`).join(', ')})` : ''}; ` +
   `${synthOutcome.covered}/${synthOutcome.assigned} nuggets covered`)
 
@@ -2323,7 +2317,7 @@ for (const r of [...synthResults, ...unchangedResults]) {
     dispositionOpByNuggetId.set(d.nugget_id, d.prior_harvest ? 'PRIOR_HARVEST' : d.op)
   }
 }
-// A nugget no landed op or record cites (deferred topic, unsynthesized topic, rejected cite) was never
+// A nugget no landed op cites (deferred topic, unsynthesized topic, rejected cite) was never
 // harvested: its artifact is SKIP, never EPHEMERAL, so the deletion pass cannot take it.
 const unharvestedNuggetIds = new Set([
   ...clusters.flatMap((c) => c.nuggets.map((n) => n.id)).filter((id) => !dispositionOpByNuggetId.has(id)),
@@ -2647,10 +2641,9 @@ if (!(Array.isArray(JUDGMENT_CLUSTERS) && JUDGMENT_CLUSTERS.length > 0) && judgm
   judgmentScout = (await parallel(
     [() => agent(judgmentCorpusBrief(), {
       schema: JUDGMENT_CORPUS_SCHEMA,
-      agentType: DISTILL_WRITER_TYPE,
+      agentType: 'coordinator:distill-writer',
       phase: 'judgment-mining-2-5',
       label: 'judgment-corpus',
-      model: 'sonnet',
     })],
     { concurrency: 1 }
   )).filter(Boolean)[0] || null
@@ -2665,10 +2658,9 @@ if (JUDGMENT_RUN_CLUSTERS.length > 0) {
     JUDGMENT_RUN_CLUSTERS.map((cluster) => () =>
       agent(judgmentBriefFor(cluster), {
         schema: JUDGMENT_SCHEMA,
-        agentType: DISTILL_WRITER_TYPE,
+        agentType: 'coordinator:distill-writer',
         phase: 'judgment-mining-2-5',
         label: `judgment-${slugifyTopic(cluster.topicCluster)}`,
-        model: 'sonnet',
       }).then((r) => stampKey(r, 'topic_cluster', cluster.topicCluster))
     ),
     { concurrency: CONCURRENCY_CAP }
@@ -2706,7 +2698,7 @@ const judgmentMining = {
 
 // Phase 3a — contradiction detection: one Sonnet agent per caller-supplied cluster (intra-cluster only),
 // a cluster with < 2 topicKeys gets a zero-contradiction result with no dispatch, the cross-cluster check
-// is mechanical, and the Opus escalation fires only when unresolvable contradictions or cross-cluster
+// is mechanical, and the escalation fires only when unresolvable contradictions or cross-cluster
 // candidates exist. It trusts the caller's clusterTag grouping (one cluster per topicKey reproduces D3's
 // fragmentation). Reuses CONCURRENCY_CAP.
 phase('contradiction-detection-3a')
@@ -2824,10 +2816,9 @@ if (CONTRADICTION_CLUSTERS.length > 0) {
     multiTopicClusters.map((cluster) => () =>
       agent(contradictionBriefFor(cluster), {
         schema: CONTRADICTION_SCHEMA,
-        agentType: DISTILL_WRITER_TYPE,
+        agentType: 'coordinator:distill-writer',
         phase: 'contradiction-detection-3a',
         label: `3a-${slugifyTopic(cluster.clusterTag)}`,
-        model: 'sonnet',
       })
     ),
     { concurrency: CONCURRENCY_CAP }
@@ -2892,7 +2883,7 @@ log(`contradiction-detection: cross-cluster check found ${crossClusterCandidates
 const totalUnresolvableContradictions = contradictionResults
   .reduce((n, r) => n + (r.unresolvable_contradictions || 0), 0)
 
-// Opus escalation fires ONLY when there is something to resolve; never an unconditional stage.
+// Escalation fires ONLY when there is something to resolve; never an unconditional stage.
 let opusEscalation = {
   triggered: false,
   cross_cluster_candidates: crossClusterCandidates,
@@ -2929,7 +2920,7 @@ if (totalUnresolvableContradictions > 0 || crossClusterCandidates.length > 0) {
 
   const escalationBrief = COMMON + `
 
-You are an Opus contradiction-resolution agent (Phase 3-Esc, escalated only because Phase 3a
+You are a contradiction-resolution agent (Phase 3-Esc, escalated only because Phase 3a
 reported unresolvable contradictions and/or the cross-cluster check found candidates). This is a
 NARROW escalation dispatch — resolve ONLY the flagged contradictions below, nothing else.
 
@@ -2941,7 +2932,7 @@ clusters — PIPELINE.md's cross-cluster blind spot):
 ${JSON.stringify(crossClusterCandidates, null, 2)}
 
 For each claim_id above, apply: temporal ordering (later-dated source wins), architectural
-hierarchy (a decision record outranks an informal note), scope specificity (a narrower claim
+hierarchy (a governing spec or requirement outranks an informal note), scope specificity (a narrower claim
 overrides a broader one on the same topic). Return one resolutions[] entry per claim_id, each
 citing EVERY source id involved — either \`winner\` (a single authoritative id) or \`sources\`
 (≥2 ids, when a genuinely new synthesis is required — pair with \`synthesis\`), or
@@ -2953,10 +2944,9 @@ unresolvable entry surfaces in the returned opus_escalation object; a fabricated
   const [opusResult] = (await parallel(
     [() => agent(escalationBrief, {
       schema: ESCALATION_SCHEMA,
-      agentType: DISTILL_WRITER_TYPE,
+      agentType: 'coordinator:distill-writer',
       phase: 'contradiction-escalation',
-      label: 'opus-3esc',
-      model: 'opus',
+      label: 'esc-3esc',
     })],
     { concurrency: 1 }
   )).filter(Boolean)
@@ -2980,14 +2970,14 @@ unresolvable entry surfaces in the returned opus_escalation object; a fabricated
 
     const fidelityBrief = COMMON + `
 
-You are a Sonnet fidelity-check agent (disk-first verification of the Phase 3-Esc Opus
+You are a Sonnet fidelity-check agent (disk-first verification of the Phase 3-Esc
 contradiction-resolution output). You do NOT re-resolve anything — you only verify every flagged
 claim_id was addressed with a cited source.
 
 Expected claim_ids (every one MUST appear in the resolutions below, each with either \`winner\`
 or a non-empty \`sources\` list, and \`rationale\` present): ${JSON.stringify(expectedClaimIds)}
 
-Opus resolutions to verify: ${JSON.stringify(opusResult.resolutions || [], null, 2)}
+Escalation resolutions to verify: ${JSON.stringify(opusResult.resolutions || [], null, 2)}
 
 Return fidelity_verdict: 'PASS' if every expected claim_id has a matching resolutions[] entry
 carrying \`winner\` or a non-empty \`sources\` array plus \`rationale\`. Otherwise 'FAIL', with
@@ -2998,10 +2988,9 @@ the first violation found.`
     const [fidelity] = (await parallel(
       [() => agent(fidelityBrief, {
         schema: FIDELITY_SCHEMA,
-        agentType: DISTILL_WRITER_TYPE,
+        agentType: 'coordinator:distill-writer',
         phase: 'contradiction-escalation',
-        label: 'opus-3esc-fidelity',
-        model: 'sonnet',
+        label: 'esc-3esc-fidelity',
       })],
       { concurrency: 1 }
     )).filter(Boolean)
@@ -3012,7 +3001,7 @@ the first violation found.`
         `${(fidelityResult.dropped_claim_ids || []).join(', ')}. ${fidelityResult.detail || ''}`)
     }
   } else {
-    log('contradiction-escalation: Opus resolution agent failed to return a result — surfacing ' +
+    log('contradiction-escalation: escalation resolution agent failed to return a result — surfacing ' +
       'unresolved in the returned object rather than blocking the run.')
   }
 
@@ -3203,7 +3192,7 @@ SEND_BACK or BLOCKED, never DELETE and never a bare "retain".
 **Provenance write (required for every DELETE).** Before you return DELETE for an artifact,
 make its capture guard-visible on disk: Grep docs/wiki/ and docs/decisions/ for the artifact's
 full repo-relative path. If a page already cites it, set citation_target to that page. If none
-does, open the wiki page or decision record that absorbed its nuggets and add the artifact's
+does, open the wiki page that absorbed its nuggets and add the artifact's
 full repo-relative path to that page's frontmatter provenance block (a source_artifacts list,
 additive, no other edit), then set citation_target to that page. Return citation_written: true
 only after the citation is on disk. Cannot write it: return SEND_BACK, never DELETE. This
@@ -3220,10 +3209,9 @@ this Workflow.`
   const [deletionManifestResult] = (await parallel(
     [() => agent(deletionManifestBrief, {
       schema: DELETION_MANIFEST_SCHEMA,
-      agentType: DISTILL_WRITER_TYPE,
+      agentType: 'coordinator:distill-writer',
       phase: 'phase-3d',
       label: 'deletion-manifest',
-      model: 'sonnet',
     })],
     { concurrency: 1 }
   )).filter(Boolean)
@@ -3386,7 +3374,6 @@ For each path return artifact_path, and copy \`eligible\` and \`blocked_by\` fro
         agentType: 'coordinator:executor',
         phase: 'citation-repoint',
         label: 'repoint-probe',
-        model: 'sonnet',
       })],
       { concurrency: 1 }
     )).filter(Boolean)
@@ -3432,7 +3419,6 @@ ${JSON.stringify(candidates, null, 2)}`, {
             agentType: 'coordinator:executor',
             phase: 'citation-repoint',
             label: 'repoint-apply',
-            model: 'sonnet',
           })],
           { concurrency: 1 }
         )).filter(Boolean)
@@ -3527,7 +3513,6 @@ if (REENTRY_ENABLED && phase3d.status === 'ran') {
           agentType: 'coordinator:distill-synth',
           phase: 'artifact-reentry',
           label: `reentry-r${reentryRoundsRun + 1}-synth-${e.index + 1}`,
-          model: SYNTH_MODEL,
         })
       ),
       { concurrency: CONCURRENCY_CAP }

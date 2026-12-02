@@ -102,7 +102,7 @@ const INPUT = typeof args === 'string' ? JSON.parse(args) : args
 //   consumeGate: <survey-consume-gate.py stdout> | absent  // incl. structure_path | null (+ structure_unavailable_reason)
 //   chunkTable: [...] | absent                     // leg 2 of the census-fallback flow
 //   symbolsReceipt: <symbols-receipt.schema.json> | absent  // absent -> halt symbols-step-required
-//   crossSystemModel, pluginRoot                   // optional overrides
+//   pluginRoot                                     // optional override
 // Results travel by path: manifests carry *_path fields and counts, never census, chunk-table or
 // analysis payloads.
 
@@ -368,10 +368,9 @@ async function phaseZeroCensus() {
     CENSUS_BUCKETS,
     (bucket) => agent(censusBriefFor(bucket), {
       schema: CENSUS_SCHEMA,
-      agentType: 'coordinator:executor',
+      agentType: 'coordinator:lean-shell',
       phase: 'census',
       label: bucket.bucketId,
-      model: 'haiku',
     }),
     'census'
   )
@@ -436,10 +435,9 @@ async function remeasureCensusOversized(dirs) {
   const results = await runBatchWithBackoff(
     [() => agent(censusRemeasureBriefFor(dirs), {
       schema: CENSUS_REMEASURE_SCHEMA,
-      agentType: 'coordinator:executor',
+      agentType: 'coordinator:lean-shell',
       phase: 'census',
       label: 'census-oversized-remeasure',
-      model: 'haiku',
     })],
     'census oversized-remeasure'
   )
@@ -661,7 +659,6 @@ async function phaseTwoAnalysis(systems, symbolsArtifactPath) {
       agentType: 'coordinator:executor',
       phase: 'analysis',
       label: system.systemName,
-      model: 'sonnet',
     }).then((r) => (r ? { ...r, system_name: system.systemName } : r)),
     'analysis'
   )
@@ -696,10 +693,6 @@ const SYNTHESIS_SCHEMA = {
   },
 }
 
-const SHARD_MODEL = 'sonnet'
-// The cross-system agent reads every system page and writes the atlas-wide files; its model is
-// the one knob a caller may turn up for a large atlas.
-const CROSS_SYSTEM_MODEL = INPUT.crossSystemModel || 'sonnet'
 const PLUGIN_ROOT = INPUT.pluginRoot || `${REPO_ROOT}/coordinator`
 const ANALYSIS_RESULTS_PATH = `${SCRATCH_DIR}/analysis-results.json`
 
@@ -800,7 +793,6 @@ async function phaseThreeSynthesis(analysisResults) {
       agentType: 'coordinator:executor',
       phase: 'synthesis',
       label: `synth-${system.system_name}`,
-      model: SHARD_MODEL,
     }).then((r) => (r ? { ...r, system_name: system.system_name } : r)),
     'synthesis shards'
   )
@@ -818,7 +810,6 @@ async function phaseThreeSynthesis(analysisResults) {
       agentType: 'coordinator:executor',
       phase: 'synthesis',
       label: 'cross-system-synthesis',
-      model: CROSS_SYSTEM_MODEL,
     })],
     'synthesis cross-system'
   )

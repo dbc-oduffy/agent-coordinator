@@ -6,8 +6,8 @@
 
 Two pipelines for deep investigation, both run as chatty background Workflows (fire-and-forget):
 
-- **Internet Research (Pipeline A v2.1)** — investigate a topic across web sources with multi-agent verification. 1 Haiku scout + up to 5 Sonnet specialists + 1 Opus sweep agent. Specialists research, cross-pollinate, and challenge each other's claims (adversarial peers). Specialists output structured JSON claims + markdown summaries. Opus sweep reads specialist outputs directly, performs adversarial coverage check, fills negative space, and frames the output. No consolidator — specialists own their fidelity, sweep reads directly.
-- **Repo Research (Pipeline B)** — study a repository, understand it on its own merits, optionally compare against your project. 2 size-derived scouts (Haiku small / Sonnet large) + 4 Sonnet specialists + 1 Opus synthesizer. Optional `--deeper` mode adds a dependency-weighted repomap; `--deepest` adds architecture atlas artifacts via a post-synthesis Wave 2 agent.
+- **Internet Research (Pipeline A v2.1)** — investigate a topic across web sources with multi-agent verification. 1 Haiku scout + up to 5 Sonnet specialists + 1 sweep agent. Specialists research, cross-pollinate, and challenge each other's claims (adversarial peers). Specialists output structured JSON claims + markdown summaries. The sweep reads specialist outputs directly, performs adversarial coverage check, fills negative space, and frames the output. No consolidator — specialists own their fidelity, sweep reads directly.
+- **Repo Research (Pipeline B)** — study a repository, understand it on its own merits, optionally compare against your project. 2 size-derived scouts (Haiku small / Sonnet large) + 4 Sonnet specialists + 1 synthesizer. Optional `--deeper` mode adds a dependency-weighted repomap; `--deepest` adds architecture atlas artifacts via a post-synthesis Wave 2 agent.
 
 **Both pipelines run as a chatty Workflow.** The EM scopes, fires one background `Workflow` whose script runs the stages in order, and is freed. Workers exchange findings through mailbox files, never `SendMessage`, and only the overseer's return value reaches the EM (`coordinator/docs/wiki/dispatching-parallel-agents/chatty-workflows.md`).
 
@@ -55,7 +55,7 @@ With LLM-assisted implementation, the cost of doing the work is lower than the c
 
 ## Peer lens (opt-in)
 
-A live peer of another model family (Codex, say) is an adviser colleague in research: the EM may consult one on a framing, a synthesis or a claim set, as an extra angle from a different training base. The contract is [Peer lens in pipelines](../../docs/wiki/cross-repo-communication/live-peer-consult.md#peer-lens-in-pipelines): opt-in per run, non-gating, report-only, silent when no peer is live. No stage here dispatches, waits on or consumes the consult, and the Opus synthesis stands without it.
+A live peer of another model family (Codex, say) is an adviser colleague in research: the EM may consult one on a framing, a synthesis or a claim set, as an extra angle from a different training base. The contract is [Peer lens in pipelines](../../docs/wiki/cross-repo-communication/live-peer-consult.md#peer-lens-in-pipelines): opt-in per run, non-gating, report-only, silent when no peer is live. No stage here dispatches, waits on or consumes the consult, and the synthesis stands without it.
 
 ## Family binding (opt-in)
 
@@ -78,7 +78,7 @@ EM: Scope (define 4 chunks) → Fire Workflow → FREED → [notification] → C
                                 │   Deep-read repo (assessment) + compare against project (if --compare)
                                 │   Write to: {chunk-letter}-assessment.md + {chunk-letter}-comparison.md
                                 │
-                                └── 1 Opus synthesizer (overseer; starts after all specialists return)
+                                └── 1 synthesizer (overseer; starts after all specialists return)
                                     Cross-reference, produce ASSESSMENT.md + GAP-ANALYSIS.md (if comparison)
 ```
 
@@ -159,9 +159,9 @@ Each specialist:
 
 Assessment is written FIRST, comparison SECOND. The assessment stands alone.
 
-## Phase 3: Synthesis (Opus synthesizer)
+## Phase 3: Synthesis (synthesizer)
 
-**Model:** Opus. **Input:** All specialist assessments + comparisons (if any).
+**Model:** Sonnet. **Input:** All specialist assessments + comparisons (if any).
 
 Cross-references all findings and produces:
 - **ASSESSMENT.md** (always) — evergreen document describing the repo on its own terms
@@ -201,7 +201,7 @@ Systems = EM-defined chunks. Atlas from assessment data only (no comparison data
 - **Atlas prompt template:** `repo-atlas-prompt-template.md` — post-synthesis atlas generation (`--deepest` only)
 - **Scout agent:** `agents/repo-scout.md` — Haiku, Read/Glob/Grep, no mailbox
 - **Specialist agent:** `agents/repo-specialist.md` — Sonnet, Read/Glob/Grep + mailbox files
-- **Synthesizer agent:** `agents/research-synthesizer.md` — Opus, shared with Pipeline A
+- **Synthesizer agent:** `agents/research-synthesizer.md` — Sonnet, shared with Pipeline A
 
 ---
 
@@ -219,7 +219,7 @@ EM: Read spec → Pre-process into scout-brief.md → Fire Workflow → FREED
                   │   Verify claims, compare against existing data, produce schema field tables
                   │   Writes: {scratch-dir}/{topic_id}-findings.md
                   │
-                  └── 1 Opus synthesizer (overseer; starts after all verifiers return)
+                  └── 1 synthesizer (overseer; starts after all verifiers return)
                       Cross-topic reconciliation, schema validation, YAML/JSON output
 ```
 
@@ -255,9 +255,9 @@ Each verifier:
 7. Cross-pollinates with peer verifiers through mailbox files
 8. Converges and returns; the script starts the synthesizer after the stage
 
-## Phase 3: Synthesis (Opus synthesizer)
+## Phase 3: Synthesis (synthesizer)
 
-**Model:** Opus. **Input:** All verifier schema field tables.
+**Model:** Sonnet. **Input:** All verifier schema field tables.
 
 Produces:
 - Schema-conforming YAML/JSON matching the spec's `output_schema`
@@ -357,7 +357,7 @@ EM: Phase 0 (scope) → Fire Workflow → FREED → [notification] → Decision 
                         ├── up to 5 Sonnet specialists (one per topic, start after scout returns)
                         │   Deep-read sources, verify, challenge peers via mailboxes, rebuttal round, output structured claims + summary
                         │
-                        └── 1 Opus sweep (overseer; starts after specialists and rebuttal return)
+                        └── 1 sweep (overseer; starts after specialists and rebuttal return)
                             Adversarial coverage check → gap-fill research → exec summary + framing
                             Writes structured gap report with YAML severity scores
 
@@ -371,7 +371,7 @@ EM: Phase 0 (scope) → Fire Workflow → FREED → [notification] → Decision 
                                               │
                                               ├── 0-1 Haiku scout (new queries if needed)
                                               ├── 1-3 Sonnet gap-specialists (per gap cluster)
-                                              └── 1 Opus sweep (merge mode → delta)
+                                              └── 1 sweep (merge mode → delta)
                                               │
                                               ▼
                                         Step 7: Merge + Finalize
@@ -414,7 +414,7 @@ Each specialist:
 6. Outputs structured claims JSON + markdown summary
 7. Self-governs timing, converges, returns
 
-## Phase 3: Sweep (Opus)
+## Phase 3: Sweep
 
 Three explicit sequential phases:
 1. **Assess:** Read all specialist claims, compare across specialists for contradictions, identify absent claims. Emit gap report.
@@ -450,7 +450,7 @@ Three explicit sequential phases:
 - **Gap-specialist prompt template:** `gap-specialist-prompt-template.md` — pass-2 gap-focused specialist variant with Prior Findings, tighter timing, D-prefixed claim IDs
 - **Scout agent:** `agents/research-scout.md` — Haiku, WebSearch/WebFetch
 - **Specialist agent:** `agents/research-specialist.md` — Sonnet, WebSearch/WebFetch + mailbox files
-- **Sweep agent:** `agents/research-synthesizer.md` — Opus, shared with Pipeline B
+- **Sweep agent:** `agents/research-synthesizer.md` — Sonnet, shared with Pipeline B
 
 ---
 

@@ -87,7 +87,7 @@ reply, STOP and call Write instead. Clustering output must live on disk, not in 
 |------------|--------|------|---------------|
 | [D-001] | [filename] | [date] | [system tag] |
 
-### Superseded Records
+### Superseded Nuggets
 | Superseded ID | Original Decision | Reversed By | Source Batch |
 |--------------|------------------|-------------|-------------|
 | [S-001] | [what was decided] | [reversing artifact] | [batch N] |

@@ -749,6 +749,23 @@
         ]
       },
       {
+        "matcher": "Skill|CronCreate|ScheduleWakeup",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3",
+            "timeout": 10,
+            "async": false,
+            "args": [
+              "-c",
+              "import os,sys;b=sys.argv.pop();exec(open(b,encoding='utf-8').read()) if os.path.isfile(b) else(sys.stderr.write(\"COORDINATOR HOOK SEAM: bootstrap missing, hooks fail OPEN: \"+b),exec(\"try:\\n s=os.environ['CLAUDE_CODE_SESSION_ID'];import json,re;assert re.fullmatch('[A-Za-z0-9_-]+',s)\\n d=os.path.join(os.environ.get('COORDINATOR_SETTINGS_HOME')or os.path.join(os.environ.get('CLAUDE_HOME')or os.path.expanduser('~'),'.coordinator-claude-settings'),'hook-seam-notified')\\n os.makedirs(d,exist_ok=True);open(os.path.join(d,s+'.bootstrap.flag'),'x').close()\\n print(json.dumps({'systemMessage':'Coordinator checks did not run: a plugin file is missing ('+b+'). Your work is unaffected; automatic checks were skipped. Update or reinstall the plugin, then run /reload-plugins.'}))\\nexcept Exception:pass\"))",
+              "${CLAUDE_PLUGIN_ROOT}/hooks/scripts/guard-loop-arming-cadence.py",
+              "${CLAUDE_PLUGIN_ROOT}/hooks/scripts/_hook_boot.py"
+            ]
+          }
+        ]
+      },
+      {
         "matcher": "Workflow",
         "hooks": [
           {

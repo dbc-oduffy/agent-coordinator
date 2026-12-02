@@ -3,7 +3,7 @@
 A StartGuard in `sessionstart-dispatch.py`, `compact` only. Reads the payload's `transcript_path`,
 finds the session's last `/loop` invocation (a user turn carrying `<command-name>/loop</command-name>`),
 and emits its goal plus one line keeping the loop goal-style: it persists, re-surfaces after a
-compaction, and re-wakes at the `LOOP_DEFAULT_CADENCE_HOURS` default, never a sub-hour wakeup.
+compaction, and re-wakes at the `_loop_cadence.py` default, never a sub-hour wakeup.
 Silent when the session set no goal. Fail-open; exit 0.
 """
 from __future__ import annotations
@@ -11,10 +11,12 @@ from __future__ import annotations
 import json
 import re
 import sys
+from pathlib import Path
 from typing import Optional
 
-#: The n-hour default `/loop` cadence; `coordinator/snippets/em-operating-doctrine.md` states the same value.
-LOOP_DEFAULT_CADENCE_HOURS = 4
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from _loop_cadence import LOOP_DEFAULT_CADENCE_MINUTES, loop_args  # noqa: E402
+
 #: Goal text bytes; the leg output stays under the per-leg ceiling in
 #: tests/baselines/sessionstart-injection-budget.json (default 1300).
 GOAL_MAX_BYTES = 500
@@ -74,11 +76,13 @@ def build(raw_stdin: str) -> str:
     goal = last_loop_goal(path)
     if not goal:
         return ""
-    n = LOOP_DEFAULT_CADENCE_HOURS
-    return (f"Session loop goal (set by this session's /loop): {_clip(goal, GOAL_MAX_BYTES)}\n"
+    clipped = _clip(goal, GOAL_MAX_BYTES)
+    return (f"Session loop goal (set by this session's /loop): {clipped}\n"
             f"Keep the /loop goal-style: the goal persists and re-surfaces after a compaction; "
-            f"re-wake at the {n}h default cadence (`/loop {n}h <goal>`), never a sub-hour "
-            f"self-paced wakeup.")
+            f"re-wake at the {LOOP_DEFAULT_CADENCE_MINUTES}m default cadence "
+            f"(`/loop {loop_args('<goal>')}`, cron mode), never a sub-hour wakeup, ScheduleWakeup "
+            f"or self-paced /loop (ScheduleWakeup clamps at 3600s). Any fallback is cron mode too; "
+            f"when every live run sends its own completion notification, set no fallback wakeup at all.")
 
 
 def main(argv=None) -> int:

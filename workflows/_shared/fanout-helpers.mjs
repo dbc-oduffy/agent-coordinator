@@ -1,8 +1,8 @@
 // Canonical fan-out helpers. Workflow scripts cannot import, so this block is spliced into each
 // in-scope script by coordinator/bin/workflow-shared-sync.py. Edit it HERE only.
 // BEGIN workflow-shared (synced from workflows/_shared/fanout-helpers.mjs)
-// Model tiers. Sonnet is the default; haiku only for schema-bound read-only legs on the leg-register
-// floor; opus is PM-gated and every opus site carries an `opus-ruling: <ruling ref>` and an `opus-justified: <reason>` comment.
+// Model tiers. The tier is the agentType's definition `model:`; a call names an agentType and no model literal.
+// Haiku legs are schema-bound read-only legs on the leg-register floor.
 const TIER = {HAIKU: 'haiku', SONNET: 'sonnet', OPUS: 'opus'}
 // Split items into batches of at most maxPerAgent (default 10); one batch is one agent's work.
 const batchItems = (items, {maxPerAgent = 10} = {}) => {

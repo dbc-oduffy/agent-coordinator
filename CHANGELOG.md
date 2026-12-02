@@ -4,6 +4,15 @@ All notable changes to agent-coordinator are documented here.
 
 ## [Unreleased]
 
+## [0.1.2] — 2026-12-02
+
+- **Loops:** a `/loop` defaults to 120 minutes between wakes and is refused under 90.
+- **Workflows:** each workflow agent runs on the model its agent type declares, in inline and file-based scripts alike.
+- **Skills:** the skill text loaded into every session is cut to fit the fleet size budget. After a compaction, a session is told which skills changed on disk since it loaded them.
+- **Messaging:** a bare `-<name>` address in SendMessage is resolved over Unimatrix. The Group EM no longer passes messages between EMs.
+- **Research:** a research run checks the domain's declared corpus before searching the web. Results stay in a working area until promoted into a corpus.
+- **Halts:** the EM diagnoses and clears a halt itself. A halt is no longer escalated to the PM because of how many times or how long it has halted.
+
 ## [0.1.1] — 2026-12-01
 
 - **Unreal detection:** a repo is Unreal when its root `coordinator.local.md` declares it, or when it declares nothing and holds a `.uproject` at its root. `.claude/coordinator.local.md` is no longer read for a declaration. The Unreal launch notices and the project-rag tier follow that rule, never the box's installs.

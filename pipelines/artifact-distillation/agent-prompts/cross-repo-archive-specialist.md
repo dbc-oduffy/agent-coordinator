@@ -173,7 +173,7 @@ new-guide output).
   The boundary-ratification exemption is narrow, not a promotion firehose.
 - A decision whose only durable capture is a `~/.claude/**/memory/*.md` pointer is NOT
   already-captured — do NOT classify it `[ROUTINE]` on that basis. Memory (`~/.claude`)
-  is machine-local and RAG-invisible; only an in-repo `docs/decisions/`/`docs/wiki/`/
+  is machine-local and RAG-invisible; only an in-repo `docs/wiki/`/
   `state/cross-repo-commitments/`/canonical-plan record counts. Flag such a memo for
   promotion rather than deletion.
 - Do not recommend deletion for any memo classified `COMMITMENT_OPEN` — that judgment
@@ -194,7 +194,7 @@ agents" block (`commands/distill.md` § top-of-file, near the `/distill` announc
 no `gh pr create`/`gh pr merge`/`git push origin main`/`gh release create`, no direct
 commit to `main`. In addition, specific to this branch:
 
-- Do NOT write to `docs/wiki/` or `docs/decisions/` directly — draft content goes in
+- Do NOT write to `docs/wiki/` directly — draft content goes in
   the scratch file only; Phase 5 apply-agents perform the production write, same
   ownership boundary as Phase 2 (`PIPELINE.md § Phase 2` — "Production guides are
   coordinator-only territory").

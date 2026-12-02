@@ -113,7 +113,7 @@ test('curated verdicts arrive inline at args.prepared.curated; the retired file 
 
 test('candidates phase: prepared records feed the per-topic map; a missing record degrades to empty, no agent runs', () => {
   const { buildCandidatesByTopic } = loadHelpers;
-  const phaseSrc = SOURCE.slice(SOURCE.indexOf("phase('candidates')"), SOURCE.indexOf("phase('synth')"));
+  const phaseSrc = SOURCE.slice(SOURCE.indexOf("phase('candidates')"), SOURCE.indexOf("phase('synth')", SOURCE.indexOf("phase('candidates')")));
   assert.equal((phaseSrc.match(/agent\(/g) || []).length, 0, 'no agent dispatch in the candidates phase');
   assert.ok(/PREPARED\.candidates/.test(phaseSrc));
 
@@ -129,8 +129,9 @@ test('candidates phase: prepared records feed the per-topic map; a missing recor
 
 test('relay sites are gone: no op-relay agent type, exactly three haiku sites (plan triage, the nugget scan, the meaning-match homing)', () => {
   assert.ok(!/coordinator:op-relay/.test(SOURCE));
-  assert.equal((SOURCE.match(/model: 'haiku'/g) || []).length, 3);
-  const scan = SOURCE.slice(SOURCE.indexOf('agent(scanBriefFor(batch)'), SOURCE.indexOf("model: 'haiku'", SOURCE.indexOf('agent(scanBriefFor(batch)')) + 20);
+  assert.ok(!/\bmodel:/.test(SOURCE), 'no model key on any agent() call');
+  assert.equal((SOURCE.match(/agentType: 'coordinator:lean-shell'/g) || []).length, 3);
+  const scan = SOURCE.slice(SOURCE.indexOf('agent(scanBriefFor(batch)'), SOURCE.indexOf("agentType: 'coordinator:lean-shell'", SOURCE.indexOf('agent(scanBriefFor(batch)')) + 200);
   assert.ok(/phase: 'scan'/.test(scan), 'the scan wave is a haiku site');
   assert.ok(/phase: 'plan-triage'/.test(SOURCE.slice(SOURCE.indexOf("phase('plan-triage')"), SOURCE.indexOf("phase('scan')"))), 'plan triage is a haiku site');
   const homing = SOURCE.slice(SOURCE.indexOf('(brief, label) => agent(brief, {'), SOURCE.indexOf("phase('homing')") + 900);
@@ -200,14 +201,14 @@ test('synth: a 5-batch prepared payload dispatches exactly 3 single-turn calls, 
   assert.equal(synthPayloadsOf({ synth: { payloads: [], schema: SYNTH_SCHEMA_STUB } }).length, 0, 'zero payloads: no call');
   assert.equal(synthPayloadsOf({ synth: { payloads: [mkPayload(0)] } }), null, 'no schema: a pre-payload prepare');
   assert.equal(synthPayloadsOf({}), null);
-  const site = SOURCE.slice(SOURCE.indexOf('SYNTH_PAYLOADS.map('), SOURCE.indexOf('const failedSynthCalls'));
+  const siteStart = SOURCE.indexOf('function runSynthCalls(');
+  const site = SOURCE.slice(siteStart, SOURCE.indexOf('\n}\n', siteStart));
   assert.equal((site.match(/agent\(/g) || []).length, 1, 'one synth agent() site');
-  assert.ok(/schema: synthSchemaFor\(PREPARED\.synth, i\)/.test(site) && /agentType: SYNTH_AGENT_TYPE/.test(site));
-  assert.ok(/phase: 'synth'/.test(site) && /model: SYNTH_MODEL/.test(site) && /label: `synth-\$\{i \+ 1\}`/.test(site));
+  assert.ok(/runSynthCalls\(SYNTH_PAYLOADS, PREPARED\.synth\)/.test(SOURCE));
+  assert.ok(/schema: synthSchemaFor\(synth, i\)/.test(site) && /agentType: 'coordinator:distill-synth'/.test(site));
+  assert.ok(/phase: 'synth'/.test(site) && !/model:/.test(site) && /label: `synth-\$\{i \+ 1\}`/.test(site));
   // Two sites: synth, and opt-in re-entry, which returns ops through the same tool-less synth agent.
-  assert.equal((SOURCE.match(/model: SYNTH_MODEL/g) || []).length, 2);
-  assert.ok(/const SYNTH_AGENT_TYPE = 'coordinator:distill-synth'/.test(SOURCE));
-  assert.ok(/const SYNTH_MODEL = .*\|\| 'sonnet'/.test(SOURCE));
+  assert.equal((SOURCE.match(/agentType: 'coordinator:distill-synth'/g) || []).length, 2);
   for (const gone of ['synthBatchBriefFor', 'WRITER_BUDGET', 'SYNTH_RETRY_ROUNDS', 'gapSynthBriefFor', 'writerTypeFor']) {
     assert.ok(!SOURCE.includes(gone), `${gone} is gone`);
   }
@@ -394,16 +395,16 @@ test('promote: the manifest carries the raw synth returns for finalize\'s splice
   const promoteSrc = SOURCE.slice(promote, SOURCE.indexOf("phase('judgment-mining-2-5')"));
   assert.equal((promoteSrc.match(/agent\(/g) || []).length, 0, 'no agent runs the promote');
   assert.ok(/phase_reached: 'promote-ready'/.test(promoteSrc) && /promote_manifest:/.test(promoteSrc));
-  assert.ok(/promoteManifest\.synth_results\.length > 0 && !promotedByDriver/.test(promoteSrc), 'promote-ready is skipped once args.promoted is set');
+  assert.ok(/\(promoteManifest\.synth_results\.length > 0 \|\| shardedRun\) && !promotedByDriver/.test(promoteSrc), 'promote-ready is skipped once args.promoted is set');
   assert.ok(/promote_manifest: \{ \.\.\.promoteManifest/.test(promoteSrc), 'the promote-ready return carries promote_manifest.synth_results');
   assert.ok(!/halted: 'promote-failed'/.test(SOURCE), 'a failed promote halts in the driver, not here');
 });
 
-test('escalation stays Opus on the distill-writer type', () => {
+test('escalation runs on the distill-writer type with no model key', () => {
   const m = SOURCE.match(/agent\(escalationBrief, \{[^}]*\}/);
   assert.ok(m);
-  assert.ok(/agentType: DISTILL_WRITER_TYPE/.test(m[0]));
-  assert.ok(/model: 'opus'/.test(m[0]));
+  assert.ok(/agentType: 'coordinator:distill-writer'/.test(m[0]));
+  assert.ok(!/model:/.test(m[0]));
 });
 
 const provHelpers = new Function(`

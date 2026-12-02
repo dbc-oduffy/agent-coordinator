@@ -232,21 +232,33 @@ The DAG does not exist on arrival — N independently-authored plans need a conv
 
 ## Model selection: Sonnet by default, Opus is PM-gated
 
-**Every workflow `agent()` call MUST pass `model: 'sonnet'` explicitly.** The Workflow tool's default — omit `model` and inherit the session model — is a token-burn trap in an Opus session: every un-modeled agent runs on Opus, ~4x cost per agent-call. Do NOT rely on the tool's "omitting is almost always correct" guidance; it is wrong for the fan-out executor path, where the whole point is cheap parallel Sonnet workers.
+**The agent type sets the tier.** A workflow `agent()` call names a string-literal `agentType: 'coordinator:<type>'`; its tier is that definition's frontmatter `model:` and nothing else. Workflow sources carry no `model:` literal, and an `opus-ruling` comment sanctions nothing. An untyped call falls back to tier 2 (the Sonnet-equivalent worker tier) in every family; the guard pins it there. A plugin-contributed type (`game-dev:staff-game-dev`, Opus) takes its tier from its installed definition's `model:` the same way, so the guard reads installed plugin definitions as well as `coordinator/agents`. There is no separate example-game-repo contribution registry: the lookup is the guard's own (`_plugin_agent_candidates` in `block-workflow-unmodeled-agent.py`: `installed_plugins.json` installPath, then `plugins/*/<plugin>/agents` and `plugins/cache/*/<plugin>/*/agents` under `COORDINATOR_CLAUDE_PLUGINS_DIR` or `CLAUDE_CONFIG_DIR/plugins`), and it runs on every Workflow launch. The guard sets a tier; which agent a UE-domain leg names is the shared resolver's job (`ueAgentFor` in `coordinator/workflows/_shared/ue-agent.mjs`): with the game-dev plugin installed on a UE repo, every workflow routes that leg to the contributed agent, with no per-workflow literal. The resolver is spliced into goal-blitz, review-wave, roadmap-blitz and plan-blitz (plan-blitz adds the resolved agent to a plan's review signals); distill-harvest and survey dispatch no reviewer or critic role, so they carry no UE leg; `test_ue_agent_routing.py` pins each. The deep-research pipeline has no workflow file, so its route is stated here, not coded: the driver dispatches the contributed UE agent for a UE-domain leg when the game-dev plugin is installed on a UE repo.
 
-**Opus for a workflow agent is rare and PM-gated.** Before launching any workflow that sets `model: 'opus'` (or an Opus-tier override) on ANY `agent()` call, surface the intent and get explicit approval, naming which agents and why Sonnet was insufficient. The default fan-out — porters, executors, per-wave commit agents, mechanical verifiers — is Sonnet, full stop.
+**The sanctioned Opus set is the definitions that pin `model: opus`.** After the research re-tiering, `grep -l '^model: opus' coordinator/agents/*.md` returns `apm`, `blitz-em`, `eng-director`, `objective-reacher`, `overengineering-reviewer`, `plan-author`, `roadmap-planner`, `senior-front-end`, `staff-data-sci`, `staff-eng` (the Staff Engineer), `staff-ux`, `subtractive-adjudicator` and `vp-product`. Executors, researchers and synthesizers are Sonnet; scouts and relays are Haiku.
 
-**A new `agent()` leg is classified in the leg register** (`coordinator/tests/test_workflow_leg_register_ratchet.py`, `WORKFLOW-LEG-REGISTER-RATCHET`): a leg whose whole job is one op folds into the agent before it, or, with no agent before it, runs on the haiku floor, the one stated exception to the `model: 'sonnet'` rule.
+**One family-neutral table maps tiers to models.** The Claude names are lineage vocabulary, not a ranking; no family is the default or the special case. A tier a family has no model for stays unset and a leg needing it is BLOCKED.
+
+| Tier | Equivalent | Claude | GPT | Grok |
+|---|---|---|---|---|
+| 1 | Haiku | Haiku | unrecorded | `grok-4.5` |
+| 2 (fallback) | Sonnet | Sonnet | unrecorded | `grok-4.7-build-fast` |
+| 3 | Opus | Opus | Sol | `grok-4.7` |
+| 4 | Fable | Fable | Astra | unset |
+| 5 | Mythos | Mythos | unset | unset |
+
+The tier is declared per agent type; the launcher translates it to a model per family (`model-for-role <family> <role>`), and a new family adds one column. GPT Opus-tier work runs on Sol, never Astra (`docs/decisions/2026-11-30-codex-em-and-opus-tier-run-on-sol.md`).
+
+**The guard overwrites, it never argues.** On every launch, `scriptPath` or inline, the guard overwrites each `agent()` model that is missing or disagrees with its type's tier (untyped: tier 2) and lets the launch fire. A `scriptPath` launch is returned with the rewritten script inline and `scriptPath` dropped; the file on disk is untouched. A model is never a deny. `block-workflow-unmodeled-agent.py --check <path>...` lists the sites a rewrite would change and exits 1 on any, for the workflow-authoring checks.
+
+**A new `agent()` leg is classified in the leg register** (`coordinator/tests/test_workflow_leg_register_ratchet.py`, `WORKFLOW-LEG-REGISTER-RATCHET`): a leg whose whole job is one op folds into the agent before it, or, with no agent before it, runs on the haiku floor by naming a tier-1 (Haiku-equivalent) agent definition, never a `model:` literal.
 
 **The haiku class.** Search, summarise and inventory legs that are schema-bound and write at most their own scratch output default to haiku (deep-research `scout` and `stub` stages). Deep repo reads and judgement stay sonnet (`grounding`, `specialists`). Lessons-extraction and code-writing legs are never haiku. A manifest or script declaration repeats the agent's own frontmatter pin and never overrides it (`test_declared_dispatch_tier_matches_agent_pin.py`).
 
-**Fan-out default is batched, scripted, pointer-returning.** A deterministic step (one CLI, one argv) runs as script, not as an agent. Small items batch per agent with `batchItems` (capped by the ~10-minute unit rule); a fanned-out agent writes its payload to a file and returns `{path, summary, counts}` via `pathSummary` / `PATH_SUMMARY_SCHEMA`; each kept Opus site (a `model: 'opus'` literal or `model: TIER.OPUS`) carries an `opus-ruling: <ruling ref>` comment naming an APM/PM ruling; a reason alone does not approve Opus. One-plan-per-baton and one-seed-chain authoring legs are one item of real work and do not batch. The helpers live once in `coordinator/workflows/_shared/fanout-helpers.mjs` and are spliced into the in-scope scripts by `coordinator/bin/workflow-shared-sync.py` (scripts cannot import); never hand-edit a spliced block. Tripwire `WORKFLOW-SHARED-HELPER-PARITY`, pinned by `coordinator/tests/test_workflow_shared_helper_parity.py`.
+**Fan-out default is batched, scripted, pointer-returning.** A deterministic step (one CLI, one argv) runs as script, not as an agent. Small items batch per agent with `batchItems` (capped by the ~10-minute unit rule); a fanned-out agent writes its payload to a file and returns `{path, summary, counts}` via `pathSummary` / `PATH_SUMMARY_SCHEMA`. One-plan-per-baton and one-seed-chain authoring legs are one item of real work and do not batch. The helpers live once in `coordinator/workflows/_shared/fanout-helpers.mjs` and are spliced into the in-scope scripts by `coordinator/bin/workflow-shared-sync.py` (scripts cannot import); never hand-edit a spliced block. Tripwire `WORKFLOW-SHARED-HELPER-PARITY`, pinned by `coordinator/tests/test_workflow_shared_helper_parity.py`.
 
-**Negative-spec:** an un-modeled `agent()` in an Opus session is a defect, not a shortcut. The omission is invisible in the script and surfaces only as burn.
+**The tool boundary enforces this.** The PreToolUse hook `hooks/scripts/block-workflow-unmodeled-agent.py` covers every `Workflow` launch whatever the session model, reading the `scriptPath` file as well as an inline `script`. Tripwire `BLOCK-WORKFLOW-UNMODELED-AGENT`.
 
-**The tool boundary enforces this.** The PreToolUse hook `hooks/scripts/block-workflow-unmodeled-agent.py` (tripwire `BLOCK-WORKFLOW-UNMODELED-AGENT`) covers every `Workflow` launch regardless of session model: it rewrites any un-modeled or Opus `agent(` call in an inline script to `model: 'sonnet'` and adds an advisory naming each reroute (a `scriptPath` launch gets the advisory only; the one deny is an absent roster). It validates the resume path (`scriptPath`/`name`) by reading the file, not just an inline `script` string, and attributes `model:` per call-site via balanced-paren extraction rather than a global token tally. Escape hatch for the rare PM-approved Opus case: `COORDINATOR_OVERRIDE_WORKFLOW_MODEL_GUARD=1`. → `docs/wiki/coordinator-tripwires.md § BLOCK-WORKFLOW-UNMODELED-AGENT`.
-
-The hook stays self-contained pure bash/awk rather than calling the engine's own validator. That is a local choice — a lightweight tripwire that should not gain a hard dependency of its own — not an instance of a blanket no-external-engine principle; agent-coordinator declares a hard runtime dependency on the engine (`docs/install/agent-install-manifest.json`, `direct_deps`, `severity: "hard"`), and most state-mutating skills call into it.
+The hook stays self-contained rather than calling the engine's own validator. That is a local choice — a lightweight tripwire that should not gain a hard dependency of its own — not an instance of a blanket no-external-engine principle; agent-coordinator declares a hard runtime dependency on the engine (`docs/install/agent-install-manifest.json`, `direct_deps`, `severity: "hard"`), and most state-mutating skills call into it.
 
 ---
 
@@ -301,7 +313,7 @@ const COMMON = 'Repo: /path. Do NOT git commit (EM commits from your returned ma
 phase('foundation')
 // chunk: C-foundation
 const foundation = await agent(COMMON + '\n\nAuthor the shared harness ...',
-  { schema: FOUND_SCHEMA, agentType: 'coordinator:executor', phase: 'foundation', model: 'sonnet' })
+  { schema: FOUND_SCHEMA, agentType: 'coordinator:executor', phase: 'foundation' })
 if (!foundation || !foundation.smoke_ok)     // <-- deterministic gate, not EM memory
   return { phase_reached: 'foundation', halted: 'foundation-smoke-failed', foundation }
 
@@ -310,7 +322,7 @@ phase('fan-out')
 const results = (await parallel(SUITES.map(s => () => {
   // chunk: ${s.id}
   return agent(COMMON + '\n\n' + s.brief + '\nReuse: ' + foundation.harness_api,
-    { schema: TEST_SCHEMA, agentType: 'coordinator:executor', phase: 'fan-out', label: s.id, model: 'sonnet' })
+    { schema: TEST_SCHEMA, agentType: 'coordinator:executor', phase: 'fan-out', label: s.id })
 }))).filter(Boolean)
 if (results.some(r => r.failed > 0))         // <-- gate on the aggregate result
   return { phase_reached: 'fan-out', halted: 'suites-red', foundation, results }
@@ -319,7 +331,7 @@ if (results.some(r => r.failed > 0))         // <-- gate on the aggregate result
 phase('gate-probe')
 // chunk: C-gate-probe
 const probe = await agent(COMMON + '\n\nProbe ONLY — author no product files ...',
-  { schema: PROBE_SCHEMA, agentType: 'coordinator:executor', phase: 'gate-probe', model: 'sonnet' })
+  { schema: PROBE_SCHEMA, agentType: 'coordinator:executor', phase: 'gate-probe' })
 if (!probe || !probe.transport_ok)
   return { phase_reached: 'gate-probe', halted: 'transport-fork', foundation, results, probe }
 
@@ -328,7 +340,7 @@ return { done: true, foundation, results, probe }
 
 Notes on the shape:
 
-- **Every `agent()` call passes `model: 'sonnet'`** — see § Model selection.
+- **Every `agent()` call names a literal `agentType` and no `model:`** — see § Model selection.
 - **Every `agent()` call passes a `schema`** — the result is routed through a `StructuredOutput` tool so the EM receives structured data, not prose to parse; the model is observed to retry on mismatch up to a cap and then fail loudly, at medium confidence, and parity for `agentType: 'coordinator:<x>'` agents is unestablished. **EXCEPTION — a review stage never returns a findings array.** A review stage's `schema:` is one of `review-stage.schema.json`'s `$defs` (`review-prep-result`, `slice-review-result`, `whole-diff-review-result`, `delivery-verdict`, `review-integration-result`) — every field a count or a sidecar anchor, findings themselves left in the sidecar's own `## Findings Ledger` the reviewer applies itself — `review-findings-ledger verify` hard-stops unconditionally on inline findings (`review-integration-doctrine.md` § Reviewer self-persists). **Never `agent(reviewPrompt, {schema: FINDINGS_SCHEMA})`** — the natural reach produces exactly the artifact the reviewer-applies-own-findings contract forbids.
 
 ### Execute-review stage
@@ -454,6 +466,6 @@ An agent whose return becomes the Workflow's own work list (a relay load) is dis
 - **An executor's structured return can be a placeholder while its disk edit is real (or the reverse).** Spot-check the critical and last-wave edits on disk before committing.
 - **A Workflow killed by the account usage limit fails every agent with zero tool use and no partial writes.** After the reset, resume via `resumeFromRunId`; if resume fails, the EM finishes the work itself and files the failure as friction.
 - **A serial migration chain run as a Workflow halts on the first red at a schema-critical seam.** Each agent returns `{status: green|red}`; on red, stop and surface partial results instead of cascading.
-- **The model-guard reads `model:` literally at each agent call.** Spread or helper-returned options hide it; agents then inherit the session model.
+- **The model-guard reads `agentType:` as a string literal at each agent call.** A spread, helper-returned, computed or template type reads as untyped: the guard pins that call to tier 2 and `--check` lists it.
 - **A workflow's synthesis is the only durable record.** Per-agent journals are ephemeral; promote any per-agent finding you will cite into the artifact.
 - **Workflow `agent()` calls bypass Agent-tool PreToolUse hooks.** Anything provisioned by those hooks (sidecars) does not exist for a workflow agent.

@@ -72,8 +72,8 @@ export const meta = {
 }
 
 // BEGIN workflow-shared (synced from workflows/_shared/fanout-helpers.mjs)
-// Model tiers. Sonnet is the default; haiku only for schema-bound read-only legs on the leg-register
-// floor; opus is PM-gated and every opus site carries an `opus-ruling: <ruling ref>` and an `opus-justified: <reason>` comment.
+// Model tiers. The tier is the agentType's definition `model:`; a call names an agentType and no model literal.
+// Haiku legs are schema-bound read-only legs on the leg-register floor.
 const TIER = {HAIKU: 'haiku', SONNET: 'sonnet', OPUS: 'opus'}
 // Split items into batches of at most maxPerAgent (default 10); one batch is one agent's work.
 const batchItems = (items, {maxPerAgent = 10} = {}) => {
@@ -449,14 +449,67 @@ const PRE_REVIEW_SCHEMA = {
 }
 
 
-const PLUGIN_AGENTS = parsedArgs.pluginAgentsAvailable === true
+// BEGIN ue-agent (synced from workflows/_shared/ue-agent.mjs)
+const UE_PROJECT_TYPES = ['unreal-engine', 'game-dev+unreal']
+const UE_FLAVORS = ['unreal', 'unreal-engine']
+const UE_REVIEWER_ROLES = ['reviewer', 'critique']
+const UE_FALLBACK_PLUGIN = 'game-dev'
+const UE_FALLBACK_AGENT = 'game-dev:staff-game-dev'
 
-// trap: a session opened before the lean types were installed throws on them; enricher is long installed.
-function withRole(agentType) {
-  if (/:lean-/.test(agentType) && parsedArgs.leanAgentsAvailable !== true) agentType = 'coordinator:enricher'
-  return PLUGIN_AGENTS && agentType ? { agentType } : {}
+// True when the repo is Unreal: `ueSignal` true, a `flavor` of unreal, or `project_type`/`projectType` unreal-engine or game-dev+unreal.
+function isUeRepo(args) {
+  const a = args && typeof args === 'object' ? args : {}
+  const norm = (v) => (typeof v === 'string' ? v.trim().toLowerCase() : '')
+  return a.ueSignal === true
+    || UE_FLAVORS.includes(norm(a.flavor))
+    || UE_PROJECT_TYPES.includes(norm(a.project_type))
+    || UE_PROJECT_TYPES.includes(norm(a.projectType))
 }
 
+// The contributed UE agent for a UE-domain `role` ('reviewer' or 'critique'), or null: null when the role is
+// not a UE role, the repo is not Unreal, or the plugin is not installed. With `availablePlugins` an array the
+// plugin must be named in it; absent, a contributed entry itself shows the plugin is installed.
+function ueAgentFor(role, args) {
+  const a = args && typeof args === 'object' ? args : {}
+  if (!UE_REVIEWER_ROLES.includes(typeof role === 'string' ? role.trim().toLowerCase() : '')) return null
+  if (!isUeRepo(a)) return null
+  const installed = Array.isArray(a.availablePlugins) ? a.availablePlugins : null
+  const has = (plugin) => installed === null || installed.includes(plugin)
+  const signals = Array.isArray(a.contributedSignals) ? a.contributedSignals : []
+  const ueEntry = (s) => s && typeof s.selects === 'string' && s.selects.includes(':')
+    && (s.id === 'unreal' || (Array.isArray(s.write_triggers) && s.write_triggers.some((t) => t && t.kind === 'ue-territory')))
+  const entry = signals.find((s) => ueEntry(s) && s.id === 'unreal' && has(String(s.plugin || s.selects.split(':')[0])))
+    || signals.find((s) => ueEntry(s) && has(String(s.plugin || s.selects.split(':')[0])))
+  if (entry) return entry.selects
+  return installed !== null && installed.includes(UE_FALLBACK_PLUGIN) ? UE_FALLBACK_AGENT : null
+}
+// END ue-agent
+
+const PLUGIN_AGENTS = parsedArgs.pluginAgentsAvailable === true
+
+// Types reviewerCall can dispatch; a contributed signal selecting any other type is not registered.
+const REVIEWER_CALL_TYPES = new Set([
+  'coordinator:plan-reviewer', 'coordinator:staff-eng', 'coordinator:apm', 'coordinator:eng-director',
+  'coordinator:staff-data-sci', 'coordinator:senior-front-end', 'coordinator:staff-ux', 'coordinator:docs-checker',
+  'game-dev:staff-game-dev',
+])
+
+// invariant: the model guard reads agentType only as a quoted literal inside the options object, so a
+// reviewer type chosen at run time dispatches through one literal agent() call per type.
+function reviewerCall(type, p, o) {
+  switch (type) {
+    case 'coordinator:plan-reviewer': return agent(p, { label: 'reviewer-call', ...o, agentType: 'coordinator:plan-reviewer' })
+    case 'coordinator:staff-eng': return agent(p, { label: 'reviewer-call', ...o, agentType: 'coordinator:staff-eng' })
+    case 'coordinator:apm': return agent(p, { label: 'reviewer-call', ...o, agentType: 'coordinator:apm' })
+    case 'coordinator:eng-director': return agent(p, { label: 'reviewer-call', ...o, agentType: 'coordinator:eng-director' })
+    case 'coordinator:staff-data-sci': return agent(p, { label: 'reviewer-call', ...o, agentType: 'coordinator:staff-data-sci' })
+    case 'coordinator:senior-front-end': return agent(p, { label: 'reviewer-call', ...o, agentType: 'coordinator:senior-front-end' })
+    case 'coordinator:staff-ux': return agent(p, { label: 'reviewer-call', ...o, agentType: 'coordinator:staff-ux' })
+    case 'coordinator:docs-checker': return agent(p, { label: 'reviewer-call', ...o, agentType: 'coordinator:docs-checker' })
+    case 'game-dev:staff-game-dev': return agent(p, { label: 'reviewer-call', ...o, agentType: 'game-dev:staff-game-dev' })
+    default: throw new Error(`no reviewerCall case for ${type}`)
+  }
+}
 
 const agentIncidents = []
 
@@ -548,6 +601,7 @@ function registerContributedSignals(contributed) {
   const registered = []
   for (const s of Array.isArray(contributed) ? contributed : []) {
     if (!s || typeof s.id !== 'string' || typeof s.selects !== 'string' || !s.selects.includes(':')) continue
+    if (!REVIEWER_CALL_TYPES.has(s.selects)) continue
     if (Object.prototype.hasOwnProperty.call(SIGNAL_REVIEWERS, s.id)) continue
     SIGNAL_REVIEWERS[s.id] = s.selects
     SIGNAL_ROSTER.add(s.selects)
@@ -635,15 +689,6 @@ function planReviewers(tshirt, resolved, signals, roster) {
   })
   const reviewers = entries.map((e) => e.agentType)
   return { reviewers, entries, dropped: resolved.filter((r) => !reviewers.includes(r)) }
-}
-
-// Set once for each review stage before any reviewer dispatches; `reviewModel` is its only reader.
-let REVIEW_ROSTER = null
-
-function reviewModel(agentType) {
-  const model = (REVIEW_ROSTER && REVIEW_ROSTER.models[agentType]) || CONTRIBUTED_MODELS[agentType]
-  if (!model) throw new Error(`the plan_review block names no model for ${agentType}`)
-  return model
 }
 
 // `availablePlugins`: a Set of installed plugin names from the `availablePlugins` arg, or null when
@@ -738,8 +783,6 @@ one behind you to apply what you found. You are UNCONDITIONAL on verdict: an APP
 skip applying. Never write attribution ("Review: <you>", a finding number, your name) into the
 reviewed artifact — the findings ledger in your own sidecar is the attribution record.`,
 
-  // Single-plan pre-flights: `withRole` attaches no agentType without plugin agents, so the role's
-  // brief must name its agent file by path.
   'prior-art-checker': `You are the prior-art-checker pre-flight for single-plan mode. Follow the supplied
 prior-art-checker role definition and its verification protocol. You are a recall agent, not a reviewer: cross-reference the
 sizing intent's claims against wikis, decisions and lessons, and report Conflict /
@@ -858,8 +901,7 @@ stop. Do NOT invent a path; \`review-findings-ledger\` refuses an invented one a
 // Two vocabularies, not one: `provision-sidecar --agent-type` takes an agent identity, the
 // sidecar's `type:` a doc type; the two coincide only for some agents.
 const REVIEW_SIDECAR_RULE = (pointerPath, agentType, docType = agentType) => `
-Read \`snippets/plan-blitz-review-sidecar-rule.md\` (under the coordinator plugin root, beside
-\`agents/\`) in full and follow it: your findings sidecar is YOUR OWN PROVISIONED SIDECAR under
+Read \`${PLUGIN_ROOT ? `${PLUGIN_ROOT}/` : ''}snippets/plan-blitz-review-sidecar-rule.md\` in full and follow it: your findings sidecar is YOUR OWN PROVISIONED SIDECAR under
 \`<machinery_root>/subagent-share/<your session id>/\`, never the wave trail.
 
 ${PROVISION_CLI_RULE(agentType)}Its frontmatter carries this key at column zero:
@@ -958,10 +1000,9 @@ ${REPO_ROOT_RULE}
 ${MID_RUN_DIRECTION_RULE}
 ${TRAIL_RULE(sidecarFor(trailDir, baton.id, 'sizing'))}`,
     {
-      ...withRole('coordinator:lean-editor'),
+      agentType: 'coordinator:lean-editor',
       label: `size:${baton.id}`,
       phase: 'Size',
-      model: 'sonnet',
       schema: SIZING_SCHEMA,
     },
   ))
@@ -1053,9 +1094,7 @@ ${MID_RUN_DIRECTION_RULE}
 ${NO_EXECUTION_RULE}
 ${REPO_ROOT_RULE}
 ${TRAIL_RULE(sidecarFor(trailDir, baton.id, 'planning-report'))}`,
-    // opus-ruling: G-EM-2026-10-27-R3
-    // opus-justified: authoring a plan is the judgment leg; one agent per baton is one item of real work (ALLOWED_PER_ITEM `plan:`).
-    { model: 'opus', ...withRole('coordinator:plan-author'),
+    { agentType: 'coordinator:plan-author',
       label: `plan:${baton.id}`,
       phase: 'Plan',
       effort: 'low',
@@ -1126,7 +1165,7 @@ Return the pre-vet schema:
 ${NO_EXECUTION_RULE}
 ${REPO_ROOT_RULE}
 ${TRAIL_RULE(sidecarPath)}`,
-    { model: 'haiku', ...withRole(`coordinator:${kind}-checker`),
+    { agentType: 'coordinator:repo-scout',
       label: `prevet:${kind}:${baton.id}`, // census family: `prevet:`
       phase: PREVET_PHASES[kind],
       effort: 'low',
@@ -1217,7 +1256,7 @@ ${REVIEW_SIDECAR_RULE(
       'coordinator:premise-checker',
       'review-findings',
     )}${coverageBlock}`,
-    { model: 'sonnet', ...withRole('coordinator:premise-checker'),
+    { agentType: 'coordinator:premise-checker',
       label: `premise:${baton.id}`,
       phase: 'Premise check',
       effort: 'low',
@@ -1397,7 +1436,7 @@ ${NO_EXECUTION_RULE}
 ${REPO_ROOT_RULE}
 ${MID_RUN_DIRECTION_RULE}
 ${TRAIL_RULE(sidecarFor(trailDir, baton.id, 'prior-art-check'))}`,
-    { model: 'sonnet', ...withRole('coordinator:prior-art-checker'),
+    { agentType: 'coordinator:prior-art-checker',
       label: `prior-art:${baton.id}`,
       phase: 'Plan',
       effort: 'low',
@@ -1521,7 +1560,7 @@ Write exactly this JSON to \`${paramsFile}\` (if your role bars the write tool, 
 
 Return the reply verbatim as \`readinessVerdict\`. If it fails, run it once more; if that fails too, return that run's output VERBATIM (prefixed \`exit <n>: \`) as \`readinessError\`.
 ${readyOpHostStep(READY_OP, params.plan, readyOpFile)}${REPO_ROOT_RULE}`,
-    { model: 'sonnet', ...withRole('coordinator:lean-editor'), label: `readiness-rerun:${baton.id}`, phase: 'Review', schema: READINESS_HOST_SCHEMA },
+    { agentType: 'coordinator:lean-editor', label: `readiness-rerun:${baton.id}`, phase: 'Review', schema: READINESS_HOST_SCHEMA },
   ))
   if (!hosted) return fail('the re-run host returned nothing', 1)
   if (typeof hosted.readinessError === 'string' && hosted.readinessError.trim()) {
@@ -1627,7 +1666,7 @@ ${CLI_RESOLUTION_RULE}
     review-findings-ledger verify --sidecar <your sidecar path>
 `
   const roleSuffix = roleTag ? `-${roleTag}` : ''
-  return trackAgent('reviewer', agent(
+  return trackAgent('reviewer', reviewerCall(reviewer,
     `${ROLE_CONTRACTS.reviewer}
 
 Review the plan at ${planResult.planPath} for baton ${baton.id} ("${baton.title}").
@@ -1647,8 +1686,7 @@ never the EM).
 ${applyBlock}${readinessStep(hostReadiness, planResult.planPath, reviewer, READY_OP, paramsFilesFor(trailDir, baton.id))}${REPO_ROOT_RULE}
 ${MID_RUN_DIRECTION_RULE}
 ${REVIEW_SIDECAR_RULE(sidecarFor(trailDir, baton.id, `review-${reviewer}-pointer`), reviewer)}${chattyBrief || ''}`,
-    { model: reviewModel(reviewer), ...withRole(reviewer),
-      label: `review:${baton.id}:${reviewer}${roleSuffix}`,
+    { label: `review:${baton.id}:${reviewer}${roleSuffix}`,
       phase: 'Review',
       schema: REVIEW_SCHEMA,
     },
@@ -1740,7 +1778,7 @@ or "your", read the last reviewer, ${last.reviewer}: its verdict is ${last.raw},
 and its entry is {"reviewer":"${last.reviewer}","verdict":"${last.raw}","ledger":"${last.sidecarPath}"}. Return only the
 readiness fields.
 ${readinessStep(hostInput, plan.planPath, last.reviewer, readyOp, files, retry)}${REPO_ROOT_RULE}`,
-    { model: 'sonnet', ...withRole('coordinator:lean-editor'), label: `readiness-host:${baton.id}`, phase: 'Review', schema: READINESS_HOST_SCHEMA, ...(retry && { label: `readiness-reask:${baton.id}` }) },
+    { agentType: 'coordinator:lean-editor', label: `readiness-host:${baton.id}`, phase: 'Review', schema: READINESS_HOST_SCHEMA, ...(retry && { label: `readiness-reask:${baton.id}` }) },
   ))
   if (hosted || retry) {
     for (const key of Object.keys(READINESS_HOST_SCHEMA.properties)) {
@@ -1763,7 +1801,7 @@ async function chattyReviewWave({ baton, decision, plan, trailDir, premise, prio
 
   const overseer = await trackAgent('chatty-overseer', agent(
     `${cfg.overseerPrompt}${REPO_ROOT_RULE}`,
-    { model: 'sonnet', ...withRole('coordinator:lean-editor'), label: `chatty-overseer:${baton.id}`, ...phase },
+    { agentType: 'coordinator:lean-editor', label: `chatty-overseer:${baton.id}`, ...phase },
   ))
   if (!overseer) {
     agentIncidents.push({ role: `chatty-overseer:${baton.id}`, kind: 'wave-unavailable', detail: 'the overseer returned nothing; the reviewers run sequentially' })
@@ -1780,7 +1818,7 @@ async function chattyReviewWave({ baton, decision, plan, trailDir, premise, prio
 
   const survey = await trackAgent('chatty-survey', agent(
     `${cfg.surveyPrompt}${REPO_ROOT_RULE}`,
-    { model: 'sonnet', ...withRole('coordinator:lean-editor'), label: `chatty-survey:${baton.id}`, ...phase, schema: SURVEY_SCHEMA },
+    { agentType: 'coordinator:lean-editor', label: `chatty-survey:${baton.id}`, ...phase, schema: SURVEY_SCHEMA },
   ))
   const owed = new Set(((survey && survey.continuations) || []).map((c) => c.role))
   const resolved = await Promise.all(reviewers.map(async (reviewer, i) => {
@@ -1788,14 +1826,14 @@ async function chattyReviewWave({ baton, decision, plan, trailDir, premise, prio
     const slot = slotOf(i)
     if (!prior || !owed.has(slot)) return prior
     const brief = fillBaton(cfg.continuationBriefs[slot], `${passId}-${slot}-cont`, cfg.nonceSlot || '{NONCE}')
-    const result = await trackAgent('reviewer', agent(
+    const result = await trackAgent('reviewer', reviewerCall(reviewer,
       `${ROLE_CONTRACTS.reviewer}
 
 You continue the review of ${plan.planPath} for baton ${baton.id} ("${baton.title}"): act on the mail your
 predecessor left unread. Keep its ledger ${prior.sidecarPath}, apply what the mail requires by Edit,
 verify with \`review-findings-ledger verify\`, and return a reviewer's result with sidecarPath ${prior.sidecarPath}.
 ${CLI_RESOLUTION_RULE}${REPO_ROOT_RULE}${brief}`,
-      { model: reviewModel(reviewer), ...withRole(reviewer), label: `review-continuation:${baton.id}:${slot}`, ...phase, schema: REVIEW_SCHEMA },
+      { label: `review-continuation:${baton.id}:${slot}`, ...phase, schema: REVIEW_SCHEMA },
     ))
     if (!result) return prior
     checkSidecarPath(baton.id, `review-${reviewer}`, result.sidecarPath)
@@ -1807,7 +1845,7 @@ ${CLI_RESOLUTION_RULE}${REPO_ROOT_RULE}${brief}`,
 
   await trackAgent('chatty-summary', agent(
     `${cfg.summaryPrompt}${REPO_ROOT_RULE}`,
-    { model: 'sonnet', ...withRole('coordinator:lean-editor'), label: `chatty-summary:${baton.id}`, ...phase },
+    { agentType: 'coordinator:lean-editor', label: `chatty-summary:${baton.id}`, ...phase },
   ))
   return { reviews, hostParams }
 }
@@ -1870,6 +1908,24 @@ const PLAN_HOST_REPLIES = new Map()
 // the plan's last plan-prep-gate host reply. A reply without the plugin fields (a supplied planPrepGate
 // reply, or a host that skipped the call) records `plugins-unreadable` and keeps the declared signals.
 function signalsFor(plan) {
+  const base = attachedSignalsFor(plan)
+  const reply = PLAN_HOST_REPLIES.get(plan.planPath)
+  const ue = ueAgentFor('reviewer', {
+    ...parsedArgs,
+    availablePlugins: AVAILABLE_PLUGINS ? [...AVAILABLE_PLUGINS] : undefined,
+    contributedSignals: parsedArgs.contributedSignals || (reply && reply.signals),
+  })
+  if (!ue || !REVIEWER_CALL_TYPES.has(ue)) return base
+  let id = Object.keys(SIGNAL_REVIEWERS).find((k) => SIGNAL_REVIEWERS[k] === ue)
+  if (!id) {
+    id = 'unreal'
+    SIGNAL_REVIEWERS[id] = ue
+    SIGNAL_ROSTER.add(ue)
+  }
+  return [...new Set([...base, id])]
+}
+
+function attachedSignalsFor(plan) {
   const declared = Array.isArray(plan.reviewSignals) ? plan.reviewSignals : []
   if (!PLUGIN_ATTACH_OWED) return declared
   const reply = PLAN_HOST_REPLIES.get(plan.planPath)
@@ -1949,8 +2005,7 @@ function reviewRoster() {
 exactly as written: \`tiers\`, \`signal_reviewers\` and \`revise\` copied verbatim, every entry's keys
 kept (agentType, model, role, brief). You change nothing and judge nothing.${REPO_ROOT_RULE}`,
           {
-            model: 'sonnet',
-            ...withRole('coordinator:lean-reader'),
+            agentType: 'coordinator:lean-reader',
             label: 'roster-reader',
             effort: 'low',
             phase: 'Review',
@@ -1992,12 +2047,12 @@ verify reports as not landed. Report what the verify says.
 ${REPO_ROOT_RULE}
 ${MID_RUN_DIRECTION_RULE}
 ${TRAIL_RULE(sidecarFor(trailDir, baton.id, 'ledger-verify'))}`,
-    { model: 'sonnet', ...withRole('coordinator:lean-editor'), label: `ledger-verify:${baton.id}`, phase: 'Review', schema: LEDGER_VERIFY_SCHEMA },
+    { agentType: 'coordinator:lean-editor', label: `ledger-verify:${baton.id}`, phase: 'Review', schema: LEDGER_VERIFY_SCHEMA },
   ))
 }
 
 function reapplyOwedRows({ baton, plan, entry, review, unapplied }) {
-  return trackAgent('reviewer', agent(
+  return trackAgent('reviewer', reviewerCall(entry.agentType,
     `${ROLE_CONTRACTS.reviewer}
 
 A concurrent peer edit lost ${unapplied.length} of your applied findings on ${plan.planPath} for baton ${baton.id}:
@@ -2008,7 +2063,7 @@ now, re-derive the fix against the current text, apply it by exact-text Edit, an
 
 Return in \`unapplied\` the ids of any row that still did not land after that (empty when all landed).
 ${CLI_RESOLUTION_RULE}${REPO_ROOT_RULE}`,
-    { model: entry.model, ...withRole(entry.agentType), label: `reapply:${baton.id}:${entryTag(entry)}`, phase: 'Review', schema: LEDGER_REAPPLY_SCHEMA },
+    { label: `reapply:${baton.id}:${entryTag(entry)}`, phase: 'Review', schema: LEDGER_REAPPLY_SCHEMA },
   ))
 }
 
@@ -2317,9 +2372,7 @@ ${REPO_ROOT_RULE}
 ${CLI_RESOLUTION_RULE}
 ${MID_RUN_DIRECTION_RULE}
 ${TRAIL_RULE(sidecarFor(trailDir, waveSlot, 'em-size-review'))}`,
-  // opus-ruling: G-EM-2026-10-27-R3
-  // opus-justified: one agent per wave interrogates every sizing and routes each baton; a routing judgment, not per-item work.
-  { model: 'opus', ...withRole('coordinator:blitz-em'),
+  { agentType: 'coordinator:blitz-em',
     label: `size-review:${waveSlot}`,
     phase: 'Size',
     schema: WAVE_DISPATCH_SCHEMA,
@@ -2454,7 +2507,7 @@ ${CLI_RESOLUTION_RULE}
 ${REPO_ROOT_RULE}
 ${MID_RUN_DIRECTION_RULE}
 ${TRAIL_RULE(sidecarFor(trailDir, d.batonId, 'xs-baton-link'))}`,
-    { model: 'sonnet', ...withRole('coordinator:blitz-em'),
+    { agentType: 'coordinator:lean-editor',
       label: `xs-link:${d.batonId}`,
       phase: 'Size',
       effort: 'low',
@@ -2559,6 +2612,23 @@ const priorArtPromise = SINGLE_MODE && plannable.length
 if (priorArtPromise) priorArtPromise.catch(() => {})
 
 // Phases 3-5, per baton, pipelined: no barrier between the stages.
+// trap: a throw in the review stage drops the chain with no reason; the blocked chain carries the error text into the pulled entry.
+function stageErrorsToBlocked(stage) {
+  return async (chain) => {
+    try {
+      return await stage(chain)
+    } catch (err) {
+      const message = String((err && (err.message || err.error)) || err).slice(0, 500)
+      return {
+        decision: chain.decision,
+        baton: chain.baton,
+        plan: { ...(chain.plan || {}), status: 'blocked', blockedReason: `review stage threw: ${message}` },
+        reviews: [],
+      }
+    }
+  }
+}
+
 const chains = await pipeline(
   plannable,
   (decision) => {
@@ -2577,7 +2647,7 @@ const chains = await pipeline(
     const singleContext = singleContextFor(baton, trailDir)
     return planner(baton, decision, waveIndex, trailDir, singleContext).then((plan) => ({ decision, baton, plan }))
   },
-  async ({ decision, baton, plan }) => {
+  stageErrorsToBlocked(async ({ decision, baton, plan }) => {
     if (!plan || plan.status === 'blocked') {
       return { decision, baton, plan, reviews: [] }
     }
@@ -2656,8 +2726,7 @@ const chains = await pipeline(
     const { reviewers: resolvedReviewers, substitutions } = resolveReviewers(decision.reviewers, reviewSignals, AVAILABLE_PLUGINS)
     const roster = await reviewRoster()
     const laddered = roster ? planReviewers(decision.tshirt, resolvedReviewers, reviewSignals, roster) : null
-    const unmodelled = laddered ? laddered.entries.filter((e) => !e.model) : []
-    if (!laddered || !laddered.entries.length || unmodelled.length) {
+    if (!laddered || !laddered.entries.length) {
       return {
         decision,
         baton,
@@ -2666,12 +2735,11 @@ const chains = await pipeline(
           status: 'blocked',
           blockedReason: !laddered
             ? 'the plan_review block was unreadable and no parallelReview arg named a roster: no reviewer set to dispatch'
-            : `the plan_review block names no reviewer or model for ${unmodelled.map((e) => e.agentType).join(', ') || `a ${decision.tshirt} plan`}`,
+            : `the plan_review block names no reviewer for a ${decision.tshirt} plan`,
         },
         reviews: [],
       }
     }
-    REVIEW_ROSTER = roster
     const ladderReviewers = laddered.reviewers
     const chattyPick = chattyWavePick(ladderReviewers)
     // The sequential loop iterates `reviewers`: empty on the wave paths.
@@ -2820,7 +2888,7 @@ const chains = await pipeline(
       ...(parallelWave ? { parallelWave: true } : {}),
       ...(reviewNote ? { reviewNote } : {}),
     }
-  },
+  }),
 )
 
 // Phase 5b: each XS is handed to the driver (`xsRuns`); a Workflow agent may never commit.
@@ -2973,7 +3041,7 @@ ${REPO_ROOT_RULE}
 ${TRAIL_RULE(sidecarFor(trailDir, baton.id, 'plan-prep-gate'))}
 Return \`sidecarPath\` only at the top level. If you include a \`tldr\` object, use \`tldr.sidecar\` for its path.
 Keep \`sidecarPath\` out of \`tldr\`.`,
-    { model: 'haiku', ...withRole('coordinator:lean-shell'), label: `plan-prep-gate:${baton.id}`, phase: 'Plan', schema: PLAN_PREP_GATE_SCHEMA },
+    { agentType: 'coordinator:lean-shell', label: `plan-prep-gate:${baton.id}`, phase: 'Plan', schema: PLAN_PREP_GATE_SCHEMA },
   ))
   if (reply) PLAN_HOST_REPLIES.set(plan.planPath, reply)
   return reply
@@ -3048,7 +3116,7 @@ ${REPO_ROOT_RULE}
 ${MID_RUN_DIRECTION_RULE}
 ${TRAIL_RULE(sidecarFor(trailDir, baton.id, 'prep-gate-revise'))}`,
     // Enricher, not executor: block_subagent_plan_body_write denies an executor plan-body edits.
-    { model: 'sonnet', ...withRole('coordinator:enricher'),
+    { agentType: 'coordinator:enricher',
       label: `prep-gate:${baton.id}`,
       phase: 'Review',
       schema: PREP_GATE_REVISE_SCHEMA,
@@ -3173,7 +3241,7 @@ Return the op's reply verbatim as \`afterReadiness\`. If it fails (non-zero exit
 envelope), omit it and put the run's output VERBATIM (stderr, else stdout, prefixed \`exit <n>: \`) in \`afterError\`.
 Run the op once only.
 ${REPO_ROOT_RULE}`,
-    { model: 'sonnet', ...withRole('coordinator:lean-editor'), label: `post-repair-reask:${baton.id}`, phase: 'Review', schema: POST_REPAIR_REASK_SCHEMA },
+    { agentType: 'coordinator:lean-editor', label: `post-repair-reask:${baton.id}`, phase: 'Review', schema: POST_REPAIR_REASK_SCHEMA },
   ))
 }
 
@@ -3303,7 +3371,7 @@ ${readyOpResolveStep(plan.planPath, premiseRan, paramsFileFor(trailDir, baton.id
 ${MID_RUN_DIRECTION_RULE}
 ${TRAIL_RULE(sidecarFor(trailDir, baton.id, 'judgment-resolve'))}`,
     // Brief inlines plan-author.md § Judgment resolve; no persona load.
-    { model: 'sonnet', ...withRole('coordinator:lean-editor'),
+    { agentType: 'coordinator:lean-editor',
       label: `judgment-resolve:${baton.id}`,
       phase: 'Review',
       schema: JUDGMENT_RESOLVE_SCHEMA,
@@ -3375,7 +3443,7 @@ Change \`reviews\` and \`coverage\` only so: send ${coverageRule}.
 ${REPO_ROOT_RULE}
 ${MID_RUN_DIRECTION_RULE}
 ${TRAIL_RULE(sidecarFor(trailDir, baton.id, 'premise-recheck'))}`,
-    { model: 'sonnet', ...withRole('coordinator:premise-checker'),
+    { agentType: 'coordinator:premise-checker',
       label: `premise-recheck:${baton.id}`,
       phase: 'Review',
       effort: 'low',
@@ -3805,7 +3873,7 @@ ${NO_EXECUTION_RULE}
 ${REPO_ROOT_RULE}
 ${MID_RUN_DIRECTION_RULE}
 ${TRAIL_RULE(sidecarFor(trailDir, `wave-${waveIndex}`, 'pm-adjudication'))}`,
-      { model: 'sonnet', ...withRole(ADJUDICATOR),
+      { agentType: 'coordinator:lean-editor',
         label: 'adjudicate:wave',
         phase: 'Adjudicate',
         schema: ADJUDICATION_BATCH_SCHEMA,
@@ -3817,7 +3885,7 @@ ${TRAIL_RULE(sidecarFor(trailDir, `wave-${waveIndex}`, 'pm-adjudication'))}`,
   }
   const byId = new Map(rulings.map((r) => [r.batonId, r]))
   return new Map(pmBound.map(({ entry }) => [entry.batonId, {
-    agentType: withRole(ADJUDICATOR).agentType || null,
+    agentType: ADJUDICATOR,
     verdict: byId.get(entry.batonId) || null,
     error: byId.has(entry.batonId) ? null : (error || 'no ruling returned for this baton'),
   }]))

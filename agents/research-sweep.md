@@ -3,7 +3,7 @@ name: research-sweep
 omitClaudeMd: true
 executes-rows: false
 description: "NotebookLM sweep after workers: coverage check, gap fill, final framing."
-model: opus
+model: sonnet
 effort: medium
 tools: ["Read", "Write", "Bash", "PowerShell", "Glob", "Grep", "Edit", "WebSearch", "WebFetch", "ToolSearch", "mcp__gemini-notebook-mcp__notebook_query", "mcp__notebooklm-mcp__notebook_query", "mcp__gemini-notebook-mcp__cross_notebook_query", "mcp__notebooklm-mcp__cross_notebook_query", "mcp__gemini-notebook-mcp__notebook_list", "mcp__notebooklm-mcp__notebook_list"]
 color: red
