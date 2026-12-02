@@ -1,7 +1,7 @@
 # guard-not-a-hook-entrypoint
 # Native git pre-commit gate wrapper, not a hooks.json entrypoint.
 """Native git pre-commit gate: run the published engine's
-`coordinator-precommit-state-check` against the staged changes, so a staged binary
+`coordinator-precommit-state-blob-check` against the staged changes, so a staged binary
 or oversized file under `state/` is refused at commit time whatever wrote it.
 
 Classification and thresholds belong to the engine entry point; this wrapper holds
@@ -32,7 +32,7 @@ if str(_SCRIPTS) not in sys.path:
 
 from _win_portability import no_console_spawn_kwargs  # noqa: E402
 
-_GATE_NAME = "coordinator-precommit-state-check"
+_GATE_NAME = "coordinator-precommit-state-blob-check"
 _TAG = "[state-size-precommit-guard]"
 
 

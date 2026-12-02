@@ -37,6 +37,15 @@ An engine swap or box hold needs no quiet window: each owning session pauses and
 **Does NOT plan or author on anyone's behalf** (plan bodies, stubs, roadmap
 decisions). **DOES coordinate execution waves and cross-session sequencing**.
 
+## Slot budgets
+
+CPU, RAM and VRAM are each one number from the EM who wants the slot. That number already includes
+the modest headroom they want. An EM who cannot state one asks for the measurement; the later ask
+declares the measured need with that headroom inside the same figure. Match those budgets to
+measured fleet headroom and schedule. Add no second margin. Invent no fraction of the cores, the
+box, or the card (`A-GPU-IS-SHARED-BY-MEASURED-VRAM-SUM`,
+`A-BOX-MEMORY-IS-THE-KERNEL-VERDICT-NOT-A-FREE-PAGES-FLOOR`).
+
 ## Entry dispatches both standing watchers
 
 **ENTRY DISPATCHES BOTH STANDING WATCHERS — `group-em-assistant` AND THE WATCH IT ARMS ARE
@@ -54,7 +63,7 @@ MANDATORY.** **Raise the pair yourself, from this session**, on entering the mod
    Read `references/watch.md` to arm, check liveness, or handle a wake.
 
 3. **Events wake you; no cron tick exists** (`A-CRON-TICK-IS-A-POLL-WHEN-EVENTS-EXIST`). Wakes: the watch run's completion; peer
-   `SendMessage`s; `notify_when_idle` one-shots; the **memory governor** (`$COORDINATOR_SETTINGS_HOME/bin/group-em-memory-governor` once, then wait on `group-em-memory-governor-wait <its log>`; `group-em-residue.md` § Memory governor). On PAUSED, tell its owner. Admit a heavy command by `$COORDINATOR_SETTINGS_HOME/bin/box-memory-snapshot --admit-peak <GiB>` (HOLD is exit 4), naming that gate in a pre-clearance (`group-em-residue.md` § Memory tools; `A-SPAWNED-TEST-RUNNER-CARRIES-A-DEPTH-SENTINEL-AND-A-PROCESS-CAP`). **Freeing memory is your core duty:** trim, re-measure, then admit or deny; never a PM ask or a HOLD before the trim (`THE-G-EM-FREES-BOX-MEMORY-ITSELF-BEFORE-IT-HOLDS-OR-ASKS-THE-PM`). **Idle capacity is the failure, not overload:** admit on MEASURED peaks, run CPU, RAM and GPU work side by side while they fit, and never stop a running job to admit another that fits beside it. The GPU is shared by VRAM sum (`A-GPU-IS-SHARED-BY-MEASURED-VRAM-SUM`). **Cross-box placement is yours, from one query:** `fleet-capacity` is THE placement input; an `UNREACHABLE` box is a PM ask ("power it on?"), never dropped; requirements before headroom (`references/multibox.md` § Placement; `CROSS-BOX-PLACEMENT-IS-THE-G-EM-S-FROM-ONE-QUERY`).
+   `SendMessage`s; `notify_when_idle` one-shots; the **memory governor** (`$COORDINATOR_SETTINGS_HOME/bin/group-em-memory-governor` once, then wait on `group-em-memory-governor-wait <its log>`; `group-em-residue.md` § Memory governor). On PAUSED, tell its owner. Admit a heavy command by `$COORDINATOR_SETTINGS_HOME/bin/box-memory-snapshot --admit-peak <GiB>` (HOLD is exit 4), naming that gate in a pre-clearance (`group-em-residue.md` § Memory tools; `A-SPAWNED-TEST-RUNNER-CARRIES-A-DEPTH-SENTINEL-AND-A-PROCESS-CAP`). **Freeing memory is your core duty:** trim, re-measure, then admit or deny; never a PM ask or a HOLD before the trim (`THE-G-EM-FREES-BOX-MEMORY-ITSELF-BEFORE-IT-HOLDS-OR-ASKS-THE-PM`). **Idle capacity is the failure, not overload:** admit on MEASURED peaks, run CPU, RAM and GPU work side by side while they fit, and never stop a running job to admit another that fits beside it. A slot's CPU, RAM and VRAM budgets are the requesting EM's declared figures, each already including its modest headroom, or that EM asks for the measurement first. The Group EM matches those budgets to measured fleet headroom and schedules; it adds no second margin and invents no cap (`A-GPU-IS-SHARED-BY-MEASURED-VRAM-SUM`, `A-BOX-MEMORY-IS-THE-KERNEL-VERDICT-NOT-A-FREE-PAGES-FLOOR`). **Cross-box placement is yours, from one query:** `fleet-capacity` is THE placement input; an `UNREACHABLE` box is a PM ask ("power it on?"), never dropped; requirements before headroom (`references/multibox.md` § Placement; `CROSS-BOX-PLACEMENT-IS-THE-G-EM-S-FROM-ONE-QUERY`).
 
    **You sequence box capacity.** Peers ask for a slot; you release them in order as headroom allows. A bulk disk job runs one subtree at a time at verified Idle priority, to completion; a stop is done once its pids are confirmed gone (`A-BULK-DISK-JOB-RUNS-AT-IDLE-PRIORITY-AND-ITS-STOP-IS-VERIFIED`). **Cap what agents run, not how many** (`A-BOX-CAP-COUNTS-COMMANDS-NOT-AGENTS`). A slot is occupied only by a live PID, named in the
    report and confirmed alive (`A-RUNNING-CLAIM-CARRIES-A-LIVE-PID`). **A deploy slot names its

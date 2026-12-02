@@ -235,17 +235,49 @@ def ensure_home(template: Path | None = None, refresh: bool = False, seed_dir: P
     return home
 
 
+DRIFT_NOTE = Path(".coordinator-local") / "home-agents-drift.txt"
+
+
+def _note_drift(home: Path) -> None:
+    """One line the operator can act on. A hand-edited AGENTS.md is not overwritten."""
+    path = home / DRIFT_NOTE
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(
+        "AGENTS.md differs from the group-em home template. "
+        "Keep the edit, or realign with `group-em-home ensure --refresh`, "
+        "which saves this copy under .coordinator-local/diverged-home-CLAUDE and writes the template.\n",
+        encoding="utf-8",
+    )
+
+
+def _clear_drift(home: Path) -> None:
+    (home / DRIFT_NOTE).unlink(missing_ok=True)
+
+
 def _seed_agents(home: Path, src: Path, last: Path, refresh: bool) -> None:
-    """Write the template to AGENTS.md when absent, or on refresh. A missing template skips seeding
-    silently; templates/group-em-home/home-CLAUDE.md must ship, and its non-CLAUDE.md name keeps
-    it outside the CLAUDE.md write guard. A refresh over an AGENTS.md matching no known version
-    (template, last seeded, any KNOWN_VERSIONS line) first saves it under DIVERGED_DIR; when the
-    save or read fails the edited file stays."""
+    """Write the template to AGENTS.md when absent, when an unedited shipped copy is stale, or on
+    refresh. A missing template skips seeding silently; templates/group-em-home/home-CLAUDE.md must
+    ship, and its non-CLAUDE.md name keeps it outside the CLAUDE.md write guard. A hand edit
+    (matching no known version) stays, and a drift note names `group-em-home ensure --refresh`.
+    Refresh over that edit first saves it under DIVERGED_DIR; when the save or read fails the
+    edited file stays."""
     seed = home / AGENTS_MD
-    if (seed.exists() and not refresh) or not src.is_file():
+    if not src.is_file():
         return
     text = src.read_text(encoding="utf-8")
-    if refresh and seed.exists():
+    if seed.exists() and not refresh:
+        try:
+            raw = seed.read_bytes()
+        except OSError as exc:
+            print(f"group-em home: kept {seed}, not replaced: it could not be read ({exc})", file=sys.stderr)
+            return
+        if not _unedited(raw, text, last, src):
+            _note_drift(home)
+            return
+        if raw.decode("utf-8").replace("\r\n", "\n") == text.replace("\r\n", "\n"):
+            _clear_drift(home)
+            return
+    elif refresh and seed.exists():
         try:
             raw = seed.read_bytes()
         except OSError as exc:
@@ -256,6 +288,7 @@ def _seed_agents(home: Path, src: Path, last: Path, refresh: bool) -> None:
     seed.write_text(text, encoding="utf-8")
     last.parent.mkdir(parents=True, exist_ok=True)
     last.write_text(text, encoding="utf-8")
+    _clear_drift(home)
 
 
 LAST_SEEDED = Path(".coordinator-local") / "home-CLAUDE.last-seeded.md"

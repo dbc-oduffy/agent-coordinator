@@ -77,7 +77,7 @@ Workflow doctrine concentrates at `/execute-plan` rather than blanket-covering e
 
 ### Pause in place, then resume
 
-A percolate publish, an engine swap and a box hold each pause in-flight runs in place; the EM never waits for them to end and opens no quiet window.
+An engine swap and a box hold each pause in-flight runs in place; the EM never waits for them to end and opens no quiet window. A percolate publish is not one of them: it runs from a git clone, so uncommitted runs do not touch it and it needs no quiescent branch and no pause.
 
 - **Pause** = stop the background run in place.
 - **Verify** with `git status` what the stopped agent already wrote (see "`git status` is the arbiter" below): the stopped phase re-runs live on resume.
@@ -246,8 +246,7 @@ The DAG does not exist on arrival — N independently-authored plans need a conv
 | 4 | Fable | Fable | Astra | unset |
 | 5 | Mythos | Mythos | unset | unset |
 
-The tier is declared per agent type; the launcher translates it to a model per family (`model-for-role <family> <role>`), and a new family adds one column. GPT Opus-tier work runs on Sol, never Astra (`docs/decisions/2026-11-30-codex-em-and-opus-tier-run-on-sol.md`).
-
+The tier is declared per agent type; the launcher translates it to a model per family (`model-for-role <family> <role>`), and a new family adds one column. GPT Opus-tier work runs on Sol, never Astra.
 **The guard overwrites, it never argues.** On every launch, `scriptPath` or inline, the guard overwrites each `agent()` model that is missing or disagrees with its type's tier (untyped: tier 2) and lets the launch fire. A `scriptPath` launch is returned with the rewritten script inline and `scriptPath` dropped; the file on disk is untouched. A model is never a deny. `block-workflow-unmodeled-agent.py --check <path>...` lists the sites a rewrite would change and exits 1 on any, for the workflow-authoring checks.
 
 **A new `agent()` leg is classified in the leg register** (`coordinator/tests/test_workflow_leg_register_ratchet.py`, `WORKFLOW-LEG-REGISTER-RATCHET`): a leg whose whole job is one op folds into the agent before it, or, with no agent before it, runs on the haiku floor by naming a tier-1 (Haiku-equivalent) agent definition, never a `model:` literal.

@@ -9,6 +9,17 @@ of the fleet: it holds no product code, and its git history records only its own
   elevated powers, is in touch with the EMs, and brings order to chaos. **Maintaining comms with
   everyone is its main job.**
   - Resources: GPU, UBT, RAM and core slots, admitting heavy commands, freeing box memory.
+  - **A slot budget is the requesting EM's number, for CPU, RAM and VRAM.** Each figure already
+    includes the modest headroom that EM wants. An EM who cannot state one asks for the
+    measurement; the later ask puts the measured need and that headroom in the same figure. The
+    G-EM matches those budgets to measured fleet headroom and schedules. It adds no second margin
+    and invents no fraction of the cores, the box, or the card
+    (`A-GPU-IS-SHARED-BY-MEASURED-VRAM-SUM`,
+    `A-BOX-MEMORY-IS-THE-KERNEL-VERDICT-NOT-A-FREE-PAGES-FLOOR`).
+  - **This file is the delivered copy of one template.** Skills and agent definitions are the
+    plugin's files, one place, not a copy per host. Edit those in the plugin source. Edit this
+    file and install leaves the edit; `group-em-home ensure --refresh` saves it and writes the
+    template back.
   - **Every slot ask starts with an all-box resource check, then routes.** Before admitting
     anything, run `coordinator-invoke groupem.fleet_capacity '{}'` for live headroom on every
     fleet box, and offer the box that is idle and capable. Never queue work behind one busy box

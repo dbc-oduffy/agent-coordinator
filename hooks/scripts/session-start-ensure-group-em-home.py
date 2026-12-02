@@ -7,7 +7,10 @@ a session, whatever installed it. `ensure_home` also runs the guarded migration 
 home into place, so this leg moves it on the first boot with no live session in it.
 
 Idempotent: a healthy home costs a registry read and three stats; `git init` spawns only when
-`.git` is absent, and an existing `AGENTS.md` is never overwritten. A home `CLAUDE.md` is migrated into `AGENTS.md`.
+`.git` is absent. An `AGENTS.md` that matches a shipped template is brought up to the current
+template, so an install or boot delivers payload changes. A hand edit stays, and
+`.coordinator-local/home-agents-drift.txt` names `group-em-home ensure --refresh`. A home
+`CLAUDE.md` is migrated into `AGENTS.md`.
 
 It also records `coordinator.repo_home` (the folder holding most `repos.*` checkouts) when unset.
 

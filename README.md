@@ -10,10 +10,9 @@ reviewer personas that a model reads. Its companion engine,
 that keeps work-state and enforces the write guards. Install both.
 
 **Using Mistral Vibe?** The engine calls this host `mistral`. From the matching
-`agent-klabauter` checkout, preview its host configuration with
-`python scripts/setup.py --host mistral --check`. The released host step
-configures an MCP entry. Peer discovery, receive hooks and authority to launch
-workflows each need separate verification.
+`agent-klabauter` checkout, preview that host's configuration before install.
+The released host step configures an MCP entry. Peer discovery, receive hooks
+and authority to launch workflows each need separate verification.
 
 **Returning to a project or starting a new request?** See the
 [EM operating guide](#following-work-as-an-engineering-manager).

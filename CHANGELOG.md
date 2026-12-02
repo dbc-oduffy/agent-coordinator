@@ -4,6 +4,11 @@ All notable changes to agent-coordinator are documented here.
 
 ## [Unreleased]
 
+## [0.1.3] — 2026-12-02
+
+- **Grok:** a session start delivers the EM payload. A hand edit past the small-change lane still gets the engine reminder.
+- **Group EM:** a slot's CPU, RAM and VRAM are the requesting EM's declared budgets, with modest headroom inside each figure. Install updates an unedited home; a hand edit stays until `group-em-home ensure --refresh`.
+
 ## [0.1.2] — 2026-12-02
 
 - **Loops:** a `/loop` defaults to 120 minutes between wakes and is refused under 90.
