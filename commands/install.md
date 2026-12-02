@@ -101,7 +101,7 @@ PowerShell host: set `$cfg = if (-not $env:CLAUDE_CONFIG_DIR) { "$HOME\.claude" 
 
 ## Phase 2 — Operator identity
 
-Read `~/.claude/coordinator-identity.yaml`. `operator_name` present: use it. Absent (or `--reconfigure`): ask via `AskUserQuestion`. `--non-interactive` with none stored: fail-loud.
+Read `~/.claude/coordinator-identity.yaml`. `operator_name` present: use it. Absent (or `--reconfigure`): use a name the user already stated in this conversation; otherwise ask via `AskUserQuestion` what name they want to be called. A git or OS account handle is not a stated name: offer it at most as a suggestion, never record it silently. `--non-interactive` with none stored: fail-loud. The SessionStart hook tells the EM "The user's name: <name>" from this file.
 
 `--claude-home` takes the resolved `${CLAUDE_HOME:-$HOME}`, never `$HOME/.claude` — the op appends `.claude` itself.
 
@@ -234,7 +234,7 @@ PowerShell host (rung 0): `& "$env:COORDINATOR_SETTINGS_HOME\bin\run-platform-lo
 
 ## Phase 5 — Install-clone gate
 
-Skip Phase 8 entirely when cwd is the plugin or engine clone (its toplevel equals `CLAUDE_PLUGIN_ROOT`, the resolved engine root, or `repos.claude_klabauter`) or not inside a git repo. The install clone is never a working repo: no `em-context.md` overlay, no `installed_repos` entry, no `coordinator.local.md`, no git perf config.
+Skip Phase 8 entirely when cwd is the plugin or engine clone (its toplevel equals `CLAUDE_PLUGIN_ROOT`, the resolved engine root, or `repos.agent_klabauter`) or not inside a git repo. The install clone is never a working repo: no `em-context.md` overlay, no `installed_repos` entry, no `coordinator.local.md`, no git perf config.
 
 ## Phase 6 — Optional
 
@@ -259,7 +259,7 @@ Exits 0 installed, 1 absent or stale, 2 not Windows. `--check-only`/`--non-inter
 
 PowerShell host (rung 0): `& python "$env:CLAUDE_PLUGIN_ROOT\bin\unimatrix-install.py" --install --hosts codex,agy`
 
-It seeds the `coordinator-doctrine` block into `$CODEX_HOME/AGENTS.md` and `~/.gemini/GEMINI.md`, seeds skills, and registers one guard `PreToolUse` hook per host plus peer registration. Report `governance verification FAILED` or `governance DEGRADED: engine root unresolved` verbatim; neither is a pass. Limits and the trust step: `INSTALL.md` § Codex and agy hosts. Grok is not seedable: the installer refuses `--hosts grok` until the engine adds it to `HOST_NAMES`; do not pass it.
+It seeds the `coordinator-doctrine` block into `$CODEX_HOME/AGENTS.md` and `~/.gemini/GEMINI.md`, seeds skills, and registers one guard `PreToolUse` hook per host plus peer registration. Report `governance verification FAILED` or `governance DEGRADED: engine root unresolved` verbatim; neither is a pass. Limits and the trust step: `INSTALL.md` § Codex and agy hosts. `--hosts grok` seeds the coordinator skills, `pickup` and `sizing` included, into `$GROK_HOME/skills`; Grok surfaces them as slash commands, so `/pickup` works. Grok's host guide: `install/grok.md`.
 
 **Percolation setup.** A `coordinator/bin/publish.py` AND a `setup/` dir in the repo under setup → percolation source; else skip. No targets registered: walk detect/scaffold → register target → author `.percolate-ignore` → scaffold hook dirs, interactively.
 

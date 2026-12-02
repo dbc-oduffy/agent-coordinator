@@ -1,8 +1,6 @@
 """Select and throttle the Group EM's nudge population (roadmap `gem-01`,
 baton `gem-14`).
 
-Rationale, measurements, the superseded first shape, and the PM ruling that
-licensed this: `docs/decisions/DR-group-em-send-narrows-on-the-obligation-ledger.md`.
 Tripwire: `A-PAUSED-ROSTER-IS-NOT-A-NUDGE-LIST`. The rules alone are below.
 
 **It selects and throttles. It does not send.** GATE 1/GATE 2 are declared

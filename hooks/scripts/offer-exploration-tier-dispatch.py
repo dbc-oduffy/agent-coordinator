@@ -63,7 +63,7 @@ this repo's own doctrine working-data (docs/plans, state/*, agents/*.md, etc.). 
 already carries as an engine-repo op, not the "resolves the doctrine repo root
 to read doctrine working-data" shape the plan's Anti-scope forbids porting.
 Verdict: CANDIDATE for a net-new `common_dir`-scoped engine-repo op,
-tracked under C6b's DR-127 gate -- not a doctrine-repo-runner fold (contrast
+tracked under C6b's cross-repo-grant gate -- not a doctrine-repo-runner fold (contrast
 a hook that reads a genuine doctrine-repo-authored sidecar file and
 therefore stays doctrine-repo-resident on `preuse-agent-dispatch.py`'s
 runner). Actual porting is out of C6c's scope

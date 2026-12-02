@@ -1,5 +1,6 @@
 ---
 name: exit-criterion-falsifier
+omitClaudeMd: true
 executes-rows: false
 description: "Authors and runs the baseline falsifier for a plan's prime exit criterion."
 model: sonnet

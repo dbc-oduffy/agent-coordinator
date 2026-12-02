@@ -36,9 +36,8 @@ THE HARD CONSTRAINT THIS MODULE HONORS
 
 ROW MODEL
     `setup/publish-targets.portable` — the one ratified, portable, doctrine-plane-owned config of
-    what publishes where (see that file's own header for the field grammar). Every row
-    in the file today lands in `publish-mirror:coordinator_claude` (five active rows); this
-    module does not special-case that, it just derives scope from the file, same as
+    what publishes where (see that file's own header for the field grammar). This
+    module derives scope for `publish-mirror:agent_coordinator` from the file, same as
     `coordinator/tests/test_percolating_surfaces_carry_no_gendered_pronouns.py` already
     does for a sibling gate — reusing that established scope-derivation convention rather
     than inventing a second one.
@@ -98,16 +97,16 @@ if str(_HOOKS_SCRIPTS_DIR) not in sys.path:
 
 from _engine_root import (  # noqa: E402
     RESOLUTION_LIVE_WORKING_TREE,
-    resolve_claude_klabauter_root,
-    resolve_claude_klabauter_root_with_class,
+    resolve_agent_klabauter_root,
+    resolve_agent_klabauter_root_with_class,
 )
 
 PUBLISH_TARGETS_PATH = REPO_ROOT / "setup" / "publish-targets.portable"
 STORE_PATH = REPO_ROOT / "setup" / "percolate-hooks" / "percolate-store.yaml"
 
-_PUBLISH_MIRROR_DEST = "publish-mirror:coordinator_claude"
-_SOURCE_SIGIL_COORDINATOR_CLAUDE = "plugin-source:coordinator-claude"
-_SOURCE_SIGIL_CLAUDE_KLABAUTER = "plugin-source:claude-klabauter"
+_PUBLISH_MIRROR_DEST = "publish-mirror:agent_coordinator"
+_SOURCE_SIGIL_AGENT_COORDINATOR = "plugin-source:agent-coordinator"
+_SOURCE_SIGIL_AGENT_KLABAUTER = "plugin-source:agent-klabauter"
 
 #: The two scripts `/mise-en-place`'s only sanctioned dispatch route needs on a
 #: published install -- `emit-dispatch-workflow.py` is the one
@@ -115,7 +114,7 @@ _SOURCE_SIGIL_CLAUDE_KLABAUTER = "plugin-source:claude-klabauter"
 #: (`_emitter_invocation`, that module), `mise-prep-gate.py` is the companion prep-bar
 #: check the same route runs before firing. Both are `bin`-allowlist-entry members
 #: routed to the engine repo's `plugin-source:` sigil by this row's `source_map` (§ module
-#: docstring ROW MODEL), dest-relative verbatim since `coordinator-claude|mirror`'s
+#: docstring ROW MODEL), dest-relative verbatim since `agent-coordinator|mirror`'s
 #: `dest_subdir` is empty. Carried here as an explicit, checked requirement so a sync
 #: that silently drops either from the walk is caught as a `ProjectionIssue` --
 #: pinned by `coordinator/tests/test_prepublish_projection_citations.py::
@@ -125,7 +124,7 @@ _REQUIRED_DISPATCH_ROUTE_SCRIPTS = (
     "bin/emit-dispatch-workflow.py",
     "bin/mise-prep-gate.py",
 )
-_DISPATCH_ROUTE_SCRIPTS_ROW = "coordinator-claude"
+_DISPATCH_ROUTE_SCRIPTS_ROW = "agent-coordinator"
 
 
 class ProjectionUnavailableError(RuntimeError):
@@ -199,12 +198,12 @@ def _load_module_by_path(path: Path, name: str) -> ModuleType:
     return module
 
 
-def _resolve_claude_klabauter_root() -> Path:
-    root = resolve_claude_klabauter_root()
+def _resolve_agent_klabauter_root() -> Path:
+    root = resolve_agent_klabauter_root()
     if not root:
         raise ProjectionUnavailableError(
             "engine-plane sibling checkout not resolvable (env / machine-local registry / "
-            "sibling-directory marker all failed via _engine_root.resolve_claude_klabauter_root()) "
+            "sibling-directory marker all failed via _engine_root.resolve_agent_klabauter_root()) "
             "-- the file-surface engine and coordinator/lib/percolate live there; without "
             "it this projector has no real walk to call and must not fall back to a "
             "hand-rolled one."
@@ -230,8 +229,8 @@ def _import_percolate_allowlist() -> ModuleType:
     """Import the engine-plane sibling repo's `coordinator/lib/percolate/allowlist.py` for its PURE
     CSV-parsing helpers (`parse_allowlist_csv`, `split_inclusion_exclusion`) -- never for
     `build_allowlisted_source` (mutates a temp tree; not called anywhere in this module)."""
-    claude_klabauter_root = _resolve_claude_klabauter_root()
-    lib_dir = claude_klabauter_root / "coordinator" / "lib"
+    agent_klabauter_root = _resolve_agent_klabauter_root()
+    lib_dir = agent_klabauter_root / "coordinator" / "lib"
     if str(lib_dir) not in sys.path:
         sys.path.insert(0, str(lib_dir))
     import percolate.allowlist as allowlist_module  # noqa: PLC0415
@@ -244,28 +243,28 @@ def _import_percolate_store() -> ModuleType:
     the REAL base+target composition function, used here only to read the composed
     `basename_rename` table (§ `_apply_basename_rename`).
 
-    Capability-checked, not root-trusting: `_resolve_claude_klabauter_root()` (via
-    `_engine_root.resolve_claude_klabauter_root()`) may hand back the PUBLISHED-ENGINE
-    MIRROR rung (`repos.claude_klabauter`) ahead of the live-tree rung once
+    Capability-checked, not root-trusting: `_resolve_agent_klabauter_root()` (via
+    `_engine_root.resolve_agent_klabauter_root()`) may hand back the PUBLISHED-ENGINE
+    MIRROR rung (`repos.agent_klabauter`) ahead of the live-tree rung once
     that key is registered on this machine -- and a published mirror is not
     guaranteed to carry `coordinator_core/percolate/` (it is publish-content,
     not engine-source; observed absent on the 2026-08-12-registered
-    claude-klabauter mirror while `coordinator/lib/percolate/allowlist.py`,
+    agent-klabauter mirror while `coordinator/lib/percolate/allowlist.py`,
     consumed separately by `_import_percolate_allowlist`, IS present there).
     So: resolve the root as usual, but if it lacks
     `coordinator_core/percolate/store.py`, fall through to the live-working-tree
-    rung (`resolve_claude_klabauter_root_with_class`'s class-reporting resolver, or a
-    direct `repos.claude_klabauter` registry read) before importing. Only raise
+    rung (`resolve_agent_klabauter_root_with_class`'s class-reporting resolver, or a
+    direct `repos.agent_klabauter` registry read) before importing. Only raise
     `ProjectionUnavailableError` when NEITHER root carries the module -- this
     projector's percolate dependency is real and must not be silenced.
     """
-    claude_klabauter_root = _resolve_claude_klabauter_root()
-    candidates = [claude_klabauter_root]
+    agent_klabauter_root = _resolve_agent_klabauter_root()
+    candidates = [agent_klabauter_root]
 
-    if not (claude_klabauter_root / "coordinator_core" / "percolate" / "store.py").is_file():
+    if not (agent_klabauter_root / "coordinator_core" / "percolate" / "store.py").is_file():
         live_root: "Path | None" = None
         try:
-            live_root_str, resolution_class = resolve_claude_klabauter_root_with_class()
+            live_root_str, resolution_class = resolve_agent_klabauter_root_with_class()
             if resolution_class == RESOLUTION_LIVE_WORKING_TREE and live_root_str:
                 live_root = Path(live_root_str)
         except Exception:
@@ -279,13 +278,13 @@ def _import_percolate_store() -> ModuleType:
                 )
 
                 reg_dir = _settings_home_registry_dir()
-                v = _registry_value(reg_dir, "repos.claude_klabauter")
+                v = _registry_value(reg_dir, "repos.agent_klabauter")
                 if v and Path(v).is_dir():
                     live_root = Path(v)
             except Exception:
                 live_root = None
 
-        if live_root is not None and live_root != claude_klabauter_root:
+        if live_root is not None and live_root != agent_klabauter_root:
             candidates.append(live_root)
 
     import_errors: "list[str]" = []
@@ -338,10 +337,10 @@ def iter_publish_rows(dest_sigil: str = _PUBLISH_MIRROR_DEST) -> "Iterable[Publi
         name, mode, dest, source = fields[0], fields[1], fields[2], fields[3]
         if dest != dest_sigil:
             continue
-        if source == _SOURCE_SIGIL_COORDINATOR_CLAUDE:
+        if source == _SOURCE_SIGIL_AGENT_COORDINATOR:
             source_subpath = ""
-        elif source.startswith(_SOURCE_SIGIL_COORDINATOR_CLAUDE + "/"):
-            source_subpath = source[len(_SOURCE_SIGIL_COORDINATOR_CLAUDE) + 1 :]
+        elif source.startswith(_SOURCE_SIGIL_AGENT_COORDINATOR + "/"):
+            source_subpath = source[len(_SOURCE_SIGIL_AGENT_COORDINATOR) + 1 :]
         else:
             continue
         dest_subdir = fields[4].strip()
@@ -358,26 +357,26 @@ def iter_publish_rows(dest_sigil: str = _PUBLISH_MIRROR_DEST) -> "Iterable[Publi
         )
 
 
-def _resolve_sigil_root(sigil: str, *, claude_klabauter_root: Path) -> "Path | None":
+def _resolve_sigil_root(sigil: str, *, agent_klabauter_root: Path) -> "Path | None":
     """Resolve a `plugin-source:<key>[/subpath]` sigil to a real root on disk.
 
     Supports exactly the two sigil families this repo's own config uses today
-    (`coordinator-claude`, resolved against THIS repo's `coordinator/`; the engine-plane sibling repo,
+    (`agent-coordinator`, resolved against THIS repo's `coordinator/`; the engine-plane sibling repo,
     resolved against the sibling checkout's `coordinator/`) -- an unrecognized sigil
     returns `None` rather than guessing, so a caller can surface it as a `ProjectionIssue`
     instead of silently resolving to the wrong tree."""
-    if sigil == _SOURCE_SIGIL_COORDINATOR_CLAUDE:
+    if sigil == _SOURCE_SIGIL_AGENT_COORDINATOR:
         return REPO_ROOT / "coordinator"
-    if sigil.startswith(_SOURCE_SIGIL_COORDINATOR_CLAUDE + "/"):
-        return REPO_ROOT / "coordinator" / sigil[len(_SOURCE_SIGIL_COORDINATOR_CLAUDE) + 1 :]
-    if sigil == _SOURCE_SIGIL_CLAUDE_KLABAUTER:
-        return claude_klabauter_root
-    if sigil.startswith(_SOURCE_SIGIL_CLAUDE_KLABAUTER + "/"):
-        return claude_klabauter_root / sigil[len(_SOURCE_SIGIL_CLAUDE_KLABAUTER) + 1 :]
+    if sigil.startswith(_SOURCE_SIGIL_AGENT_COORDINATOR + "/"):
+        return REPO_ROOT / "coordinator" / sigil[len(_SOURCE_SIGIL_AGENT_COORDINATOR) + 1 :]
+    if sigil == _SOURCE_SIGIL_AGENT_KLABAUTER:
+        return agent_klabauter_root
+    if sigil.startswith(_SOURCE_SIGIL_AGENT_KLABAUTER + "/"):
+        return agent_klabauter_root / sigil[len(_SOURCE_SIGIL_AGENT_KLABAUTER) + 1 :]
     return None
 
 
-def _parse_source_map(csv: str, *, claude_klabauter_root: Path) -> "tuple[dict[str, Path], list[str]]":
+def _parse_source_map(csv: str, *, agent_klabauter_root: Path) -> "tuple[dict[str, Path], list[str]]":
     """Parse a row's 8th-field `source_map` (`<sigil>=<csv-of-entries>;<sigil>=<csv>`)
     into `{allowlist_entry: contributing_root}`. Returns `(map, unresolved_sigils)` --
     an unresolved sigil is reported by the caller as a `ProjectionIssue`, never silently
@@ -392,7 +391,7 @@ def _parse_source_map(csv: str, *, claude_klabauter_root: Path) -> "tuple[dict[s
             continue
         sigil, entries_csv = clause.split("=", 1)
         sigil = sigil.strip()
-        root = _resolve_sigil_root(sigil, claude_klabauter_root=claude_klabauter_root)
+        root = _resolve_sigil_root(sigil, agent_klabauter_root=agent_klabauter_root)
         if root is None:
             unresolved.append(sigil)
             continue
@@ -585,7 +584,7 @@ def project_publish_paths() -> Projection:
     for the one place this module deliberately reads the mirror, read-only, for
     validation purposes only).
     """
-    claude_klabauter_root = _resolve_claude_klabauter_root()
+    agent_klabauter_root = _resolve_agent_klabauter_root()
     publish_sync_module = _import_publish_sync()
     allowlist_module = _import_percolate_allowlist()
     store_module = _import_percolate_store()
@@ -594,7 +593,7 @@ def project_publish_paths() -> Projection:
     projection = Projection()
     for row in iter_publish_rows():
         real_src = REPO_ROOT / "coordinator" / row.source_subpath if row.source_subpath else REPO_ROOT / "coordinator"
-        entry_roots, unresolved_sigils = _parse_source_map(row.source_map_csv, claude_klabauter_root=claude_klabauter_root)
+        entry_roots, unresolved_sigils = _parse_source_map(row.source_map_csv, agent_klabauter_root=agent_klabauter_root)
         for sigil in unresolved_sigils:
             projection.issues.append(
                 ProjectionIssue(row=row.name, entry="(source_map)", reason=f"unresolved source_map sigil: {sigil}")
@@ -795,7 +794,7 @@ def _resolve_markdown_link_target(citing_dest_relpath: str, href: str) -> str:
     return resolved
 
 
-#: `bin`/`lib` are the two allowlist entries this store's `coordinator-claude|mirror` row
+#: `bin`/`lib` are the two allowlist entries this store's `agent-coordinator|mirror` row
 #: routes to the engine-plane sibling repo via `source_map` rather than this repo's own
 #: `coordinator/` (§ module docstring's KNOWN SIMPLIFICATIONS -- this repo tracks zero
 #: files under `coordinator/bin`/`coordinator/lib`, per this repo's own CLAUDE.md). A
@@ -845,7 +844,7 @@ _GENERATED_PATH_MANIFEST_BASENAMES = frozenset(
 )
 
 
-def _load_changelog_basenames(claude_klabauter_root: "Path | None") -> "frozenset[str]":
+def _load_changelog_basenames(agent_klabauter_root: "Path | None") -> "frozenset[str]":
     """Read the CHANGELOG document-class basename set off the engine-plane sibling
     repo's own `coordinator/bin/publish.py::_CHANGELOG_DOC_BASENAMES` -- the publish
     pipeline's own, already-ratified "a changelog correctly cites files a later version
@@ -858,9 +857,9 @@ def _load_changelog_basenames(claude_klabauter_root: "Path | None") -> "frozense
     `spec_from_file_location` load (confirmed: raises `AttributeError` on a bare load
     attempt) -- and this projector must stay read-only and side-effect-free regardless.
     Parsing is inert: it never executes the sibling module's code, only its syntax tree."""
-    if claude_klabauter_root is None:
+    if agent_klabauter_root is None:
         return _CHANGELOG_BASENAMES_FALLBACK
-    publish_py = claude_klabauter_root / "coordinator" / "bin" / "publish.py"
+    publish_py = agent_klabauter_root / "coordinator" / "bin" / "publish.py"
     if not publish_py.is_file():
         return _CHANGELOG_BASENAMES_FALLBACK
     try:
@@ -889,7 +888,7 @@ def _load_changelog_basenames(claude_klabauter_root: "Path | None") -> "frozense
 def _source_existence_roots(
     target: str,
     *,
-    claude_klabauter_root: "Path | None",
+    agent_klabauter_root: "Path | None",
     citing_source_path: "Path | None" = None,
 ) -> "list[Path]":
     """Every real filesystem path worth checking for `target` (a `coordinator/`-rooted
@@ -912,14 +911,14 @@ def _source_existence_roots(
       re-deriving (or hand-extending) a second table of roots that can drift from it.
     """
     candidates = [REPO_ROOT / "coordinator" / target]
-    if claude_klabauter_root is not None:
-        claude_klabauter_candidate = claude_klabauter_root / "coordinator" / target
+    if agent_klabauter_root is not None:
+        agent_klabauter_candidate = agent_klabauter_root / "coordinator" / target
         routed = target.split("/", 1)[0] in _SOURCE_MAP_ROUTED_TOP_LEVEL
-        cited_from_claude_klabauter = citing_source_path is not None and _is_relative_to(
-            citing_source_path, claude_klabauter_root
+        cited_from_agent_klabauter = citing_source_path is not None and _is_relative_to(
+            citing_source_path, agent_klabauter_root
         )
-        if routed or cited_from_claude_klabauter:
-            candidates.append(claude_klabauter_candidate)
+        if routed or cited_from_agent_klabauter:
+            candidates.append(agent_klabauter_candidate)
     return candidates
 
 
@@ -934,12 +933,12 @@ def _is_relative_to(path: Path, root: Path) -> bool:
     return True
 
 
-def check_citations(projection: Projection, *, claude_klabauter_root: "Path | None" = None) -> "list[Finding]":
+def check_citations(projection: Projection, *, agent_klabauter_root: "Path | None" = None) -> "list[Finding]":
     """Every citation, in every published text file, whose target will NOT be present in
     the projected mirror. Deterministic, sorted output (§ dispatch brief)."""
     published = projection.published_paths()
     text_extensions = _load_text_extensions()
-    changelog_basenames = _load_changelog_basenames(claude_klabauter_root)
+    changelog_basenames = _load_changelog_basenames(agent_klabauter_root)
     findings: list[Finding] = []
 
     for pf in sorted(projection.files, key=lambda f: f.dest_relpath):
@@ -996,7 +995,7 @@ def check_citations(projection: Projection, *, claude_klabauter_root: "Path | No
             exists_in_source = any(
                 p.is_file()
                 for p in _source_existence_roots(
-                    target, claude_klabauter_root=claude_klabauter_root, citing_source_path=pf.source_path
+                    target, agent_klabauter_root=agent_klabauter_root, citing_source_path=pf.source_path
                 )
             )
             reason = "absent-from-source" if not exists_in_source else "excluded-from-publish"
@@ -1031,11 +1030,11 @@ def main(argv: "list[str] | None" = None) -> int:
         print(f"ISSUE [{issue.row}] {issue.entry}: {issue.reason}", file=sys.stderr)
 
     try:
-        claude_klabauter_root = _resolve_claude_klabauter_root()
+        agent_klabauter_root = _resolve_agent_klabauter_root()
     except ProjectionUnavailableError:
-        claude_klabauter_root = None
+        agent_klabauter_root = None
 
-    findings = check_citations(projection, claude_klabauter_root=claude_klabauter_root)
+    findings = check_citations(projection, agent_klabauter_root=agent_klabauter_root)
     if findings:
         print(format_findings(findings))
         print(f"\n{len(findings)} broken citation(s) found.", file=sys.stderr)

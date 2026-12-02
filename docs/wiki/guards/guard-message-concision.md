@@ -356,8 +356,8 @@ Two general exits, in order of likelihood:
 
 A third exit applies ONLY when the target page does not exist in this clone and lives in a named
 sibling repo. After prose naming the root-resolution procedure the reader must already have run
-(for the engine: `machine-local get repos.claude_klabauter`), put the path in a fenced block,
-root-prefixed -- `<claude-klabauter-root>/docs/wiki/<page>.md`, never a bare repo-relative path. Fencing
+(for the engine: `machine-local get repos.agent_klabauter`), put the path in a fenced block,
+root-prefixed -- `<agent-klabauter-root>/docs/wiki/<page>.md`, never a bare repo-relative path. Fencing
 registers it as a path template completed at runtime, not a citation resolved in this clone. Fencing
 an in-clone citation to dodge the guard is a violation of this section: in-clone pages still take
 inline, seed-allowlist, or delete. Do not touch the detector or the ratchet baseline.

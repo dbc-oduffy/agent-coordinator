@@ -96,9 +96,8 @@ use for setup.
 
 From the resolved published engine, run
 `python3 lib/install/coordinator_install.py --plan` for a read-only capability check.
-On legacy engines, the install wrapper can discard `--plan` or `--answers`
-and run setup immediately. Check the direct planner first. If its JSON omits
-`codex_runtime`, this engine cannot enroll the Codex profile. For the joint release, verify that the decision offers
+If its JSON omits `codex_runtime`, this engine cannot enroll the Codex profile.
+Verify that the decision offers
 `enrol` and `skip` (default) and the plan reports top-level `engine_channel`. Choose
 `enrol` and supply its normal step consent when authorized to change the native
 Codex profile. `skip` leaves existing configuration in place. The selected step runs
@@ -127,17 +126,14 @@ including renewed trust when installed hook bodies change.
 An existing foreign MCP entry that differs from the requested route stays intact and is
 reported as drift; it prevents overall host readiness even if native hooks are current.
 
-When the published engine includes endpoint-aware enrollment, the host leg derives
-the MCP URL from this machine's registered `repos.project_rag` checkout and its
-`project_rag_mcp/http_config.py`, with explicit environment overrides. A missing or
-stale declared source is reported for repair; the installer does not substitute a
-guessed endpoint. Enrolled updates check MCP configuration before renewing native
+The host leg writes the MCP URL as `http://127.0.0.1:8767/mcp` unless the engine's HTTP host or
+port environment variables override it. Enrolled updates check MCP configuration before renewing native
 trust. The corresponding doctor layer checks configuration only: it does not prove
 native `tools/list`, engine-symbol retrieval, corpus version, or working LSP/hover.
-These source capabilities require publication and the applicable live-install GO.
+Profile changes require the applicable live-install GO.
 
-An older engine whose host report says **MCP entry only** has not installed this
-runtime support. Update through the published `agent-klabauter` path; do not point
+A host report of **MCP entry only** means the runtime is not enrolled.
+Enroll it through the published `agent-klabauter` path; do not point
 runtime hooks at an editable engine-source checkout or hand-write trust entries.
 A successful file copy or read-only check is not proof of native execution. Verify
 actual hook discovery, the exact registered messaging address and recipient reply,
@@ -273,7 +269,7 @@ policy of the PowerShell the engine uses (`pwsh` first); the other PowerShell sh
 
 **Switching routes later:** answer `forwarder_route` again in the Step 2 `--answers` document
 (`{"forwarder_route":"py"}`), then re-run the engine installer and its check from a new terminal,
-with the clone path from `machine-local get repos.claude_klabauter`:
+with the clone path from `machine-local get repos.agent_klabauter`:
 
 ```bash
 python <klabauter-clone>/scripts/setup.py --i-am-agent
@@ -368,6 +364,21 @@ Read `environment.track` (with `track_reason`) from the JSON.
 the plugin root, even if a command text names one.
 
 
+### Quick prior-install probe (non-Claude hosts)
+
+`--plan` reads only Claude's plugin registry, so for this host first ask whether an install already
+exists. Both commands are read-only:
+
+```bash
+"${COORDINATOR_SETTINGS_HOME:-$HOME/.coordinator-claude-settings}/bin/machine-local" get repos.agent_klabauter
+```
+
+PowerShell: `& "$(if ($env:COORDINATOR_SETTINGS_HOME) { $env:COORDINATOR_SETTINGS_HOME } else { "$HOME\.coordinator-claude-settings" })\bin\machine-local" get repos.agent_klabauter`.
+A printed engine path means a prior install registered an engine: reuse it, and let `--plan` report
+the host's runtime decision (`codex_runtime`, `agy_runtime`, `grok_runtime`, `muse_runtime` or
+`vibe_runtime`, each `enrol` or `skip`). No output, a missing `machine-local` or a nonzero exit
+means a cold box: start at Step 1.
+
 ### Tracks
 
 - **`fresh`** — no coordinator plugin installed. Acquire sources in Step 1, then provision.
@@ -404,6 +415,46 @@ the file and the clash.
 Setup clones or adopts the user's `group-em` and `.claude` GitHub repos without overwriting a
 file, and links both homes into the repos folder (`machine-local get coordinator.repo_home`);
 report each home's action line to the human.
+
+### Installing every host on the box (all-hosts path)
+
+One install covers every agent family on the box. Follow one playbook end to end, then add
+only the other families' Step 5 legs; never re-run the shared legs or the questionnaire per
+host. A family is **detected** when its CLI answers `--version` in the shell: `claude`,
+`codex`, `agy`, `grok`, `muse`, `vibe`.
+
+**Shared legs, run once:**
+
+1. **Sources** (Step 1a, 1b and 1e): the agent-coordinator clone and the engine clone.
+2. **Environment wiring** (Step 2), with the one `--plan` and one `--answers` document.
+3. **Engine** (Step 3).
+
+**The questionnaire, asked once** (Step 2, "Ask the human once"): add one host question for
+each detected family to that single message. The host decision ids, verbatim, are
+`codex_runtime`, `agy_runtime`, `grok_runtime`, `muse_runtime` and `vibe_runtime`; each is
+answered `enrol` or `skip`. Vibe's host key
+is `mistral`. `--answers` takes the decision ids plus `consent` and `plan_id`; any other key
+is refused. Claude Code has no decision: its leg is the plugin install of Step 1d. A
+decision the `--plan` output omits means that engine revision cannot enrol the family: record
+it as unavailable and still run the family's Step 5 leg.
+
+**Host legs, one per detected family:** run each family's Step 1d where its playbook has a
+plugin install (Claude Code, Grok), then its Step 5 leg, activation and verifier from its own
+playbook:
+
+- Claude Code: [Step 5 — Unimatrix cross-box messaging](claude-code.md#step-5--unimatrix-cross-box-messaging)
+- Codex: [Step 5 — Configure the host](codex.md#step-5--configure-the-host)
+- agy (Gemini / Antigravity): [Step 5 — Configure the host](agy.md#step-5--configure-the-host)
+- Grok: [Step 5 — Unimatrix for Grok](grok.md#step-5--unimatrix-for-grok)
+- Muse Code: [Step 5 — Configure the host](muse.md#step-5--configure-the-host)
+- Mistral Vibe: [Step 5 — Configure the Mistral Vibe profile](mistral.md#step-5--configure-the-mistral-vibe-profile)
+
+`claude-coordinator` runs the Claude Code leg, then launches through its shim.
+
+**Unsupported families:** an agent family not listed above, or a listed one whose engine
+revision lacks its host decision or `--host` leg, is unsupported by this path. Do not
+improvise a leg or hand-write its configuration: name the family and the engine revision
+under the not-done list and hand it to the engine owner.
 
 ## Step 1 — Get the sources
 
@@ -453,7 +504,7 @@ and Step 2 fails on its first command with an unset root otherwise. The order is
 ```bash
 # 1. Already registered?
 "${COORDINATOR_SETTINGS_HOME:-$HOME/.coordinator-claude-settings}/bin/machine-local" \
-    get repos.claude_klabauter 2>/dev/null
+    get repos.agent_klabauter 2>/dev/null
 # Set this to the absolute coordinator clone path selected in Step 1a.
 coordinator_clone="<absolute coordinator clone path>"
 ls -d "$(dirname "$coordinator_clone")/agent-klabauter" ~/agent-klabauter 2>/dev/null
@@ -476,7 +527,7 @@ anywhere on disk. If the registry already names that clone, keep the entry.
 ```bash
 engine_clone="<absolute path of verified engine clone>"
 registry="${COORDINATOR_SETTINGS_HOME:-$HOME/.coordinator-claude-settings}/bin/machine-local"
-"$registry" set repos.claude_klabauter "$engine_clone"
+"$registry" set repos.agent_klabauter "$engine_clone"
 ```
 
 Read the existing channel with `"$registry" get engine.target`. Preserve a configured
@@ -492,17 +543,18 @@ falls through to any sibling engine checkout it can find.
 >
 > ```toml
 > [repos]
-> claude_klabauter = "<absolute path of the agent-klabauter clone>"
+> agent_klabauter = "<absolute path of the agent-klabauter clone>"
 >
 > [engine]
 > target = "main"   # "candidate" on a makers' box
 > ```
 >
-> The session-only alternative is `export COORDINATOR_ENGINE_ROOT="<that path>"`; it dies with the
-> shell. Verify with `python3 <plugin-root>/hooks/scripts/_engine_root.py`: it prints the
+> **Do not substitute `export COORDINATOR_ENGINE_ROOT="<that path>"` for the registry entry.** It is
+> process-local and cannot register a new engine, so `--answers` fails at `engine_setup`,
+> `engine_deps`, `substrate` and `posture`. Verify with `python3 <plugin-root>/hooks/scripts/_engine_root.py`: it prints the
 > **agent-klabauter** path and exits 0. Any other path (a sibling engine working tree) means
-> `engine.target` is missing. **An exit of 2 (empty stdout, stderr names `repos.claude_klabauter`) means this
-> step is missing.** `CLAUDE_KLABAUTER_ROOT` is retired and unhonoured. Detail:
+> `engine.target` is missing. **An exit of 2 (empty stdout, stderr names `repos.agent_klabauter`) means this
+> step is missing.** Detail:
 > `docs/wiki/install-playbook-rationale.md` § Step 1e.
 
 **Do not run the engine's installer here.** Cloning and registering is all this step does.
@@ -558,19 +610,29 @@ Show the plan's orientation before posture. Before `--answers`, put **one** numb
 the answer as one string; never answer an optional extra for them, and never drop one because a
 non-interactive default would skip it. Say what each "no" leaves out:
 
-1. **Posture** (offer it, never declare it; show the current value as the default and ask on
+1. **Your name** (`operator_name`): ask what name they want to be called, only when it is
+   not already clear: a name stored in `coordinator-identity.yaml`, or one they stated in this
+   conversation, is used as is. A git or OS account handle is not a stated name: offer it at
+   most as a suggestion, never record it silently. The EM greets them by it.
+2. **Posture** (offer it, never declare it; show the current value as the default and ask on
    every guided install, never inherit it silently): `precision` (close to the work), `default`
    (the PM/EM middle ground, the engineering manager acts and pushes back), or `substrate-free`
-   (maximum altitude: "build me X"). Free text the human adds travels as `posture_text`, composed
-   into every repo's overlay render.
-2. Cross-box messaging (Unimatrix) and the Codex / agy host hooks (host CLIs first, Step 5).
-3. NotebookLM deep-research (§ NotebookLM).
-4. Context7 docs (it still needs a sign-in through `/mcp` after the install).
-5. Git Bash fast profile and the BoxCacheTrim task (each needs an elevated run, § Windows).
-6. Cloning the user's general-work repo.
-7. Persona renames.
-8. Optional tools: `jq`, `scc`, the 1Password CLI.
-9. Windows only: `forwarder_route` (§ Windows: Smart App Control).
+   (maximum altitude: "build me X"). In `--answers`, write the bare word
+   (`precision`), never the whole option line the plan prints. Free text the human adds
+   travels as `posture_text`, composed into every repo's overlay render.
+3. Cross-box messaging (Unimatrix) and the Codex / agy host hooks (host CLIs first, Step 5).
+4. NotebookLM deep-research (§ NotebookLM).
+5. Context7 docs (it still needs a sign-in through `/mcp` after the install).
+6. Git Bash fast profile and the BoxCacheTrim task (each needs an elevated run, § Windows).
+7. Cloning the user's general-work repo.
+8. Persona renames.
+9. Optional tools: `jq`, `scc`, the 1Password CLI.
+10. Windows only: `forwarder_route` (§ Windows: Smart App Control).
+11. **Take off the handbrake** (`launch_handbrake`, `no` by default): ask whether they want every
+    host family's launcher (Claude Code, Codex, Grok, agy, Mistral Vibe, Muse) to skip all
+    permission prompts (full bypass, "YOLO mode"). `no` leaves each launcher at auto-approve
+    with medium reasoning effort; `yes` launches every family in its bypass mode. Write the bare
+    word (`no` or `yes`) in `--answers`.
 
 `--answers` is one flat JSON object keyed by the plan's decision `id`s, plus a **`consent`
 object** (`{"consent":{"<step id>":true}}`, shaped by `answers_shape` in the `--plan` output). A
@@ -597,7 +659,7 @@ cold run remains required before claiming this sequence runtime-verified.
 1. **Confirm the resolver is live** by absolute path (a bare `command -v machine-local` miss is
    ambiguous):
    ```bash
-   "${COORDINATOR_SETTINGS_HOME:-$HOME/.coordinator-claude-settings}/bin/machine-local" get repos.claude_klabauter
+   "${COORDINATOR_SETTINGS_HOME:-$HOME/.coordinator-claude-settings}/bin/machine-local" get repos.agent_klabauter
    ```
    Expect the Step 1e path. **Do not use `machine-local keys` as the check** — it prints a fatal
    malformed-registry error yet exits 0. `get` exits 2 correctly.
@@ -635,7 +697,7 @@ Expect an engine refresh to touch shared profile state, not only the engine chec
 
 - Git performance defaults in the user's git configuration.
 - A merge driver registered for coordinator-managed files.
-- The `C:/dev/dot-claude.lnk` shortcut on Windows.
+- The `<repos.dot_claude>.lnk` shortcut on Windows.
 
 List these in the install report as expected effects, not faults.
 
@@ -692,10 +754,9 @@ python3 <plugin-root>/bin/unimatrix-install.py --install --hosts codex --plugin-
 ```
 
 For deliberate removal, `unimatrix-install.py --uninstall --hosts codex` selects the
-codex profile. Engines with fix `efb81352ab` preserve shared Unimatrix login startup
-during host-scoped removal. Earlier engines also remove that startup entry.
+codex profile. Host-scoped removal preserves shared Unimatrix login startup.
 
-This script is the legacy hook, trust and footer seeding. It is not supported Codex
+This script seeds hooks, trust and the footer. It is not supported Codex
 enrollment (§ Codex EMs and workers), which needs the published engine verified first.
 
 ### What lands
@@ -730,7 +791,7 @@ handler, with separate native trust keys. It checks `currentHash == trustedHash`
 native response exposes `trustedHash`; otherwise it requires native `trustStatus: trusted`.
 Missing, disabled, duplicated or untrusted handlers prevent a successful runtime outcome.
 The shared runtime entry reports unresolved engine/content prerequisites as unavailable or
-partial; it does not certify readiness because some files were seeded. A legacy install's
+partial; it does not certify readiness because some files were seeded. A
 degraded/neutral-hook report is not a successful runtime installation.
 
 ### Fallbacks
@@ -761,7 +822,7 @@ Read these as the boundary of what is governed.
 
 ### Limits specific to Codex
 
-- On a compatible engine, Codex shell calls use shared shell guards; `apply_patch` targets use
+- Codex shell calls use shared shell guards; `apply_patch` targets use
   bounded projections into shared write guards; named MCP operations use argument-aware policies;
   and `spawn_agent` briefs use the portable brief policy. This is not complete policy coverage for
   every local function or indirect MCP operation. Ambiguous patch bodies retain an explicit
@@ -898,13 +959,22 @@ Record the failed check and the installed build before retrying. For a missing f
 or ID, check the effective `[tui].status_line` and the lifecycle hook route for the loaded
 thread before deciding which installer or runtime step needs repair.
 
+On Windows, if the installed PowerShell command resolves to `codex-coordinator.exe`,
+also verify that default coordinator launch. Match the native thread and shared app-server
+process to the peer shown independently, then confirm a challenge arrives in the native
+thread and its matching reply reaches the sending peer. If SessionStart is configured and
+the thread is absent from the peer list, record the installed build and stop at registration.
+For a headless install check, the production host must consume the prepare-only result
+(argv, environment and exit check) when required by the installed engine. Record a missing
+consumer as a headless blocker.
+
 
 
 
 ## Failure modes
 
-- **The host report says `MCP entry only`.** An older engine has not installed the runtime
-  support: update through the published `agent-klabauter` path (Step 3); do not point runtime
+- **The host report says `MCP entry only`.** The runtime is not enrolled:
+  enroll it through the published `agent-klabauter` path (Step 3); do not point runtime
   hooks at an editable engine-source checkout or hand-write trust entries.
 - **A foreign MCP entry differs from the requested route.** It stays intact and is reported as
   drift; it prevents overall host readiness even if native hooks are current.

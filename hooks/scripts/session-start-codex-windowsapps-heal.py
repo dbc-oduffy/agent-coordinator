@@ -17,9 +17,9 @@ def main() -> int:
     if os.name != "nt":
         return 0
     try:
-        from _engine_root import place_engine_root_on_path, resolve_claude_klabauter_root
+        from _engine_root import place_engine_root_on_path, resolve_agent_klabauter_root
 
-        root = resolve_claude_klabauter_root()
+        root = resolve_agent_klabauter_root()
         if not root:
             return 0
         place_engine_root_on_path(root)

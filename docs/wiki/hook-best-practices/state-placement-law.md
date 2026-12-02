@@ -39,23 +39,23 @@ repo's `state/`) regardless of sweep status.
 
 | Artifact class | Post-migration home | Notes |
 |---|---|---|
-| **Central/global state** (`state/lessons/`, `state/trackers/`, `state/queues/`, `state/ledgers/`, `state/memos/`, `state/scratch/`, `state/debt-backlog/`, `state/bug-backlog/`, `state/improvement-queue/`) | **the engine repo — until the subject delegation lands** | Central state for all coordinator-installed repos. `CLAUDE_KLABAUTER_ROOT` is the root; `coordinator-state-root.py --central`'s output is the write target. *Per-class routing today: central `state/improvement-queue/` and the rest of this row go to the engine repo until the engine's native ops delegate central resolution to `coordinator-state-root.py --subject` (see the Resolver Seam sequencing note). `state/lessons-outbox/` is the exception — it already lands in the doctrine repo (next row).* |
-| **Central lessons outbox** (`state/lessons-outbox/`) | **the doctrine repo** — `<doctrine-repo>/state/lessons-outbox/` | The engine's native `queue_promote` outbox root and the `coordinator-lesson-promote` CLI both resolve through the doctrine-repo root, not `CLAUDE_KLABAUTER_ROOT`. Not a candidate for the central-state flip: it is already doctrine-homed. |
-| **Per-repo work state** (`state/` under a sibling project). Includes session-scoped `state/handoffs/`, `state/orientation_cache.md`, `state/review-trail/`, `state/week-changelog/`, `state/audits/`, `state/recovery/` — resolved via `coordinator-state-root.py` (no flag), which for the meta-repo still redirects to the engine repo but for a sibling stays local. | **Unchanged for siblings** — `$GIT_ROOT/state/` | example-os-repo, project-rag, example-game-repo, etc. all keep writing their own `state/`. Only when `$GIT_ROOT` IS the meta-repo (`~/.claude`) does per-repo state redirect to the engine repo. **Exception — install-baton rendezvous:** the shared `state/handoffs/` rendezvous that a downstream repo's installer seeds an install/orient `kind: spinoff` baton into is NOT this per-repo `$GIT_ROOT/state/` and NOT row-36 central engine-repo state — it is machine-shared install substrate at `$(coordinator-settings-home)/state/handoffs/`, distinct from both. See the dedicated **Install-baton rendezvous** row below. **Distill-reap exception — `state/review-trail/` (historical; superseded home is `state/subagent-share/`, see below):** `state/review-trail/findings/*.md` sidecars carrying a `## Integrator Dispositions` block (already integrated into a plan by the review-integrator) ARE reaped by `/distill`'s targeted `bin/reap-integrated-review-findings.py` (`PIPELINE.md` § Phase 5 step 10) — a surgical, named, post-integration reap of one artifact class, distinct from a `/distill` directory purge, and history-preserving (`git rm`, not `rm -rf`). **Disjoint complement — engine-owned, marker-ABSENT-and-aged:** the never-integrated tail — `state/review-trail/findings/*.md` sidecars that are marker-absent AND aged >14d — is reaped by the engine repo's `fleet.reap_unintegrated_findings` op (sanctioned by the engine repo, run on the engine repo's `session.boot_sweep` cadence at session-init + `/workday-start`), NOT by `/distill`. Age is filename-derived only (checkout-invariant — a fresh clone's recent mtimes never disable it — via a three-tier date cascade, fail-closed-to-keep on a genuinely date-less name), the delete is history-preserving (`git rm`, never `-f`, so a concurrently-modified sidecar fails closed and is retained), and each candidate gets an act-time terminality re-verify so a sidecar that gains the `## Integrator Dispositions` marker between scan and reap is skipped. Two disjoint reapers over one artifact class: leg (a) reaps marker-PRESENT (doctrine-repo-owned, `/distill`); leg (b) reaps marker-ABSENT-and-aged (engine-owned, boot_sweep) — no overlap, nothing double-reaped. **`state/review-trail/` is a closed corpus** — nothing writes it; the live home for every provisioned sidecar is `state/subagent-share/`. The two reap legs above govern what is already there. |
-| **Per-repo work state — `state/subagent-share/`** (provisioned subagent run-report sidecars: review findings, staff-eng-review, and general run-reports) | **Unchanged for siblings — `$GIT_ROOT/state/subagent-share/<session>/<provision_key>.md`** (per-repo, same resolver as the row above) | **Not provisioned here:** the plan-pipeline sidecar-emitters — prior-art-check, plan-coverage-check, docs-check (and, when it fires, external-pattern) — do not provision here; their OUTPUT home is the plan-derivable `.coordinator-local/plan-sidecars/<plan-stem>.<lens>.md` (see the **Per-repo work state — `.coordinator-local/plan-sidecars/`** row below), because their path is derivable from the plan itself rather than session-keyed. Reaped by `bin/reap-stale-subagent-sidecars.py` (engine-repo-resident; shipped by chunk C7) under the general delete-by-convention reap rule (see § Delete-by-Convention Reap Doctrine below): ephemeral scaffolding whose durable content has already folded into a consuming artifact (the review-integrator's Disposition block, an executor's doc-handoff contract, etc.) is deletable, gated on session liveness AND/OR an age floor — never `status:` alone. Wired into `/distill` Phase 5, `/update-docs`' sweep, a `/workweek-complete` cron step, and on-demand invocation. |
+| **Central/global state** (`state/lessons/`, `state/trackers/`, `state/queues/`, `state/ledgers/`, `state/memos/`, `state/scratch/`, `state/debt-backlog/`, `state/bug-backlog/`, `state/improvement-queue/`) | **the engine repo — until the subject delegation lands** | Central state for all coordinator-installed repos. `AGENT_KLABAUTER_ROOT` is the root; `coordinator-state-root.py --central`'s output is the write target. *Per-class routing today: central `state/improvement-queue/` and the rest of this row go to the engine repo until the engine's native ops delegate central resolution to `coordinator-state-root.py --subject` (see the Resolver Seam sequencing note). `state/lessons-outbox/` is the exception — it already lands in the doctrine repo (next row).* |
+| **Central lessons outbox** (`state/lessons-outbox/`) | **the doctrine repo** — `<doctrine-repo>/state/lessons-outbox/` | The engine's native `queue_promote` outbox root and the `coordinator-lesson-promote` CLI both resolve through the doctrine-repo root, not `AGENT_KLABAUTER_ROOT`. Not a candidate for the central-state flip: it is already doctrine-homed. |
+| **Per-repo work state** (`state/` under a sibling project). Includes session-scoped `state/handoffs/`, `state/orientation_cache.md`, `state/review-trail/`, `state/week-changelog/`, `state/audits/`, `state/recovery/` — resolved via `coordinator-state-root.py` (no flag), which for the meta-repo still redirects to the engine repo but for a sibling stays local. | **Unchanged for siblings** — `$GIT_ROOT/state/` | example-os-repo, project-rag, example-game-repo, etc. all keep writing their own `state/`. Only when `$GIT_ROOT` IS the meta-repo (`~/.claude`) does per-repo state redirect to the engine repo. **Exception — install-baton rendezvous:** the shared `state/handoffs/` rendezvous that a downstream repo's installer seeds an install/orient `kind: spinoff` baton into is NOT this per-repo `$GIT_ROOT/state/` and NOT row-36 central engine-repo state — it is machine-shared install substrate at `$(coordinator-settings-home)/state/handoffs/`, distinct from both. See the dedicated **Install-baton rendezvous** row below. **Distill-reap exception — `state/review-trail/` (historical; superseded home is `state/subagent-share/`, see below):** `state/review-trail/findings/*.md` sidecars carrying a `## Integrator Dispositions` block (already integrated into a plan by the review-integrator) ARE reaped by `/distill`'s targeted `bin/reap-integrated-review-findings.py` (`PIPELINE.md` § Phase 5 step 10) — a surgical, named, post-integration reap of one artifact class, distinct from a `/distill` directory purge, and history-preserving (`git rm`, not `rm -rf`). **Disjoint complement — engine-owned, marker-ABSENT-and-aged:** the never-integrated tail — `state/review-trail/findings/*.md` sidecars that are marker-absent AND aged >14d — is reaped by the engine repo's `fleet.reap_unintegrated_findings` op (sanctioned by the engine repo, run on the engine repo's `session.boot_sweep` cadence at session-init + `/workday-start`), NOT by `/distill`. Age is filename-derived only (checkout-invariant — a fresh clone's recent mtimes never disable it — via a three-tier date cascade, fail-closed-to-keep on a genuinely date-less name), the delete is history-preserving (`git rm`, never `-f`, so a concurrently-modified sidecar fails closed and is retained), and each candidate gets an act-time terminality re-verify so a sidecar that gains the `## Integrator Dispositions` marker between scan and reap is skipped. Two disjoint reapers over one artifact class: leg (a) reaps marker-PRESENT (doctrine-repo-owned, `/distill`); leg (b) reaps marker-ABSENT-and-aged (engine-owned, boot_sweep) — no overlap, nothing double-reaped. **`state/review-trail/` is a closed corpus** — nothing writes it; the live home for every provisioned sidecar is `state/subagent-share/` (row below). The two reap legs above govern what is already there. |
+| **Per-repo work state — `state/subagent-share/`** (provisioned subagent run-report sidecars: review findings, staff-eng-review, and general run-reports) | **Unchanged for siblings — `$GIT_ROOT/state/subagent-share/<session>/<provision_key>.md`** (per-repo, same resolver as the row above) | The one home for every provisioned subagent sidecar. **Not provisioned here:** the plan-pipeline sidecar-emitters — prior-art-check, plan-coverage-check, docs-check (and, when it fires, external-pattern) — do not provision here; their OUTPUT home is the plan-derivable `.coordinator-local/plan-sidecars/<plan-stem>.<lens>.md` (see the **Per-repo work state — `.coordinator-local/plan-sidecars/`** row below), because their path is derivable from the plan itself rather than session-keyed. Reaped by `bin/reap-stale-subagent-sidecars.py` (engine-repo-resident; shipped by chunk C7) under the general delete-by-convention reap rule (see § Delete-by-Convention Reap Doctrine below): ephemeral scaffolding whose durable content has already folded into a consuming artifact (the review-integrator's Disposition block, an executor's doc-handoff contract, etc.) is deletable, gated on session liveness AND/OR an age floor — never `status:` alone. Wired into `/distill` Phase 5, `/update-docs`' sweep, a `/workweek-complete` cron step, and on-demand invocation. |
 | **Per-repo work state — `.coordinator-local/plan-sidecars/`** (plan-pipeline lens sidecars: prior-art-check, plan-coverage-check, docs-check, and — when it fires — external-pattern) | **`$GIT_ROOT/.coordinator-local/plan-sidecars/<plan-stem>.<lens>.md`** (per-repo, gitignored machinery root, plan-derivable — the engine repo's `provision_report`/`machinery_paths.plan_sidecars_dir` is the single path-deriving surface, D0/Z2) | **UNREAPED BY DESIGN** — not swept by `bin/reap-stale-subagent-sidecars.py` or any age/liveness-gated reaper, and deliberately NOT widened into that reaper's scope (the Director of Engineering Z1, rejecting the alternative of folding this class into row above). Rationale: these sidecars ARE the prior-art-checker / plan-coverage-checker false-positive-arbitration feedback-loop archive (`coordinator/agents/prior-art-checker.md:316`, "Never delete a prior sidecar") — a second run of the same lens against the same plan must find the first run's verdict at the same plan-derived path (rename-on-existing, never delete). Deleting them on an age/liveness floor would destroy exactly the cross-run continuity the feedback loop depends on.  Single-machine by the 2026-09-02 fleet-machinery-sweep's relocation off tracked `state/`: the durable copy is the machine that wrote it, not git — `.gitignore` ignores this path accordingly. **`completeness` kind — different write semantics, same bucket:** `machinery_paths.plan_sidecars_dir(repo_root)/<plan-stem>.completeness.md`, one file per plan, is **overwritten in place on every `generate`** — never rename-on-existing, never archived, unlike the prior-art/coverage/docs-check kinds above. Regenerable and derived; explicitly non-authoritative over the spine (`plan-completeness-ledger.md`). |
 | **Install-baton rendezvous** (shared install/orient batons — `kind: spinoff` batons carrying `install_chain_order:` or an orient-leg discriminator, seeded by a conforming repo's installer or coordinator's own onboarding flow) | **`$(coordinator-settings-home)/state/handoffs/`** — machine-shared, per-machine install substrate | Distinct from per-repo `state/handoffs/` (row above — session-scoped, `$GIT_ROOT`-resolved) and from central engine-repo state (row above — meta-repo session state). Mints the same `<settings-home>` root prefix as the C9 `<settings-home>/<repo-id>/` install-status-ledger / chain-walk-visited-set precedent — both are per-machine install substrate, a plane distinct from the engine repo's meta-repo session state — but the rendezvous is NOT scoped under `<settings-home>/<repo-id>/` (it is machine-shared, not per-repo-id). See `agent-install-contract.md` § The rendezvous and § Relocation boundary. Compat: legacy `~/.claude/state/handoffs/` read as fallback during the transition window. |
 | **Meta-repo operational docs**: top-level `~/.claude/docs/{plans,research,problems}/` whose deliverable does NOT edit the plugin source tree | **the engine repo** | Physically moved at migration (not auto-resolved); new artifacts authored via seam-routed surfaces land in the engine repo. Doctrine-subject plans land in the doctrine repo's single `docs/plans/` — see § Plan Homes below. |
-| **Plugin source** (`bin/`, `lib/`, `hooks/`, `skills/`, `agents/`) | **the doctrine repo's clone — `coordinator/` tree, resolved live via `--plugin-dir`** | Current tooling shape: coordinator plugin source is resolved live from the external doctrine-repo clone (`$REPO_CONTENT_ROOT/coordinator/`) via Claude Code `--plugin-dir`; the `~/.claude/plugins/coordinator-claude/` marketplace copy is retired/vestigial. OSS publish (the engine repo's `coordinator/bin/publish.py`) sources from the allowlisted plugin subpath inside the doctrine-repo clone (doctrine-repo→OSS percolation). |
+| **Plugin source** (`bin/`, `lib/`, `hooks/`, `skills/`, `agents/`) | **the doctrine repo's clone — `coordinator/` tree, resolved live via `--plugin-dir`** | Current tooling shape: coordinator plugin source is resolved live from the external doctrine-repo clone (`$REPO_CONTENT_ROOT/coordinator/`) via Claude Code `--plugin-dir`. OSS publish (the engine repo's `coordinator/bin/publish.py`) sources from the allowlisted plugin subpath inside the doctrine-repo clone (doctrine-repo→OSS percolation). |
 | **Wikis** (`docs/wiki/`) | **the doctrine repo's clone — `coordinator/docs/wiki/`, resolved live via `--plugin-dir`** | Same coordinator tree as plugin source (`$REPO_CONTENT_ROOT/coordinator/docs/wiki/`); OSS-published Tier-1 orientation surface — moves would break publish + session boot. |
-| **Decisions** (`docs/decisions/`) | **the doctrine repo's clone — `$REPO_CONTENT_ROOT/docs/decisions/`** | Tier-1 orientation. `~/.claude` has no `docs/` path in any commit reachable from this clone's fetched refs, and none untracked in the pre-incident config snapshot; the corpus was seeded into the doctrine-repo clone and is still written there.  makes the doctrine repo the SSOT for DR-identifier allocation, so the write target and the numbering authority are the same tree. Note the corpus is dual-indexed — some records are date-named files carrying an internal `id: DR-NNN`, so a filename-only scan shows phantom gaps (see `naming-discipline.md`). The join key is frontmatter `id`; every artifact class's home and join keys are in [`artifact-placement-table.md`](../schema-and-validation-contracts/artifact-placement-table.md). |
+| **Decisions** (`docs/decisions/`) | **the doctrine repo's clone — `$REPO_CONTENT_ROOT/docs/decisions/`** | Tier-1 orientation. `~/.claude` has no `docs/` path in any commit reachable from this clone's fetched refs, and none untracked in the pre-incident config snapshot; the corpus was seeded into the doctrine-repo clone and is still written there. The doctrine repo is the SSOT for DR-identifier allocation, so the write target and the numbering authority are the same tree. Note the corpus is dual-indexed — some records are date-named files carrying an internal `id: DR-NNN`, so a filename-only scan shows phantom gaps (see `naming-discipline.md`). The join key is frontmatter `id`; every artifact class's home and join keys are in [`artifact-placement-table.md`](../schema-and-validation-contracts/artifact-placement-table.md). |
 | **`archive/`** | **the engine repo** | Session-init archives `state/handoffs → archive/handoffs` within the state-repo; the engine repo holds `archive/` alongside `state/`. |
 | **Strategic self-description** (`self-description.yaml` under `state/strategic/`) | **Unchanged for siblings — `$GIT_ROOT/state/strategic/`** (per-repo, same resolver as row "Per-repo work state") | New artifact class under § Fleet Producer Contract, NOT a new topology — per-repo-emitted, harvested read-side, never consolidated. See § Fleet Producer Contract → Artifact class — strategic self-description below and `strategic-self-description-standard.md`. |
 | **File-based cross-session plans** (`tasks/<feature-name>/todo.md`) | **Unchanged for siblings — `$GIT_ROOT/tasks/<feature-name>/todo.md`** (per-repo, feature-scoped) | Not `state/` — this is `tasks/` ephemera (see § Taxonomy above for the `state/` vs `tasks/` split), aggressively swept by `/distill` and `/update-docs`. `/handoff` when ending a session mid-feature rather than leaving the todo file as the sole record. |
 
 **Summary rule:** working data moves to the engine repo; the coordinator plugin source is doctrine-repo-resident (resolved live via `--plugin-dir`); decisions moved to the doctrine-repo clone (see the Decisions row above); other doctrine surfaces (settings, harness config) remain in `~/.claude`.
 
-> **`docs/wiki/` is source-only — the naming-collision trap.** The doctrine-repo clone is the coordinator doctrine source of truth; `~/.claude` is the live-install and post-cutover carries no durable coordinator-owned artifact — the one residual, `.content-root`, is a disposable regenerated mirror of the settings-home anchor (see `coordinator-installer-shape.md`). Both trees are named "coordinator-claude"; they are not the same tree. A bare `coordinator/docs/wiki/<name>.md` citation resolves against the doctrine-repo clone only — grepping it under `~/.claude` finds nothing, and that absence is NOT evidence the doctrine doesn't exist. Cross-repo citations must repo-qualify to avoid a false stand-down — see `cross-repo-citation-conventions.md § When to qualify`.
+> **`docs/wiki/` is source-only — the naming-collision trap.** The doctrine-repo clone is the coordinator doctrine source of truth; `~/.claude` is the live-install and post-cutover carries no durable coordinator-owned artifact — the one residual, `.content-root`, is a disposable regenerated mirror of the settings-home anchor (see `coordinator-installer-shape.md`). The live plugin root and the doctrine-repo clone's `coordinator/` subdirectory are not the same tree. A bare `coordinator/docs/wiki/<name>.md` citation resolves against the doctrine-repo clone only — grepping it under `~/.claude` finds nothing, and that absence is NOT evidence the doctrine doesn't exist. Cross-repo citations must repo-qualify to avoid a false stand-down — see `cross-repo-citation-conventions.md § When to qualify`.
 >
 > **Negative-spec (soft-seam):** The authoritative-mutation subset — terminal work-state write + lifecycle stamp (e.g. `cross-repo-memo`'s emit-and-stamp op) — is a strangler candidate that may later relocate to the engine repo's ops without violating this placement law.
 
@@ -142,8 +142,8 @@ encapsulated inside `machine-local get`):
 
 1. `$COORDINATOR_ENGINE_ROOT` env var if already set (gated by
    `[[ -z "${COORDINATOR_ENGINE_ROOT:-}" ]]` per `machine-local-registry.md §4b`). The retired
-   `CLAUDE_KLABAUTER_ROOT` spelling is not a fallback rung here or anywhere else.
-2. `machine-local get repos.claude_klabauter` — the registry lookup (the key lives in
+   `AGENT_KLABAUTER_ROOT` spelling is not a fallback rung here or anywhere else.
+2. `machine-local get repos.agent_klabauter` — the registry lookup (the key lives in
    `<settings-home>/machine-local/registry.local.toml`); internally runs the §4c
    four-rung discovery ladder (explicit flag → OS-keyed search-roots + marker autodiscovery →
    tracked exceptions → `.local.toml` fallback). Do NOT re-implement the inner rungs as outer
@@ -152,9 +152,9 @@ encapsulated inside `machine-local get`):
 
 ### `REPO_CONTENT_ROOT`
 
-The doctrine repo's authoring-repo root — the *doctrine plane*, sibling to `CLAUDE_KLABAUTER_ROOT` (the *engine
+The doctrine repo's authoring-repo root — the *doctrine plane*, sibling to `AGENT_KLABAUTER_ROOT` (the *engine
 plane*). Resolver primitive `coordinator_content_root` (engine-native — `coordinator_core/ops/coordinator_content_root.py`; there is NO `lib/coordinator-content-root.sh` and never was, so do not reach for a sourced shell form. Reached in practice through `python3 lib/coordinator-state-root.py --central --subject doctrine`, which routes to the doctrine plane), same outer chain
-shape as `CLAUDE_KLABAUTER_ROOT`: `$REPO_CONTENT_ROOT` env → `machine-local get repos.doe_claude` → hard-error +
+shape as `AGENT_KLABAUTER_ROOT`: `$REPO_CONTENT_ROOT` env → `machine-local get repos.content_root` → hard-error +
 remediation. Callers in the central write loop wrap it and degrade (WARN + skip); the primitive
 itself fails loud. Introduced by the doctrine-repo-authoring seam rewire (W2.1).
 
@@ -175,17 +175,17 @@ via the engine repo's `coordinator/lib/coordinator-state-root.py` (or import `co
 now itself migrated to the engine repo), never as a sourced shell function. Encodes the
 full taxonomy, now subject-aware:
 
-- `coordinator-state-root.py --central` (no subject/artifact) → `$(coordinator_claude_klabauter_root)/state` unconditionally
+- `coordinator-state-root.py --central` (no subject/artifact) → `$(coordinator_agent_klabauter_root)/state` unconditionally
   (**backward-compat default — unchanged**; every existing `--central` caller still routes to the engine repo).
 - `coordinator-state-root.py --central --subject doctrine` (or `--artifact <doctrine-path>`) →
   `$(coordinator_content_root)/state` — doctrine-subject central state routes to the doctrine plane. Fail-loud
   (no silent fallback to the engine repo) when `REPO_CONTENT_ROOT` is unresolvable; central-loop callers catch
   and WARN+skip.
 - `coordinator-state-root.py --central --subject engine` (or `--artifact <engine-path>`) →
-  `$(coordinator_claude_klabauter_root)/state`.
+  `$(coordinator_agent_klabauter_root)/state`.
 - `coordinator-state-root.py --central --artifact <cross-cutting-path>` → **fail-loud (exit 2)**; never
   auto-routes a two-plane artifact.
-- `coordinator-state-root.py` (no flag) → `$(coordinator_claude_klabauter_root)/state` if the current git root IS the meta-repo
+- `coordinator-state-root.py` (no flag) → `$(coordinator_agent_klabauter_root)/state` if the current git root IS the meta-repo
   (`~/.claude`); otherwise `$GIT_ROOT/state` (sibling repos keep their own state).
 
 The meta-repo discriminator (`coordinator_is_meta_repo`) canonicalizes both sides (realpath before
@@ -201,16 +201,16 @@ comparison) and fails loud on an empty or unresolvable git root — never silent
 > gated on cache-invalidation for the engine's zero-spawn resolution cache when the doctrine plane comes online.
 
 **Central write target for any central-state artifact** (`coordinator-state-root.py` is
-engine-repo-resident; resolve `$REPO_CLAUDE_KLABAUTER` first):
+engine-repo-resident; resolve `$REPO_AGENT_KLABAUTER` first):
 
 ```
-$(python3 "$REPO_CLAUDE_KLABAUTER/coordinator/lib/coordinator-state-root.py" --central)/<artifact-path>
+$(python3 "$REPO_AGENT_KLABAUTER/coordinator/lib/coordinator-state-root.py" --central)/<artifact-path>
 ```
 
 **Per-repo write target (meta-repo or sibling):**
 
 ```
-$(python3 "$REPO_CLAUDE_KLABAUTER/coordinator/lib/coordinator-state-root.py")/<artifact-path>
+$(python3 "$REPO_AGENT_KLABAUTER/coordinator/lib/coordinator-state-root.py")/<artifact-path>
 ```
 
 ---
@@ -225,7 +225,7 @@ The anti-pattern is hardcoding the path:
 echo "$data" > ~/.claude/state/improvement-queue/"$id".yaml
 
 # CORRECT — routes through the seam (coordinator-state-root.py is engine-repo-resident)
-CENTRAL_ROOT=$(python3 "$REPO_CLAUDE_KLABAUTER/coordinator/lib/coordinator-state-root.py" --central)
+CENTRAL_ROOT=$(python3 "$REPO_AGENT_KLABAUTER/coordinator/lib/coordinator-state-root.py" --central)
 echo "$data" > "$CENTRAL_ROOT/improvement-queue/$id.yaml"
 ```
 
@@ -239,28 +239,28 @@ This applies to:
 
 **Graceful degradation:** central-loop entry points (the engine repo's `coordinator-lesson-promote`,
 `coordinator-queue-append --schema improvement-queue`) MUST NOT propagate a hard-error when
-`CLAUDE_KLABAUTER_ROOT` is unresolvable on an un-migrated install. They emit a WARN + remediation message
-and skip the central write with exit 0. The low-level `CLAUDE_KLABAUTER_ROOT` resolver may hard-error; its
+`AGENT_KLABAUTER_ROOT` is unresolvable on an un-migrated install. They emit a WARN + remediation message
+and skip the central write with exit 0. The low-level `AGENT_KLABAUTER_ROOT` resolver may hard-error; its
 callers in the central loop must catch and degrade gracefully.
 
 ---
 
 ## Surfaces That Deliberately Stay in `~/.claude`
 
-> **DR-072 — durable machine-local state does not belong in `~/.claude`.** Before parking a
+> **Durable machine-local state does not belong in `~/.claude`.** Before parking a
 > new durable, per-machine value under `~/.claude` (a config file, a cache, a registry entry),
-> read both settings-home decision records
+> read this section.
 > `~/.claude` is resettable/synced ground; the durable home is settings-home
 > (`coordinator/templates/bin/coordinator-settings-home` — `_coordinator_settings_home()`), registry mechanics in
 > `machine-local-registry.md`. This is the doctrine-decays-unless-greppable cross-ref that stops
-> the recurrence those two decisions fixed.
+> the recurrence.
 
 ### Shared-Rendezvous Paths
 
 A rendezvous path's *value* is inter-repo agreement on its literal string — processes in different
 repos must resolve byte-identical directories to find each other. Moving one unilaterally fails
 **silently**: the odd tenant out sees no peers and races them into OOM. Move only by coordinated
-cross-repo flip through an env-var rung. DR-072 classifies these SHARED-RENDEZVOUS.
+cross-repo flip through an env-var rung. This class is named SHARED-RENDEZVOUS.
 
 Live case: `<settings-home>/gpu-tenants/`, reached via `_default_registry_dir()` in both
 `example-game-workbench-repo/gpu_sidecar/peers.py` and `project-rag/embed_sidecar/peers.py` — each
@@ -281,9 +281,9 @@ These surfaces are NOT subject to the placement law:
 - Decisions: `docs/decisions/`
 - Settings and config: `settings.json`, `.mcp.json`, `CLAUDE.md`, the (now-removed) `the (now-removed) meta-repo local-doctrine file`
 - `docs/README.md` (meta-repo master index — stays; updated to point cross-repo to engine-repo-resident plans)
-- **`.content-root`** — **a disposable, non-authoritative mirror under `~/.claude`.** The durable, authoritative coordinator-root anchor is now the settings-home machine-local registry (`~/.coordinator-claude-settings/machine-local/registry.local.toml`, key `repos.doe_claude`), mirroring the engine repo's own analogous root-anchor file. `~/.claude/.content-root` remains as a regenerated, untracked cache (never a committed per-machine value); it is downstream of the registry, not the source of truth. the engine repo's `coordinator/bin/coordinator-settings-home` (the settings-home resolution seam).
+- **`.content-root`** — **a disposable, non-authoritative mirror under `~/.claude`.** The durable, authoritative coordinator-root anchor is now the settings-home machine-local registry (`~/.coordinator-claude-settings/machine-local/registry.local.toml`, key `repos.content_root`), mirroring the engine repo's own analogous root-anchor file. `~/.claude/.content-root` remains as a regenerated, untracked cache (never a committed per-machine value); it is downstream of the registry, not the source of truth; the engine repo's `coordinator/bin/coordinator-settings-home` (the settings-home resolution seam).
 - **`~/.claude/setup/`** — coordinator-written, coordinator-read, authoritative, durable, and
-  deliberately RETAINED under `~/.claude` (DR-072 RETAINED-UNDER-CLAUDE): nothing reads `setup/` from settings-home at runtime,
+  deliberately RETAINED under `~/.claude` (RETAINED-UNDER-CLAUDE): nothing reads `setup/` from settings-home at runtime,
   and migrating it would create two diverging copies the fail-loud divergent-file guard then
   blocks. Cited on all three converging authorities, not one — a single-source citation once
   produced a wiki-vs-wiki disagreement: `agent-install-contract.md:795-804`, this file's own
@@ -291,7 +291,7 @@ These surfaces are NOT subject to the placement law:
 
 **Net effect: `~/.claude` carries no *unintentional* durable coordinator-owned residual** — the
 intentional ones are enumerated above (`setup/` chief among them), each retained on a named
-authority, and DR-072 is what classifies them as such.
+authority, and this section is what classifies them as such.
 
 **Surfaces that RELOCATED to the coordinator settings home (`~/.coordinator-claude-settings/`):**
 
@@ -488,7 +488,7 @@ that fall under the Fleet Producer Contract proper.
 
 ## Cross-References
 
-- `machine-local-registry.md` — `CLAUDE_KLABAUTER_ROOT` resolution and the §4b/§4c ladder that `machine-local get` encapsulates
+- `machine-local-registry.md` — `AGENT_KLABAUTER_ROOT` resolution and the §4b/§4c ladder that `machine-local get` encapsulates
 - `coordinator/docs/wiki/coordinator-tripwires/` — tripwires that enforce placement law at the hook layer
 - `emission-conformance-contract.md` — the Consumer-Tolerance Ledger this contract's producer-side obligations are symmetric with
 - the cockpit repo's own live-remote observation-model decision record — canonical consumer-side record for § Fleet Producer Contract

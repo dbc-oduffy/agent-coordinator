@@ -2,15 +2,15 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://coordinator.local/schemas/queue-grind-profile.schema.json",
   "x-schema-name": "queue-grind-profile",
-  "x-schema-version": "4.0.0",
+  "x-schema-version": "4.0.1",
   "x-bump-class": "major",
   "applies_to": "coordinator/queue-profiles/*.yaml",
-  "description": "DoE's authoring gate for a queue-grind profile (DR-queue-grinds-run-on-shared-primitives, canonical bug-blitz C8). Pins the engine's closed vocabularies (the engine repo's coordinator_core/contract/grind_vocab.py, emitted as grind-vocab.json) as enum $defs so a profile authored against this schema cannot drift from what the engine's own validate_graph will accept. The engine does not read this file — it is DoE's own authoring-time gate, and the pinned $defs are what make the two agree by construction. This schema does NOT re-derive validate_graph's structural graph-shape floor (refute-close before any close, verify downstream of the last fix, totality, acyclicity, per-stage-kind outcome typing, on_fail requirement) — that is the engine's job at emit. There is no 'name' key: the profile's name is its file stem (load_profile(name, profile_dir)). No field anywhere accepts a command-line-shaped string (DR-queue-grinds-run-on-shared-primitives § Negative spec: 'No profile field accepts a command line. Every executable step is a named engine op.') — every executable step is one of the pinned op enums below.",
+  "description": "DoE's authoring gate for a queue-grind profile (canonical bug-blitz C8). Pins the engine's closed vocabularies (the engine repo's coordinator_core/contract/grind_vocab.py, emitted as grind-vocab.json) as enum $defs so a profile authored against this schema cannot drift from what the engine's own validate_graph will accept. The engine does not read this file — it is DoE's own authoring-time gate, and the pinned $defs are what make the two agree by construction. This schema does NOT re-derive validate_graph's structural graph-shape floor (refute-close before any close, verify downstream of the last fix, totality, acyclicity, per-stage-kind outcome typing, on_fail requirement) — that is the engine's job at emit. There is no 'name' key: the profile's name is its file stem (load_profile(name, profile_dir)). No field anywhere accepts a command-line-shaped string (negative spec: 'No profile field accepts a command line. Every executable step is a named engine op.') — every executable step is one of the pinned op enums below.",
   "x-engine-contract": {
-    "repo": "claude-klabauter",
+    "repo": "agent-klabauter",
     "path": "coordinator_core/contract/grind_vocab.py",
     "version": "9.1.0",
-    "ref": "claude-klabauter@f0a600796f",
+    "ref": "agent-klabauter@f0a600796f",
     "sha256": "sha256:921fa27c562982140220df0430ce05f848e30e51eefd5f943b89baf422050687"
   },
   "type": "object",
@@ -122,7 +122,7 @@
     "triage_policy": {
       "type": "string",
       "minLength": 1,
-      "description": "The operative triage policy, inline in the profile as one text block (a YAML block scalar). The engine hashes it into the receipt's profile digest, so a policy edit is visible on resume. Never a pointer to prose held elsewhere (DR-queue-grinds-run-on-shared-primitives § Alternatives Considered)."
+      "description": "The operative triage policy, inline in the profile as one text block (a YAML block scalar). The engine hashes it into the receipt's profile digest, so a policy edit is visible on resume. Never a pointer to prose held elsewhere."
     },
     "appetite": {
       "type": "object",
@@ -391,5 +391,5 @@
       "description": "concurrency, extra_verification, batch_size, triage_depth, window and max_agent_calls are required on every preset (the engine's own _REQUIRED_KNOBS -- it has no defaults). batch_size/triage_depth are either a bare value or a map keyed by severity/whatever the profile's own vocabulary is (plus an optional 'default' entry). Only where, limit and budget_tokens are overridable at run time (resolve_appetite); the rest are fixed per preset."
     }
   },
-  "x-bump-note": "2.0.0 -> 2.0.1 ZERO SHAPE EFFECT: namespaces this schema's local $defs with a `queue_grind_` prefix (stage_kind, verify_mode, source_op, verify_op, regenerate_op, knob, triage_depth, universal_hand_back_type, where_operator, reserved_key, graph_node, appetite_preset_knobs) so the artifact-shape-contract bundle's flat $defs-hoist does not collide with a later schema declaring the same generic local name. Every $ref within this schema is updated to match; validation is unchanged. 2.0.1 -> 2.1.0 added the optional top-level `hand_back_types` array (DR-404 § 3: profiles add, never remove from the universal hand-back set). 2.1.0 -> 3.0.0 made `source.op` required on the optional `source` stage object (a `source` block with no `op` was accepted before and is rejected now -- MAJOR because a previously-valid `source: {args: {...}}`-shaped document now fails). 3.0.0 -> 4.0.0 (MAJOR, narrowing): each `appetite.*.where` DNF clause is constrained to a `[field, queue_grind_where_operator, value?]` tuple (a malformed clause failed only at the engine before); preset keys are constrained to `queue_grind_knob` via propertyNames; the unreferenced `queue_grind_regenerate_op` pin is removed, since no profile field names a regenerate op. Every shipped profile already conforms."
+  "x-bump-note": "4.0.0 -> 4.0.1 ZERO SHAPE EFFECT: x-engine-contract.repo names the engine agent-klabauter. Prior: 2.0.0 -> 2.0.1 ZERO SHAPE EFFECT: namespaces this schema's local $defs with a `queue_grind_` prefix (stage_kind, verify_mode, source_op, verify_op, regenerate_op, knob, triage_depth, universal_hand_back_type, where_operator, reserved_key, graph_node, appetite_preset_knobs) so the artifact-shape-contract bundle's flat $defs-hoist does not collide with a later schema declaring the same generic local name. Every $ref within this schema is updated to match; validation is unchanged. 2.0.1 -> 2.1.0 added the optional top-level `hand_back_types` array (DR-404 § 3: profiles add, never remove from the universal hand-back set). 2.1.0 -> 3.0.0 made `source.op` required on the optional `source` stage object (a `source` block with no `op` was accepted before and is rejected now -- MAJOR because a previously-valid `source: {args: {...}}`-shaped document now fails). 3.0.0 -> 4.0.0 (MAJOR, narrowing): each `appetite.*.where` DNF clause is constrained to a `[field, queue_grind_where_operator, value?]` tuple (a malformed clause failed only at the engine before); preset keys are constrained to `queue_grind_knob` via propertyNames; the unreferenced `queue_grind_regenerate_op` pin is removed, since no profile field names a regenerate op. Every shipped profile already conforms."
 }

@@ -1,5 +1,6 @@
 ---
 name: repo-scout
+omitClaudeMd: true
 executes-rows: false
 description: "Haiku repo-research scout: inventories repo chunks. Mechanical."
 model: haiku

@@ -152,13 +152,13 @@ Sidecars use `kind:` rather than `type:` in their frontmatter to distinguish mac
 
 ## Distribution
 
-The reviewer-side consumption block is synced via `verify-snippet-sync prior-art-check-consumption --fix` (an engine-resident script) from `plugins/coordinator-claude/coordinator/snippets/prior-art-check-consumption.md` to all Opus reviewer prompts:
+The reviewer-side consumption block is synced via `verify-snippet-sync prior-art-check-consumption --fix` (an engine-resident script) from `plugins/agent-coordinator/coordinator/snippets/prior-art-check-consumption.md` to all Opus reviewer prompts:
 
-- `plugins/coordinator-claude/coordinator/agents/staff-eng.md` (the Staff Engineer)
-- `plugins/coordinator-claude/coordinator/agents/eng-director.md` (the Director of Engineering)
+- `plugins/agent-coordinator/coordinator/agents/staff-eng.md` (the Staff Engineer)
+- `plugins/agent-coordinator/coordinator/agents/eng-director.md` (the Director of Engineering)
 - a game-dev sibling repo's `game-dev/agents/staff-game-dev.md` (the Game Dev Reviewer — resolved via a machine-local sibling-repo registry key; skipped when that repo is absent locally; `game-dev` is not part of the OSS `agent-coordinator` distribution)
-- `plugins/coordinator-claude/coordinator/agents/staff-data-sci.md` (the Data Science Reviewer)
-- `plugins/coordinator-claude/coordinator/agents/senior-front-end.md` (the Front-End Reviewer)
+- `plugins/agent-coordinator/coordinator/agents/staff-data-sci.md` (the Data Science Reviewer)
+- `plugins/agent-coordinator/coordinator/agents/senior-front-end.md` (the Front-End Reviewer)
 - `<plugin-consumer>/game-dev/agents/staff-game-dev.md` (optional domain-plugin the Game Dev Reviewer variant)
 
 The sync verifier is auto-discovered by `/update-docs` Phase 11b.

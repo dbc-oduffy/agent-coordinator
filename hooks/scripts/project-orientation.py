@@ -20,10 +20,10 @@ through an engine-repo op on disk (confirmed:
 no `session.orientation`-shaped op exists in `coordinator_core/ops/` on either
 repo as of this port). Its only nexus to the engine repo at all is the rare case where
 the current repo IS the coordinator meta-repo (`~/.claude`) — state-root then
-redirects to the engine repo's `state/` dir, resolved via the fast local `.claude-klabauter-root`
+redirects to the engine repo's `state/` dir, resolved via the fast local `.agent-klabauter-root`
 pointer-FILE read only (AC8, recipe § 4), mirroring `session-init.py`'s
-`_resolve_claude_klabauter_root_fast()` shape and `preuse-write-dispatch.py`'s
-`_resolve_claude_klabauter_root()` "no bash, no probe chain" philosophy — no
+`_resolve_agent_klabauter_root_fast()` shape and `preuse-write-dispatch.py`'s
+`_resolve_agent_klabauter_root()` "no bash, no probe chain" philosophy — no
 env/registry/marker ladder, no subprocess re-spawn. The common case (any
 sibling repo, e.g. this repo itself) never touches the engine repo at all: state root
 is a direct `<repo_root>/state` join, zero subprocess.
@@ -260,7 +260,7 @@ def _claude_home() -> Path:
     (`coordinator/lib/claude_home_shim.py`, `resolve_home_base()` / `home_dir()`).
     This function prefers that canonical source when the engine root is
     resolvable on this machine, via the existing native (no-subprocess,
-    no-probe-chain) root resolver `_resolve_claude_klabauter_root_native()` already
+    no-probe-chain) root resolver `_resolve_agent_klabauter_root_native()` already
     used elsewhere in this file.
 
     Fail-open per this hook's session-boot contract (module docstring): if
@@ -275,11 +275,11 @@ def _claude_home() -> Path:
     hook's fail-open contract rather than letting the RuntimeError escape.
     """
     try:
-        claude_klabauter_root = _resolve_claude_klabauter_root_native()
-        if claude_klabauter_root:
-            claude_klabauter_lib = str(Path(claude_klabauter_root) / "coordinator" / "lib")
-            if claude_klabauter_lib not in sys.path:
-                sys.path.insert(0, claude_klabauter_lib)
+        agent_klabauter_root = _resolve_agent_klabauter_root_native()
+        if agent_klabauter_root:
+            agent_klabauter_lib = str(Path(agent_klabauter_root) / "coordinator" / "lib")
+            if agent_klabauter_lib not in sys.path:
+                sys.path.insert(0, agent_klabauter_lib)
             from claude_home_shim import resolve_home_base as _seam_resolve_home
 
             return _seam_resolve_home()
@@ -306,16 +306,16 @@ def _settings_home() -> Path:
     return _claude_home() / ".coordinator-claude-settings"
 
 
-def _resolve_claude_klabauter_root_native() -> Optional[str]:
+def _resolve_agent_klabauter_root_native() -> Optional[str]:
     """Resolve the engine repo root WITHOUT spawning bash/subprocess — mirrors
-    `preuse-write-dispatch.py::_resolve_claude_klabauter_root()` (the Rung-1.5 pattern
+    `preuse-write-dispatch.py::_resolve_agent_klabauter_root()` (the Rung-1.5 pattern
     `cc_invoke.py` already establishes). Delegates to the shared
-    `_engine_root.resolve_claude_klabauter_root()` seam (explicit env → machine-local
+    `_engine_root.resolve_agent_klabauter_root()` seam (explicit env → machine-local
     registry, `registry.local.toml` checked before the tracked `registry.toml`
     baseline, under settings-home → sibling-dir marker), fail to None — never
     raises.
 
-    Distinct from `_resolve_claude_klabauter_root_fast()` above: that one is a
+    Distinct from `_resolve_agent_klabauter_root_fast()` above: that one is a
     pointer-FILE read for the AC8 hot orientation-cache path; this one calls
     the fuller (still zero-subprocess) seam used ONLY by the rare meta-repo
     state-root fail-safe below, replacing what used to be a
@@ -325,7 +325,7 @@ def _resolve_claude_klabauter_root_native() -> Optional[str]:
         _hooks_dir = str(Path(__file__).resolve().parent)
         if _hooks_dir not in sys.path:
             sys.path.insert(0, _hooks_dir)
-        from _engine_root import resolve_claude_klabauter_root as _seam_resolve
+        from _engine_root import resolve_agent_klabauter_root as _seam_resolve
 
         return _seam_resolve()
     except Exception:
@@ -335,11 +335,11 @@ def _resolve_claude_klabauter_root_native() -> Optional[str]:
         return None
 
 
-def _resolve_claude_klabauter_root_fast() -> Optional[str]:
+def _resolve_agent_klabauter_root_fast() -> Optional[str]:
     """Cheap engine-root resolution — a pointer-FILE read only.
 
-    Mirrors `session-init.py::_resolve_claude_klabauter_root_fast()` and
-    `preuse-write-dispatch.py::_resolve_claude_klabauter_root()` rung 1.5 — deliberately
+    Mirrors `session-init.py::_resolve_agent_klabauter_root_fast()` and
+    `preuse-write-dispatch.py::_resolve_agent_klabauter_root()` rung 1.5 — deliberately
     does NOT walk the full env/registry/marker ladder or spawn any
     subprocess/bash. `session-init.py` runs BEFORE this hook on every
     SessionStart:startup registration (hooks.json row 2 ordering, recipe § 5),
@@ -348,7 +348,7 @@ def _resolve_claude_klabauter_root_fast() -> Optional[str]:
     duplicate that self-heal responsibility (single-owner, recipe § 2.1 #2b).
     """
     try:
-        ptr = _settings_home() / "machine-local" / ".claude-klabauter-root"
+        ptr = _settings_home() / "machine-local" / ".agent-klabauter-root"
         val = ptr.read_text(encoding="utf-8").strip()
     except (OSError, RuntimeError):
         # RuntimeError: home directory unresolvable (no USERPROFILE/HOME) --
@@ -432,7 +432,7 @@ def resolve_state_root(repo_root: Optional[str], boot: bool = False) -> str:
     as of the resolver-repoint pass (W3a), that fallback calls
     `coordinator_core.state_root.coordinator_state_root()` NATIVELY
     in-process instead — no bash, no `python3 -m` re-spawn — mirroring the
-    Rung-1.5 pattern `preuse-write-dispatch.py::_resolve_claude_klabauter_root()` /
+    Rung-1.5 pattern `preuse-write-dispatch.py::_resolve_agent_klabauter_root()` /
     `cc_invoke.py` already establish for engine-root resolution. That native
     call is preserved here ONLY on the rare meta-repo branch, as a safety
     net if the fast pointer read comes up empty (e.g. genuinely first-ever
@@ -463,9 +463,9 @@ def resolve_state_root(repo_root: Optional[str], boot: bool = False) -> str:
         return str(Path(repo_root) / "state")
 
     # Rare branch: current repo root IS ~/.claude — state lives in the engine repo.
-    claude_klabauter_root = _resolve_claude_klabauter_root_fast()
-    if claude_klabauter_root:
-        return str(Path(claude_klabauter_root) / "state")
+    agent_klabauter_root = _resolve_agent_klabauter_root_fast()
+    if agent_klabauter_root:
+        return str(Path(agent_klabauter_root) / "state")
 
     if boot:
         # Boot fast-path: no bash-source fallback (would spawn a subprocess).
@@ -480,10 +480,10 @@ def resolve_state_root(repo_root: Optional[str], boot: bool = False) -> str:
     # a bounded chdir here preserves that contract instead of silently
     # resolving against whatever directory launched this hook.
     try:
-        claude_klabauter_native_root = _resolve_claude_klabauter_root_native()
-        if claude_klabauter_native_root:
+        agent_klabauter_native_root = _resolve_agent_klabauter_root_native()
+        if agent_klabauter_native_root:
             from _engine_root import place_engine_root_on_path as _place_engine_root_on_path
-            _place_engine_root_on_path(claude_klabauter_native_root)
+            _place_engine_root_on_path(agent_klabauter_native_root)
             from coordinator_core.state_root import (  # noqa: PLC0415
                 StateRootError,
                 coordinator_state_root as _native_coordinator_state_root,
@@ -519,8 +519,8 @@ def _resolve_generator(name: str, repo_root: Optional[str]) -> Optional[str]:
 
     Rung order: (1) this repo's own `coordinator/bin/<name>` — the pre-migration
     home; (2) `$PATH`; (3) `<repo_root>/bin/<name>`; (4) the migrated home —
-    `<claude_klabauter_root>/coordinator/bin/<name>`, resolved zero-subprocess via
-    `_resolve_claude_klabauter_root_native()`. Rung 4 exists because `generate-repomap.py`
+    `<agent_klabauter_root>/coordinator/bin/<name>`, resolved zero-subprocess via
+    `_resolve_agent_klabauter_root_native()`. Rung 4 exists because `generate-repomap.py`
     and `generate-exec-summary.py` were both migrated wholesale to
     the engine repo (commit b644d5a9) and no longer live under rung 1 in this repo
     — without this rung the staleness banners below fail open (silently never
@@ -532,7 +532,7 @@ def _resolve_generator(name: str, repo_root: Optional[str]) -> Optional[str]:
     function) when no rung resolves.
 
     Negative-spec: does NOT hardcode an absolute sibling path — rung 4 delegates
-    entirely to `_resolve_claude_klabauter_root_native()`'s env/registry/marker ladder, so
+    entirely to `_resolve_agent_klabauter_root_native()`'s env/registry/marker ladder, so
     this degrades gracefully (returns None) on a machine with no engine-repo
     checkout, rather than crashing.
     """
@@ -546,9 +546,9 @@ def _resolve_generator(name: str, repo_root: Optional[str]) -> Optional[str]:
         candidate2 = Path(repo_root) / "bin" / name
         if candidate2.is_file():
             return str(candidate2)
-    claude_klabauter_root = _resolve_claude_klabauter_root_native()
-    if claude_klabauter_root:
-        candidate3 = Path(claude_klabauter_root) / "coordinator" / "bin" / name
+    agent_klabauter_root = _resolve_agent_klabauter_root_native()
+    if agent_klabauter_root:
+        candidate3 = Path(agent_klabauter_root) / "coordinator" / "bin" / name
         if candidate3.is_file():
             return str(candidate3)
     return None
@@ -567,10 +567,10 @@ def _operator_actionable_generator(name: str, repo_root: Optional[str]) -> str:
     legitimately wants rung 4's mirror path for its stderr diagnostic."""
     cli = _resolve_generator(name, repo_root)
     if cli:
-        claude_klabauter_root = _resolve_claude_klabauter_root_native()
-        if claude_klabauter_root:
+        agent_klabauter_root = _resolve_agent_klabauter_root_native()
+        if agent_klabauter_root:
             try:
-                Path(cli).resolve().relative_to(Path(claude_klabauter_root).resolve())
+                Path(cli).resolve().relative_to(Path(agent_klabauter_root).resolve())
                 cli = None
             except ValueError:
                 pass
@@ -842,8 +842,6 @@ def harness_version_drift_banner(repo_root: Optional[str]) -> None:
     surface against" — NOT "the doc text is current". A pin can be perfectly correct on prose
     while the harness has already shipped several releases past it; this banner is the signal
     that gap has grown, not a claim the docs themselves are stale.
-
-    Backlink: state/audits/2026-08-08-coordinator-claude-code-capability-delta.md.
     """
     if _banner_off("COORDINATOR_HARNESS_DRIFT_STATUS_OFF", "harness drift banner"):
         return
@@ -1104,7 +1102,7 @@ _CURRENCY_BANNER_STALE_HOURS = 24
 def install_currency_banner(repo_root: Optional[str]) -> None:
     """Print the plugin install-currency verdict, read from the cached P-19 sentinel only.
 
-    Reads `~/.claude/plugins/coordinator-claude/data/doctor-last-run.json` (`_claude_home()`-
+    Reads `~/.claude/plugins/agent-coordinator/data/doctor-last-run.json` (`_claude_home()`-
     relative, so this resolves the same install root `local_install_surface_banner` and
     `harness_version_drift_banner` already read) at most ONCE per invocation and reuses the
     parsed object for every branch below — no second open, no second `json.loads`, matching this
@@ -1175,7 +1173,7 @@ def install_currency_banner(repo_root: Optional[str]) -> None:
 
     try:
         cache_path = (
-            _claude_home() / ".claude" / "plugins" / "coordinator-claude" / "data"
+            _claude_home() / ".claude" / "plugins" / "agent-coordinator" / "data"
             / "doctor-last-run.json"
         )
     except Exception:
@@ -1269,7 +1267,7 @@ def _same_repo(sentinel_root: object, repo_root: Optional[str]) -> bool:
 def corpus_currency_banner(repo_root: Optional[str]) -> None:
     """Print one line per `behind` band from the C1 corpus-currency-probe sentinel.
 
-    Reads `<claude_home>/.claude/plugins/coordinator-claude/data/corpus-currency-last-run.json`
+    Reads `~/.claude/plugins/agent-coordinator/data/corpus-currency-last-run.json`
     (`_claude_home()`-relative, beside `doctor-last-run.json`) at most ONCE per invocation and
     reuses the parsed object for every branch below — a single `Path.read_text()` plus
     `json.loads()`, matching this hook's file-read-count-must-not-grow contract and its
@@ -1316,7 +1314,7 @@ def corpus_currency_banner(repo_root: Optional[str]) -> None:
 
     try:
         sentinel_path = (
-            _claude_home() / ".claude" / "plugins" / "coordinator-claude" / "data"
+            _claude_home() / ".claude" / "plugins" / "agent-coordinator" / "data"
             / "corpus-currency-last-run.json"
         )
     except Exception:
@@ -1482,7 +1480,7 @@ def _load_tier_last_run_module() -> ModuleType | None:
     """Import the engine copy of `tier-last-run.py` by file path and return the loaded module.
 
     Hyphenated filename, so `import tier-last-run` is not valid Python — this mirrors the
-    existing dynamic-import pattern in this file (`_resolve_claude_klabauter_root_native`) but uses
+    existing dynamic-import pattern in this file (`_resolve_agent_klabauter_root_native`) but uses
     `importlib.util.spec_from_file_location` since the target isn't an identifier-safe module
     name. Reuses C1's `_load_local_doctrine`/`_ceremony_entries` rather than authoring a second
     `coordinator.local.md` parser (plan C2 amendment). Module scope in `tier-last-run.py` is
@@ -1639,7 +1637,7 @@ def tier_currency_banner(repo_root: Optional[str]) -> None:
 _COPIES_CACHE_SCHEMA = 1
 _COPIES_ENGINE_FIELDS = {
     "stamp": "engine stamp",
-    "claude_klabauter_head": "claude-klabauter HEAD",
+    "agent_klabauter_head": "agent-klabauter HEAD",
     "engine_head": "engine mirror HEAD",
 }
 _COPIES_PLUGIN_FIELDS = {"source_head": "DoE source HEAD", "mirror_head": "plugin mirror HEAD"}
@@ -1696,7 +1694,7 @@ def default_copies_context() -> CopiesContext:
     def publish_mirror() -> Path | None:
         er = _copies_mod("_engine_root")
         value = er._registry_value(
-            er._settings_home_registry_dir(), "publish.mirrors.coordinator_claude.path"
+            er._settings_home_registry_dir(), "publish.mirrors.agent_coordinator.path"
         )
         return Path(value) if value else None
 
@@ -1704,7 +1702,7 @@ def default_copies_context() -> CopiesContext:
         source_root=safe(pml._default_source_root),
         mirror_plugin_root=safe(pml._default_mirror_plugin_root),
         publish_mirror=safe(publish_mirror),
-        authoring_root=safe(eml._default_claude_klabauter_root),
+        authoring_root=safe(eml._default_agent_klabauter_root),
         engine_root=safe(eml._default_engine_root),
         live_tree=bool(safe(eml._default_live_tree)),
     )
@@ -1737,7 +1735,7 @@ def _head_of(path) -> str:
 
 
 def copies_engine_key(ctx: CopiesContext) -> dict:
-    """Engine-mirror cache key: the stamp plus the claude-klabauter and engine-mirror HEADs. Never the DoE HEAD."""
+    """Engine-mirror cache key: the stamp plus the agent-klabauter and engine-mirror HEADs. Never the DoE HEAD."""
     stamp = ""
     if ctx.engine_root:
         try:
@@ -1750,7 +1748,7 @@ def copies_engine_key(ctx: CopiesContext) -> dict:
             stamp = ""
     return {
         "stamp": stamp,
-        "claude_klabauter_head": _head_of(ctx.authoring_root),
+        "agent_klabauter_head": _head_of(ctx.authoring_root),
         "engine_head": _head_of(ctx.engine_root),
     }
 
@@ -1831,7 +1829,7 @@ def _copies_engine_verdicts(cc, ctx: CopiesContext, cache: Optional[dict]) -> li
     entry = (cache or {}).get(eml.COPY)
     moved = _copies_key_moved(entry, copies_engine_key(ctx), _COPIES_ENGINE_FIELDS)
 
-    def lag(_engine, _claude_klabauter) -> Any:
+    def lag(_engine, _agent_klabauter) -> Any:
         if moved:
             raise _CopiesUnavailable(f"cache stale: {moved}", _copies_refresh_remedy())
         if entry.get("error"):
@@ -1935,7 +1933,7 @@ def copies_banner(
     verdicts = [
         *_copies_engine_verdicts(cc, ctx, cache),
         *_copies_plugin_verdicts(cc, ctx, cache, now.timestamp()),
-        cil.leg(claude_klabauter_root=lambda: ctx.authoring_root, now=now),
+        cil.leg(agent_klabauter_root=lambda: ctx.authoring_root, now=now),
     ]
     lines = cc.render_copies_lines(verdicts)
     eml = _copies_mod("_copy_leg_engine_mirror")
@@ -1961,7 +1959,7 @@ def copies_banner(
 def engine_resolution_banner() -> None:
     """One line naming WHICH engine this session's hooks will execute.
 
-    DR-129: consumer engine resolution answers "which engine do I execute",
+    Consumer engine resolution answers "which engine do I execute",
     and until this banner existed the answer was invisible — a consumer running
     a half-edited engine saw a guard behaving oddly, indistinguishable from
     that guard behaving correctly. Two days were lost to exactly that on a
@@ -1969,7 +1967,7 @@ def engine_resolution_banner() -> None:
     banner only names a published engine mirror.
 
     Zero-spawn (this hook's 2026-07-15 boot mandate): delegates to
-    `_engine_root.resolve_claude_klabauter_root_with_class`, which is a stat plus at most
+    `_engine_root.resolve_agent_klabauter_root_with_class`, which is a stat plus at most
     one small file read. Fail-open: any failure emits nothing.
 
     `unresolved` deliberately says nothing — a machine with no engine at all is
@@ -1981,10 +1979,10 @@ def engine_resolution_banner() -> None:
     public seam returns `(root, class)`, and re-reading `current.json` here to
     enrich the banner would put a second read on the boot path and a second
     copy of the pointer contract in a consumer. Which CLASS answered is the
-    signal DR-129 asked for; which sha is a question for a surface that already
+    signal the banner exists for; which sha is a question for a surface that already
     parses the pointer.
 
-    Publish-mirror roster leg (2026-08-08; re-cut 2026-08-30 per DR-188
+    Publish-mirror roster leg (2026-08-08; re-cut 2026-08-30 per
     Option D, chunk C3): after the class line, one line is emitted per
     registered `publish.mirrors.*` entry naming it as NOT a peer repo — but
     no longer unconditionally. Each roster row now passes a per-mirror gate,
@@ -2011,7 +2009,7 @@ def engine_resolution_banner() -> None:
     getting its own, so a resolver import failure degrades the whole banner
     the same way it already does — no new failure mode.
 
-    Engine-root row (DR-188 Option D): a session's own resolved engine root
+    Engine-root row (Option D): a session's own resolved engine root
     is not foreign identity — the class line already gains that path
     directly from `_root`, independent of the plane gate above, since it is
     self-identity for every session regardless of which repo it started in
@@ -2026,7 +2024,7 @@ def engine_resolution_banner() -> None:
     is appended to the class line so a session can tell klabauter release
     channels (`candidate` vs `main`) apart. Reports off `_root` (the
     resolver's own answer), never `resolve_publish_mirror_roster()` — that
-    roster deliberately reads `publish.mirrors.*`, not `repos.claude_klabauter`,
+    roster deliberately reads `publish.mirrors.*`, not `repos.agent_klabauter`,
     and would name the wrong channel wherever those keys diverge. Zero-spawn:
     `_read_current_branch_boot()`/`_read_current_full_sha_boot()` are both
     `.git/HEAD`-only reads, no subprocess. Detached HEAD falls back to an
@@ -2052,13 +2050,13 @@ def engine_resolution_banner() -> None:
         from _engine_root import (
             RESOLUTION_RESOLVED_ENGINE,
             _same_repo_path,
-            resolve_claude_klabauter_root_with_provenance,
+            resolve_agent_klabauter_root_with_provenance,
             resolve_own_publish_target_keys,
             resolve_publish_mirror_roster,
         )
         from _foreign_path_filter import session_repo_is_plane
 
-        _root, klass, _provenance = resolve_claude_klabauter_root_with_provenance()
+        _root, klass, _provenance = resolve_agent_klabauter_root_with_provenance()
     except Exception:
         return
 
@@ -2082,7 +2080,7 @@ def engine_resolution_banner() -> None:
     if klass == RESOLUTION_RESOLVED_ENGINE and _provenance == "published-no-target":
         provenance_suffix = " (engine.target unset: add it to registry.local.toml)"
 
-    # DR-188 Option D (chunk C3): resolve the roster and the two gates
+    # Option D (chunk C3): resolve the roster and the two gates
     # BEFORE either class-line arm is rendered, so the resolved arm can fold
     # in the engine-root row's path in the same write rather than a second
     # pass. Neither gate's fact is foreign identity to render — see the
@@ -2666,6 +2664,7 @@ _CACHE_RELEVANT_PATHSPEC_RAW = [
     "tasks/health-*.md",
     "docs/architecture/",
     ".github/",
+    "AGENTS.md",
     "CLAUDE.md",
     "DIRECTORY.md",
     "tasks/",

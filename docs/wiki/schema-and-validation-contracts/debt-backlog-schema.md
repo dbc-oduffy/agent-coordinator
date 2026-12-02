@@ -51,7 +51,7 @@ an entry to `archive/debt-backlog/<YYYY-MM>/` via `git mv` — see § Closure co
 | `title` | string | **required** | One-line summary. Noun-phrase or imperative; brief enough to scan in a queue listing. | `"Fan-out overlap pass verifies interface presence, not correctness"` |
 | `body` | string (block scalar) | **required** | Multi-line prose description. **Expressive, never flattened** — what was observed, the structural gap, any relevant prior art or context. Use `body: |` block scalar. | See example below. |
 | `status` | enum (string) | **required** | Lifecycle state. **Base enum: `{open, closed, deferred}`**. No domain-extension status values for debt. See § Status enum. | `"open"` |
-| `from_repo` | string | optional | Registry shortname of the originating repo. Resolved from `machine-local/registry.local.toml [repos]`. Not a URL or filesystem path. | `"coordinator-claude"` |
+| `from_repo` | string | optional | Registry shortname of the originating repo. Resolved from `machine-local/registry.local.toml [repos]`. Not a URL or filesystem path. | `"coordinator-content-repo"` |
 | `surface` | string | optional | The file, subsystem, or script the entry concerns, using path-like notation. Debt entries rarely carry this; use `source` for provenance instead. | `"bin/fan-out-dispatch.py"` |
 | `proposed_action` | string | optional (required in improvement+debt domains) | What to do about it — the remediation. Action-form: what the EM or a future executor should do. Renamed from `suggested_action`. | `"Weekly arch pass: verify fan-out dispatch spec mandates interface pin verification."` |
 | `closed_at` | string (ISO date) | optional | Closure date. Set when `status: closed`. Format: `YYYY-MM-DD`. Renamed from `resolved_at`. | `"2026-06-15"` |

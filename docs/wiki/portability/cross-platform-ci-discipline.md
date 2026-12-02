@@ -17,7 +17,7 @@ A validation run on one OS gives a false pass signal for every OS-specific failu
 
 **Three obligations when you declare cross-platform support:**
 
-1. **Run the fast tier on every supported OS before merging changes that touch OS-sensitive surfaces** (shell, paths, subprocess, install, hooks). The operator's own boxes are the lanes; a missing run is a missing measurement, and a missing measurement is not a green signal. Say which OSes a change was and was not run on.
+1. **Run the fast tier on every supported OS before merging changes that touch OS-sensitive surfaces** (shell, paths, subprocess, install, hooks). In the plugin's source repo the costlier portability guards sit in the slow tier, so run these with it: `test_foreign_path_harness.py`, `test_no_absolute_path_literals.py` (both copies), `test_posix_exec_assumptions_baseline.py`, and `guards/`'s `test_foreign_platform_paths.py`, `test_machine_local_state_tracked.py`, `test_no_bare_python_spawn.py`, `test_no_console_detaching_spawn.py`. The operator's own boxes are the lanes; a missing run is a missing measurement, and a missing measurement is not a green signal. Say which OSes a change was and was not run on.
 
 2. **Mark cross-repo-blocked tests honestly.** When a test fails because the fix belongs in a sibling repo, deselect it with a named marker that names the sibling and the tracking memo. Do not silently skip it, do not force-pass it, and do not `xfail` it — `xfail` absorbs test-infrastructure exceptions silently (`test-design-discipline.md` §25) and gives no `xpass` tripwire. The deselect is *temporary and memo-bound*, not a permanent escape hatch.
 

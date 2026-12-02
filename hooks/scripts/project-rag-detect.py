@@ -68,11 +68,11 @@ _HOOKS_DIR = str(Path(__file__).resolve().parent)
 if _HOOKS_DIR not in sys.path:
     sys.path.insert(0, _HOOKS_DIR)
 try:
-    from _engine_root import resolve_claude_klabauter_root as _resolve_claude_klabauter_root  # noqa: E402
+    from _engine_root import resolve_agent_klabauter_root as _resolve_agent_klabauter_root  # noqa: E402
 except Exception:
     # Fallback for a hook script deployed without its sibling _engine_root.py:
     # must fail-open rather than crash on import.
-    def _resolve_claude_klabauter_root() -> str | None:
+    def _resolve_agent_klabauter_root() -> str | None:
         return None
 
 
@@ -142,7 +142,7 @@ def main() -> int:
     _read_stdin()
 
     banner = None
-    root = _resolve_claude_klabauter_root()
+    root = _resolve_agent_klabauter_root()
     if root:
         from _engine_root import place_engine_root_on_path as _place_engine_root_on_path
         _place_engine_root_on_path(root)

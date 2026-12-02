@@ -1,6 +1,6 @@
-"""Advisory fleet lint: project CLAUDE.md files that teach hand-authored handoffs.
+"""Advisory fleet lint: project AGENTS.md and CLAUDE.md files that teach hand-authored handoffs.
 
-Flags any fleet repo's CLAUDE.md naming the retired `.claude/handoffs` path, or telling the agent
+Flags any fleet repo's AGENTS.md or CLAUDE.md naming the retired `.claude/handoffs` path, or telling the agent
 to write a handoff file manually. Repos come from one `machine-local dump` read (`repos.*`). One line per
 offending repo and line number, plus the remedy. Always exits 0; unreadable repos are skipped.
 
@@ -15,7 +15,7 @@ import sys
 from pathlib import Path
 from typing import Dict, Iterator, List, Optional, Tuple
 
-CLAUDE_MD_RELPATHS = ("CLAUDE.md", ".claude/CLAUDE.md")
+CLAUDE_MD_RELPATHS = ("AGENTS.md", "CLAUDE.md", ".claude/CLAUDE.md")
 REMEDY = "replace with: run /handoff; handoffs live in state/handoffs/"
 RETIRED_PATH = re.compile(r"\.claude(?:/|\\)handoffs")
 MANUAL_WRITE = re.compile(
@@ -93,7 +93,7 @@ def _offends(line: str) -> bool:
 
 
 def scan_repo(root: Path) -> Iterator[Tuple[str, int, str]]:
-    """Yield (relpath, line number, stripped line) for each offending CLAUDE.md line."""
+    """Yield (relpath, line number, stripped line) for each offending AGENTS.md or CLAUDE.md line."""
     for rel in CLAUDE_MD_RELPATHS:
         path = root / rel
         try:

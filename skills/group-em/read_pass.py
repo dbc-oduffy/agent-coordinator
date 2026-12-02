@@ -12,10 +12,7 @@ under one presentation surface.
 The reader is preferred per peer; the fallback leg fires only on the
 reader's `UNAVAILABLE` verdict. A `PRODUCING` verdict, however it was
 reached, is never a candidate; only `PAUSED` (reader) or `PAUSED:turn-ended`
-(fallback) is -- the same rule on both legs. See
-`docs/decisions/DR-group-em-read-pass-carrier.md` (which carrier this module
-reads) and `docs/decisions/DR-group-em-roster-excludes-mid-work-peers.md`
-(the candidate-predicate ruling) for the record of how each was decided.
+(fallback) is -- the same rule on both legs.
 
 NEGATIVE SPEC -- what this module deliberately does NOT do:
 
@@ -60,8 +57,7 @@ gem-13 stub for the source measurements and the binding contract):
 - `busy` is a strong positive signal on its own: precision 470/472 = 99.58%,
   recall 470/491 = 95.72% over the full capture. Mapped straight to
   `STATE_PRODUCING`, never a candidate -- no transcript read needed. A
-  mid-work peer is never presented on this leg, matching the reader leg (see
-  `DR-group-em-roster-excludes-mid-work-peers.md`).
+  mid-work peer is never presented on this leg, matching the reader leg.
 - `idle` is NOT a terminal verdict (per AC1, the reader's fallback covers
   "`claude agents --json` + transcript-tail signals" as one combined leg).
   `idle`'s own reliability is genuinely split -- P(quiet | idle), among
@@ -453,9 +449,8 @@ def build_candidate_roster(
     Read-only end to end. `STATE_PRODUCING` and `STATE_UNKNOWN` peers are
     never included here, and never folded into each other -- this is a
     candidate list for a human to adjudicate, not a filtered verdict about who
-    "shouldn't" be paused. See
-    `docs/decisions/DR-group-em-roster-excludes-mid-work-peers.md` for why a
-    mid-work peer is excluded identically on both classification legs.
+    "shouldn't" be paused. A mid-work peer is excluded identically on both
+    classification legs.
 
     **Not the digest's input.** `send_pass.build_send_digest` takes the full
     `build_roster` population and declines the rest itself; handing it this

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """SessionStart(startup|clear|compact) naked-Python port of coordinator-reminder.sh.
 
-This doctrine-plane repo owns only this thin PLUMBING stub (same DR-047 transport-seam carve-out as
+This doctrine-plane repo owns only this thin PLUMBING stub (same transport-seam carve-out as
 `preuse-write-dispatch.py`): resolve the engine repo, call its reminder-render
 function IN-PROCESS, relay stdout. The engine repo owns the content-rendering LOGIC
 (`coordinator_core.hooks.coordinator_reminder.render_reminder`). No bash, no
@@ -45,16 +45,16 @@ _HOOKS_DIR = str(Path(__file__).resolve().parent)
 if _HOOKS_DIR not in sys.path:
     sys.path.insert(0, _HOOKS_DIR)
 try:
-    from _engine_root import resolve_claude_klabauter_root as _resolve_claude_klabauter_root  # noqa: E402
+    from _engine_root import resolve_agent_klabauter_root as _resolve_agent_klabauter_root  # noqa: E402
 except Exception:
     # Defensive fallback -- a hook script deployed without its sibling
     # _engine_root.py must still fail-open rather than crash on import.
-    def _resolve_claude_klabauter_root() -> str | None:
+    def _resolve_agent_klabauter_root() -> str | None:
         return None
 
 
 def main() -> int:
-    root = _resolve_claude_klabauter_root()
+    root = _resolve_agent_klabauter_root()
     if not root:
         return 0  # fail-open silent exit -- engine repo unresolvable on this machine
 

@@ -36,7 +36,7 @@ from typing import Optional
 _LIB_DIR = Path(__file__).resolve().parents[2] / "lib"
 
 TOOL_PREFIX = "mcp__project-rag__"
-EXAMPLE_GAME_REPO_PLUGIN = "example-game-repo-control"
+EXAMPLE_GAME_REPO_PLUGIN = "holodeck-control"
 EXAMPLE_GAME_REPO_HOOK_MARKER = "project_rag_abort_banner"
 METAHUMAN_SOURCE = "unreal_5.8_plugin"
 
@@ -384,6 +384,45 @@ def _record_ledger(payload: dict) -> None:
         return
 
 
+def _provenance_bands(response) -> list[str]:
+    """Band names the response says it searched (`bands_queried` or `bands.searched`), else []."""
+    try:
+        parsed = json.loads(_response_text(response))
+    except ValueError:
+        return []
+    if not isinstance(parsed, dict):
+        return []
+    found = parsed.get("bands_queried")
+    if not isinstance(found, list):
+        bands = parsed.get("bands")
+        found = bands.get("searched") if isinstance(bands, dict) else None
+    return [b for b in found if isinstance(b, str)] if isinstance(found, list) else []
+
+
+def _record_corpus_first(payload: dict) -> None:
+    """Record a declared-band corpus query outcome (empty = ledger_outcome down) when the repo declares one. Never raises."""
+    try:
+        here = str(Path(__file__).resolve().parent)
+        if here not in sys.path:
+            sys.path.insert(0, here)
+        import _corpus_first as cf
+        tool_name = payload.get("tool_name")
+        if not isinstance(tool_name, str) or _tool_short(tool_name) not in cf.CORPUS_TOOLS:
+            return
+        decl = cf.load_declaration(payload.get("cwd") or os.getcwd())
+        if decl is None:
+            return
+        tool_input = payload.get("tool_input")
+        tool_input = tool_input if isinstance(tool_input, dict) else {}
+        declared = cf.names_declared_band(decl, tool_input) or any(
+            b.strip().lower().startswith(tuple(decl["bands"]))
+            for b in _provenance_bands(payload.get("tool_response")))
+        cf.record(payload.get("session_id"), _tool_short(tool_name), tool_input.get("query"),
+                  declared, ledger_outcome(payload) == "down")
+    except Exception:  # noqa: BLE001 -- a recorder fault never touches the banner
+        return
+
+
 def main(stdin_text: Optional[str] = None) -> int:
     try:
         raw = sys.stdin.read() if stdin_text is None else stdin_text
@@ -391,6 +430,7 @@ def main(stdin_text: Optional[str] = None) -> int:
         if not isinstance(payload, dict):
             return 0
         _record_ledger(payload)
+        _record_corpus_first(payload)
         text = banner_for(payload)
         if text:
             event = "PostToolUseFailure" if _is_failure(payload) else "PostToolUse"

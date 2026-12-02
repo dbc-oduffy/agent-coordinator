@@ -35,7 +35,7 @@ see its own module docstring) -- ported there from this repo's
 workstream-complete SKILL.md specifically so the tail-arg assembly and the
 session-scope archive share one non-fatal-by-design entrypoint. Re-importing
 `coordinator_core.session.scope.archive` here would duplicate the
-`resolve_colocated_claude_klabauter_root` + non-fatal wrapping that CLI already does;
+`resolve_colocated_agent_klabauter_root` + non-fatal wrapping that CLI already does;
 shelling out to the existing CLI is the one-implementation choice.
 
 No `--sid`, no call: this hook never falls back to a pid-derived or
@@ -78,9 +78,9 @@ if _HOOKS_DIR not in sys.path:
     sys.path.insert(0, _HOOKS_DIR)
 from _win_portability import no_console_spawn_kwargs, noninteractive_git_env  # noqa: E402
 try:
-    from _engine_root import resolve_claude_klabauter_root as _resolve_claude_klabauter_root  # noqa: E402
+    from _engine_root import resolve_agent_klabauter_root as _resolve_agent_klabauter_root  # noqa: E402
 except Exception:
-    def _resolve_claude_klabauter_root() -> str | None:
+    def _resolve_agent_klabauter_root() -> str | None:
         return None
 
 
@@ -144,7 +144,7 @@ def main() -> int:
         )
         return 0
 
-    root = _resolve_claude_klabauter_root()
+    root = _resolve_agent_klabauter_root()
     if not root:
         return 0  # fail-open -- engine repo unresolvable on this machine
 

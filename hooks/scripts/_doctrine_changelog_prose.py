@@ -10,9 +10,7 @@ this module is the write-time and ratchet-test detector for it.
 
 Governed surfaces: `coordinator/{skills,agents,commands,snippets,docs/wiki}/**/*.md`
 (excluding any `tests/`/`fixtures/` subdirectory anywhere in the relative
-path, and any basename in `_EXEMPT_BASENAMES` -- a file whose own stated
-purpose is to BE a changelog, e.g. `changelog-history.md`, not a doctrine
-surface this module's rule applies to) and the `description`/`$comment`
+path) and the `description`/`$comment`
 string VALUES inside `coordinator/schemas/*.schema.json` (direct children
 only, matching the governing glob literally — not
 `coordinator/schemas/fixtures/*.schema.json`).
@@ -164,7 +162,7 @@ reasoning that motivated each exemption):
     Spec backlink: ...` / `<!-- consumers: ... -->` lines — skipped
     outright, never scanned;
   - a bare `DR-\\d+` with no history verb nearby and no two-id chain — a live
-    rule citation ("per DR-097, a bump owes a sibling notice"), not history;
+    rule citation ("per DR-NNN, a bump owes a sibling notice"), not history;
   - anything inside a fenced code block, or the frontmatter block (first
     `---`-delimited region) — a fixture/example date in frontmatter is data,
     not narrated history;
@@ -205,23 +203,6 @@ DOCTRINE_MD_DIRS = (
 DOCTRINE_SCHEMAS_DIR = REPO_ROOT / "coordinator" / "schemas"
 
 _EXEMPT_PATH_SEGMENTS = frozenset({"tests", "fixtures"})
-
-#: Basenames that are, by their own stated purpose, a changelog rather than
-#: a doctrine surface -- exempt from `DOCTRINE_MD_DIRS` scanning regardless
-#: of which governed directory they sit under. `changelog-history.md` is the
-#: seed case: its own header states its entire job is to preserve the
-#: pre-consolidation release history VERBATIM ("Entry content, dates,
-#: version numbers... are unchanged from the original -- that record is not
-#: a defect to be edited away"), and `test_publish_seed_wiki_allowlist.py`
-#: independently confirms it ships in the OSS seed for exactly that reason.
-#: Rewriting it into present tense would not fix a doctrine defect -- it
-#: would destroy the artifact the page exists to be. A doctrine surface
-#: states the rule as it stands now; a changelog states what happened when --
-#: this file is the second thing, on purpose, and this module's whole job is
-#: to keep the two apart. Widen this set only for another file whose own
-#: stated purpose is the same (a changelog, not a rule), never to silence a
-#: genuine prose finding.
-_EXEMPT_BASENAMES = frozenset({"changelog-history.md"})
 
 #: JSON object keys whose string values are in scope inside a `*.schema.json`
 #: file. `x-bump-note`/`x-bump-class` are deliberately absent -- see module
@@ -306,8 +287,6 @@ def surface_of(path: Path) -> "str | None":
         return None
     if resolved.suffix != ".md":
         return None
-    if resolved.name in _EXEMPT_BASENAMES:
-        return None
     for root in DOCTRINE_MD_DIRS:
         try:
             rel = resolved.relative_to(root)
@@ -338,8 +317,6 @@ def scope_class(path: Path) -> "str | None":
         return None
 
     if resolved.suffix == ".md":
-        if resolved.name in _EXEMPT_BASENAMES:
-            return None
         for root in DOCTRINE_MD_DIRS:
             try:
                 rel = resolved.relative_to(root)
@@ -852,7 +829,7 @@ _CONFIG_ROT_PATH_RE = re.compile(r"cross-repo/inbox/|archive/|state/handoffs/")
 #: carve-out for a retirement whose ABSENCE is the operative rule, made
 #: mechanical. Exempts a line from the DATE leg only. Not the
 #: rot-prone-path leg (no retirement rationale needs a live handoff
-#: pointer), and NOT the bare-`DR-` leg: a bare `DR-127` also reads as a
+#: pointer), and NOT the bare-`DR-` leg: a bare `DR-NNN` also reads as a
 #: plan-local `DR-N` or a sibling repo's id, so it identifies no single
 #: record. A retirement clause cites its record path-qualified, which
 #: `_CONFIG_DR_ID`'s `(?![\w.-])` boundary already lets through

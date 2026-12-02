@@ -40,11 +40,11 @@ The repo qualifier fixes this. Grep then targets the right repo.
 
 **Cross-repo citations** (handoffs, lessons, plans, decision records that may be read from a different repo) — ALWAYS qualify with `<repo>:<path>:<line>`. The qualifier is for human disambiguation across the install chain; no automated rewrite covers this case.
 
-**Intra-coordinator citations** in wiki/skill/command/agent prose under `plugins/coordinator-claude/coordinator/` may use the dev-tree-rooted path (`plugins/coordinator-claude/coordinator/<...>`) directly. The publish-time hook (the `depersonalize` percolation-store hook, run via the engine's `coordinator_core.percolate.engine` from `setup/percolate-hooks/coordinator-claude/post-rsync/`) normalizes these to the publish-tree form (`plugins/coordinator/<...>` or `plugins/<plugin>/<...>`) idempotently. Authors do not qualify these — the rewrite is the contract. (Note: this means dev-form paths inside fenced code blocks in this wiki also get rewritten. To preserve a literal dev-form path for documentation purposes, use prose framing — `the plugins/coordinator-claude/... form` — rather than a fenced code block.)
+**Intra-coordinator citations** in wiki/skill/command/agent prose under `plugins/agent-coordinator/coordinator/` may use the dev-tree-rooted path (`plugins/agent-coordinator/coordinator/<...>`) directly. The publish-time hook (the `depersonalize` percolation-store hook, run via the engine's `coordinator_core.percolate.engine` from `setup/percolate-hooks/agent-coordinator/post-rsync/`) normalizes these to the publish-tree form (`plugins/coordinator/<...>` or `plugins/<plugin>/<...>`) idempotently. Authors do not qualify these — the rewrite is the contract. (Note: this means dev-form paths inside fenced code blocks in this wiki also get rewritten. To preserve a literal dev-form path for documentation purposes, use prose framing — `the plugins/agent-coordinator/... form` — rather than a fenced code block.)
 
 Additional qualifications:
 
-- **Doctrine-path citations MUST be upstream-repo-qualified** — `upstream-doctrine coordinator/docs/wiki/<name>.md`, never bare `coordinator/docs/wiki/<name>.md`. The receiver's `~/.claude` live-install does not carry `docs/wiki/` (source-only in the upstream doctrine repo — see `state-placement-law.md § Taxonomy — What Goes Where`), so a bare citation greps clean against an empty result and reads as premise-false doctrine — one step from a wrong stand-down. The naming collision is the trap: `~/.claude/plugins/coordinator-claude` and the upstream doctrine source repo share the string "coordinator-claude" but are not the same tree.
+- **Doctrine-path citations MUST be upstream-repo-qualified** — `upstream-doctrine coordinator/docs/wiki/<name>.md`, never bare `coordinator/docs/wiki/<name>.md`. The receiver's `~/.claude` live-install does not carry `docs/wiki/` (source-only in the upstream doctrine repo — see `state-placement-law.md § Taxonomy — What Goes Where`), so a bare citation greps clean against an empty result and reads as premise-false doctrine — one step from a wrong stand-down. The naming collision is the trap: `~/.claude/plugins/agent-coordinator` and the upstream doctrine source repo share the string "agent-coordinator" but are not the same tree.
 - Optional in commit messages within a single repo (context is implicit).
 - ALWAYS qualify in the central structured queue in the engine repo at `$(python3 <engine-repo-root>/coordinator/lib/coordinator-state-root.py --central)/improvement-queue/` (cross-repo by construction; entries tagged `queue_scope: central` — see `state-placement-law.md`).
 - Coordinator **script** citations (an invocation, not a `file:line` location) follow a separate rule — see `claude-code-platform-gotchas.md` § "Coordinator scripts are on PATH". In short: invokable extensionless commands are cited by **bare name** (`fan-out-dispatch`, not `bin/fan-out-dispatch.py`); `bin/X` survives only for launcher-run interpreter scripts and data files. Both forms are PATH-namespace — never resolve them against the current repo's `./bin/`.
@@ -75,7 +75,7 @@ percolates (both directories always do). If it does:
 
 **Plugin-wiki authoring vs publish-repo-wiki authoring is a third rule pair.** Plugin-side wikis are authored against meta-repo paths and persona names; the publish pipeline rewrites both at sync time. Publish-side wikis (allowlisted) are authored against publish-tree paths and depersonalized names directly — they bypass the sync pipeline's rewrite layer because they were never in dev form. When citing across the boundary: a plugin wiki referring to a publish-native wiki cites the post-sync path (`docs/wiki/dispatching-parallel-agents/task-tier-guidance.md` from the publish-repo root); a publish-native wiki referring to a plugin wiki cites the post-sync path on the publish side (`plugins/coordinator/docs/wiki/<page>.md`).
 
-The allowlist (`setup/percolate-hooks/coordinator-claude-toplevel-wiki/post-rsync/publish-native-allowlist.txt`) is the registry of files with publish-native authorship. Files not on the allowlist are treated as plugin-sourced and will be overwritten on the next sync. See `docs/wiki/install-playbook-rationale/plugin-extraction-and-distribution.md` § Auxiliary Sync for the full mechanism.
+The allowlist (`setup/percolate-hooks/agent-coordinator-toplevel-wiki/post-rsync/publish-native-allowlist.txt`) is the registry of files with publish-native authorship. Files not on the allowlist are treated as plugin-sourced and will be overwritten on the next sync. See `docs/wiki/install-playbook-rationale/plugin-extraction-and-distribution.md` § Auxiliary Sync for the full mechanism.
 
 
 ## Migration patterns — one-shot cross-repo deletion
@@ -187,7 +187,7 @@ Governing source: `engine-repo coordinator_core/ops/ceremony/wsc_tail.py:217-220
 **Compliant form:**
 
 ```
-<!-- spec-backlink: claude-klabauter coordinator_core/ops/ceremony/wsc_tail.py:217-220 (DEC-3, 2026-07-22) — steps 5c/5d run UNLOCKED; step 5a commit lock is the only ceremony_lock on the live path -->
+<!-- spec-backlink: agent-klabauter coordinator_core/ops/ceremony/wsc_tail.py:217-220 (DEC-3, 2026-07-22) — steps 5c/5d run UNLOCKED; step 5a commit lock is the only ceremony_lock on the live path -->
 ```
 
 Required fields, all four — omitting any one degrades the backlink to an un-recoverable citation:
@@ -230,7 +230,7 @@ Installed-tree verification masks pre-publish drift: a manifest that's wrong in 
 
 ## Sweeping `~/.claude/plugins` refs: classify source-claim vs runtime-install-home per reference
 
-In a coordinator→upstream cutover sweep, the same literal path — `~/.claude/plugins/coordinator-claude` — serves **two roles**, and a sweep that treats them uniformly deletes live behavior:
+In a coordinator→upstream cutover sweep, the same literal path — `~/.claude/plugins/agent-coordinator` — serves **two roles**, and a sweep that treats them uniformly deletes live behavior:
 
 - **Stale SOURCE / authoring claim** — text asserting that the coordinator source *lives* under `~/.claude/plugins/`. This is the naming-collision trap (see § When to qualify): the source is the upstream doctrine repo, not the live-install. **Reword** to name the upstream doctrine repo.
 - **Legitimate OSS / marketplace RUNTIME install-home** — a path that genuinely resolves against the installed plugin tree at runtime (e.g. an OSS auto-push-hook fallback that reads its own installed copy). **Preserve verbatim**, exactly like a `platform-localize`/`AGENT.md` runtime reference.
@@ -271,7 +271,7 @@ Without inline preconditions, sentinel blocks become orphan auto-generated regio
 
 ```markdown
 <!-- BEGIN repo-registry-candidates
-     Generator: claude-klabauter `coordinator/bin/decode-claude-projects-dir.py`
+     Generator: agent-klabauter `coordinator/bin/decode-claude-projects-dir.py`
      Source: ~/.claude/projects/
      Refresh: /update-docs Phase 15 (cwd-gated, ~/.claude only)
      Last refreshed: 2026-05-14

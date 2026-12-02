@@ -38,10 +38,10 @@ exhaustive.
 
 - `machine-local keys | grep '^repos\.'` lists every fleet repo; `machine-local get repos.<key>`
   gives its path. Never hardcode a path.
-- Each repo's own `CLAUDE.md` says what it owns. Read it before routing an ask there.
+- Each repo's own `AGENTS.md` says what it owns. Read it before routing an ask there.
 - `claude agents --json` shows which sessions are live, and in which repo.
-- Doctrine and the coordinator plugin source live in `repos.doe_claude`. The control-plane
-  engine ships as `repos.claude_klabauter`; route engine asks to the EM of
+- Doctrine and the coordinator plugin source live in `repos.content_root`. The control-plane
+  engine ships as `repos.agent_klabauter`; route engine asks to the EM of
   its authoring checkout, which `machine-local keys` lists.
 
 ## Route every ask fast
@@ -78,7 +78,7 @@ the group-em skill's `references/multibox.md` § Placement
   `.coordinator-local/` (outbox copies, ledger) is git-ignored here; a send needs no commit.
   `group-em-home prune` runs at handoff and quick-wrap.
 - Addresses, the turn-intent triage fields and the relay stamp: the G-EM contract wiki under
-  `repos.doe_claude`'s `coordinator/docs/wiki/cross-repo-communication/`.
+  `repos.content_root`'s `coordinator/docs/wiki/cross-repo-communication/`.
 
 ## Cross-repo authority
 

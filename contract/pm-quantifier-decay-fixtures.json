@@ -1,6 +1,6 @@
 {
   "schema": "pm-quantifier-decay-fixtures/1",
-  "purpose": "Shared falsifier for the PM-quantifier guard pair: DoE hook registration on Agent/Workflow/SendMessage and the claude-klabauter engine gates (sizing-assemble, plan-author/prep, em_rule, exit-criterion judging, research.close, land). A derived text that drops or lowers a PM quantifier is refused; one carrying it verbatim, or not naming the quantified noun or unit, is allowed.",
+  "purpose": "Shared falsifier for the PM-quantifier guard pair: DoE hook registration on Agent/Workflow/SendMessage and the agent-klabauter engine gates (sizing-assemble, plan-author/prep, em_rule, exit-criterion judging, research.close, land). A derived text that drops or lowers a PM quantifier is refused; one carrying it verbatim, or not naming the quantified noun or unit, is allowed.",
   "cases": [
     {
       "id": "dense-37k-vs-2-points",

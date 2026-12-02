@@ -164,6 +164,22 @@ launcher, so it holds for both. Use `--body-file` where the CLI has it (`cross-r
 scaffold the record and fill the body with Edit. Tripwire:
 `A-CMD-SHIM-EATS-EVERY-LINE-BUT-THE-FIRST`.
 
+### Mistral Vibe host — POSIX bash tool, discovery trap (rungs 1-3 apply unchanged)
+
+A Vibe session is a POSIX host whose shell tool is `bash`, so Shapes A and B are the invocation
+forms — no Vibe-specific spelling exists and none should be invented. The Vibe-specific trap is
+**discovery**: coordinator CLIs are settings-home bins, not MCP tools, so a Vibe session's tool
+search (`search_tool_functions`) will never list them. "Not in the tool list" is not "CLI
+missing" — take the launcher path from the ladder and call it through the bash tool. Treat the
+search miss exactly like the missing-launcher misreading § The door warns about: resolve the
+path, never hunt for a second mechanism.
+
+**Bulky output is a context-window hazard on Vibe.** Ceremony CLIs can print one huge JSON
+document (measured 2026-12-01: a single `consolidate-assemble brief --json` at ~534k characters,
+truncated on arrival). Never let it enter the transcript raw — pipe through `python3 -c`/`jq` and
+read only the fields the ceremony needs (`directives`, `judgment_points`, `gates`). Dogfooding
+record: `state/friction/2026-12-01-consolidate-git-vibe-session-friction-log.md`.
+
 ### Shape A — inside a multi-line ```bash fence (POSIX hosts; see rung 0 first)
 
 Invoke by fully-expanded absolute path, on one line — never an intermediate `CC_BIN` variable,
@@ -275,7 +291,7 @@ session end it is ordinary provisioning, done once at session start and not repo
 deliberately not carried into it, so no launcher is written for them and none will be. Never file
 the absence as an install defect.
 
-**Invoke them out of the engine's AUTHORING checkout — `machine-local get repos.claude_klabauter` (the key lives in
+**Invoke them out of the engine's AUTHORING checkout — `machine-local get repos.agent_klabauter` (the key lives in
 `<settings-home>/machine-local/registry.local.toml`) —
 never `<engine-root>`.** That placeholder means the *published* mirror everywhere else in this
 corpus, and the publisher chain is the one set of CLIs guaranteed absent from it, so a path built
@@ -283,7 +299,7 @@ that way gets `can't open file` and reads as "the publisher is missing" when it 
 belongs:
 
     _py=$(command -v python3 || command -v python) || { echo "no python interpreter on PATH" >&2; exit 1; }
-    _mk=$("$_py" "$_sh/bin/machine-local" get repos.claude_klabauter)
+    _mk=$("$_py" "$_sh/bin/machine-local" get repos.agent_klabauter)
     "$_py" "$_mk/coordinator/bin/<cli>.py" …
 
 A POSIX forwarder for each DOES sit in the settings-home `bin/`, and **from a POSIX shell

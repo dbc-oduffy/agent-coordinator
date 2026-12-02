@@ -209,8 +209,7 @@ def _emit_offline(reason: str, manual_url: str) -> int:
 
 def _default_install_root() -> str:
     """Install root when --install-root is absent: ~/.claude/.coordinator-plugin-root,
-    then CLAUDE_PLUGIN_ROOT, then ~/.claude/plugins/agent-coordinator, then the legacy
-    ~/.claude/plugins/coordinator-claude."""
+    then CLAUDE_PLUGIN_ROOT, then ~/.claude/plugins/agent-coordinator."""
     home_claude = Path.home() / ".claude"
     try:
         pointed = (home_claude / ".coordinator-plugin-root").read_text(encoding="utf-8").strip()
@@ -221,10 +220,7 @@ def _default_install_root() -> str:
     env_root = os.environ.get("CLAUDE_PLUGIN_ROOT", "").strip()
     if env_root and os.path.isdir(env_root):
         return env_root
-    current = home_claude / "plugins" / "agent-coordinator"
-    if current.is_dir():
-        return str(current)
-    return str(home_claude / "plugins" / "coordinator-claude")
+    return str(home_claude / "plugins" / "agent-coordinator")
 
 
 def main(argv: list[str]) -> int:

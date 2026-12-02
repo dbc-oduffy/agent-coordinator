@@ -2,9 +2,9 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://coordinator.local/schemas/review-stage.schema.json",
   "x-schema-name": "review-stage",
-  "x-schema-version": "1.10.0",
+  "x-schema-version": "1.11.0",
   "x-bump-class": "nested-field-additive",
-  "x-bump-note": "1.9.0 -> 1.10.0 adds the optional terminal-judge-result property `remnant` {gap, paths, checks}, additionalProperties false; a terminal-judge-verdict-rules clause admits it only when status is not_met; no required list changed. The `delivery-verdict` $def is renamed `delivery-verdict-result` so the hoisted key no longer collides with the delivery-verdict artifact type in the artifact-shape-contract emit. Hold: claude-klabauter re-vendors 1.10.0 (engine owns the remnant executor loop). Spec: docs/plans/2026-10-24-not-met-dispatches-remnant-completion.md § C5. Prior-version history: coordinator/schemas/SCHEMA-BUMP-HISTORY.md § review-stage.schema.json.",
+  "x-bump-note": "1.10.0 -> 1.11.0 removes the 300-character maxLength from brief-conformance-row.brief_item so reviewers can quote PM statements verbatim. The field remains a required string. Prior-version history: coordinator/schemas/SCHEMA-BUMP-HISTORY.md § review-stage.schema.json.",
   "description": "Structured returns for the execute-review stage (docs/plans/2026-09-27-review-inside-execute-plan.md § Contract). the engine repo's compose_execute_review injects the relevant $def as each agent call's schema. Never applies_to a sidecar file directly -- these are dispatch RETURN shapes, validated in-process by the caller, not documents on disk.",
   "$defs": {
     "anchor": {
@@ -25,7 +25,6 @@
       "properties": {
         "brief_item": {
           "type": "string",
-          "maxLength": 300,
           "description": "Verbatim quote from the plan's ## PM brief or prime_exit_criterion.statement."
         },
         "requirement": { "type": "string", "maxLength": 200 },

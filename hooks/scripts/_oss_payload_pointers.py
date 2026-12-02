@@ -241,9 +241,9 @@ def _excluded_from_payload(rel_str: str, ignore_patterns: tuple) -> bool:
 _OBSERVED_ENGINE_CITATION_PREFIXES = (
     "",  # bare `coordinator/{entry}/...`
     "$CLAUDE_PLUGIN_ROOT/",
-    "<claude-klabauter-root>/",
-    "<claude-klabauter-root>/",
-    '"$_cc_claude_klabauter/',
+    "<agent-klabauter-root>/",
+    "<agent-klabauter-root>/",
+    '"$_cc_agent_klabauter/',
 )
 
 
@@ -468,7 +468,7 @@ def _violation_key(v: Violation) -> str:
     (`test_oss_payload_mirror_vantage.py`), where the raw cited text can
     legitimately differ without the underlying dangling pointer being any
     different: publish-time operator/sibling-repo-name depersonalization
-    rewrites literal prefixes (e.g. `coordinator-claude/coordinator/…` in
+    rewrites literal prefixes (e.g. `agent-coordinator/coordinator/…` in
     source becomes `coordinator/…` in the published mirror). Keying on raw
     text would misread that rewrite as a brand-new violation; keying on the
     same normalized target this module already classifies by treats it as

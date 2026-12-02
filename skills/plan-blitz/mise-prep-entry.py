@@ -19,7 +19,7 @@ unwelded seam is one of two reasons and was never the whole of it: until handoff
 10.2.0 the block's kind-gate admitted `roadmap-baton` alone, and this module's entry set is
 cluster-less by construction — `--roadmap-id` is an OPTIONAL narrowing, so constituents are drawn
 across clusters and mostly from batons carrying no `roadmap_id` at all. An aggregate over that set
-now mints as `kind: spinoff` (DR-198(a));
+now mints as `kind: spinoff`;
 `coordinator/docs/wiki/baton-lifecycle/aggregate-execution-baton.md` § Minting one is the table.
 
 WHOSE MODULE THIS IS. mise-prep's, not plan-blitz's. It is sited beside the exit it reads because
@@ -152,7 +152,7 @@ _REPAIR = {
 }
 
 #: The authoring bar every repair above routes to. Served from the settings-home launcher (no
-#: source-repo copy as of the slice-1 fence-switch, coordinator-claude#47) — resolved the same way
+#: source-repo copy) — resolved the same way
 #: every coordinator CLI is, per `${CLAUDE_PLUGIN_ROOT}/snippets/resolve-coordinator-bin.md`, rather than through the
 #: engine seam the bar itself uses for ITS forward reference. Absolute by construction, because
 #: this read's whole purpose is running over a CONSUMER repo (`--repo-root`), and the source-repo-relative
@@ -225,10 +225,10 @@ def _engine_plan_gate() -> Callable[..., Any]:
     if str(_HOOKS_SCRIPTS_DIR) not in sys.path:
         sys.path.insert(0, str(_HOOKS_SCRIPTS_DIR))
     try:
-        from _engine_root import resolve_claude_klabauter_root  # pyright: ignore[reportMissingImports]
+        from _engine_root import resolve_agent_klabauter_root  # pyright: ignore[reportMissingImports]
     except Exception as exc:  # pragma: no cover - import-shape guard
         raise SeamError(f"coordinator_core unreachable: _engine_root unimportable ({exc})") from exc
-    root = resolve_claude_klabauter_root()
+    root = resolve_agent_klabauter_root()
     if not root:
         raise SeamError(
             "coordinator_core unreachable: could not resolve the engine root "

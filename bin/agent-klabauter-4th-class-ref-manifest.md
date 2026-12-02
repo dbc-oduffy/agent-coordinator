@@ -1,4 +1,4 @@
-# Claude-Klabauter 4th-Class State-Reference Manifest
+# Agent-Klabauter 4th-Class State-Reference Manifest
 
 **C2b ground-truth for C3/C4 scripted seam-adoption.**
 Generated: 2026-07-03
@@ -8,7 +8,7 @@ Generated: 2026-07-03
 > DR-351. The rows are left intact because this file is a dated ground-truth snapshot of a
 > completed plan, not a live index — the same reason its `bin/emit-cockpit-snapshot.sh:NNN`
 > citations were already marked RETIRED in 2026-07-08 rather than removed.
-Plan: docs/plans/2026-07-03-stop-the-rot-claude-klabauter-state-home-placement.md
+Plan: docs/plans/2026-07-03-stop-the-rot-agent-klabauter-state-home-placement.md
 Spec backlink: plan § "Indirect / rev-parse-rooted" 4th-class taxonomy row
 
 This manifest enumerates every instance of the **4th reference class** — shell and script
@@ -23,10 +23,10 @@ Scope searched: `plugins/coordinator-claude/coordinator/{bin,lib,hooks,tests}` a
 from the production scripts they call).
 
 Classification key:
-- **CENTRAL** — ref resolves to `$CLAUDE_KLABAUTER_ROOT/state` (was `~/.claude/state`) unconditionally;
+- **CENTRAL** — ref resolves to `$AGENT_KLABAUTER_ROOT/state` (was `~/.claude/state`) unconditionally;
   route through `coordinator_state_root --central`
 - **PER-REPO** — ref resolves to `$GIT_ROOT/state`; route through `coordinator_state_root`
-  (which returns `$CLAUDE_KLABAUTER_ROOT` iff git root == meta-repo, else `$GIT_ROOT`)
+  (which returns `$AGENT_KLABAUTER_ROOT` iff git root == meta-repo, else `$GIT_ROOT`)
 - **AMBIGUOUS** — cannot be cleanly classified without additional context; note explains why
 
 ---
@@ -41,7 +41,7 @@ All instances are CENTRAL (the captured root always resolves to `~/.claude`).
 |---|---|---|---|
 | `bin/append-goal-event.sh:23` | `ROOT="${CLAUDE_HOME:-$HOME}/.claude"` | CENTRAL | root-capture line |
 | `bin/append-goal-event.sh:170` | `LOG_DIR="${ROOT}/state"` | CENTRAL | state ref via ROOT |
-| `bin/emit-cockpit-snapshot.sh:46` | `ROOT="${CLAUDE_HOME:-$HOME}/.claude"` | CENTRAL | **RETIRED (2026-07-08, DR-208/DR-210):** root-capture line; the bash emitter body these five rows cite no longer exists on disk — it was ported to claude-klabauter's Python `artifact.emit`, now the sole production emitter. `bin/emit-cockpit-snapshot.sh` is a ~66-line fail-loud facade stub; these line numbers do not resolve against current HEAD. Historical citation only — see claude-klabauter's `coordinator_core/ops/emit/` for the equivalent live seam-adoption surface. |
+| `bin/emit-cockpit-snapshot.sh:46` | `ROOT="${CLAUDE_HOME:-$HOME}/.claude"` | CENTRAL | **RETIRED (2026-07-08, DR-208/DR-210):** root-capture line; the bash emitter body these five rows cite no longer exists on disk — it was ported to agent-klabauter's Python `artifact.emit`, now the sole production emitter. `bin/emit-cockpit-snapshot.sh` is a ~66-line fail-loud facade stub; these line numbers do not resolve against current HEAD. Historical citation only — see agent-klabauter's `coordinator_core/ops/emit/` for the equivalent live seam-adoption surface. |
 | `bin/emit-cockpit-snapshot.sh:74` | `OUT_FILE="$ROOT/state/cockpit-emission.json"` | CENTRAL | RETIRED — see note above; state ref via ROOT |
 | `bin/emit-cockpit-snapshot.sh:88` | `for _f in "$ROOT/state/cockpit-revendor-pending-"*` | CENTRAL | RETIRED — see note above; state ref via ROOT |
 | `bin/emit-cockpit-snapshot.sh:1086` | `for _gl in "$ROOT"/state/goals-log.*.jsonl` | CENTRAL | RETIRED — see note above; state ref via ROOT |
@@ -51,9 +51,9 @@ All instances are CENTRAL (the captured root always resolves to `~/.claude`).
 | `bin/central-run-due.sh:86` | `lessons="$root/state/lessons.md"` | AMBIGUOUS | `$root` is an iteration var populated by `learn-lessons-roots.sh` (outputs both meta-repo and sibling roots); not the CLAUDE_HOME capture at line 20; per-repo reads across all configured roots |
 | `bin/learn-lessons-roots.sh:22` | `CLAUDE_HOME="${CLAUDE_HOME:-$HOME}/.claude"` | CENTRAL | root-capture line |
 | `bin/learn-lessons-roots.sh:111` | `_config="${CLAUDE_HOME}/state/learn-lessons-config.md"` | CENTRAL | state ref via CLAUDE_HOME |
-| `bin/cruft-sweep.sh:107` | `HANDOFFS_GLOB="${HOME}/.claude/**/state/handoffs/*.md"` | CENTRAL | **RECLASSIFIED (2026-07-08, C3 of `docs/plans/2026-07-08-install-baton-rendezvous-off-dotclaude.md`):** this row's line number and matched-code are stale — the literal `${HOME}/.claude/**/state/handoffs/*.md` pattern was already seam-adopted by the predecessor plan's own C3 (`docs/plans/2026-07-03-stop-the-rot-claude-klabauter-state-home-placement.md`) to `HANDOFFS_GLOB="$(coordinator_state_root)/handoffs/*.md"` (current `bin/cruft-sweep.sh:144`), so no residual literal ref exists to reclassify. More importantly, the CENTRAL classification itself no longer applies to what this row was really guarding against: the folder this manifest entry was worried about reaping is the **install-baton rendezvous**, which as of the 2026-07-08 plan resolves to **settings-home** (`$(coordinator-settings-home)/state/handoffs/`) — a root DISTINCT from both `coordinator_state_root` (per-repo) and `coordinator_state_root --central` (claude-klabauter). `HANDOFFS_GLOB` at `:144` resolves via `coordinator_state_root` (no `--central`) to the CURRENT git root's `state/handoffs/`, which is neither CENTRAL nor the settings-home rendezvous under default invocation — see the C3 forward-guard in `_sweep_orphans()` (Phase C, `bin/cruft-sweep.sh`) for the settings-home-specific reaping exclusion that this row's original CENTRAL framing did not anticipate. |
-| `bin/cruft-sweep.sh:108` | `LOG_PATH="${HOME}/.claude/state/cruft-sweep-log.md"` | CENTRAL | **RECLASSIFIED (2026-07-08, C3 of `docs/plans/2026-07-08-install-baton-rendezvous-off-dotclaude.md`):** this row's line number and matched-code are stale — the literal `${HOME}/.claude/state/cruft-sweep-log.md` ref was already seam-adopted by the predecessor plan's own C3 (`docs/plans/2026-07-03-stop-the-rot-claude-klabauter-state-home-placement.md`) to `LOG_PATH="$(coordinator_state_root --central)/cruft-sweep-log.md"` (current `bin/cruft-sweep.sh:145`), so no residual literal ref exists to reclassify. |
-| `bin/cruft-sweep.sh:109` | `LOCK_DIR="${HOME}/.claude/state/cruft-sweep.lock.d"` | CENTRAL | **RECLASSIFIED (2026-07-08, C3 of `docs/plans/2026-07-08-install-baton-rendezvous-off-dotclaude.md`):** this row's line number and matched-code are stale — the literal `${HOME}/.claude/state/cruft-sweep.lock.d` ref was already seam-adopted by the predecessor plan's own C3 (`docs/plans/2026-07-03-stop-the-rot-claude-klabauter-state-home-placement.md`) to `LOCK_DIR="$(coordinator_state_root --central)/cruft-sweep.lock.d"` (current `bin/cruft-sweep.sh:146`), so no residual literal ref exists to reclassify. |
+| `bin/cruft-sweep.sh:107` | `HANDOFFS_GLOB="${HOME}/.claude/**/state/handoffs/*.md"` | CENTRAL | **RECLASSIFIED (2026-07-08, C3 of `docs/plans/2026-07-08-install-baton-rendezvous-off-dotclaude.md`):** this row's line number and matched-code are stale — the literal `${HOME}/.claude/**/state/handoffs/*.md` pattern was already seam-adopted by the predecessor plan's own C3 (`docs/plans/2026-07-03-stop-the-rot-agent-klabauter-state-home-placement.md`) to `HANDOFFS_GLOB="$(coordinator_state_root)/handoffs/*.md"` (current `bin/cruft-sweep.sh:144`), so no residual literal ref exists to reclassify. More importantly, the CENTRAL classification itself no longer applies to what this row was really guarding against: the folder this manifest entry was worried about reaping is the **install-baton rendezvous**, which as of the 2026-07-08 plan resolves to **settings-home** (`$(coordinator-settings-home)/state/handoffs/`) — a root DISTINCT from both `coordinator_state_root` (per-repo) and `coordinator_state_root --central` (agent-klabauter). `HANDOFFS_GLOB` at `:144` resolves via `coordinator_state_root` (no `--central`) to the CURRENT git root's `state/handoffs/`, which is neither CENTRAL nor the settings-home rendezvous under default invocation — see the C3 forward-guard in `_sweep_orphans()` (Phase C, `bin/cruft-sweep.sh`) for the settings-home-specific reaping exclusion that this row's original CENTRAL framing did not anticipate. |
+| `bin/cruft-sweep.sh:108` | `LOG_PATH="${HOME}/.claude/state/cruft-sweep-log.md"` | CENTRAL | **RECLASSIFIED (2026-07-08, C3 of `docs/plans/2026-07-08-install-baton-rendezvous-off-dotclaude.md`):** this row's line number and matched-code are stale — the literal `${HOME}/.claude/state/cruft-sweep-log.md` ref was already seam-adopted by the predecessor plan's own C3 (`docs/plans/2026-07-03-stop-the-rot-agent-klabauter-state-home-placement.md`) to `LOG_PATH="$(coordinator_state_root --central)/cruft-sweep-log.md"` (current `bin/cruft-sweep.sh:145`), so no residual literal ref exists to reclassify. |
+| `bin/cruft-sweep.sh:109` | `LOCK_DIR="${HOME}/.claude/state/cruft-sweep.lock.d"` | CENTRAL | **RECLASSIFIED (2026-07-08, C3 of `docs/plans/2026-07-08-install-baton-rendezvous-off-dotclaude.md`):** this row's line number and matched-code are stale — the literal `${HOME}/.claude/state/cruft-sweep.lock.d` ref was already seam-adopted by the predecessor plan's own C3 (`docs/plans/2026-07-03-stop-the-rot-agent-klabauter-state-home-placement.md`) to `LOCK_DIR="$(coordinator_state_root --central)/cruft-sweep.lock.d"` (current `bin/cruft-sweep.sh:146`), so no residual literal ref exists to reclassify. |
 | `bin/whats-next.sh:34` | `QUEUE_DIR="$HOME/.claude/state/improvement-queue"` | CENTRAL | direct `$HOME/.claude/state` ref; same file has a class-b PER-REPO ref at line 101 |
 | `bin/coordinator-queue-append:538` | `base = os.path.join(_claude_home(), output_dir)` | CENTRAL | Python form of root-var indirection; `_claude_home()` uses `CLAUDE_HOME` env var → `~/.claude`; `output_dir` is one of `state/debt-backlog`, `state/bug-backlog`, `state/improvement-queue`, `state/lessons`; only reachable when `queue_scope == "central"` |
 | `bin/coordinator-queue-append:540` | `base = os.path.join(os.getcwd(), output_dir)` | AMBIGUOUS | CWD-relative, not root-var-capture or rev-parse rooted; per-repo semantics depend on invocation cwd; schema output_dir includes `state/` prefix (e.g. `state/debt-backlog`) |
@@ -200,9 +200,9 @@ line 34 and a class-b PER-REPO ref at line 101). Count as one unique file but tw
 8. **`tests/cockpit-tc3/*.sh`** (5 test files): all use `ROOT="${CLAUDE_HOME:-$HOME}/.claude"`
    and reference `$ROOT/state/cockpit-emission.json`. These test the production scripts
    that write to central state; after seam-adoption the tests should pass
-   `CLAUDE_KLABAUTER_ROOT` instead of relying on `CLAUDE_HOME`.
+   `AGENT_KLABAUTER_ROOT` instead of relying on `CLAUDE_HOME`.
    **Post-DR-208/DR-210 note (2026-07-08):** the tests exercise `cockpit-emission.json`
-   as an output artifact, which is unaffected by the producer-identity change — claude-klabauter's
+   as an output artifact, which is unaffected by the producer-identity change — agent-klabauter's
    `artifact.emit` wrote that file until 2026-08-23, when both it and the file were deleted
    (DR-351) — so the tests below exercise a path that no longer exists at all. The
    `bin/emit-cockpit-snapshot.sh:NNN` citations

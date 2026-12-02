@@ -55,8 +55,8 @@ Negative-spec: reader is read-only for GET path; bare SET writes only registry.l
 
 All consumers — including the ergonomic wrapper ``claude_machine_local.py`` —
 shell out to the ``machine-local`` CLI. Direct in-process import is the
-dual-identity anti-pattern (coordinator-content-repo coordinator/docs/wiki/skills-corpus/dual-identity-module-hazard.md and
-Coordinator-content-repo coordinator/docs/wiki/hook-best-practices/machine-local-registry.md §8(a)); shell-out is the only contract.
+dual-identity anti-pattern (coordinator/docs/wiki/skills-corpus/dual-identity-module-hazard.md and
+coordinator/docs/wiki/hook-best-practices/machine-local-registry.md §8(a)); shell-out is the only contract.
 """
 
 from __future__ import annotations
@@ -382,7 +382,6 @@ def _autodiscover_repo(slug: str, reg_dir: str) -> str | None:
 
     Spec backlink: project-rag/docs/wiki/cross-machine-path-resolution-contract.md
                    § The 4-Rung Resolution Ladder
-    Spec backlink: docs/plans/2026-08-03-coordinator-content-repo-as-a-first-class-installation.md § C2
     """
     roots_by_platform = _load_search_roots(reg_dir)
     platform_roots = roots_by_platform.get(sys.platform, [])
@@ -825,14 +824,6 @@ def _print_key_miss(key: str, layers: list[dict]) -> None:
         print(f"  did you mean one of: {joined}?", file=sys.stderr)
 
 
-# compat-fallback: the content-root key and its pre-rename name answer for each other,
-# mirroring coordinator_core.machine_resolver._CONTENT_ROOT_KEY_PAIR.
-_CONTENT_ROOT_KEY_PAIR = {
-    "repos.content_root": "repos.doe_claude",  # private-name-ok: compat-fallback
-    "repos.doe_claude": "repos.content_root",  # private-name-ok: compat-fallback
-}
-
-
 # A stored value of the form `${other.key}` or `${other.key}/rel/tail` names another
 # key's root plus a relative tail; readers expand it so a root is spelled once.
 _KEYREF_RE = re.compile(r"^\$\{([A-Za-z0-9_][A-Za-z0-9_.\-]*)\}((?:[/\\].*)?)$", re.DOTALL)
@@ -844,8 +835,6 @@ def resolve_one(
 ) -> tuple[int, str | None]:
     """Resolve `key`, expanding a leading `${other.key}` reference (chained, cycle-checked)."""
     rc, val = _resolve_one_exact(key, layers)
-    if rc == EXIT_NOT_FOUND and key in _CONTENT_ROOT_KEY_PAIR:
-        rc, val = _resolve_one_exact(_CONTENT_ROOT_KEY_PAIR[key], layers)
     if rc != EXIT_OK or val is None:
         return rc, val
     m = _KEYREF_RE.match(val)
@@ -1593,7 +1582,7 @@ def _load_storage_record(layers: list[dict]) -> dict[str, dict]:
         raise ValueError(f"malformed toml in {path}: {exc}") from exc
     except FileNotFoundError as exc:
         raise OSError(f"no storage record at {path}: set `storage_registry.path`, or check out a "
-                      f"coordinator-content-repo branch carrying docs/fleet/storage-roots.toml") from exc
+                      "branch of that repo carrying docs/fleet/storage-roots.toml") from exc
     roots = data.get("roots", {})
     return {n: r for n, r in roots.items() if isinstance(r, dict)} if isinstance(roots, dict) else {}
 

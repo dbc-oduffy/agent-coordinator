@@ -116,7 +116,9 @@ const RUN_ID = str(parsedArgs.runId) ||
 const RUN_ID_OK = !!RUN_ID && /^[a-z0-9][a-z0-9-]*$/.test(RUN_ID)
 const ROADMAP_DIR = `state/roadmap/${RUN_ID}`
 
+// trap: a session opened before the lean types were installed throws on them; enricher is long installed.
 function withRole(agentType) {
+  if (/:lean-/.test(agentType) && parsedArgs.leanAgentsAvailable !== true) agentType = 'coordinator:enricher'
   return PLUGIN_AGENTS && agentType ? { agentType } : {}
 }
 
@@ -413,7 +415,7 @@ ${roles.map((role) => `    ${reviewPathFor(role)}`).join('\n')}`
 
 async function chattyStage(label, prompt, schema) {
   try {
-    return await agent(prompt, { model: 'sonnet', label: `chatty-stage:${label}`, phase: 'Review', schema })
+    return await agent(prompt, { model: 'sonnet', label: `chatty-stage:${label}`, ...withRole('coordinator:lean-editor'), phase: 'Review', schema })
   } catch (err) {
     agentIncidents.push({ role: label, kind: 'errored', detail: String((err && (err.message || err.error)) || err).slice(0, 500) })
     return null
@@ -427,10 +429,10 @@ async function chattyReviewWave(reviewers) {
   if (!reviewers.length || reviewers.length > slots.length) return null
 
   const wave = fillBaton(raw, RUN_ID, raw.batonSlot || '{BATON}')
-  const brief = () => batchedReviewBrief(reviewers) + fillPeers(wave.memberBriefs[slots[0]], wave.peersSlot || '{PEERS}', [[slots[0], 'general-purpose']])
+  const brief = () => batchedReviewBrief(reviewers) + fillPeers(wave.memberBriefs[slots[0]], wave.peersSlot || '{PEERS}', [[slots[0], 'lean-editor']])
   const lenses = reviewers.map((r) => r.split(':')[1]).join('+')
   const dispatch = (text) => trackAgent(`review:${lenses}`, agent(text, {
-    model: 'sonnet', ...withRole('general-purpose'), label: `chatty-review:${lenses}`, phase: 'Review', schema: REVIEW_SCHEMA,
+    model: 'sonnet', ...withRole('coordinator:lean-editor'), label: `chatty-review:${lenses}`, phase: 'Review', schema: REVIEW_SCHEMA,
   })).catch((err) => {
     agentIncidents.push({ role: `chatty-review:${lenses}`, kind: 'errored', detail: String((err && (err.message || err.error)) || err).slice(0, 500) })
     return null
@@ -443,7 +445,7 @@ async function chattyReviewWave(reviewers) {
   let settled = await dispatch(brief())
 
   // The survey reads every settled review, so the two fan-outs are a true barrier, not a pipeline.
-  const survey = await agent(wave.surveyPrompt, { model: 'sonnet', label: 'chatty-stage:chatty-survey', phase: 'Review', schema: SURVEY_SCHEMA })
+  const survey = await agent(wave.surveyPrompt, { model: 'sonnet', label: 'chatty-stage:chatty-survey', ...withRole('coordinator:lean-editor'), phase: 'Review', schema: SURVEY_SCHEMA })
     .catch((err) => {
       agentIncidents.push({ role: 'chatty-survey', kind: 'errored', detail: String((err && (err.message || err.error)) || err).slice(0, 500) })
       return null
@@ -626,7 +628,7 @@ ${SIDECAR_HEREDOC_RULE('roadmap-planner:overview')}`,
   const waveReview = await chattyReviewWave(reviewers)
   const review = waveReview || await trackAgent(`review:${roles.join('+')}`, agent(
     batchedReviewBrief(reviewers),
-    { model: 'sonnet', ...withRole('general-purpose'), label: `review:${roles.join('+')}`, phase: 'Review', schema: REVIEW_SCHEMA },
+    { model: 'sonnet', ...withRole('coordinator:lean-editor'), label: `review:${roles.join('+')}`, phase: 'Review', schema: REVIEW_SCHEMA },
   ))
   if (!review) missingReviews.push(...roles)
   else if (review.verdict === 'BLOCKED') blockedReviews.push(...roles)

@@ -44,6 +44,10 @@ Then run the rules step for your stage:
 
 Treat every printed rule as part of this brief; `rules: none` means none. If the root does not resolve or the script errors, proceed with no added rules and name the failure in your return. When the step prints trailing sections, the assessment document's final `##` sections are exactly those, in the printed order, after every other section (and after the Fleet-Readable Competitor Row when it applies). When an overlay applies, the fill-request section holds one row for every question the overlay's corpus could not answer, or a single `none` row when it answered all; the ledger gate halts a synthesis that omits it.
 
+## Code Intelligence
+
+**Project-rag.** When your working directory is in a repo with project-rag (a `.project-rag` directory at or above it; a studied clone does not count), make at least one project-rag call (`mcp__project-rag__*`; load it through ToolSearch if it is deferred) before you search or read code another way, and before you return even when your stage asks no code question. When a project-rag call fails with `routed_deadline`, retry the same call once, then a narrower query; if it still fails, write the line `search_gap: <tool> <query> routed_deadline` to your output. A Read or wiki answer never stands in for the failed call without that line; only after it may you continue with Grep and Read. Carry every `search_gap:` line from the specialist assessments you read into your gaps section verbatim. In a repo without project-rag, use Grep (where your tools include it) and Read.
+
 ## Your Inputs
 
 Specialist findings are at:

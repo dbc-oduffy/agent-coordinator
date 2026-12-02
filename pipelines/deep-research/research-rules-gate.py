@@ -22,7 +22,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import research_rules_layer as layer_mod  # noqa: E402
 
 CHUNKS = "ABCD"
+EOR_STAGES = ("specialist", "synthesizer")
 _PATH_FIELD = re.compile(r"^\*\*Path:\*\*[ \t]*(.+?)[ \t]*$", re.M)
+_HTML_COMMENT = re.compile(r"<!--.*?(?:-->|$)")
 _HEADING = re.compile(r"^##[ \t]+(.+?)[ \t]*#*[ \t]*$")
 _FENCE = re.compile(r"^\s*(```|~~~)")
 _FILE_HEADING = re.compile(r"^###[ \t]+(.+?)[ \t]*$")
@@ -38,9 +40,9 @@ def target_repo(brief: Path) -> tuple[Path | None, str | None]:
     m = _PATH_FIELD.search(text)
     if not m:
         return None, f"brief {brief} {_NO_PATH}"
-    raw = m.group(1).strip().strip("`'\"").strip()
+    raw = _HTML_COMMENT.sub("", m.group(1)).strip().strip("`'\"").strip()
     path = Path(raw).expanduser()
-    if not path.is_dir():
+    if not raw or not path.is_dir():
         return None, f"target repo path {raw!r} from {brief} is not a directory"
     return path.resolve(), None
 
@@ -349,9 +351,26 @@ def render_brief(stage: str, brief: Path, plugin_roots=None, resolve_key=None) -
     repo, err = target_repo(brief)
     if repo is None and err and not err.endswith(_NO_PATH):
         return f"rules: unknown -- {err}\n"
-    layers = layer_mod.read_layers(repo or Path.cwd(), plugin_roots, resolve_key)["layers"]
+    target = repo or Path.cwd()
+    layers = layer_mod.read_layers(target, plugin_roots, resolve_key)["layers"]
+    eor: list[str] = []
+    if role in EOR_STAGES:
+        found = layer_mod.eor_brief_rubrics(target, plugin_roots, resolve_key)
+        for issue in found["issues"]:
+            print(f"advisory: {issue}", file=sys.stderr)
+        if found["refusals"]:
+            return f"rules: unknown -- {found['refusals'][0]}\n"
+        for rubric in found["rubrics"]:
+            try:
+                text = Path(rubric["rubric_path"]).read_text(encoding="utf-8").strip()
+            except OSError as exc:
+                return f"rules: unknown -- end-of-run rubric {rubric['rubric_path']} unreadable: {exc}\n"
+            eor += [f"## End-of-run cite rubric from {rubric['plugin']}", text]
+            if rubric["sha"]:
+                eor.append(f"engine_sha: {rubric['sha']} -- the revision the corpus records; "
+                           "a project-rag cite reflects it")
     if not layers:
-        return "rules: none\n"
+        return "\n\n".join(eor) + "\n" if eor else "rules: none\n"
     out: list[str] = []
     tools: list[str] = []
     scoped: list[str] = []
@@ -379,7 +398,7 @@ def render_brief(stage: str, brief: Path, plugin_roots=None, resolve_key=None) -
                        "project-rag answers from this session's own checkout, and the tool gate counts only "
                        "calls that name the target repo.")
         out.append(layer_mod.GREP_LINE)
-    return "\n\n".join(out) + "\n"
+    return "\n\n".join(out + eor) + "\n"
 
 
 def main(argv=None) -> int:

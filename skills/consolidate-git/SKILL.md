@@ -27,10 +27,16 @@ into the current branch; merge to main is separate."
 **On a PowerShell host, use the `.exe` launcher through the call operator** (Shape W), never the
 `${...}` POSIX-shell form. Ladder and shapes: `${CLAUDE_PLUGIN_ROOT}/snippets/resolve-coordinator-bin.md`.
 
-`consolidate-assemble brief` returns the current-user + branch inventory (ownership category per
-branch and worktree), unique-commit evidence per stale branch, absorb/delete directives, and the
-judgment points below. It is READ-ONLY — every mutating action surfaces as a directive or a
-judgment point, never fires silently.
+**On a Mistral Vibe host, `consolidate-assemble` is not an MCP tool** — `search_tool_functions` will
+not surface it (canonical rule: `snippets/resolve-coordinator-bin.md` § Mistral Vibe host). It is a
+bin on PATH at `~/.coordinator-claude-settings/bin/consolidate-assemble`; invoke it through `bash`.
+Before the first `brief`, abort any in-progress merge, so a leftover conflict does not surface
+mid-absorb.
+
+`consolidate-assemble brief` prints a readable report: branch and worktree inventory with ownership,
+unique commits per stale branch, absorb/delete directives, and each judgment point below with its
+recommendation; `--json` only to parse. It is READ-ONLY — every mutating action surfaces as a
+directive or a judgment point, never fires silently.
 
 **Worktrees are not exempt.** One whose tip is reachable from main or the current branch is stale
 (a lock is a stale signal, not a veto); a dirty one is a genuine pause.
@@ -52,8 +58,13 @@ deleting, or merging.
 worktree removals, prune) fires. Read `brief` first and pass `--decisions-file`; never run a bare
 `apply` to see what it would do. A commit that looks orphaned mid-run: wiki § Consolidate-git.
 
-Each judgment point carries its own evidence and per-option guidance in the decision object —
-decide from it, never invent a verdict the evidence doesn't support.
+Each judgment point carries its own recommendation and evidence — decide from them, never invent a
+verdict the evidence doesn't support.
+
+**The verdicts are yours.** Act on each recommendation; where evidence is missing, get it and
+decide: read the commits and absorb what adds value. Never put an absorb/superseded/skip menu to
+the PM. Only a loss you cannot undo or a PM-owned call goes up, each with your recommendation and
+its evidence.
 
 **Remote prune is the default step.** Zero-unique-commit remote branches are pruned as the normal
 directive, not an opt-in; `refs/preserve/*` counts as reachability and the delete gate below applies.

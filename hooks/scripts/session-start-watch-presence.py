@@ -130,8 +130,7 @@ def render_uhura_line(record: dict | None) -> str | None:
 
     LIVENESS IS NOT CLAIMED, and that is deliberate rather than unfinished.
     This is a third party asking about another session, the case
-    `DR-uhura-holder-record-stays-doctrine-plane` identifies as the one the
-    record cannot answer today: `session-claim-cli is-session-live` resolves
+    the one the holder record cannot answer today: `session-claim-cli is-session-live` resolves
     off `stable_pid`, which is not unique per session, so joining against it
     would turn a stale record into a ghost the fleet believes in MORE
     confidently. The line therefore names the holder and its entry time and

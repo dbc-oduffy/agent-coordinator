@@ -17,7 +17,7 @@ Candidate-resolution seam: the engine repo's `goal.match_candidates` op
 (coordinator_core/ops/goals_match.py — already exists, so this port is the "thin
 doctrine-plane stub" branch of the migration brief, not a from-scratch reimplementation).
 This port calls that op in-process (import + direct handler invocation,
-`preuse-write-dispatch.py` `_resolve_claude_klabauter_root()` shape) rather than
+`preuse-write-dispatch.py` `_resolve_agent_klabauter_root()` shape) rather than
 spawning a bash veneer + subprocess — one fewer process per nudge, and it
 fails open identically (no seam on disk / import error / handler exception ->
 empty candidates, never a crash, matching the bash oracle's
@@ -55,12 +55,12 @@ from _win_portability import (  # noqa: E402
 )
 try:
     from _engine_root import (  # noqa: E402
-        resolve_claude_klabauter_root as _resolve_claude_klabauter_root,
+        resolve_agent_klabauter_root as _resolve_agent_klabauter_root,
         place_engine_root_on_path as _place_engine_root_on_path,
     )
 except Exception:
     # A deploy missing its sibling _engine_root.py must fail-open rather than crash on import.
-    def _resolve_claude_klabauter_root() -> str | None:
+    def _resolve_agent_klabauter_root() -> str | None:
         return None
 
     def _place_engine_root_on_path(root) -> Optional[str]:
@@ -155,7 +155,7 @@ def _resolve_goal_candidates(repo_root: str, text: str) -> list:
     if not text:
         return []
 
-    root = _resolve_claude_klabauter_root()
+    root = _resolve_agent_klabauter_root()
     if not root:
         return []
 

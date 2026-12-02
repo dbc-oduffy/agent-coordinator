@@ -215,7 +215,7 @@ _BRIEF_TIMEOUT_SECONDS = 12
 
 
 def resolve_settings_home() -> Path:
-    """Resolve the coordinator-claude settings-home root.
+    """Resolve the agent-coordinator settings-home root.
 
     Precedence: an explicit `COORDINATOR_SETTINGS_HOME` override is used
     AS-IS; otherwise `CLAUDE_HOME` (or `HOME`) joined with the fixed

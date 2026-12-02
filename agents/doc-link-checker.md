@@ -1,5 +1,6 @@
 ---
 name: doc-link-checker
+omitClaudeMd: true
 executes-rows: false
 description: "Validates doc links and anchors; external URLs opt-in. Status table."
 model: haiku

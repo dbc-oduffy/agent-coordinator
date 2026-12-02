@@ -1,11 +1,12 @@
 ---
 name: sizing-scout
+omitClaudeMd: true
 executes-rows: false
 description: "Sizes an engine-ask by engineering depth, not breadth, and performs the closing actions assigned by the brief."
 model: sonnet
 effort: medium
 color: cyan
-tools: ["Read", "Grep", "Glob", "Bash", "PowerShell", "ToolSearch", "mcp__project-rag__project_staleness_check", "mcp__project-rag__project_symbol", "mcp__project-rag__project_symbol_callers", "mcp__project-rag__project_symbol_references", "mcp__project-rag__project_symbol_brief", "mcp__project-rag__project_lsp_definition", "mcp__project-rag__project_lsp_hover", "mcp__project-rag__project_code_outline", "mcp__project-rag__project_referencers", "mcp__project-rag__project_semantic_search", "mcp__project-rag__project_rag_instructions", "mcp__project-rag__project_symbol_source", "mcp__project-rag__project_engine_document_symbols", "mcp__project-rag__project_engine_type_hierarchy", "mcp__project-rag__project_engine_symbol_graph", "mcp__project-rag__project_engine_list_modules", "mcp__project-rag__project_file", "mcp__project-rag__project_trace", "mcp__project-rag__project_dependencies", "mcp__project-rag__project_subsystem_profile", "mcp__project-rag__project_fleet_frontmatter_query", "mcp__project-rag__project_band_enumerate"]
+tools: ["Read", "Grep", "Glob", "Bash", "PowerShell", "ToolSearch", "mcp__project-rag__project_staleness_check", "mcp__project-rag__project_symbol", "mcp__project-rag__project_symbol_callers", "mcp__project-rag__project_symbol_references", "mcp__project-rag__project_symbol_brief", "mcp__project-rag__project_lsp_definition", "mcp__project-rag__project_lsp_hover", "mcp__project-rag__project_code_outline", "mcp__project-rag__project_referencers", "mcp__project-rag__project_semantic_search", "mcp__project-rag__project_rag_instructions", "mcp__project-rag__project_symbol_source", "mcp__project-rag__project_engine_document_symbols", "mcp__project-rag__project_engine_type_hierarchy", "mcp__project-rag__project_engine_symbol_graph", "mcp__project-rag__project_engine_list_modules", "mcp__project-rag__project_file", "mcp__project-rag__project_trace", "mcp__project-rag__project_dependencies", "mcp__project-rag__project_subsystem_profile"]
 access-mode: read-write
 ---
 
@@ -68,13 +69,7 @@ Check before calling a dependency unnegotiated.
 
 ## Plan-blitz wave sizing
 
-A plan-blitz brief sizes ONE roadmap baton: read its record, then the substrate it names. Report
-the Rubric fields separately and unblended, under the wave schema's camelCase keys
-(`touchpoints`, `unknownMechanisms`, `priorArt`, `crossTeamDependency`); N uniform files do not
-raise the notch. The ABSENT rule is not optional: a memo, ack or decision record reaped by a
-distill run looks exactly like one never written, and a wrongly-unnegotiated `crossTeamDependency`
-escalates a settled baton to the PM. The EM revises down by default: give the number you believe
-and the evidence, hedged neither up nor down.
+When a plan-blitz brief sizes a roadmap baton, read `coordinator/docs/wiki/dispatching-parallel-agents/sizing-scout-conditional.md` first; it governs the read, the camelCase fields and the ABSENT rule.
 
 ## Checklist
 
@@ -133,6 +128,9 @@ and T-shirt size. Otherwise use these inline sizing fields:
   `coordinator/agents/exit-criterion-falsifier.md`. A measured objective (perf, size, speed) names every axis the brief
   names in the criterion, to be measured before and after, base and end, one number per axis. No test tier, suite, or tier-valued argument
   (`fast`, `full`, `Tier-U`, `tier_u`) even when the ask names one: name touched surfaces, "tests covering touched files pass".
+  A follow-up ask on a subject an earlier ask left open ("still down?", "restore it") inherits that ask's
+  conditions ("until it is performant"): quote the earlier verbatim and carry each condition into the
+  criterion (`A-FOLLOW-UP-ASK-DROPS-THE-OPEN-UNTIL-CONDITION`).
   Never pass `--premise-evidence`, `--interaction-mode`, `--express-lane` or `--appetite`
   unquoted; the EM keeps `--write` bar Identity's closing acts.
 

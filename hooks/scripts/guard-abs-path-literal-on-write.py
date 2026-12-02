@@ -22,6 +22,7 @@ Contract:
 from __future__ import annotations
 
 import json
+import re
 import sys
 from pathlib import Path, PureWindowsPath
 
@@ -35,6 +36,18 @@ from _sentinel_write_guard import extract_target_path  # noqa: E402
 
 _GUARDED_TOOLS = ("Write", "Edit", "MultiEdit", "NotebookEdit")
 _SHOWN = 3
+_PATH_FIELD_LINE = re.compile(r"^\*\*Path:\*\*[ \t]")
+
+
+def is_scope_path_field(target: str, line_text: str) -> bool:
+    """True for the `**Path:**` field line of a research `scope.md` under `scratch/warp/<run>/`.
+
+    The research engine requires the literal repo path there; no other line or file qualifies.
+    """
+    parts = _parts(target)
+    if len(parts) < 4 or parts[-1] != "scope.md" or parts[-4:-2] != ("scratch", "warp"):
+        return False
+    return bool(_PATH_FIELD_LINE.match(line_text))
 
 
 def _parts(target: str) -> tuple:
@@ -131,7 +144,9 @@ def denial_for(tool_name: str, tool_input: dict) -> "dict | None":
     if after is None:
         return None
     registry_json = is_json_registry(target)
-    findings = _refused(new_literals(before, after), registry_json)
+    findings = [
+        f for f in _refused(new_literals(before, after), registry_json) if not is_scope_path_field(target, f.line_text)
+    ]
     if not findings:
         return None
     return {
@@ -152,6 +167,12 @@ def main() -> int:
     except Exception:
         return 0
     if result:
+        from _protected_act import advise_and_record, protected_act_for
+
+        if protected_act_for("guard-abs-path-literal-on-write") is None:
+            reason = result["hookSpecificOutput"]["permissionDecisionReason"]
+            advise_and_record("guard-abs-path-literal-on-write", reason, "PreToolUse")
+            return 0
         sys.stdout.write(json.dumps(result) + "\n")
     return 0
 

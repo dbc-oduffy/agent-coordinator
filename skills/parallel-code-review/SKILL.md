@@ -64,10 +64,17 @@ and act on its `next_move`. On `RESOLVER_EXIT=2`, omit `--test-output`:
 
 > **Do not ask whether to dispatch** — invoking this skill IS the request; reviewers run to completion without EM authorization.
 
-**Before the Workflow, run the two scripts:**
-`weekly-gate-deps.py --diff "$DIFF_PATH" --repo . --out "$FINDINGS_DIR/deps.md"` and
-`weekly-gate-tests.py [--test-output "$TEST_OUTPUT_PATH"] --out "$FINDINGS_DIR/tests.md"` (omit
-`--test-output` on `RESOLVER_EXIT=2`; it surfaces as absent, not failed).
+Before the Workflow, run the packaged Python scripts from the consumer repository. Resolve
+`_py` using the interpreter lookup in `snippets/resolve-coordinator-bin.md` and set
+`pluginRoot` to the absolute plugin directory containing `bin/`. In PowerShell, prefix
+each invocation below with the call operator `&`.
+
+```sh
+"$_py" "$pluginRoot/bin/weekly-gate-deps.py" --diff "$DIFF_PATH" --repo . --out "$FINDINGS_DIR/deps.md"
+"$_py" "$pluginRoot/bin/weekly-gate-tests.py" --test-output "$TEST_OUTPUT_PATH" --out "$FINDINGS_DIR/tests.md"
+```
+
+On `RESOLVER_EXIT=2`, omit `--test-output "$TEST_OUTPUT_PATH"` so the tests lens records that it did not run.
 
 **Dispatch the span as one Workflow — `Workflow({scriptPath: "${CLAUDE_PLUGIN_ROOT}/workflows/review-wave.mjs", args: {pluginRoot: "${CLAUDE_PLUGIN_ROOT}", ...}})`** (absolute paths). It encodes the
 chunk and security legs below; its `args` contract is in the script's header. Pre-provision each
@@ -116,8 +123,11 @@ Re-dispatch after the wait or escalate partial coverage to the PM; the gate hold
 
 Any other failed dispatch: retry once via `SendMessage`, then `failed_disk_read`/WARN.
 
-Once all present files pass, run `weekly-gate-synthesize.py --findings-dir "$FINDINGS_DIR"
---head-sha-path "$HEAD_SHA_PATH"` (writes `$FINDINGS_DIR/synthesis.json`).
+Once all present files pass, write `$FINDINGS_DIR/synthesis.json` with the same interpreter:
+
+```sh
+"$_py" "$pluginRoot/bin/weekly-gate-synthesize.py" --findings-dir "$FINDINGS_DIR" --head-sha-path "$HEAD_SHA_PATH"
+```
 
 ---
 

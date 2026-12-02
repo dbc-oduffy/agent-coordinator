@@ -49,8 +49,8 @@ live->template --fix path on a sibling check was reverted (a sync tool on a
 public-publish boundary config is a worse bug than the one it closes).
 
 POST-MOVE THREE-COPY TOPOLOGY (2026-08-03,
-docs/plans/2026-08-03-klabauter-rows-relocate-into-claude-klabauter.md chunk C4): the
-four `claude-klabauter*` rows moved from coordinator-content-repo's tracked copy into this
+docs/plans/2026-08-03-klabauter-rows-relocate-into-agent-klabauter.md chunk C4): the
+four `agent-klabauter*` rows moved from coordinator-content-repo's tracked copy into this
 repo's own `setup/publish-targets.portable` (this script's own checkout).
 DoE keeps its copy until it runs its source-side residual audit (AC8/C6) —
 until then both DoE's and this repo's tracked copies carry these four rows,
@@ -61,7 +61,7 @@ names while the shared-install (live) copy may still carry a stale,
 not-yet-republished mirror of them — a name-presence mismatch that reflects
 ownership having moved, not drift. `KLABAUTER_TARGET_NAMES` is therefore
 excluded from the ordinary DoE-vs-live two-way comparison (see `_diff_rows`'s
-`exclude_names`); `_check_claude_klabauter_owned_rows_present` is the narrower
+`exclude_names`); `_check_agent_klabauter_owned_rows_present` is the narrower
 replacement signal — it still fails loud if one of those excluded names goes
 missing from this repo's OWN tracked copy, so exclusion cannot silently hide an
 accidental drop from every copy at once.
@@ -99,11 +99,11 @@ Placement: coordinator-doctor probe (see `coordinator-content-repo coordinator/d
 P-11 precedent — a machine-dependent check that is NOT wired into the fast
 test tier because a missing live install must not fail a machine that never
 had one). This script is invoked directly by the probe; it is NOT trampolined
-through a claude-klabauter "op" module because it has no bash predecessor to port —
+through a agent-klabauter "op" module because it has no bash predecessor to port —
 only the already-ported PERCOLATE_ROOT resolver
-(`coordinator_core.percolate.runtime_root`) is imported from claude-klabauter, exactly
+(`coordinator_core.percolate.runtime_root`) is imported from agent-klabauter, exactly
 the same sanctioned read-only cross-repo import pattern `cc_invoke.py`'s
-`_resolve_claude_klabauter_root` ladder uses.
+`_resolve_agent_klabauter_root` ladder uses.
 
 Spec backlink: state/review-trail/findings/2026-07-21-codereview-slicerestore-oss-seed-wiki-setup-publish-targets-portable-coordinat.md
   (Finding 1a — code-reviewer, restore-oss-seed-wiki slice).
@@ -132,7 +132,7 @@ Negative-spec:
       the future — see P-22 SEMANTICS CORRECTION above.
     - Does NOT flag `KLABAUTER_TARGET_NAMES` as DoE-vs-live divergence — see
       POST-MOVE THREE-COPY TOPOLOGY above. This is a deliberate, documented
-      exclusion, not a blind spot: `_check_claude_klabauter_owned_rows_present` still
+      exclusion, not a blind spot: `_check_agent_klabauter_owned_rows_present` still
       fails loud if any of those names is absent from this repo's own
       tracked copy. The allowlist-rot check is NOT scoped by this exclusion
       — it reads each tracked copy against its own checkout, so the
@@ -162,7 +162,7 @@ Negative-spec:
       comparison. Only a RESOLVED root with a missing entry under it is a
       finding. Load-bearing rather than lenient:
       `setup/publish-targets.portable`'s
-      `claude-klabauter-publish-repo-toplevel` row is authored against an
+      `agent-klabauter-publish-repo-toplevel` row is authored against an
       agreed shape whose `dist/klabauter-toplevel` tree does not exist yet,
       and a machine without `plugin.mirrors.coordinator-claude.source_path`
       set cannot see DoE's source tree at all — neither is allowlist rot.
@@ -188,7 +188,7 @@ Negative-spec:
       re-derive what an allowlist SHOULD contain. `build_allowlisted_source`
       already rejects unsafe entries loudly at publish time, and an entry
       deliberately omitted from a row is a ratified curation decision (see
-      `claude-klabauter-toplevel-reference`'s two recorded omissions), not a
+      `agent-klabauter-toplevel-reference`'s two recorded omissions), not a
       gap this check may fill. It answers exactly one question: does every
       entry a row claims still exist under the root that row names?
     - Does NOT distinguish a case-mismatched entry from a correct one on a
@@ -248,7 +248,7 @@ def _registry_machine_local_get(key: str):
     return _impl(key)
 
 # Rows relocated into this repo from coordinator-content-repo by
-# docs/plans/2026-08-03-klabauter-rows-relocate-into-claude-klabauter.md (chunks
+# docs/plans/2026-08-03-klabauter-rows-relocate-into-agent-klabauter.md (chunks
 # C3/C4). See the module docstring's POST-MOVE THREE-COPY TOPOLOGY section
 # for why these four names are excluded from the ordinary DoE-vs-live
 # comparison below rather than compared field-by-field: this repo's copy
@@ -258,22 +258,22 @@ def _registry_machine_local_get(key: str):
 # divergence on every one of these rows until DoE strips its side (C6/AC8).
 KLABAUTER_TARGET_NAMES = frozenset(
     {
-        "claude-klabauter",
-        "claude-klabauter-publish-repo-toplevel",
-        "claude-klabauter-toplevel-reference",
-        "claude-klabauter-bin",
+        "agent-klabauter",
+        "agent-klabauter-publish-repo-toplevel",
+        "agent-klabauter-toplevel-reference",
+        "agent-klabauter-bin",
     }
 )
 
 
-def _claude_klabauter_tracked_path() -> Path:
+def _agent_klabauter_tracked_path() -> Path:
     """Return this repo's own tracked `setup/publish-targets.portable`.
 
     Unlike `_doe_tracked_path()`, no registry lookup is needed: this script
     lives inside the engine-resident checkout
     (`coordinator/bin/verify-publish-targets-portable-sync.py`), so its own
     tracked copy is always `parents[2]` of `__file__` — the same
-    self-location-first pattern `cc_invoke.resolve_colocated_claude_klabauter_root`
+    self-location-first pattern `cc_invoke.resolve_colocated_agent_klabauter_root`
     uses for the CLI surface, applied here to the config surface this check
     reads.
     """
@@ -285,7 +285,7 @@ def _doe_tracked_path() -> Path:
 
     Resolved via content_root() (env REPO_CONTENT_ROOT -> machine-local
     repos.content_root -> raise), not this script's own __file__ location:
-    this executable lives in claude-klabauter while setup/ stayed in
+    this executable lives in agent-klabauter while setup/ stayed in
     coordinator-content-repo per DR-047 (see verify-templates-bin-sync.py's
     _resolve_plugin_root() for the same fix on a sibling script). Exits 1
     with a diagnostic if content_root() cannot resolve — a gate script must not
@@ -329,22 +329,22 @@ def _resolve_live_targets_path() -> Optional[Path]:
     `publish.sh` invocation at `${CLAUDE_HOME:-$HOME}/.claude`, independent
     of whether a DoE clone pointer is configured.
 
-    Returns None when the claude-klabauter checkout itself is unresolvable (no
-    engine-root rung matched — e.g. `claude-klabauter` isn't registered on this
+    Returns None when the agent-klabauter checkout itself is unresolvable (no
+    engine-root rung matched — e.g. `agent-klabauter` isn't registered on this
     machine), OR when the shared-install root's setup/publish-targets.portable
     does not exist (e.g. a fresh machine with no ~/.claude install). Both are
     the same "not applicable on this machine" outcome from this check's
     perspective — see Negative-spec above.
     """
     # sliceverify-publish-targets-portable-sync):
-    # _resolve_claude_klabauter_root() previously raised RuntimeError OUTSIDE this try block, so an
-    # unresolvable claude-klabauter checkout propagated to main()'s sibling `except RuntimeError`
+    # _resolve_agent_klabauter_root() previously raised RuntimeError OUTSIDE this try block, so an
+    # unresolvable agent-klabauter checkout propagated to main()'s sibling `except RuntimeError`
     # and hard-failed with exit 1 — indistinguishable from a genuine row divergence, and
     # contradicting the skip-clean contract this module's own docstring/Negative-spec and
     # the P-22 wiki row assert. Both RuntimeError sources are now folded into the same
     # clean-skip path.
     # LOCATOR axis, not dispatch (`cc_invoke.require_dispatch_engine_on_path`'s own
-    # docstring: `_resolve_claude_klabauter_root()` "reaches the published mirror through the
+    # docstring: `_resolve_agent_klabauter_root()` "reaches the published mirror through the
     # pointer-file/registry rung"). `coordinator_core.percolate` is one of the engine
     # row's permanent `deny` entries, so it is absent from every published mirror by
     # construction -- resolving the dispatch root here made the import below
@@ -461,7 +461,7 @@ def _diff_rows(
     THREE-COPY TOPOLOGY): those rows legitimately differ between DoE's and
     this repo's tracked copies (simplified source sigils) and legitimately go
     present-only-in-one-side once DoE strips its rows, neither of which is
-    real drift. `_check_claude_klabauter_owned_rows_present` is the narrower signal
+    real drift. `_check_agent_klabauter_owned_rows_present` is the narrower signal
     that replaces this check for excluded names.
     """
     findings: list[str] = []
@@ -487,8 +487,8 @@ def _diff_rows(
     return findings
 
 
-def _check_claude_klabauter_owned_rows_present(
-    claude_klabauter_rows: dict[str, str], owned_names: frozenset[str]
+def _check_agent_klabauter_owned_rows_present(
+    agent_klabauter_rows: dict[str, str], owned_names: frozenset[str]
 ) -> list[str]:
     """Sanity check for `owned_names` (`KLABAUTER_TARGET_NAMES`): each name
     `_diff_rows` excludes from the DoE-vs-live comparison must still be
@@ -500,10 +500,10 @@ def _check_claude_klabauter_owned_rows_present(
     """
     return [
         f"'{name}': excluded from the DoE-vs-live comparison as a "
-        "claude-klabauter-owned row (KLABAUTER_TARGET_NAMES) but MISSING from "
-        "claude-klabauter's own tracked copy"
+        "agent-klabauter-owned row (KLABAUTER_TARGET_NAMES) but MISSING from "
+        "agent-klabauter's own tracked copy"
         for name in sorted(owned_names)
-        if name not in claude_klabauter_rows
+        if name not in agent_klabauter_rows
     ]
 
 
@@ -669,9 +669,9 @@ def main(argv: Optional[list[str]] = None) -> int:
 
     doe_rows = _parse_rows(doe_path.read_text(encoding="utf-8"))
 
-    claude_klabauter_path = _claude_klabauter_tracked_path()
-    claude_klabauter_rows = (
-        _parse_rows(claude_klabauter_path.read_text(encoding="utf-8")) if claude_klabauter_path.is_file() else {}
+    agent_klabauter_path = _agent_klabauter_tracked_path()
+    agent_klabauter_rows = (
+        _parse_rows(agent_klabauter_path.read_text(encoding="utf-8")) if agent_klabauter_path.is_file() else {}
     )
 
     # LIVE-INDEPENDENT: the allowlist-rot check is computed here, ABOVE every
@@ -687,7 +687,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         doe_rows, doe_path.parent.parent, copy_label="DoE-tracked"
     )
     rot_findings += _check_allowlist_entries_resolve(
-        claude_klabauter_rows, claude_klabauter_path.parent.parent, copy_label="claude-klabauter-tracked"
+        agent_klabauter_rows, agent_klabauter_path.parent.parent, copy_label="agent-klabauter-tracked"
     )
 
     try:
@@ -725,7 +725,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         print(
             "verify-publish-targets-portable-sync.py: OK — the allowlist-rot "
             "check needs no live install and DID run: every resolvable "
-            f"allowlist entry in {doe_path} and {claude_klabauter_path} exists under "
+            f"allowlist entry in {doe_path} and {agent_klabauter_path} exists under "
             "its own source root."
         )
         return 0
@@ -757,15 +757,15 @@ def main(argv: Optional[list[str]] = None) -> int:
     live_rows = _parse_rows(live_path.read_text(encoding="utf-8"))
 
     findings = _diff_rows(doe_rows, live_rows, exclude_names=KLABAUTER_TARGET_NAMES)
-    findings += _check_claude_klabauter_owned_rows_present(claude_klabauter_rows, KLABAUTER_TARGET_NAMES)
+    findings += _check_agent_klabauter_owned_rows_present(agent_klabauter_rows, KLABAUTER_TARGET_NAMES)
 
     if not findings and not rot_findings:
         print(
             f"verify-publish-targets-portable-sync.py: OK — {doe_path} and "
             f"{live_path} agree ({len(doe_rows)} target rows compared, "
-            f"{len(KLABAUTER_TARGET_NAMES)} claude-klabauter-owned row(s) excluded per "
+            f"{len(KLABAUTER_TARGET_NAMES)} agent-klabauter-owned row(s) excluded per "
             "POST-MOVE THREE-COPY TOPOLOGY and separately confirmed present "
-            f"in {claude_klabauter_path}); every resolvable allowlist entry in both "
+            f"in {agent_klabauter_path}); every resolvable allowlist entry in both "
             "tracked copies exists under its own source root."
         )
         return 0

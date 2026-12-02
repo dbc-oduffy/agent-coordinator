@@ -1,8 +1,10 @@
 """subagent-start-unreal-training-notice.py -- the every-agent Unreal Engine notice (SubagentStart).
 
-In a repo whose `coordinator.local.md` declares `project_type: unreal-engine`, emits the installed
-project-rag-ue-addon's `ue-solution-agent.txt` to each launched agent, or a bare unreliability
-line when the addon is absent. Body in `_unreal_launch_notice`.
+In a repo `_ue_repo_kind.is_ue_repo` calls UE, emits the installed project-rag-ue-addon's
+`ue-solution-agent.txt` to each launched agent, or a bare unreliability line when the addon is
+absent. Body in `_unreal_launch_notice`. `is_ue_repo`: the root `coordinator.local.md` declaration
+decides (`unreal-engine`, or `game-dev` with the `unreal` subtype, is UE; any other declared kind is
+not, whatever a root `.uproject` says); with no declaration a root `.uproject` decides.
 Fail-open; exit 0.
 """
 from __future__ import annotations

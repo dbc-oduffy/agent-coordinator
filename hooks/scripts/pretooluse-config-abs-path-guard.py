@@ -179,8 +179,16 @@ def denial_for(payload: dict) -> dict | None:
 def main() -> int:
     try:
         payload = json.loads(sys.stdin.read())
-        verdict = denial_for(payload) if isinstance(payload, dict) else None
+        verdict = None
+        if isinstance(payload, dict):
+            verdict = denial_for(payload)
         if verdict:
+            from _protected_act import advise_and_record, protected_act_for
+
+            if protected_act_for("pretooluse-config-abs-path-guard") is None:
+                reason = verdict["hookSpecificOutput"]["permissionDecisionReason"]
+                advise_and_record("pretooluse-config-abs-path-guard", reason, "PreToolUse")
+                return 0
             sys.stdout.write(json.dumps(verdict))
     except Exception as exc:  # fail open: a config guard must never fail an unrelated tool call
         print(f"config-abs-path-guard: skipped ({type(exc).__name__}: {exc})", file=sys.stderr)

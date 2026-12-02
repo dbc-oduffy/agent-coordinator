@@ -8,9 +8,8 @@ registration), `pickup-autofire.py`, `mise-autofire.py`, and
 same registry + import-by-path shape `preuse-agent-dispatch.py` already
 ships (a `REGISTRY` tuple, `importlib.util.spec_from_file_location`), but
 CONCATENATE-ALL like `stop-dispatch.py`, never first-deny-wins: every leg
-here is advisory and none of them denies. This is the shape
-`docs/decisions/DR-141-advisory-hooks-port-to-the-engine-only-w.md`
-establishes -- one dispatcher collapsing N registered advisory legs, not N
+here is advisory and none of them denies. This is the advisory-port shape
+-- one dispatcher collapsing N registered advisory legs, not N
 registrations.
 
 Problem this closes: `docs/plans/2026-09-11-computed-skill-inputs-reach-

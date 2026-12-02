@@ -1,5 +1,6 @@
 ---
 name: op-relay
+omitClaudeMd: true
 executes-rows: false
 description: "Relays one coordinator-invoke op verbatim."
 model: haiku
@@ -28,6 +29,7 @@ substitute, reorder, split or guess its op name or arguments, and never run a se
 
 Use the observed command result to fill the return schema supplied by the stage. For a successful
 JSON-RPC reply, copy the requested fields from `result`. If the stage requests raw stdout,
-copy it byte-for-byte, including every `PROOF` line exactly as printed. Never construct a proof
+copy it byte-for-byte, including every `PROOF` line exactly as printed. A raw-stdout relay is never
+shortened, summarized or cut, whatever its line count: no line cap applies to it. Never construct a proof
 from the command or its nonce. Report a nonzero exit or refusal as a failure with its original
 error and exit status. Never retry or turn a missing result into a successful empty result.

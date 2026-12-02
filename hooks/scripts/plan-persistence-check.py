@@ -112,11 +112,11 @@ def _parse_input(raw: str) -> dict:
 
 # ---------------------------------------------------------------------------
 # engine-repo root resolution — ladder: explicit env -> <settings-home>/machine-local/
-# .claude-klabauter-root pointer file (A-F5, added to match the retired bash oracle's Rung 1.5,
+# .agent-klabauter-root pointer file (A-F5, added to match the retired bash oracle's Rung 1.5,
 # checked BEFORE the registry) -> <settings-home>/machine-local/registry.local.toml
 # (checked before the tracked registry.toml baseline) -> registry.toml ->
 # sibling-dir marker, fail to None. See preuse-write-dispatch.py /
-# coordinator-reminder.py::_resolve_claude_klabauter_root for full rationale.
+# coordinator-reminder.py::_resolve_agent_klabauter_root for full rationale.
 # ---------------------------------------------------------------------------
 
 
@@ -125,12 +125,12 @@ if _HOOKS_DIR not in sys.path:
     sys.path.insert(0, _HOOKS_DIR)
 from _win_portability import no_console_spawn_kwargs, noninteractive_git_env  # noqa: E402
 try:
-    from _engine_root import resolve_claude_klabauter_root as _resolve_claude_klabauter_root  # noqa: E402
+    from _engine_root import resolve_agent_klabauter_root as _resolve_agent_klabauter_root  # noqa: E402
 except Exception:
     # Defensive fallback -- a hook script copied/deployed WITHOUT its
     # sibling _engine_root.py (e.g. an isolated test harness, or a
     # partial deploy) must still fail-open rather than crash on import.
-    def _resolve_claude_klabauter_root() -> str | None:
+    def _resolve_agent_klabauter_root() -> str | None:
         return None
 
 
@@ -172,11 +172,11 @@ def _claude_home_dir() -> Path:
     would have raised it.
     """
     try:
-        claude_klabauter_root = _resolve_claude_klabauter_root()
-        if claude_klabauter_root:
-            claude_klabauter_lib = str(Path(claude_klabauter_root) / "coordinator" / "lib")
-            if claude_klabauter_lib not in sys.path:
-                sys.path.insert(0, claude_klabauter_lib)
+        agent_klabauter_root = _resolve_agent_klabauter_root()
+        if agent_klabauter_root:
+            agent_klabauter_lib = str(Path(agent_klabauter_root) / "coordinator" / "lib")
+            if agent_klabauter_lib not in sys.path:
+                sys.path.insert(0, agent_klabauter_lib)
             from claude_home_shim import resolve_home_base as _seam_resolve_home
 
             return _seam_resolve_home() / ".claude"
@@ -483,7 +483,7 @@ def _routed_persist(plan_content: str, plans_git_root: str) -> dict | None:
     Fail-open is this hook's responsibility by the seam's design — the engine
     CLI is an ordinary fail-loud op and makes no such guarantee itself.
     """
-    engine_root = _resolve_claude_klabauter_root()
+    engine_root = _resolve_agent_klabauter_root()
     if not engine_root:
         return None
     trampoline = Path(engine_root) / "coordinator" / "bin" / "plan-capture-persist.py"
@@ -609,11 +609,11 @@ def main() -> int:
         return 0
 
     if is_meta:
-        claude_klabauter_root = _resolve_claude_klabauter_root()
-        if claude_klabauter_root:
-            docs_plans_dir = Path(claude_klabauter_root) / "docs" / "plans"
-            docs_readme = Path(claude_klabauter_root) / "docs" / "README.md"
-            plans_git_root = claude_klabauter_root
+        agent_klabauter_root = _resolve_agent_klabauter_root()
+        if agent_klabauter_root:
+            docs_plans_dir = Path(agent_klabauter_root) / "docs" / "plans"
+            docs_readme = Path(agent_klabauter_root) / "docs" / "README.md"
+            plans_git_root = agent_klabauter_root
 
     # --- Guard: repo must have opted into the docs convention ---
     if not docs_plans_dir.is_dir() and not docs_readme.is_file():

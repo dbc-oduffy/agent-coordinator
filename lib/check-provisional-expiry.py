@@ -11,9 +11,9 @@ rollout stage, a park-note hold), not an unactioned reconciler candidate
 (D1's job — a distinct class, see that wiki's own scope note). No threshold,
 no baseline data: a fixed field-presence-and-date check.
 
-DoE-side only, no claude-klabauter engine involvement — frontmatter keys are read
+DoE-side only, no agent-klabauter engine involvement — frontmatter keys are read
 through the stdlib helper frontmatter_scan (deliberately NOT a full YAML
-parse, so this has no PyYAML dependency and no claude-klabauter import).
+parse, so this has no PyYAML dependency and no agent-klabauter import).
 
 Negative-spec:
     - Does NOT parse full YAML frontmatter — reads column-zero `key: value`
@@ -48,7 +48,7 @@ from output_tree_layout import iter_tree_entries, trees  # noqa: E402
 # Question answered (C8b, 2026-07-27, plan-line-item-resolution-model): "is
 # this plan no longer actively being executed, so an expired
 # provisional_until/revisit_by date inside it is not worth chasing?" This is
-# NOT the same partition as claude-klabauter's several plan-status "terminal"-
+# NOT the same partition as agent-klabauter's several plan-status "terminal"-
 # named sets, and is not expected to agree with any of them:
 #   - lifecycle_constants.PLAN_ARCHIVABLE_STATUS answers "can this plan's
 #     file be git-mv'd into archive/?" — excludes 'deferred' (a deferred plan

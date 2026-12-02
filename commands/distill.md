@@ -1,13 +1,13 @@
 ---
 name: distill
-description: "Distill session artifacts to wiki and decisions; archive specs, drop scratch."
+description: "Distill session artifacts to wiki; archive specs, drop scratch."
 allowed-tools: ["Read", "Write", "Edit", "Bash", "Grep", "Glob", "Agent"]
 argument-hint: "[--dry-run] [--no-delete] [--min-convergence=N] [path]"
 ---
 
 # Distill — Artifact Distillation Pipeline
 
-Extracts knowledge from accumulated session artifacts into wiki/DR entries, trims and archives
+Extracts knowledge from accumulated session artifacts into wiki entries, trims and archives
 canonical specs, deletes scaffolding. Distill purges `<repo>/scratch/` via the `fleet.scratch_hygiene` op (see
 Scratch Purge below); per-file disposition of tracked artifacts stays `/workstream-complete`'s
 `scratch-disposition-per-file`.
@@ -33,15 +33,15 @@ The triage doors are `project-rag` CLI verbs resolved through `machine-local get
 
 1. **Prepare (script):** first `python3 ${CLAUDE_PLUGIN_ROOT}/pipelines/artifact-distillation/mechanical_disposition.py state/scratch/artifact-distillation/<run-id>/input.json <repo-root> --pointer-index state/scratch/artifact-distillation/<run-id>/pointers.jsonl --pointer-page docs/pointer-index/durable-pointer-index.md --sha <HEAD sha> --widen` writes the zero-token pointer index over every non-captured scope row plus every tracked `archive/` and `state/` doc the scope never admits (the deep backlog) and merges it into the tracked page `docs/pointer-index/durable-pointer-index.md` (path, line span, sha, tag; the page is the coverage, never a capture, so commit it with the run); then `python3 ${CLAUDE_PLUGIN_ROOT}/pipelines/artifact-distillation/distill_mechanical.py prepare --repo-root <repo-root> --input-file <workflow_input_path> --pointer-index state/scratch/artifact-distillation/<run-id>/pointers.jsonl` writes `state/scratch/artifact-distillation/<run-id>/prepared.json` (load, clusters, source hashes, candidates). When one launch (script plus prepared) would exceed the launch budget, prepare instead writes `prepared-NN.json` per shard plus `shards.json` and reports `shards` (path and launch bytes each); there is no `prepared.json`.
 2. **Workflow (judgment only):** fire `distill-harvest.workflow.js` through `distill.launch_args` with `workflow_script: <coordinator-content-repo>/coordinator/pipelines/artifact-distillation/distill-harvest.workflow.js` and `prepared_path` set to that repo-relative `state/scratch/artifact-distillation/<run-id>/prepared.json` (the op inlines it as `args.prepared`; never a hand-built args file); synth is at most 3 single-turn, no-tool `distill-synth` calls over `prepared.synth.payloads`; it returns a finalize manifest carrying `synth_results`. When prepare reported `shards`, fire the Workflow once per shard, each through `distill.launch_args` with that shard's `prepared_path` (the op suffixes that shard's launcher and args `-NN`, so shards never overwrite each other); each return is one shard manifest, passed to finalize as its own `--manifest`. A leg-2 resume re-runs step 1 with `--verdicts <saved distill.curate_clusters return>` and the same `--run-id`, then launches with that `prepared.json` (the return rides at `prepared.curated`); `clustering-and-consolidation.md` § Curated-input channels. Tripwire: A-WORKFLOW-LAUNCH-CHECKS-ITS-AGENT-TYPES-AGAINST-THE-SESSION-ROSTER.
-3. **Finalize (script):** `python3 ${CLAUDE_PLUGIN_ROOT}/pipelines/artifact-distillation/distill_mechanical.py finalize --repo-root <repo-root> --manifest <manifest.json>` (sharded: one `--manifest` per shard return, merged into `merged-manifest.json` against `shards.json`) splices the synth results (cite-checked) and mints decision records, then runs promote, verify-citations, archive, scratch drop and index regen; exit 1 names the halted phase. It writes `state/scratch/artifact-distillation/<run-id>/promoted.json` and `state/scratch/artifact-distillation/<run-id>/splice-report.json` and names them in its report.
+3. **Finalize (script):** `python3 ${CLAUDE_PLUGIN_ROOT}/pipelines/artifact-distillation/distill_mechanical.py finalize --repo-root <repo-root> --manifest <manifest.json>` (sharded: one `--manifest` per shard return, merged into `merged-manifest.json` against `shards.json`) splices the synth results (cite-checked; a decision nugget lands as a wiki op, never a record), then runs promote, verify-citations, archive, scratch drop and index regen; exit 1 names the halted phase. It writes `state/scratch/artifact-distillation/<run-id>/promoted.json` and `state/scratch/artifact-distillation/<run-id>/splice-report.json` and names them in its report.
 4. **Continue (engine op):** `coordinator-invoke distill.launch_args` with `{leg: 2, run_id, repo_root, workflow_script (as in step 2), promoted_path, splice_report_path}` (those two repo-relative paths) writes `launch-args-leg2.json`; sharded, add shard 0's `prepared_path` (or `shard: "00"`) so leg 2 reads that shard's leg-1 args and writes `launch-args-leg2-00.json`. Re-fire the Workflow from it, resuming shard 0's runId only (shards 1..N-1 end at promote-ready and are never resumed). Never hand-compose the leg-2 args.
 
-A DR distill writes or edits passes `${CLAUDE_PLUGIN_ROOT}/scripts/dr-hygiene-scan.py` before commit.
+Distill authors `docs/wiki/` only; decision records are the PM's (`survey-cites-distill-authors` tripwire). Route by kind: a spec or requirement goes to a wiki page; a process rule goes to a doctrine, guard or engine change; a gap goes to a memo or a lesson; if unclear, ask the PM.
 
 `Agent` stays in `allowed-tools` for the Phase 0 scouts only. Input channels: `pipelines/artifact-distillation/phase-0-scoping.md` § Call contract and `pipelines/artifact-distillation/clustering-and-consolidation.md` § Curated-input channels.
 
 **No PM gate.** The deletion gate is the delete-safety guards below plus the guard-visible
-provenance citation Phase 3d writes for every `DELETE` row. Additive knowledge writes (wiki/DR
+provenance citation Phase 3d writes for every `DELETE` row. Additive knowledge writes (wiki
 harvest, distillation-log rows) go direct; Phase 4 is a non-blocking summary and atlas advisory.
 
 **Out-of-scope actions for all dispatched agents in this pipeline:** DO NOT run `gh pr create`,
@@ -59,7 +59,7 @@ in path] into wiki documents."
 
 | Artifact | Fate |
 |---|---|
-| Canonical plan/spec, **RIPE only** | Harvest → wiki/DR, log in `state/distillation-log.md` |
+| Canonical plan/spec, **RIPE only** | Harvest → wiki, log in `state/distillation-log.md` |
 | Enriched stubs, reviewer outputs, integrator triage, docs-checker reports | Delete — recoverable via git |
 | Wiki entries | Write/update, provenance frontmatter |
 | Archived handoffs | **Not a cohort** — never harvested, never deleted here; bounded outlier scan only (pruning is `/update-docs` Phase 8b) |
@@ -106,7 +106,7 @@ mechanism: engine-plane, requested at
 
 `$ARGUMENTS`, any combination:
 
-- **`--dry-run`** — Phases 0-3d only; deletion-manifest preview, no writes. Additive wiki/DR
+- **`--dry-run`** — Phases 0-3d only; deletion-manifest preview, no writes. Additive wiki
   writes are unaffected on a real run either way.
 - **`--no-delete`** — applies wiki writes, skips scaffolding deletion and spec trim.
 - **`--allow-drop`** — bypasses the negative-loss halt this run after EM eyeball confirms no
@@ -158,7 +158,7 @@ handoff eligibility list is retired with the cohort. Archived-handoff pruning is
 An artifact of any other, unrecognised class fails closed.
 
 The four guards below survive as the memo eligibility base:
-1. **Extraction-artifact present.** A DR or wiki entry cites it via provenance, OR it is
+1. **Extraction-artifact present.** A wiki entry (or an existing record under `docs/decisions/`) cites it via provenance, OR it is
    empirically content-free. A `~/.claude` memory pointer does NOT satisfy this — durable capture
    is in-repo only (`docs/decisions/`, `docs/wiki/`, `state/cross-repo-commitments/`, a canonical
    plan/spec).

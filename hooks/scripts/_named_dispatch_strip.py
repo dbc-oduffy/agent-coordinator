@@ -15,7 +15,7 @@ roster (`_REPORTING_SUBAGENT_TYPES` below) is in scope, and only when `name`
 is present on that dispatch's `tool_input` -- every other case returns `None`
 (nothing to do), same shape as `_worktree_isolation_strip.compute_strip`.
 
-DR-190 § 2 (2026-09-02): the former Class-1 carve-out (16 types that declare
+The 2026-09-02 ruling: the former Class-1 carve-out (16 types that declare
 `SendMessage` in their own `tools:` line, or are named-by-driver per the
 namer census, on the theory that naming them does not silently void the
 report) is RETIRED. The three-way choice between extending the strip to all
@@ -26,7 +26,7 @@ would have needed one (granting `SendMessage` to the 3 Class-3 types that
 lack it) and left the clause as text drifting independently across ~32
 files. Naming any of these types now strips `name` and proceeds unnamed --
 including most of the former Class 1 -- so a driver that named one of them
-on purpose for teammate messaging loses that route; DR-190 § 2 weighed
+on purpose for teammate messaging loses that route; the ruling weighed
 maintenance cost over what it recorded as a use case a driver *might* want.
 TWO EXCEPTIONS survive the retirement, both concrete, tested,
 currently-exercised dependencies the ruling's cost analysis did not have in
@@ -77,13 +77,13 @@ _RESTRICTED_SUBAGENT_TYPES = ("Explore", "Plan")
 #: state/improvement-queue/2026-08-25-named-dispatch-voids-a-reporting-agents-report.yaml).
 #: Stripping `name` restores ordinary tool-result delivery.
 #:
-#: FORMER THREE-CLASS TAXONOMY, COLLAPSED (DR-190 § 2, 2026-09-02). Until
+#: FORMER THREE-CLASS TAXONOMY, COLLAPSED (2026-09-02). Until
 #: 2026-09-02 this tuple declared only "class 2 + class 3" of a three-class
 #: partition (named-dispatch-three-class-partition, 2026-08-25 C1/C2), with
 #: a "class 1" of 16 types (declares `SendMessage`, or named-by-driver per
 #: the namer census: research-scout, repo-scout, notebooklm-research-scout)
 #: deliberately excluded on the theory that naming them does not silently
-#: void the report. DR-190 § 2 ruled to extend the strip to the full
+#: void the report. The ruling extended the strip to the full
 #: 32-type reporting population instead -- one module, uniform, no
 #: tool-surface change -- over adding the clause as text to the ~32 files
 #: (which would additionally need granting `SendMessage` to the 3 types
@@ -97,7 +97,7 @@ _RESTRICTED_SUBAGENT_TYPES = ("Explore", "Plan")
 #: drive-worker, group-em-assistant, exit-criterion-falsifier)
 #: that are never dispatched for a report, and (b) `/staff-session`'s six
 #: named-on-purpose debate personas (`_STAFF_SESSION_NAMING_CARVE_OUT`
-#: below). DR-190 § 2 named the reporting population 32 as of the ruling;
+#: below). The ruling named the reporting population 32 as of its date;
 #: two agent definitions (apm, overengineering-reviewer) were added
 #: afterward and are included here for consistency with the same principle.
 #: The whole tuple is hardcoded rather than derived because this module is
@@ -151,7 +151,7 @@ _REPORTING_SUBAGENT_TYPES = (
 #: can address each persona -- naming is how the ceremony works, not a
 #: delivery hazard. `test_staff_session_named_types_survive_dispatch_with_name_intact`
 #: pins that a named dispatch of any of these six must pass through
-#: untouched. DR-190 § 2 ruled to extend the strip from the former Class 2/3
+#: untouched. The ruling extended the strip from the former Class 2/3
 #: to the full reporting population, but did not have this ceremony's
 #: concrete dependency in view -- discovered executing § 2, filed as a
 #: deviation rather than pushed through, since stripping these six would
@@ -185,7 +185,7 @@ _STAFF_SESSION_NAMING_CARVE_OUT = (
 #:   - `coordinator/pipelines/deep-research/notebooklm/notebooklm.manifest.yaml`
 #:     (`coordinator:notebooklm-research-scout`, `coordinator:research-worker`,
 #:     `coordinator:research-sweep`)
-#: DR-190 § 2 recorded this naming route as a use case a driver *might*
+#: The ruling recorded this naming route as a use case a driver *might*
 #: want and did not have these four ceremonies' concrete dependency in
 #: view; restored by docs/plans/2026-09-12-restore-deep-research-teammate-
 #: naming.md. Each agent definition's protocol paragraphs (e.g.

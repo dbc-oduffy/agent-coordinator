@@ -14,19 +14,19 @@ Usage:
 Requires: the plugins were previously installed via setup/install.py
 (so the cache directory structure exists).
 
-DELIBERATELY SELF-CONTAINED — not a claude-klabauter direct-import trampoline (unlike
+DELIBERATELY SELF-CONTAINED — not a agent-klabauter direct-import trampoline (unlike
 most other bash-to-Python ports in this migration). This file percolates
 verbatim into the standalone OSS `agent-coordinator` publish repo
 (`setup/dev-sync.py` there — see dist/publish-repo-setup/README.md), which
-ships to third-party plugin developers with NO `claude-klabauter` sibling
-clone, no `coordinator_core`, and no `.claude-klabauter-root` machine-local pointer.
+ships to third-party plugin developers with NO `agent-klabauter` sibling
+clone, no `coordinator_core`, and no `.agent-klabauter-root` machine-local pointer.
 A `from coordinator_core.ops.dev_sync import main` trampoline would resolve
 the live-working-tree engine root — COORDINATOR_ENGINE_ROOT — successfully on
 a Claude-Central/DoE developer machine but raise/exit-1 for every OSS
 consumer — silently breaking the shipped tool.
 This script therefore ports the bash oracle's logic directly, with zero
 external imports beyond the stdlib. A behavior-equivalent copy also lives
-Claude-klabauter-side at coordinator_core/ops/dev_sync.py (co-located pytest suite)
+Agent-klabauter-side at coordinator_core/ops/dev_sync.py (co-located pytest suite)
 for engine-tree test coverage / potential future reuse from Claude-Central
 tooling — that module is NOT imported by this file and the two must be
 kept in sync by hand if either changes.
@@ -44,7 +44,7 @@ Negative-spec (retired/never-had patterns — do NOT reintroduce):
     - Does NOT touch ~/.claude/plugins/marketplaces/ — cache tree only.
     - Does NOT bump plugin.json version — human-driven, separate step.
     - Does NOT recurse into plugins/*/ beyond one level.
-    - Does NOT import coordinator_core / claude-klabauter — see rationale above.
+    - Does NOT import coordinator_core / agent-klabauter — see rationale above.
     - Does NOT reproduce the bash oracle's `find ... | wc -l` leading-space
       padding on the SYNC line's file count (e.g. bash prints
       "—        2 files", this prints "— 2 files"). That padding is BSD-

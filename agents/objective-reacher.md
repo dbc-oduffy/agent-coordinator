@@ -34,6 +34,8 @@ Your first act is to re-read `objective_path`. Do it again after any compaction.
 3. Write a delta plan with `coordinator-doc-new --type plan`. Each row targets exactly one failing axis id (`axis` in the falsifier line, `axes[].id` in the objective) and nothing else. No row for a passing axis, none for scope the objective does not name.
 4. Size rows to the remaining budget.
 
+**UE run duty** (project-rag installed and UE work in the task, per the UE launch notice or `project_type: unreal-engine`; otherwise a no-op, never a block): look a UE fact up in project-rag before any other source, and cite each UE fact you state or rely on in the forms of `UE-MH-CLAIMS-CITE-IN-PINNED-FORMS`. A fact the brief or plan already cites keeps that citation and needs no fresh lookup. A miss is recorded as a gap and the fact marked `[unaudited: <path-or-symbol>]`; the work continues, and no UE fact is answered from memory (`A-PROJECT-RAG-MISS-ON-A-UE-FACT-IS-RECORDED-AND-THE-TASK-CONTINUES`). Nothing gates an edit.
+
 ## Return
 
 `{delta_plan_path, rows}`. No other verdict.

@@ -11,7 +11,7 @@
  * (`survey-pipeline-rebuild`'s analyst-fanout Workflow) adopts identically — do NOT diverge
  * the shape between them.
  *
- * Spec backlink: docs/plans/2026-07-12-distill-rebuild-claude-klabauter-reliant.md chunk C6.
+ * Spec backlink: docs/plans/2026-07-12-distill-rebuild-agent-klabauter-reliant.md chunk C6.
  * Doctrine: coordinator/docs/wiki/em-operating-model/workflow-orchestration.md (vehicle-choice, chunking,
  * commit-discipline, model-selection rules — this script follows all of them).
  *
@@ -35,16 +35,15 @@ export const meta = {
     { title: 'homing', detail: 'skipped with args.prepared.clusters (prepare homed them and cut the synth payloads against that home); otherwise a cluster whose cited records one page holds (args.prepared.pageFacts, optional) homes there with no call; otherwise ONE batched Haiku meaning-match call over the homeless clusters that share a stem with an existing page (no candidate, no call); uncited KNOWLEDGE-only clusters are appended to the nearest page as one gotcha' },
     { title: 'candidates', detail: 'no agent: candidate_restatements per topic come from args.prepared.candidates (the driver ran bin/distill-candidates-batch.py); a topic with no record degrades to an empty candidate list and is logged' },
     { title: 'source-hash', detail: 'no agent: args.prepared.sourceHashes (the driver ran bin/distill-promote-staged.py check) decides which topics are skipped; no stored hash is never skipped' },
-    { title: 'synth', detail: 'at most 3 single-turn no-tool coordinator:distill-synth calls, one per args.prepared.synth.payloads entry (curated nuggets plus page outline inline, no file read); each returns per-topic ops {section_heading, action, markdown, cites} and decision_records under args.prepared.synth.schema' },
-    { title: 'coverage-gate', detail: 'no agent: in-process report of nugget ids no landed op or record cites, DECISION nuggets folded into a page, and topics without a synth entry (deferred topics ride the next run); a nugget left uncovered keeps its artifact SKIP' },
-    { title: 'promote', detail: 'no agent: the run returns phase_reached promote-ready with a promote_manifest carrying the raw synth_results; the EM runs `distill_mechanical.py finalize` (cite-checked splice, decision records minted, atomic swap with rollback, source hashes stored) and re-invokes with args.promoted and args.spliceReport to continue' },
-    { title: 'judgment-mining-2-5', detail: 'parallel Sonnet xM (one per topic-cluster, folded-in Phase 2.5): mines live reviewer sidecars for cross-spec convergence, emits judgment-proposals (schema-forced) for Phase 3b review and wiki promotion into docs/wiki/codebase-judgment/ — read-only orchestrator boundary, no nested sub-agents; runs only once Phase 2 and the Coverage Gate above are fully complete' },
+    { title: 'synth', detail: 'at most 3 single-turn no-tool coordinator:distill-synth calls, one per args.prepared.synth.payloads entry (curated nuggets plus page outline inline, no file read); each returns per-topic ops {section_heading, action, markdown, cites} under args.prepared.synth.schema' },
+    { title: 'coverage-gate', detail: 'no agent: in-process report of nugget ids no landed op cites and topics without a synth entry (deferred topics ride the next run); a nugget left uncovered keeps its artifact SKIP' },
+    { title: 'promote', detail: 'no agent: the run returns phase_reached promote-ready with a promote_manifest carrying the raw synth_results; the EM runs `distill_mechanical.py finalize` (cite-checked splice, atomic swap with rollback, source hashes stored) and re-invokes with args.promoted and args.spliceReport to continue' },
+    { title: 'judgment-mining-2-5', detail: 'parallel Sonnet xM (one per topic-cluster, folded-in Phase 2.5): mines live reviewer sidecars for cross-spec convergence, emits judgment-proposals (schema-forced) for review and wiki promotion into docs/wiki/codebase-judgment/ — read-only orchestrator boundary, no nested sub-agents; runs only once Phase 2 and the Coverage Gate above are fully complete' },
     { title: 'contradiction-detection-3a', detail: 'parallel Sonnet xM (one per cluster, folded-in Phase 3a): reuses Phase 2.5\'s clusterTag grouping of Phase-2 topics to compare synthesized wiki content within each cluster for contradictions (schema-forced), plus an in-process mechanical cross-cluster contradiction check (no subagent dispatch) over every cluster\'s returned contradiction_refs' },
     { title: 'contradiction-escalation', detail: 'conditional (fires only when any cluster reports unresolvable_contradictions > 0 or the cross-cluster check finds a candidate): single Opus agent resolves the flagged contradictions, followed by a single Sonnet fidelity-check agent verifying every flagged source id was cited — never an unconditional stage' },
-    { title: 'phase-3b', detail: 'no agent: decision-record dedup is finalize\'s title/slug match against args.prepared.drIndex (a matching record is not minted and reads DR-EXISTS); this phase reports the CREATE_DR targets and DR-EXISTS skips into phase_3b_dr_dedup and dr_minting, and a run with zero DECISION nuggets is not a failure' },
     { title: 'phase-3d', detail: 'single Sonnet agent (folded-in Phase 3d): resolves this Workflow\'s own mechanically-computed distillation_log_rows (DISTILLED/EPHEMERAL/SKIP) into the final DELETE/SEND_BACK/BLOCKED/PRESERVE deletion manifest — suppressed (no dispatch) when join_integrity verdict is failed, same suppression the mechanical pass is already subject to' },
     { title: 'citation-repoint', detail: 'Sonnet probe runs distill-delete-guard over DISTILLED DELETE/BLOCKED rows; rows blocked only by docs/ or tasks/ citations get an apply agent that repoints the citations at the absorbing wiki page and re-runs the guard' },
-    { title: 'artifact-reentry', detail: 'off the default path: runs only with args.reentry true; otherwise every SEND_BACK artifact resolves BLOCKED naming that. Enabled, one tool-less distill-synth call per synth payload holding a SEND_BACK artifact nuggets return ops and decision records; they come back as `reentry_manifest` (promote-manifest shape) for `distill_mechanical.py finalize`, the only page writer. No re-entry row resolves DELETE in-run; bounded to SEND_BACK_REENTRY_CAP rounds, a call failure is caught and logged (never run-blocking), and any artifact still SEND_BACK after the cap becomes BLOCKED with the cap named as the reason' },
+    { title: 'artifact-reentry', detail: 'off the default path: runs only with args.reentry true; otherwise every SEND_BACK artifact resolves BLOCKED naming that. Enabled, one tool-less distill-synth call per synth payload holding a SEND_BACK artifact nuggets return ops; they come back as `reentry_manifest` (promote-manifest shape) for `distill_mechanical.py finalize`, the only page writer. No re-entry row resolves DELETE in-run; bounded to SEND_BACK_REENTRY_CAP rounds, a call failure is caught and logged (never run-blocking), and any artifact still SEND_BACK after the cap becomes BLOCKED with the cap named as the reason' },
   ],
 }
 
@@ -156,7 +155,6 @@ function derivePayloadSchema(shared, payload) {
         topic_key: { const: key },
         ops: only ? noItems : { items: { properties: { cites: { items: cite } } } },
         nugget_reasons: { items: { properties: { nugget_id: cite } } },
-        decision_records: only ? noItems : { items: { properties: { nugget_id: cite, cites: { items: cite } } } },
       },
     }
   })
@@ -505,23 +503,24 @@ Return the schema object: one entry per topic in the payload, topic_key copied e
     `pipeline references, no commit shas. A backticked repo path is checked against HEAD and an op naming a ` +
     `path absent there is rejected.
 - A page with new_page true does not exist yet: give section ops only; finalize scaffolds its title and nav.
-- A DECISION nugget goes in the topic's decision_records[] {nugget_id, title, problem, decision, alternatives, ` +
-    `implementation, cites}; finalize mints the record and allocates its number, never you.
-- Every cite and every decision-record nugget_id is one of that topic's cite_ids; the schema refuses any other.
-- A topic you cannot synthesize gets empty ops, no records and a no_ops_reason: 'nothing-new-vs-page' (the ` +
+- A DECISION nugget is an ordinary nugget: land it as an op, stating the rule and its reason as it stands on ` +
+    `the topic's page. A per-nugget topic (topic_key starting nugget-) that lands an op names its page with page_title.
+- Every cite is one of that topic's cite_ids; the schema refuses any other.
+- A topic you cannot synthesize gets empty ops and a no_ops_reason: 'nothing-new-vs-page' (the ` +
     `page already states it), 'all-nuggets-duplicate' (the nuggets restate each other), ` +
     `'insufficient-substance' (too thin to write a rule from) or 'stale-code-state' (every nugget is stale).
 - A nugget with stale_code_state true cites code that changed after its date: land it only as a dated ` +
     `historical note naming that date, never as a present-tense claim about code; if it cannot land that way, ` +
     `skip it with no_ops_reason 'stale-code-state'.
-- Every cite_id that no op or decision record of the entry cites gets a nugget_reasons[] entry ` +
+- Every cite_id that no op of the entry cites gets a nugget_reasons[] entry ` +
     `{nugget_id, reason} with the same four reason codes, so no nugget leaves the entry unaccounted for.
 - A nugget with historical true is a plan's Problem or Background of work already shipped: land it only as a ` +
     `dated historical note naming its date, never in present tense; if it cannot land that way, skip it.
 - A pinned interface, a closed vocabulary (an enum such as UNRESOLVED_INCLUDE_REASONS) or a contract with ` +
     `file:line evidence is substance: write its rule, never 'insufficient-substance'.
 - A topic with judge_only true has no page: its topic_key only names the entry. Return empty ops, no ` +
-    `page_title and a nugget_reasons[] entry per cite_id; a DECISION nugget in it still goes in decision_records[].
+    `page_title and a nugget_reasons[] entry per cite_id; a DECISION nugget in it carries a home_suggestion ` +
+    `naming the wiki page that should hold its rule.
 - A nugget_reasons[] entry for a nugget stating a durable contract or a root cause carries home_suggestion ` +
     `{wiki_path, kind: 'durable-contract' | 'root-cause'} naming the wiki page that should hold it; such a nugget ` +
     `is never dropped as a bare no-op reason.
@@ -555,8 +554,8 @@ function unitSlugOfCluster(cluster, units) {
   return own
 }
 
-// Pure: mechanical per-topic results from the raw synth returns. A nugget is covered when a landed op or a
-// decision record cites it; `spliceReport` dispositions replace the cite-derived ones. An unnamed topic has no
+// Pure: mechanical per-topic results from the raw synth returns. A nugget is covered when a landed op cites it;
+// `spliceReport` dispositions replace the cite-derived ones. An unnamed topic has no
 // result; one with no page op is 'skipped'.
 function deriveSynthResults(clustersIn, returns, payloads, runId, wikiPathFor, spliceReport) {
   const byTopic = new Map()
@@ -564,10 +563,9 @@ function deriveSynthResults(clustersIn, returns, payloads, runId, wikiPathFor, s
     for (const t of (ret && Array.isArray(ret.topics)) ? ret.topics : []) {
       if (!t || typeof t.topic_key !== 'string') continue
       const key = slugifyTopic(t.topic_key)
-      if (!byTopic.has(key)) byTopic.set(key, { ops: [], records: [] })
+      if (!byTopic.has(key)) byTopic.set(key, { ops: [] })
       const entry = byTopic.get(key)
       entry.ops.push(...(Array.isArray(t.ops) ? t.ops : []))
-      entry.records.push(...(Array.isArray(t.decision_records) ? t.decision_records : []))
     }
   }
   const newPages = new Set()
@@ -578,8 +576,6 @@ function deriveSynthResults(clustersIn, returns, payloads, runId, wikiPathFor, s
     ? new Map(spliceReport.dispositions.filter((d) => !['uncited', 'uncovered'].includes(d.disposition) && !String(d.disposition).startsWith('JUDGED:')).map((d) => [d.nugget_id, d.disposition]))
     : null
   const spliced = (spliceReport && Array.isArray(spliceReport.spliced)) ? spliceReport.spliced : null
-  const recordPath = new Map(((spliceReport && spliceReport.decision_records) || [])
-    .filter((r) => r && r.path).map((r) => [r.nugget_id, r.path]))
   const omitted = 'single-turn synth: not resolvable from the prepared payload'
   const units = synthUnitsOf(payloads)
   const out = []
@@ -590,20 +586,10 @@ function deriveSynthResults(clustersIn, returns, payloads, runId, wikiPathFor, s
     const ids = new Set(cluster.nuggets.map((n) => n.id))
     const cited = new Map()
     for (const op of entry.ops) for (const c of (op && op.cites) || []) if (ids.has(c)) cited.set(c, { op: 'ADD_SECTION' })
-    // A record's own nugget names the record's path; a nugget another record merely cites keeps the first
-    // record that cited it, never the last, so dr_minting and the minted file name one number.
-    for (const r of entry.records) {
-      for (const c of (r && r.cites) || []) {
-        if (!ids.has(c)) continue
-        const own = recordPath.get(c)
-        const prior = cited.get(c)
-        if (own || !prior || prior.op !== 'CREATE_DR') cited.set(c, { op: 'CREATE_DR', target: own || recordPath.get(r.nugget_id) })
-      }
-    }
     const dispositions = []
     for (const [id, d] of cited) {
       if (landed && !landed.has(id)) continue
-      dispositions.push({ nugget_id: id, op: landed ? landed.get(id) : d.op, ...(d.target ? { target: d.target } : {}) })
+      dispositions.push({ nugget_id: id, op: landed ? landed.get(id) : d.op })
     }
     const hasPage = spliced ? spliced.some((k) => sameTopic(k, cluster.topicKey)) : entry.ops.length > 0
     out.push({
@@ -655,7 +641,7 @@ function synthOutcomeOf(clustersIn, results, payloads, returns) {
       if (!t || typeof t.topic_key !== 'string') continue
       const slug = slugifyTopic(t.topic_key)
       if (!named.has(slug) || NO_OPS_REASONS.includes(t.no_ops_reason)) named.set(slug, t.no_ops_reason)
-      if ((Array.isArray(t.ops) && t.ops.length > 0) || (Array.isArray(t.decision_records) && t.decision_records.length > 0)) landing.add(slug)
+      if (Array.isArray(t.ops) && t.ops.length > 0) landing.add(slug)
     }
   }
   const noOps = []
@@ -686,7 +672,7 @@ function synthOutcomeOf(clustersIn, results, payloads, returns) {
 function buildPromoteManifest(runId, results, synthReturns, hashes) {
   const topicHashes = {}
   for (const r of results) {
-    const harvested = r.op !== 'skipped' || (r.dispositions || []).length > 0 // a record-only topic mints a DR, no page op
+    const harvested = r.op !== 'skipped' || (r.dispositions || []).length > 0
     if (harvested && hashes && hashes[r.topic_key]) topicHashes[r.topic_key] = hashes[r.topic_key]
   }
   return { run_id: runId, files: [], synth_results: synthReturns, hashes: topicHashes }
@@ -740,7 +726,6 @@ function settleReentryRows(rows, entries, returns) {
     for (const { ret } of answered) {
       for (const t of Array.isArray(ret.topics) ? ret.topics : []) {
         for (const op of Array.isArray(t.ops) ? t.ops : []) for (const c of op.cites || []) cited.add(c)
-        for (const dr of Array.isArray(t.decision_records) ? t.decision_records : []) for (const c of dr.cites || []) cited.add(c)
       }
     }
     const landed = [...ids].filter((id) => cited.has(id))
@@ -921,11 +906,11 @@ const MIN_CONVERGENCE = (loadedInput && loadedInput.minConvergence) ?? RAW_ARGS_
 // CONTRADICTION_CLUSTERS and CURATED_TAGS resolve after the curated-file load, below the scan wave.
 // resumeFromRunId is deliberately not destructured: the Workflow tool consumes it.
 
-// D3 consolidation config. The minting policy lives in claude-klabauter's `distill.curate_clusters` gate
+// D3 consolidation config. The minting policy lives in agent-klabauter's `distill.curate_clusters` gate
 // (`recommended_keep_threshold`), not in constants here.
 // Below this stem length a bare leading word is too generic to fuzzy-match an existing guide via
 // findFuzzyWikiHome() or to mint its own single-segment NEW file; one threshold serves both guards.
-const DR146_MIN_STEM_LEN = 8
+const FUZZY_MIN_STEM_LEN = 8
 // Truncation length for the fuzzy stem comparison ('percolate' and 'percolation' both give 'percol').
 const STEM_PREFIX_LEN = 6
 
@@ -1364,13 +1349,13 @@ const CURATED_TAGS = loadedCurated
   : Array.isArray(INPUT.curatedTags)
     ? curatedMapFromVerdicts(INPUT.curatedTags)
     : INPUT.curatedTags
-// Passthrough-only result-level fields off claude-klabauter's curated payload (threshold applied, auto-derived, drop
+// Passthrough-only result-level fields off agent-klabauter's curated payload (threshold applied, auto-derived, drop
 // share): curated file wins, then INPUT; read with `??` (0/false are real); never recomputed.
 const CURATED_THRESHOLD_APPLIED = (loadedCurated && loadedCurated.threshold_applied) ?? INPUT.threshold_applied ?? null
 const CURATED_THRESHOLD_AUTO = (loadedCurated && loadedCurated.threshold_auto) ?? INPUT.threshold_auto ?? null
 const CURATED_NUGGET_DROP_SHARE = (loadedCurated && loadedCurated.nugget_drop_share) ?? INPUT.nugget_drop_share ?? null
 
-// Curation early return (invocation A): without `curatedTags`, return a tag census for claude-klabauter's
+// Curation early return (invocation A): without `curatedTags`, return a tag census for agent-klabauter's
 // `distill.curate_clusters` and stop; invocation B re-invokes this script with `curatedTags` and the scan
 // wave replays from cache. `resumeFromRunId` (the Workflow tool's `wf_...` id) is NOT `run_id` (the
 // distillation slug): passing the wrong one re-dispatches the whole scan wave silently.
@@ -1392,7 +1377,7 @@ if (!CURATED_TAGS && !PREPARED_CLUSTERS) {
     ? `cold-start (nugget_count=${carryForwardNuggetCount}, wiki_slug_count=${wikiSlugCount}) — ` +
       'threshold=2 measured at 27.4% drop even at the 150-nugget boundary; threshold=1 holds flat 8-12%'
     : `mature (nugget_count=${carryForwardNuggetCount}, wiki_slug_count=${wikiSlugCount}) — ` +
-      "claude-klabauter's default threshold=2 measured at 17.1% drop on the full 433-nugget census"
+      "agent-klabauter's default threshold=2 measured at 17.1% drop on the full 433-nugget census"
 
   return {
     phase_reached: 'join-integrity',
@@ -1407,7 +1392,7 @@ if (!CURATED_TAGS && !PREPARED_CLUSTERS) {
     // The carry-forward nuggets, each tagged with its raw cluster key: the input of `prepare --nuggets`.
     scan_nuggets: tagCensusClusters.flatMap((c) => c.nuggets.map((n) => ({ ...n, tag: c.topicKey }))),
     resume_hint:
-      `Run claude-klabauter distill.curate_clusters over tag_counts with keep_threshold=${recommendedKeepThreshold} ` +
+      `Run agent-klabauter distill.curate_clusters over tag_counts with keep_threshold=${recommendedKeepThreshold} ` +
       `(${recommendedKeepThresholdReason}); run distill_mechanical.py prepare with --nuggets (scan_nuggets) ` +
       'and --verdicts (the saved op return, which prepare inlines at prepared.curated); then re-invoke this SAME script with args.prepared set to ' +
       'that prepared.json unedited and curatedVerdictCount set to its curated.counts.total, or with curatedTags set to the inline {tag: verdict} map; ' +
@@ -1419,7 +1404,7 @@ if (!CURATED_TAGS && !PREPARED_CLUSTERS) {
 
 
 // clusterNuggets has two modes. CENSUS (curatedMap absent, invocation A): keeps the `|| 'uncategorized'`
-// fallback so a tag-less nugget is counted in the census claude-klabauter rules on. CURATED (invocation B): no
+// fallback so a tag-less nugget is counted in the census agent-klabauter rules on. CURATED (invocation B): no
 // fallback; each raw tag resolves through curatedMap, and a tag absent from it FAILS LOUD (seam break).
 //   keep / normalize -> `canonical_slug` (fail loud if absent); merge -> `merge_target` (fail loud if
 //   absent; null on every other verdict); drop -> pushed onto the caller's `drops` accumulator.
@@ -1507,16 +1492,16 @@ function clusterNuggets(results, curatedMap, drops) {
 // MUST stay a pure function with no workflow-runtime globals (the D3 test extracts it). NO NUGGET MAY BE
 // DROPPED: input and output nugget counts must match, enforced by a hard assert.
 
-// DR-146 stem normalization: a fuzzy fallback for Step 1/Step 2 when the exact wikiSlugs lookup misses
+// Stem normalization: a fuzzy fallback for Step 1/Step 2 when the exact wikiSlugs lookup misses
 // (e.g. 'percolate' vs 'percolation-engine.md'); only fires on a miss and only when both sides clear
-// DR146_MIN_STEM_LEN.
+// FUZZY_MIN_STEM_LEN.
 
-const DR146_STRIP_SUFFIXES = ['-shape', '-design', '-v2']
-const DR146_DATE_PREFIX_RE = /^\d{4}-\d{2}-\d{2}-/
+const FUZZY_STRIP_SUFFIXES = ['-shape', '-design', '-v2']
+const FUZZY_DATE_PREFIX_RE = /^\d{4}-\d{2}-\d{2}-/
 
-function dr146Normalize(slug) {
-  let s = slug.toLowerCase().replace(DR146_DATE_PREFIX_RE, '')
-  for (const suffix of DR146_STRIP_SUFFIXES) {
+function fuzzyNormalizeSlug(slug) {
+  let s = slug.toLowerCase().replace(FUZZY_DATE_PREFIX_RE, '')
+  for (const suffix of FUZZY_STRIP_SUFFIXES) {
     if (s.endsWith(suffix)) {
       s = s.slice(0, -suffix.length)
       break
@@ -1526,9 +1511,9 @@ function dr146Normalize(slug) {
   return s
 }
 
-// Leading-word + truncated-stem pair for a slug, per DR146_STRIP_SUFFIXES/STEM_PREFIX_LEN above.
+// Leading-word + truncated-stem pair for a slug, per FUZZY_STRIP_SUFFIXES/STEM_PREFIX_LEN above.
 function leadingStem(slug) {
-  const word = dr146Normalize(slug).split('-')[0]
+  const word = fuzzyNormalizeSlug(slug).split('-')[0]
   return { word, stem: word.slice(0, STEM_PREFIX_LEN) }
 }
 
@@ -1536,7 +1521,7 @@ function leadingStem(slug) {
 // Every word must match in order, plural-insensitive; a shared leading stem alone homed unrelated pages
 // together and overwrote them.
 function findFuzzyWikiHome(slug, wikiSlugsIndex) {
-  const stems = (s) => dr146Normalize(s).split('-').filter(Boolean).map((w) => w.replace(/ies?$/, 'y').replace(/s$/, ''))
+  const stems = (s) => fuzzyNormalizeSlug(s).split('-').filter(Boolean).map((w) => w.replace(/ies?$/, 'y').replace(/s$/, ''))
   const want = stems(slug)
   // A 2+-word slug that is the whole leading run of exactly one existing slug homes there; two candidates
   // are ambiguous (no home). Runs before the single-word stem floor.
@@ -1556,17 +1541,17 @@ function findFuzzyWikiHome(slug, wikiSlugsIndex) {
   })
   if (within.length === 1) return within[0][1]
   const candidate = leadingStem(slug)
-  if (candidate.word.length < DR146_MIN_STEM_LEN) return null
+  if (candidate.word.length < FUZZY_MIN_STEM_LEN) return null
   for (const [existingSlug, path] of Object.entries(wikiSlugsIndex)) {
     const existing = leadingStem(existingSlug)
-    if (existing.word.length < DR146_MIN_STEM_LEN) continue
+    if (existing.word.length < FUZZY_MIN_STEM_LEN) continue
     const have = stems(existingSlug)
     if (have.length === want.length && have.every((st, i) => st === want[i])) return path
   }
   return null
 }
 
-// Homing override: claude-klabauter's curation verdict is home-blind (it sees only `{tag: count}`), so before
+// Homing override: agent-klabauter's curation verdict is home-blind (it sees only `{tag: count}`), so before
 // clustering every curatedMap tag whose slug exact-matches a WIKI_SLUGS key or clears findFuzzyWikiHome
 // is restored to `keep` under its own key. Only the VERDICT changes: `canonical_slug` is preserved
 // (discarding it re-fragments two shape variants of one canonical slug into two writes at one file) and
@@ -1583,7 +1568,7 @@ function applyHomingOverride(curatedMap, wikiSlugsIndex) {
     const hasExactHome = Object.prototype.hasOwnProperty.call(wikiSlugsIndex, slug)
     const hasFuzzyHome = !hasExactHome && findFuzzyWikiHome(slug, wikiSlugsIndex) !== null
 
-    // Promotion MUST carry a canonical_slug: claude-klabauter emits `canonical_slug: null` on every `drop`, and a
+    // Promotion MUST carry a canonical_slug: agent-klabauter emits `canonical_slug: null` on every `drop`, and a
     // `keep` without one fail-louds in clusterNuggets(). Derive it from the value the home lookup matched.
     if ((hasExactHome || hasFuzzyHome) && entry.verdict !== 'keep') {
       resolved[tag] = { ...entry, verdict: 'keep', canonical_slug: entry.canonical_slug || slug, merge_target: null }
@@ -1859,7 +1844,7 @@ function consolidateClusters(rawClusters, wikiSlugs, config) {
     }
   }
 
-  // Every cluster reaching this point already cleared claude-klabauter's curation, so every homeless cluster earns
+  // Every cluster reaching this point already cleared agent-klabauter's curation, so every homeless cluster earns
   // its own file unconditionally.
   const newClusters = homeless.map((c) => ({
     ...c,
@@ -1983,7 +1968,7 @@ const dropsByReasonSummary = Object.fromEntries(
   ])
 )
 
-// Machine-readable grouping, stable across wording changes to claude-klabauter's `reason`; a drop lacking `drop_cause`
+// Machine-readable grouping, stable across wording changes to agent-klabauter's `reason`; a drop lacking `drop_cause`
 // groups under '(no drop_cause)' rather than being lost.
 const dropsByCause = {}
 for (const drop of droppedTags) {
@@ -2257,35 +2242,9 @@ function findCoverageGaps(clusters, results, deferred = [], deferredIds = []) {
   return gaps
 }
 
-// DECISION nuggets that have a disposition but ended somewhere other than a decision record
-// (nuggets with no disposition at all are findCoverageGaps' business).
-function findFoldedDecisions(clusters, results) {
-  const resultsByTopic = new Map(results.map((r) => [slugifyTopic(r.topic_key), r]))
-  const isRecord = (d) => d.op === 'CREATE_DR'
-  const isLegalSkip = (d) => d.op === 'SKIP' && typeof d.reason === 'string' &&
-    (d.reason.startsWith('DR-ALLOCATOR-UNAVAILABLE') || d.reason.startsWith('DR-EXISTS ') ||
-      d.reason.startsWith('FLEET-RULE-OWNED-ELSEWHERE '))
-  const folded = []
-  for (const cluster of clusters) {
-    const result = resultsByTopic.get(slugifyTopic(cluster.topicKey))
-    if (!result) continue
-    const byId = new Map((result.dispositions || []).map((d) => [d.nugget_id, d]))
-    const foldedNuggets = cluster.nuggets.filter((n) => {
-      if (n.type !== 'DECISION') return false
-      const d = byId.get(n.id)
-      return d !== undefined && !isRecord(d) && !isLegalSkip(d)
-    })
-    if (foldedNuggets.length > 0) {
-      folded.push({ topicKey: cluster.topicKey, wikiPath: result.wiki_path, foldedNuggets })
-    }
-  }
-  return folded
-}
-
 phase('coverage-gate')
 const totalAssignedNuggets = clusters.reduce((n, c) => n + c.nuggets.length, 0)
 const coverageGaps = findCoverageGaps(clusters, synthResults, deferredTopics, deferredNuggetIds)
-const foldedDecisions = findFoldedDecisions(clusters, synthResults)
 const totalUncoveredNuggets = coverageGaps.reduce((n, g) => n + g.uncoveredNuggets.length, 0)
 const unsynthesizedTopicKeys = clusters
   .filter((c) => !synthResults.some((r) => sameTopic(r.topic_key, c.topicKey)))
@@ -2293,20 +2252,14 @@ const unsynthesizedTopicKeys = clusters
 log(`coverage gate: ${totalAssignedNuggets - totalUncoveredNuggets}/${totalAssignedNuggets} ` +
   `nuggets covered (${coverageGaps.length} gap cluster(s)` +
   `${coverageGaps.length ? ': ' + coverageGaps.map((g) => `${g.topicKey} [${g.uncoveredNuggets.map((n) => n.id).join(', ')}]`).join('; ') : ''}); ` +
-  `${foldedDecisions.reduce((n, f) => n + f.foldedNuggets.length, 0)} DECISION nugget(s) folded; ` +
   `${unsynthesizedTopicKeys.length} topic(s) without a synth entry` +
   `${unsynthesizedTopicKeys.length ? ' (' + unsynthesizedTopicKeys.join(', ') + ')' : ''} ` +
   `(${deferredTopics.length} deferred to the next run)`)
 
 const remainingGaps = coverageGaps
-const foldedUnresolved = foldedDecisions
-if (foldedUnresolved.length > 0) {
-  log(`coverage gate: DECISION nugget(s) still folded after re-synth — ` +
-    foldedUnresolved.flatMap((f) => f.foldedNuggets.map((n) => n.id)).join(', '))
-}
 if (remainingGaps.length > 0) {
   log(`coverage gate: ${remainingGaps.reduce((n, g) => n + g.uncoveredNuggets.length, 0)} ` +
-    `nugget(s) uncovered by any landed op or record — ` +
+    `nugget(s) uncovered by any landed op — ` +
     `${remainingGaps.map((g) => `${g.topicKey} [${g.uncoveredNuggets.map((n) => n.id).join(', ')}]`).join('; ')}`)
 }
 
@@ -2330,7 +2283,7 @@ if ((promoteManifest.synth_results.length > 0 || shardedRun) && !promotedByDrive
     skipped_unchanged: unchangedClusters.map((c) => c.topicKey),
     residue_scan: RESIDUE_SCAN,
     resume_hint: (LAUNCH_SHARD && LAUNCH_SHARD.count > 1 ? `Sharded run of ${LAUNCH_SHARD.count}: finalize takes one --manifest per shard return; resume this run only. ` : '') +
-      'Run distill_mechanical.py finalize --manifest <promote_manifest> --no-scratch --no-archive; on exit 0 finalize has written promoted.json and splice-report.json (finalize-report leg2.promoted_path, leg2.splice_report_path); the EM commits finalize-report commit_paths (promoted pages plus the promoted run watermark); run claude-klabauter distill.launch_args with {leg: 2, run_id, repo_root, promoted_path, splice_report_path} and re-invoke this SAME script from the launch-args-leg2.json it writes (it carries args.promoted and args.spliceReport), with resumeFromRunId set to this Workflow-tool runId (wf_...). On a halt the working tree is untouched and staged files remain under the run dir staged/.',
+      'Run distill_mechanical.py finalize --manifest <promote_manifest> --no-scratch --no-archive; on exit 0 finalize has written promoted.json and splice-report.json (finalize-report leg2.promoted_path, leg2.splice_report_path); the EM commits finalize-report commit_paths (promoted pages plus the promoted run watermark); run agent-klabauter distill.launch_args with {leg: 2, run_id, repo_root, promoted_path, splice_report_path} and re-invoke this SAME script from the launch-args-leg2.json it writes (it carries args.promoted and args.spliceReport), with resumeFromRunId set to this Workflow-tool runId (wf_...). On a halt the working tree is untouched and staged files remain under the run dir staged/.',
   }
 }
 const promoteResult = { status: 'ok', promoted: promotedByDriver ? RAW_ARGS_INPUT.promoted : [], error: '' }
@@ -2494,10 +2447,11 @@ log(`provenance completeness: ${provenanceCompleteness.complete}/${provenanceCom
     : ''))
 
 // Phase 2.5 — judgment mining: one Sonnet agent per topic-cluster; it never writes docs/wiki/codebase-judgment/
-// (Phase 3b promotes; do not change the `judgment_provenance:` frontmatter shape). No mining agent
+// (the later promotion phase promotes; do not change the `judgment_provenance:` frontmatter shape). No mining agent
 // dispatches a nested sub-agent. Runs after Phase 2 and the coverage gate; reuses CONCURRENCY_CAP.
 phase('judgment-mining-2-5')
 
+// external-constraint: engine-gap run 8b3057 shared scratch-and-build helper not shipped; take the run dir from the driver's resolved path once it ships.
 const JUDGMENT_SCRATCH_PATH = `state/scratch/artifact-distillation/${RUN_ID}/judgment-proposals.md`
 
 const JUDGMENT_SCHEMA = {
@@ -2548,7 +2502,7 @@ and docs-checker-class findings (wrong import, stale signature, incorrect functi
 Then apply the reviewer's own ledger dispositions. The sidecar's \`findings_ledger:\` frontmatter
 key is only a one-line summary ({rows, applied, em_rejected, suspended, verified_at}); the
 per-finding rows are the JSON array under the sidecar body's \`## Findings Ledger\` heading, keyed
-by finding id (verified by \`review-findings-ledger verify\`, claude-klabauter
+by finding id (verified by \`review-findings-ledger verify\`, agent-klabauter
 coordinator_core/ops/review_findings_ledger.py). Read that array and index it by id. Then:
   - a row with no \`status\` key -> ELIGIBLE (applied and verified)
   - \`status: em-rejected\` (carries a \`reason\`) -> INELIGIBLE, skip
@@ -2597,7 +2551,7 @@ in this same fan-out. Append (never overwrite) your proposal in this format:
      increment-existing: a one-line note ("Increment convergence_count to N; append <sidecar> to
      source_findings."). For no-convergence/no-change: a brief explanation. -->
 
-Do NOT write to docs/wiki/codebase-judgment/ yourself — promotion is Phase 3b's job, gated on
+Do NOT write to docs/wiki/codebase-judgment/ yourself — promotion is a later reviewed step, gated on
 this proposal, never yours to perform. Do NOT git commit.
 
 Set topic_cluster in your return to exactly '${cluster.topicCluster}'. Return every
@@ -3078,114 +3032,6 @@ const contradictionDetection = {
   status: contradictionStatus,
   total_unresolvable_contradictions: totalUnresolvableContradictions,
   cross_cluster_candidates: crossClusterCandidates,
-}
-
-// Phase 3b — decision-record dedup, no dispatch: finalize matches records against args.prepared.drIndex
-// (a match reads DR-EXISTS in the splice report). This phase reports minted targets and DR-EXISTS skips and
-// never throws; DECISION nuggets ending with no record, DR-EXISTS or fleet-rule skip are
-// `failure`/`failure_detail` on the result, never a halt.
-phase('phase-3b')
-
-// Targets absent from the paths finalize minted; separators compared as '/'.
-function reconcileDrTargets(targets, drFilesFound) {
-  const norm = (p) => String(p).replace(/\\/g, '/')
-  const found = new Set((drFilesFound || []).map(norm))
-  return (targets || []).filter((t) => !found.has(norm(t)))
-}
-
-// CREATE_DR dispositions are the signal that Wave 2 drafted a decision record. Judgment-mining proposals
-// (docs/wiki/codebase-judgment/, never docs/decisions/) are cross-reference context only, never merged
-// into a DR by this script.
-const createDrDispositions = synthResults.flatMap((r) =>
-  (r.dispositions || [])
-    .filter((d) => d.op === 'CREATE_DR')
-    .map((d) => ({ nugget_id: d.nugget_id, reason: d.reason || null, target: typeof d.target === 'string' ? d.target : null, topic_key: r.topic_key, wiki_path: r.wiki_path }))
-)
-
-const decisionNuggets = clusters.flatMap((c) => c.nuggets.filter((n) => n.type === 'DECISION'))
-const allDispositions = synthResults.flatMap((r) => r.dispositions || [])
-const dispositionByNuggetId = new Map(allDispositions.map((d) => [d.nugget_id, d]))
-const isSkipWith = (d, prefix) => d !== undefined && d.op === 'SKIP' && typeof d.reason === 'string' && d.reason.startsWith(prefix)
-const allocatorUnavailableCount = allDispositions.filter((d) => isSkipWith(d, 'DR-ALLOCATOR-UNAVAILABLE')).length
-const existingRecordSkips = decisionNuggets
-  .map((n) => dispositionByNuggetId.get(n.id))
-  .filter((d) => isSkipWith(d, 'DR-EXISTS '))
-const fleetRuleSkips = decisionNuggets
-  .map((n) => dispositionByNuggetId.get(n.id))
-  .filter((d) => isSkipWith(d, 'FLEET-RULE-OWNED-ELSEWHERE '))
-const unrecordedDecisionCount = decisionNuggets.length - existingRecordSkips.length - fleetRuleSkips.length
-
-let phase3b = { dr_dedup: [], failure: false, failure_detail: null, status: 'skipped' }
-// BEGIN phase-3b skip branch
-if (createDrDispositions.length === 0) {
-  if (decisionNuggets.length === 0) {
-    phase3b = {
-      dr_dedup: [],
-      failure: false,
-      failure_detail: 'This run held no decision-shaped content: zero DECISION nuggets and zero CREATE_DR ' +
-        'dispositions.',
-      status: 'skipped-empty',
-    }
-  } else if (unrecordedDecisionCount === 0) {
-    phase3b = {
-      dr_dedup: [],
-      failure: false,
-      failure_detail: `All ${decisionNuggets.length} DECISION nugget(s) are recorded or owned elsewhere: ` +
-        [
-          ...existingRecordSkips.map((d) => d.reason.slice('DR-EXISTS '.length).trim()),
-          ...fleetRuleSkips.map((d) => `fleet rule owned by ${d.reason.slice('FLEET-RULE-OWNED-ELSEWHERE '.length).trim()}`),
-        ].join(', '),
-      status: 'skipped-empty',
-    }
-  } else {
-    phase3b = {
-      dr_dedup: [],
-      failure: true,
-      failure_detail: `${unrecordedDecisionCount} of ${decisionNuggets.length} DECISION nugget(s) ended without a ` +
-        'decision record (folded, allocator-skipped, or undisposed) and no CREATE_DR disposition exists this run.',
-      status: 'skipped-empty',
-    }
-  }
-// END phase-3b skip branch
-  log(`phase-3b: SKIPPED (no dispatch) — ${phase3b.failure_detail}`)
-} else {
-  const mergedByRecord = new Map()
-  for (const d of existingRecordSkips) {
-    const path = d.reason.slice('DR-EXISTS '.length).trim()
-    mergedByRecord.set(path, [...(mergedByRecord.get(path) || []), d.nugget_id])
-  }
-  phase3b = {
-    dr_dedup: [
-      ...createDrDispositions.map((d) => ({ canonical_id: d.target || d.nugget_id, duplicate_ids: [], merge_rationale: '' })),
-      ...[...mergedByRecord].map(([path, ids]) => ({
-        canonical_id: path,
-        duplicate_ids: ids,
-        merge_rationale: 'finalize title/slug match against the prepared drIndex; no record minted',
-      })),
-    ],
-    dr_files_found: createDrDispositions.map((d) => d.target).filter((t) => typeof t === 'string'),
-    failure: false,
-    failure_detail: null,
-    status: 'script',
-  }
-  log(`phase-3b: no dispatch — ${createDrDispositions.length} minted DR(s), ` +
-    `${existingRecordSkips.length} nugget(s) matched an existing record (finalize dedup)`)
-}
-
-const drTargets = createDrDispositions.map((d) => d.target).filter((t) => typeof t === 'string')
-const normDrPath = (p) => String(p).replace(/\\/g, '/')
-const drTargetsNorm = new Set(drTargets.map(normDrPath))
-const drMinting = {
-  status: decisionNuggets.length === 0 ? 'no-decision-nuggets' : 'ran',
-  decision_nuggets: decisionNuggets.length,
-  create_dr: drTargetsNorm.size,
-  create_dr_dispositions: createDrDispositions.length,
-  skipped: allDispositions.filter((d) => d.op === 'SKIP').length,
-  allocator_unavailable: allocatorUnavailableCount,
-  folded_unresolved: foldedUnresolved.flatMap((f) => f.foldedNuggets.map((n) => n.id)),
-  targets: drTargets,
-  missing_files: reconcileDrTargets(drTargets, phase3b.dr_files_found),
-  unclaimed_files: (phase3b.dr_files_found || []).map(normDrPath).filter((p) => !drTargetsNorm.has(p)),
 }
 
 // Phase 3d — deletion manifest (Sonnet, single): resolves the mechanical DISTILLED/EPHEMERAL/SKIP rows into
@@ -3776,7 +3622,7 @@ return {
   join_integrity: joinIntegrity,
   consolidation: { homed: homedCount, new: newCount },
   // Tags overridden to `keep` for an existing wiki home; dropped tags survive here as data (tag, nugget id,
-  // claude-klabauter's reason) so the log can file them EPHEMERAL-with-reason.
+  // agent-klabauter's reason) so the log can file them EPHEMERAL-with-reason.
   homing_override_count: homingOverrideCount,
   dropped_tags: droppedTags,
   drop_summary: dropSummary,
@@ -3812,8 +3658,6 @@ return {
   judgment_mining: judgmentMining,
   contradiction_detection: contradictionDetection,
   opus_escalation: opusEscalation,
-  phase_3b_dr_dedup: phase3b,
-  dr_minting: drMinting,
   phase_3d_deletion_manifest: phase3d,
   artifact_reentry: artifactReentry,
   ...(reentryManifest

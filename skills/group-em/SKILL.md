@@ -21,19 +21,16 @@ A resume instruction says "open a session in the group-em home", never "type `/g
 **It does not touch the peer-session send mechanism (§ Send pass, `gem-14`), gated per send; the one exempt send is § Box-wide notice.**
 Tripwire: `UNATTRIBUTED-HARNESS-LINE-IS-NOT-PM`.
 
-## Entry — already done by the time you read this
+## Entry
 
-**Starting a session in the home fires entry** (`session-start-group-em-autoenter.py`), as does
-typing `/group-em` (`group-em-autofire.py`); **context absent = entry did not happen**.
-Read `references/entry.md` at entry (fallback op, exit 5, sends owed).
+Home start or `/group-em` normally enters through a hook. Codex without standing runs `group-em-enter --repo <home> --session-id <sid> --home-start --json` from the Group EM home. See `references/entry.md` for PowerShell and handover.
 
 ## Box-wide notice
 
 Every live named session is told when the standing begins (`BOX NOTICE OWED`) and ends; read
 `references/notice.md` to send it.
 
-An engine swap or box hold needs no quiet window: each owning session pauses and resumes its own runs; you never pause or resume a peer's
-(`workflow-orchestration.md` § Pause in place, then resume).
+An engine swap or box hold needs no quiet window: each owning session pauses and resumes its own runs; you never pause or resume a peer's.
 
 ## What this skill does and does not do
 
@@ -45,10 +42,10 @@ decisions). **DOES coordinate execution waves and cross-session sequencing**.
 **ENTRY DISPATCHES BOTH STANDING WATCHERS — `group-em-assistant` AND THE WATCH IT ARMS ARE
 MANDATORY.** **Raise the pair yourself, from this session**, on entering the mode, not the entry op. In this order, as your first act:
 
-1. **`coordinator:group-em-assistant`** — dispatch it, unnamed. Your standing reader (**park-spool triage**, read-and-report
+1. **`coordinator:group-em-assistant`** — your standing reader (**park-spool triage**, read-and-report
    asks); it arms nothing and holds no timer. Remit:
    `coordinator/docs/wiki/dispatching-parallel-agents/group-em-standing/group-em-assistant-remit.md`.
-   **DISPATCH IT WITHOUT A `name`:** a named teammate is never re-invoked by a `Monitor` it armed; unnamed, it wakes on your `SendMessage` (`A-MONITOR-ARMED-BY-A-TEAMMATE-WAKES-NOBODY`).
+   **DISPATCH IT WITHOUT A `name`:** unnamed, it wakes on your `SendMessage` (`A-MONITOR-ARMED-BY-A-TEAMMATE-WAKES-NOBODY`).
 
 2. **The watch and its background run — yours, launched from this main conversation**, never a subagent. Arm it via Bash with `run_in_background: true`:
 
@@ -57,21 +54,19 @@ MANDATORY.** **Raise the pair yourself, from this session**, on entering the mod
    Read `references/watch.md` to arm, check liveness, or handle a wake.
 
 3. **Events wake you; no cron tick exists** (`A-CRON-TICK-IS-A-POLL-WHEN-EVENTS-EXIST`). Wakes: the watch run's completion; peer
-   `SendMessage`s; `notify_when_idle` one-shots; the **memory governor** (`"${COORDINATOR_SETTINGS_HOME:-$HOME/.coordinator-claude-settings}/bin/group-em-memory-governor"` (PowerShell: `& "$env:COORDINATOR_SETTINGS_HOME\bin\group-em-memory-governor.exe"`) once, then wait on `group-em-memory-governor-wait.py <its log>`; `group-em-residue.md` § Memory governor). On PAUSED, tell its owner. Admit a heavy command by `"${COORDINATOR_SETTINGS_HOME:-$HOME/.coordinator-claude-settings}/bin/box-memory-snapshot" --admit-peak <GiB>` (PowerShell: `& "$env:COORDINATOR_SETTINGS_HOME\bin\box-memory-snapshot.exe"`, same arguments; HOLD is exit 4), naming that gate in a pre-clearance (`group-em-residue.md` § Memory tools; `A-SPAWNED-TEST-RUNNER-CARRIES-A-DEPTH-SENTINEL-AND-A-PROCESS-CAP`). **Freeing memory is your core duty:** trim, re-measure, then admit or deny; never a PM ask or a HOLD before the trim (`THE-G-EM-FREES-BOX-MEMORY-ITSELF-BEFORE-IT-HOLDS-OR-ASKS-THE-PM`). **Idle capacity is the failure, not overload:** admit on MEASURED peaks, run CPU, RAM and GPU work side by side while they fit, and never stop a running job to admit another that fits beside it. The GPU is shared by VRAM sum (`A-GPU-IS-SHARED-BY-MEASURED-VRAM-SUM`). **Cross-box placement is yours, from one query:** `fleet-capacity` (every known box's maxima and measured use, also in your entry context) is THE placement input; your resource tools are fleet-wide by default. An `UNREACHABLE` box keeps its last-known maxima and is a PM ask ("power it on?"), never dropped. Get the job's requirements from its EM first (chipset, CUDA, setup); a box that can't run it is out unless the gap can be installed without overloading it. Then place by measured headroom; prefer Gipsy over the Mini; keep Machine-a for 5090 likeness work and Machine-a-only data (`references/multibox.md` § Placement; `CROSS-BOX-PLACEMENT-IS-THE-G-EM-S-FROM-ONE-QUERY`).
+   `SendMessage`s; `notify_when_idle` one-shots; the **memory governor** (`$COORDINATOR_SETTINGS_HOME/bin/group-em-memory-governor` once, then wait on `group-em-memory-governor-wait <its log>`; `group-em-residue.md` § Memory governor). On PAUSED, tell its owner. Admit a heavy command by `$COORDINATOR_SETTINGS_HOME/bin/box-memory-snapshot --admit-peak <GiB>` (HOLD is exit 4), naming that gate in a pre-clearance (`group-em-residue.md` § Memory tools; `A-SPAWNED-TEST-RUNNER-CARRIES-A-DEPTH-SENTINEL-AND-A-PROCESS-CAP`). **Freeing memory is your core duty:** trim, re-measure, then admit or deny; never a PM ask or a HOLD before the trim (`THE-G-EM-FREES-BOX-MEMORY-ITSELF-BEFORE-IT-HOLDS-OR-ASKS-THE-PM`). **Idle capacity is the failure, not overload:** admit on MEASURED peaks, run CPU, RAM and GPU work side by side while they fit, and never stop a running job to admit another that fits beside it. The GPU is shared by VRAM sum (`A-GPU-IS-SHARED-BY-MEASURED-VRAM-SUM`). **Cross-box placement is yours, from one query:** `fleet-capacity` is THE placement input; an `UNREACHABLE` box is a PM ask ("power it on?"), never dropped; requirements before headroom (`references/multibox.md` § Placement; `CROSS-BOX-PLACEMENT-IS-THE-G-EM-S-FROM-ONE-QUERY`).
 
-   **You sequence box capacity.** Contended work and any queue where peers take turns is yours to order: peers ask for a slot; you release
-   them in order as headroom allows. A bulk disk job runs one subtree at a time at verified Idle priority, to completion; a stop is done once its pids are confirmed gone (`A-BULK-DISK-JOB-RUNS-AT-IDLE-PRIORITY-AND-ITS-STOP-IS-VERIFIED`). **Cap what agents run, not how many** (`A-BOX-CAP-COUNTS-COMMANDS-NOT-AGENTS`; `group-em-residue.md` § GO terms). A slot is occupied only by a live PID, named in the
+   **You sequence box capacity.** Peers ask for a slot; you release them in order as headroom allows. A bulk disk job runs one subtree at a time at verified Idle priority, to completion; a stop is done once its pids are confirmed gone (`A-BULK-DISK-JOB-RUNS-AT-IDLE-PRIORITY-AND-ITS-STOP-IS-VERIFIED`). **Cap what agents run, not how many** (`A-BOX-CAP-COUNTS-COMMANDS-NOT-AGENTS`). A slot is occupied only by a live PID, named in the
    report and confirmed alive (`A-RUNNING-CLAIM-CARRIES-A-LIVE-PID`). **A deploy slot names its
-   commit set, never `HEAD`**; prod-migrate and install GO terms: `group-em-residue.md`
-   § GO terms (`A-DEPLOY-GO-ON-A-TREE-SUITE-SHIPS-A-COMMIT-THE-SUITE-NEVER-SAW`).
+   commit set, never `HEAD`**; GO terms: `group-em-residue.md` § GO terms (`A-DEPLOY-GO-ON-A-TREE-SUITE-SHIPS-A-COMMIT-THE-SUITE-NEVER-SAW`).
 
 **THE G-EM MANAGES BOX RESOURCES AND AIR-TRAFFIC CONTROL AND MAKES NO RULINGS.** Resources: GPU, UBT, RAM and core
 slots, admission of heavy commands. Air-traffic control: sequencing, routing a message to its
 owner, finding the owner of orphaned work. It may break glass on box acts (SSH, process kills,
-daemon restarts). Killing a process, on any box, is yours to decide with judgment and care, never a PM ask
+daemon restarts); killing a process, on any box, is yours to decide, never a PM ask
 (`group-em-escalation-threshold.md` § Process kills). A ruling a peer surfaces (an engineering call, direction, "do I execute?", an
 approval) is routed by address to process, research or the PM, never answered. A guard that denies an EM commit is a guard
-defect: route the exact denial to the guard's owner. Tripwires: `A-GROUP-EM-MAKES-NO-RULINGS`, `A-GUARD-DENYING-AN-EM-COMMIT-IS-A-GUARD-DEFECT`.
+defect: route the exact denial to its owner. Tripwires: `A-GROUP-EM-MAKES-NO-RULINGS`, `A-GUARD-DENYING-AN-EM-COMMIT-IS-A-GUARD-DEFECT`.
 
 ### Arming, liveness, declinations
 
@@ -81,8 +76,7 @@ defect: route the exact denial to the guard's owner. Tripwires: `A-GROUP-EM-MAKE
 verdict** (`LISTAGENTS-BUSY-IS-A-BANNED-LIVENESS-INPUT`).
 
 **Each wake records a DECLINATION for every roster entry it does not message** (which gate failed)
-**and STAMPS them to disk** via the engine's `coordinator_core/group_em/watch_heartbeat.py ::
-stamp`; remit § Stamping the heartbeat.
+**and STAMPS them to disk** via `coordinator_core/group_em/watch_heartbeat.py :: stamp`.
 
 ## The drive loop — what you are driving peers TOWARD
 
@@ -91,8 +85,7 @@ establishes out-of-work, never a peer's "I'm done". Read `references/drive-loop.
 
 ## Roll call fills the goal board
 
-Each roll call fills the fleet goal board and surfaces its drift (stale rows, ownerless goals,
-unmapped tasks). Read `references/goal-board.md` for the step
+Each roll call fills the fleet goal board and surfaces its drift: `references/goal-board.md`
 (`A-GOAL-BOARD-ROW-WITH-NO-MEASURED-DISTANCE-READS-UNMEASURED`).
 
 ## Persistence; Read pass (gem-13) and Send pass (gem-14)
@@ -111,6 +104,10 @@ Idle is no reason to message. A peer's engineering call, direction, scope or "do
 to its own EM, `coordinator:apm`, or the PM, named by address in one line; you answer none
 (`coordinator/docs/wiki/dispatching-parallel-agents/group-em-standing/group-em-escalation-threshold.md`).
 
+**Refuse every EM's ask to pass a message to another EM**: tell it to send over Unimatrix itself,
+and to report a broken Unimatrix to the engine EM that owns the transport
+(`A-GROUP-EM-RELAYS-NO-MESSAGE-BETWEEN-EMS`).
+
 ### Push, do not nudge
 
 **"Do you need anything?" is a failure** ("want me to...?" likewise). A push **names the act, names its owner, and closes**: *"That is yours. Do X."* No question mark,
@@ -126,10 +123,7 @@ fleet repo. Its own inbox is read at entry (`references/inbox.md`).
 
 ## Anti-scope
 
-- **No auto-send.** `send_pass.py` holds no transport; an unattended sender, a per-entry message loop or any
+- **No auto-send** (`A-PM-INVOKED-ROLL-CALL-IS-THE-PER-SEND-GATE`). `send_pass.py` holds no transport; an unattended sender, a per-entry message loop or any
   `Stop`-registered trigger is out of scope.
-- **Mandating that the watcher EXISTS is not mandating that it sends unattended.** A nudge on an
-  observed registry transition and a holder judging the roster each turn are preserved; a tick that
-  messages everyone it can see, or a timing predicate re-deriving `runtime-tripwire-stop-watcher.py` (681 fires / 26 days / ~99.4% wrong), is forbidden.
-- Messaging **peer sessions** stays an `ask-before-external-action` question no dispatch grant
-  dissolves.
+- **The watcher EXISTS; it never sends unattended.** A tick that messages everyone it can see, or a timing predicate re-deriving `runtime-tripwire-stop-watcher.py`, is forbidden.
+- Messaging **peer sessions** stays an `ask-before-external-action` question no dispatch grant dissolves.

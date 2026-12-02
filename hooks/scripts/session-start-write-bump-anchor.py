@@ -13,7 +13,7 @@ data-driven off THIS file, `coordinator/hooks/hooks.json` — it has no
 per-hook list of its own to edit), so the real fresh-install wiring is a
 `hooks.json` SessionStart entry plus this thin doctrine-plane-resident shim.
 
-The doctrine plane owns only this thin PLUMBING shim (DR-047 transport-seam carve-out):
+The doctrine plane owns only this thin PLUMBING shim (the transport-seam carve-out):
 resolve the engine root, extract `session_id`/`cwd` from the raw
 SessionStart payload, call `write_session_start_record()` directly, in
 process. Deliberately NOT routed through `coordinator_core.hooks` /
@@ -81,9 +81,9 @@ if _HOOKS_DIR not in sys.path:
 # _engine_root.py (e.g. an isolated test harness, or a partial deploy)
 # must still fail-open rather than crash on import.
 try:
-    from _engine_root import resolve_claude_klabauter_root as _resolve_claude_klabauter_root  # noqa: E402
+    from _engine_root import resolve_agent_klabauter_root as _resolve_agent_klabauter_root  # noqa: E402
 except Exception:
-    def _resolve_claude_klabauter_root() -> str | None:
+    def _resolve_agent_klabauter_root() -> str | None:
         return None
 
 
@@ -104,7 +104,7 @@ def main() -> int:
     cwd = payload.get("cwd")
     launch_cwd = cwd if isinstance(cwd, str) and cwd else None
 
-    root = _resolve_claude_klabauter_root()
+    root = _resolve_agent_klabauter_root()
     if not root:
         return 0  # fail-open — engine root unresolvable on this machine
 

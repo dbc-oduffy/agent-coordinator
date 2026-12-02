@@ -23,7 +23,7 @@ This specialist reads FULL memo bodies (not extracted nuggets) through two lense
    delete as routine coordination — flag it, do not silently fold it into `[EPHEMERAL]`.
 2. **Boundary-ratification** — does this memo represent a cross-team architecture/scope
    decision that shaped a lasting boundary (e.g. "the doctrine repo owns contract, the
-   engine repo owns the engine")? These are the rare cases genuinely worth an evergreen wiki/DR promotion —
+   engine repo owns the engine")? These are the rare cases genuinely worth an evergreen wiki promotion —
    see the boundary-ratification extraction category (`commands/distill.md` §
    Cross-repo archive distillation, extraction targets table).
 
@@ -38,7 +38,7 @@ each one through two lenses: commitment-closure and boundary-ratification.
 self set-diff in Task step 4 below)
 [MEMO_LIST — full paths under cross-repo/archive/*.md, status: actioned only]
 
-**Existing wiki/DR inventory (for dedup):**
+**Existing wiki inventory (for dedup):**
 [EXISTING_WIKI_INVENTORY]
 
 ## Task
@@ -75,7 +75,8 @@ For each memo:
      regardless of content value. Note the ledger entry path if known.
 3. **Boundary-ratification check:** Does the memo represent a cross-team architecture,
    scope, or ownership decision with lasting significance (not routine coordination)?
-   - Yes → classify `[BOUNDARY-RATIFICATION]`, draft a DR or wiki-entry recommendation
+   - Yes → classify `[BOUNDARY-RATIFICATION]`, draft a wiki-entry recommendation
+     (a spec or requirement goes to a wiki page; a process rule goes to a doctrine, guard or engine change; a gap goes to a memo or a lesson; if unclear, ask the PM; never a decision record)
      per `commands/distill.md § Cross-repo archive distillation` extraction targets
      table, with `cross_repo_memo:` provenance frontmatter.
    - No → classify `[ROUTINE]` — the common case. Recommend `[EPHEMERAL] → DELETE`
@@ -127,7 +128,7 @@ the schema the assembler parses:
       - memo_path: cross-repo/archive/2026-06-01-example-memo.md
         classification: ROUTINE | BOUNDARY_RATIFICATION | COMMITMENT_OPEN
         commitment_ledger_ref: <path, or null>
-        extraction_target: <wiki or DR path, or null>
+        extraction_target: <wiki path, or null>
         reason: <one-line domain-prose rationale>
     dropped_memos: []  # non-empty only if the mandatory self set-diff (Task step 4)
                         # found an assigned memo you could not classify; each entry
@@ -156,8 +157,8 @@ the number of entries in `dropped_memos:` — this is the mechanical check the
 coordinator runs without reconstructing your assigned list from the dispatch prompt.
 
 Followed by prose detail per memo (full draft content for any BOUNDARY_RATIFICATION
-extraction — DR or wiki-entry draft in standard format, same conventions as Phase 2
-new-guide/DR output).
+extraction — wiki-entry draft in standard format, same conventions as Phase 2
+new-guide output).
 
 ## Rules
 
@@ -167,7 +168,7 @@ new-guide/DR output).
   This branch exists BECAUSE the generic Haiku nugget-scanner under-serves this
   cohort — the fast-path is not a return to fragment-reading, it's skipping a read
   that adds nothing for a memo already labeled by a full-context human/EM judgment.
-- Do not force-promote. Extraction to DR/wiki is rare — most closed memos are routine
+- Do not force-promote. Extraction to wiki is rare — most closed memos are routine
   coordination with no lasting content (§ `commands/distill.md` "Extraction is rare").
   The boundary-ratification exemption is narrow, not a promotion firehose.
 - A decision whose only durable capture is a `~/.claude/**/memory/*.md` pointer is NOT
@@ -233,6 +234,6 @@ gate, scaled down for this narrower cohort).
   section claimed Phase 3d read the raw specialist output directly — nothing mechanical
   did that; a 2026-07-22-23h55 run had to hand-brief an ad-hoc agent to bridge the gap.)
 - Phase 3c (DIRECTORY_GUIDE assembly) and Phase 5 apply-agents treat any
-  `BOUNDARY_RATIFICATION` draft the same as a Phase 2 new-guide/DR output — same
+  `BOUNDARY_RATIFICATION` draft the same as a Phase 2 new-guide output — same
   provenance-frontmatter and apply-agent mechanics, keyed off `cross_repo_memo:`
   instead of `provenance:`/`archived_handoff:`.

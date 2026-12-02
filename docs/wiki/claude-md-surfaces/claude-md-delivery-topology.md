@@ -16,7 +16,7 @@ Maps which CLAUDE.md-class surfaces actually reach which sessions, and by what m
 | Surface | Reaches | When | Publishes OSS? |
 |---|---|---|---|
 | `~/.claude/CLAUDE.md` | **Every session in the fleet, and every dispatched subagent** except built-in `Explore`/`Plan` | At boot, and again after every compaction | No — it is personal |
-| repo-root `CLAUDE.md` (e.g. the doctrine repo's own `CLAUDE.md`) | Sessions whose cwd is that repo, **and their subagents** | At boot | No |
+| repo-root `AGENTS.md` (e.g. the doctrine repo's own `AGENTS.md`) | Sessions whose cwd is that repo, **and their subagents**; loaded when no `CLAUDE.md` exists; dropped for `omitClaudeMd` agents | At boot | No |
 | `coordinator/CLAUDE.md` | **Only sessions in the doctrine repo, and only after something Reads a file under `coordinator/`** | Lazily, not at boot | **No — absent from the publish allowlist** |
 | `coordinator/templates/CLAUDE.md.tmpl`, `templates/postures/*.md` | **Nobody at runtime.** Percolation artifacts for external consumers | n/a | **Yes** — this is the distribution doctrine |
 
@@ -78,8 +78,9 @@ Three consequences, in severity order:
   design is wrong: a file that is absent at boot, invisible to siblings, and lost on compaction is
   not a safe home for load-bearing doctrine. You would trade a correctness regression for an
   amplification win.
-- **The amplified surface is the ~60 KB of global + repo `CLAUDE.md`.** Under fan-out dispatch
-  that is paid per agent — an N-agent wave pays it N+1 times. `coordinator/CLAUDE.md` is not part
+- **The amplified surface is the global + repo `CLAUDE.md`, the rules file and the memory index —
+  6,220 start tokens measured** (`docs/research/agent-context-tax/2026-11-30-omitclaudemd-probe/synthesis.md`).
+  Under fan-out dispatch that is paid per agent — an N-agent wave pays it N+1 times. `coordinator/CLAUDE.md` is not part
   of that multiplier. (The retired meta-repo local-doctrine file never belonged in this sum: it
   loaded only for a session whose cwd was `~/.claude` itself, which nothing spawns for work.)
 - **The OSS distribution is `templates/`, not `coordinator/CLAUDE.md`.** If you are looking for
@@ -160,12 +161,27 @@ must remember to append is the operator remembering, which
 agent cannot become the default, because **a plugin agent cannot shadow a harness built-in** —
 plugin scope is lowest-priority and gets a `<plugin>:` scoped identifier.
 
-## Suppression is not available — do not go looking
+## `omitClaudeMd: true` in a plugin agent's frontmatter drops the CLAUDE.md files
 
-Official docs, verbatim: *"there is no frontmatter field or per-agent setting to change which
-agents skip them."* GitHub #24773 proposed three opt-out shapes and was closed **"not planned."**
-An internal `omitClaudeMd` flag exists in the shipped bundle but is reachable only by
-binary-patching a minified build — unsupported, breaks on every update, not doctrine.
+A plugin agent that sets `omitClaudeMd: true` in its frontmatter does not load the global, repo and
+rules files or the memory index. Probed on Claude Code 2.1.333, Haiku, macOS: a control agent
+recited a sentence from each file and started at 11,382 tokens; the omit agent answered ABSENT for
+all three and started at 5,162 — 6,220 tokens removed
+(`docs/research/agent-context-tax/2026-11-30-omitclaudemd-probe/synthesis.md`). Limits of that probe:
+
+- Subdirectory instruction files still load when the agent reads a file there.
+- Other families ignore the field; an `AGENTS.md` they read is theirs to skip or load.
+- A built-in agent type (`general-purpose`, `Explore`, `Plan`) still cannot be shadowed by a
+  plugin agent, so a coordinator type is never the default for an unnamed dispatch. Reaching it
+  means naming the type at the dispatch site.
+- One model, one CLI version, one run per companion arm.
+
+Which coordinator agents omit and why:
+`docs/wiki/dispatching-parallel-agents/agent-claude-md-classification.md`.
+
+What runs today: workflow stages dispatch `coordinator:enricher` where a lean type is named, and the
+listed manifest stages still dispatch `general-purpose`. The lean types stay off until the engine
+sends `leanAgentsAvailable`, so no lean saving is delivered yet.
 
 Related dead end: **`skills:` in agent frontmatter is an additive *preload***, not a listing
 filter — *"This field controls which skills are preloaded, not which skills the subagent can
@@ -190,9 +206,8 @@ Three runtime copies can go stale silently: the **engine mirror** (the resolved 
 this source tree (`--plugin-dir` on a dev-install clone) runs the source plugin; marketplace-served
 and cloud sessions run the plugin mirror and print the line only after a percolate publish.
 
-Each copy has a current and a legacy mirror. The plugin mirror is `agent-coordinator`; the legacy
-`coordinator-claude` mirror receives the same publish. The engine mirror is `agent-klabauter`; the
-legacy engine mirror is `claude-klabauter`, still published alongside it.
+Each copy has one mirror. The plugin mirror is `agent-coordinator`; the engine mirror is
+`agent-klabauter`.
 
 Every dev-install boot prints exactly one line on the boot banner, whatever the results:
 
@@ -232,6 +247,7 @@ citation in a doc here resolves against the engine root (the resolved `agent-kla
 authored in the engine authoring repo), never against this clone. Doe-clone-only tooling lives under
 `setup/doe-tools/`; a citation of it names that path.
 
+
 ## See also
 
 
@@ -244,3 +260,22 @@ authored in the engine authoring repo), never against this clone. Doe-clone-only
   its stated mechanism does not.
 - `docs/research/spikes/2026-07-27-boot-context-envelope/verdict.md` — the per-agent amplification
   evidence and the role-miscasting probes.
+
+Confirm which engine-root rung answered with `_engine_root.resolve_agent_klabauter_root_with_provenance()`; healthy is `(<klabauter>, 'resolved-engine', 'published-target')`.
+
+## Irreducible bash legs
+
+`invoking-shell-bash4-probe.sh` (the engine repo, `coordinator/scripts/lib/`), and `claude-machine-local.sh` and `git-bash-fast-profile.sh` (here, `coordinator/templates/bin/`; both sourced, never spawned).
+
+## Queues and percolation
+
+- **Structured queues are directories of per-entry YAML** (`state/{bug,debt,improvement}-…/`),
+  not line-per-row markdown; closure is `git mv` to `archive/<queue>/<YYYY-MM>/`, never inline.
+- **`coordinator/` percolates one-way, source repo to OSS mirror only.** The OSS `agent-coordinator` repo
+  is a publish target, never a working tree — it authors no handoffs/plans/lessons and must
+  never receive a memo.
+
+## Interpreters
+
+Interpreters in play: Python (majority, default for new logic), bash (portable subset
+  only), `node` (the `plugin-ecosystem` ceremony-gate suite).

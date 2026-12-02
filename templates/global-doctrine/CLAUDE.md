@@ -1,6 +1,6 @@
 # Global Development Principles
 
-> Rules for ALL agents. Project `CLAUDE.md` extends, never weakens, this.
+> Rules for ALL agents. Project `AGENTS.md` extends, never weakens, this.
 
 ## Starfleet Officer Doctrine
 

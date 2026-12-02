@@ -261,7 +261,7 @@ subject was never this caller.
   hooks and is closed by a mechanical assertion that a real interpreter (not a stub) resolves ahead
   of `%LOCALAPPDATA%\Microsoft\WindowsApps` on PATH — not by this scope note.
 
-Full mechanism and the disambiguation: `cross-platform-shell-portability.md § Hook
+Full mechanism and the console-flash disambiguation: `cross-platform-shell-portability.md § Hook
 registration exec form — bare python3 is safe there`. Tripwire:
 `coordinator-tripwires.md § HOOK-EXEC-FORM-BARE-PYTHON3-SAFE`.
 

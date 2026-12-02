@@ -120,17 +120,17 @@ function extractFunctionSource(src, functionName) {
 }
 
 // consolidateClusters's real dependency graph, post-curation-move-upstream
-// (docs/plans/2026-08-06-distill-curation-moves-to-claude-klabauter.md, chunk C4): slugifyTopic,
-// dr146Normalize, leadingStem, findFuzzyWikiHome — all must be extracted and in scope
+// (docs/plans/2026-08-06-distill-curation-moves-to-agent-klabauter.md, chunk C4): slugifyTopic,
+// fuzzyNormalizeSlug, leadingStem, findFuzzyWikiHome — all must be extracted and in scope
 // together, or consolidateClusters throws a ReferenceError at call time. The former
 // shrapnel-consolidation dependencies (buildSegmentTrie, longestSharedPrefixKey) are GONE —
 // C4 retired consolidateClusters's Steps 2-5 (coarsen/fold/cap/misc-bucket-emission) because
 // that per-cluster triage question ("does this shrapnel earn its own file?") is now answered
-// upstream of clustering, by claude-klabauter's `distill.curate_clusters` verdict, before a nugget is
+// upstream of clustering, by agent-klabauter's `distill.curate_clusters` verdict, before a nugget is
 // ever grouped. consolidateClusters now only partitions homed vs. homeless (Step 1) and mints
 // every homeless cluster its own `bucket: 'new'` file, unconditionally.
 const slugifyTopicSrc = extractFunctionSource(SOURCE, 'slugifyTopic');
-const dr146NormalizeSrc = extractFunctionSource(SOURCE, 'dr146Normalize');
+const fuzzyNormalizeSlugSrc = extractFunctionSource(SOURCE, 'fuzzyNormalizeSlug');
 const leadingStemSrc = extractFunctionSource(SOURCE, 'leadingStem');
 const findFuzzyWikiHomeSrc = extractFunctionSource(SOURCE, 'findFuzzyWikiHome');
 const consolidateClustersSrc = extractFunctionSource(SOURCE, 'consolidateClusters');
@@ -143,23 +143,23 @@ function readConstFromSource(name) {
 }
 
 // SINGLETON_FLOOR/NEW_FILE_CAP were RETIRED FOR REAL by chunk C4b (docs/plans/2026-08-06-
-// distill-curation-moves-to-claude-klabauter.md) — deleted as live code from workflow.js, not merely held
+// distill-curation-moves-to-agent-klabauter.md) — deleted as live code from workflow.js, not merely held
 // unwired as under C4. The harness no longer reads them via readConstFromSource; do not re-add
-// the call. The minting policy they encoded now lives entirely in claude-klabauter's
+// the call. The minting policy they encoded now lives entirely in agent-klabauter's
 // `distill.curate_clusters` gate.
-const DR146_MIN_STEM_LEN = readConstFromSource('DR146_MIN_STEM_LEN');
+const FUZZY_MIN_STEM_LEN = readConstFromSource('FUZZY_MIN_STEM_LEN');
 const STEM_PREFIX_LEN = readConstFromSource('STEM_PREFIX_LEN');
 
-// DR146_MIN_STEM_LEN/STEM_PREFIX_LEN are referenced as free module-scope consts by the
+// FUZZY_MIN_STEM_LEN/STEM_PREFIX_LEN are referenced as free module-scope consts by the
 // extracted function bodies (not passed through config) — declare them as literals in the
 // evaluated scope under their real names so the extracted source resolves them unmodified.
 const extracted = new Function(`
-  const DR146_MIN_STEM_LEN = ${DR146_MIN_STEM_LEN};
+  const FUZZY_MIN_STEM_LEN = ${FUZZY_MIN_STEM_LEN};
   const STEM_PREFIX_LEN = ${STEM_PREFIX_LEN};
-  const DR146_STRIP_SUFFIXES = ['-shape', '-design', '-v2'];
-  const DR146_DATE_PREFIX_RE = /^\\d{4}-\\d{2}-\\d{2}-/;
+  const FUZZY_STRIP_SUFFIXES = ['-shape', '-design', '-v2'];
+  const FUZZY_DATE_PREFIX_RE = /^\\d{4}-\\d{2}-\\d{2}-/;
   ${slugifyTopicSrc}
-  ${dr146NormalizeSrc}
+  ${fuzzyNormalizeSlugSrc}
   ${leadingStemSrc}
   ${findFuzzyWikiHomeSrc}
   ${consolidateClustersSrc}
@@ -202,7 +202,7 @@ assert.equal(typeof consolidateClusters, 'function', 'consolidateClusters extrac
 // ---------------------------------------------------------------------------
 
 // ---------------------------------------------------------------------------
-// D3: retired coverage — docs/plans/2026-08-06-distill-curation-moves-to-claude-klabauter.md, chunk C4.
+// D3: retired coverage — docs/plans/2026-08-06-distill-curation-moves-to-agent-klabauter.md, chunk C4.
 //
 // Four tests previously lived here, exercising the shrapnel-consolidation policy
 // (`MISC_MAX_NUGGET_SHARE`, `MIN_SHARED_SEGMENTS`, `buildSegmentTrie`, `longestSharedPrefixKey`,
@@ -212,7 +212,7 @@ assert.equal(typeof consolidateClusters, 'function', 'consolidateClusters extrac
 // before the share cap is met", "misc overflow resolves under the share cap when NEW_FILE_CAP
 // leaves enough headroom to promote", and "NEW_FILE_CAP is enforced even when clusters are
 // large enough to survive the SINGLETON_FLOOR fold". C4 deleted the machinery they exercised —
-// curation now happens upstream of clustering (claude-klabauter's `distill.curate_clusters` verdict,
+// curation now happens upstream of clustering (agent-klabauter's `distill.curate_clusters` verdict,
 // wired in C2/C3), so the per-cluster triage question these tests asserted no longer exists for
 // consolidateClusters to answer. Not repairable; the behaviour they pinned was deliberately
 // removed. See "D3: homeless clusters get their own file, unconditionally" and
@@ -612,8 +612,8 @@ test('candidates: an empty candidate_restatements list is preserved, not conflat
 // ---------------------------------------------------------------------------------------------
 // clusterNuggets — curated-path verdict rekeying (chunk C5b).
 //
-// Spec backlink: docs/plans/2026-08-06-distill-curation-moves-to-claude-klabauter.md, chunk C5 (AMENDED),
-// contract confirmed by cross-repo/inbox/2026-08-06-claude-klabauter-em-curate-clusters-four-
+// Spec backlink: docs/plans/2026-08-06-distill-curation-moves-to-agent-klabauter.md, chunk C5 (AMENDED),
+// contract confirmed by cross-repo/inbox/2026-08-06-agent-klabauter-em-curate-clusters-four-
 // answers-volume-is-weighted-but-not-a-floor.md. Exercises the ACTUAL landed `clusterNuggets`
 // (chunk C3c, commit 810ffe46d), extracted by text like the D3 functions above.
 //
@@ -810,10 +810,10 @@ test('clusterNuggets/census: with no curated map, keys on raw system_tag and doe
 // driven drop set, and record the resulting numbers as a baseline.
 //
 // This fixture exercises OUR rekeying and drop-recording against a SYNTHETIC payload — it does
-// not re-measure claude-klabauter's gate. The numbers below are a regression baseline for our code, not
+// not re-measure agent-klabauter's gate. The numbers below are a regression baseline for our code, not
 // evidence about their judgment.
 //
-// Anchor for plausibility — claude-klabauter's measured census (state/audits/2026-08-06-curate-clusters-
+// Anchor for plausibility — agent-klabauter's measured census (state/audits/2026-08-06-curate-clusters-
 // cold-start-drop-rate-census.md; their corpus, 433 nuggets / 249 distinct tags, deterministically
 // subsampled, mean of 20 seeds):
 //
@@ -832,7 +832,7 @@ test('clusterNuggets/census: with no curated map, keys on raw system_tag and doe
 
 test('clusterNuggets/cold-start baseline: recorded drop count and per-reason breakdown for a keep_threshold=1-shaped fixture', () => {
   // 20-nugget cold-start-shaped corpus: a handful of multi-nugget "surviving" families plus a
-  // long count-1 tail, mirroring claude-klabauter's N=20 subsample shape (their measured drop rate at
+  // long count-1 tail, mirroring agent-klabauter's N=20 subsample shape (their measured drop rate at
   // thr=1 for N=20 is 12.0% — a synthetic analogue, not a replay of their actual data).
   const nuggets = [];
   const curatedMap = {};
@@ -866,7 +866,7 @@ test('clusterNuggets/cold-start baseline: recorded drop count and per-reason bre
 
   // RECORDED BASELINE (not asserted-absent): with a 20-nugget cold-start-shaped corpus and this
   // synthetic keep_threshold=1-style verdict payload, exactly 14 of 20 nuggets drop (70%) and
-  // all 14 carry the bare-token-with-no-compound-sibling reason. 70% sits above claude-klabauter's
+  // all 14 carry the bare-token-with-no-compound-sibling reason. 70% sits above agent-klabauter's
   // measured N=20/thr=1 mean of 12.0% because this fixture's drop tail is deliberately
   // maximal (14 of 20) to exercise the recording path robustly, not calibrated to reproduce
   // their exact mean — see the file-level comment above for why a synthetic fixture cannot
@@ -887,7 +887,7 @@ test('clusterNuggets/cold-start baseline: recorded drop count and per-reason bre
 });
 
 // ---------------------------------------------------------------------------------------------
-// AC9a — replay claude-klabauter's pinned 2026-08-06 verdict payload through our curated `clusterNuggets`
+// AC9a — replay agent-klabauter's pinned 2026-08-06 verdict payload through our curated `clusterNuggets`
 // path (chunk C5c).
 //
 // The AC as written names "123 surviving topics" as the oracle. That number is a mis-specified
@@ -897,12 +897,12 @@ test('clusterNuggets/cold-start baseline: recorded drop count and per-reason bre
 // THEIR corpus (433 nuggets / 249 tags). Different corpus, different definition, approximate
 // input — it cannot and should not reproduce, and this test does not chase it. What this test
 // asserts instead is the AC's actual intent (the clause after the dash): a mechanical regression
-// test proving our rekey logic agrees with claude-klabauter's own accounting of the same fixed input.
+// test proving our rekey logic agrees with agent-klabauter's own accounting of the same fixed input.
 //
 // Fixture: coordinator/pipelines/artifact-distillation/tests/fixtures/2026-08-06-curate-clusters-
-// verdict-payload.json — a verbatim copy of claude-klabauter's pinned payload (commit
+// verdict-payload.json — a verbatim copy of agent-klabauter's pinned payload (commit
 // 4d199f9a039b4e00c09241b53cddd43c91394747), state/audits/2026-08-06-curate-clusters-verdict-
-// payload.json there. See cross-repo/inbox/2026-08-06-claude-klabauter-em-curate-clusters-
+// payload.json there. See cross-repo/inbox/2026-08-06-agent-klabauter-em-curate-clusters-
 // threshold-3-measured-and-payload-pinned.md.
 // ---------------------------------------------------------------------------------------------
 
@@ -986,21 +986,21 @@ test('candidates: wiki_path mismatch against the sanity-checked target is logged
 // ---------------------------------------------------------------------------------------------
 // C3e: applyHomingOverride must preserve canonical_slug, not just the verdict — chained through
 // clusterNuggets to prove the fragmentation the bug reintroduces. See
-// docs/plans/2026-08-06-distill-curation-moves-to-claude-klabauter.md chunk C3e.
+// docs/plans/2026-08-06-distill-curation-moves-to-agent-klabauter.md chunk C3e.
 // ---------------------------------------------------------------------------------------------
 
 const applyHomingOverrideSrc = extractFunctionSource(SOURCE, 'applyHomingOverride');
 const slugifyTopicSrcForOverride = extractFunctionSource(SOURCE, 'slugifyTopic');
-const dr146NormalizeSrcForOverride = extractFunctionSource(SOURCE, 'dr146Normalize');
+const fuzzyNormalizeSlugSrcForOverride = extractFunctionSource(SOURCE, 'fuzzyNormalizeSlug');
 const findFuzzyWikiHomeSrcForOverride = extractFunctionSource(SOURCE, 'findFuzzyWikiHome');
 const leadingStemSrcForOverride = extractFunctionSource(SOURCE, 'leadingStem');
 const overrideExtracted = new Function(`
-  const DR146_MIN_STEM_LEN = ${DR146_MIN_STEM_LEN};
+  const FUZZY_MIN_STEM_LEN = ${FUZZY_MIN_STEM_LEN};
   const STEM_PREFIX_LEN = ${STEM_PREFIX_LEN};
-  const DR146_STRIP_SUFFIXES = ['-shape', '-design', '-v2'];
-  const DR146_DATE_PREFIX_RE = /^\\d{4}-\\d{2}-\\d{2}-/;
+  const FUZZY_STRIP_SUFFIXES = ['-shape', '-design', '-v2'];
+  const FUZZY_DATE_PREFIX_RE = /^\\d{4}-\\d{2}-\\d{2}-/;
   ${slugifyTopicSrcForOverride}
-  ${dr146NormalizeSrcForOverride}
+  ${fuzzyNormalizeSlugSrcForOverride}
   ${leadingStemSrcForOverride}
   ${findFuzzyWikiHomeSrcForOverride}
   ${applyHomingOverrideSrc}
@@ -1066,14 +1066,14 @@ test('C3e: override clears a stale merge_target — an entry overridden from mer
   assert.equal(resolvedMap['git_safety'].merge_target, null, 'merge_target must be nulled out on override from merge to keep');
 });
 
-// The fixtures above give every `drop` a populated canonical_slug, which claude-klabauter's
+// The fixtures above give every `drop` a populated canonical_slug, which agent-klabauter's
 // `distill.curate_clusters` never does — Pass 5 of coordinator_core/ops/distill_curate_clusters.py
 // emits `canonical_slug: None` on EVERY drop, and `drop` is the dominant override input. Reported
-// live by claude-klabauter-em (cross-repo/inbox/2026-08-27-claude-klabauter-em-distill-has-no-retain-
+// live by agent-klabauter-em (cross-repo/inbox/2026-08-27-agent-klabauter-em-distill-has-no-retain-
 // disposition.md), hit on `strategic-self-description-generation`: the override manufactured a
 // `keep` with no slug and clusterNuggets() fail-louded, halting the whole run. These two tests
 // pin the real payload shape — do not "normalize" them to carry a slug.
-test('drop-with-null-slug: an override on claude-klabauter\'s real drop payload derives a canonical_slug rather than manufacturing a slugless keep', () => {
+test('drop-with-null-slug: an override on agent-klabauter\'s real drop payload derives a canonical_slug rather than manufacturing a slugless keep', () => {
   const curatedMap = {
     'strategic_self_description_generation': {
       verdict: 'drop', canonical_slug: null, merge_target: null,
@@ -2354,7 +2354,7 @@ const CURATED_FILE_FIELDS = new Set(['verdicts', 'contradictionClusters', 'count
 // (one key too many, one too few, a neighbour swapped in). Dict slices now name their key range and
 // the head its keys; an over-inclusive echo is trimmed to that range before its digest check.
 
-// A relay that rewrites a dict key (".../claude-klabauter-em-claude-klabauter-debash-..." -> "...claude-klabauter-em-debash-...") is caught by
+// A relay that rewrites a dict key (".../agent-klabauter-em-agent-klabauter-debash-..." -> "...agent-klabauter-em-debash-...") is caught by
 // the digest line's key-list hash; a named key missing from an echo sends later rounds to a whole-dict ask.
 
 
@@ -2422,51 +2422,8 @@ test('contradiction topicKeys: an entry matching no cluster is reported and neve
   assert.deepEqual(mergedAway.unmatchedTopicKeys, ['lost-tag']);
 });
 
-// ---------------------------------------------------------------------------
-// DR minting: drMintingSectionFor, findFoldedDecisions, merge-back, gap brief
-// ---------------------------------------------------------------------------
-
-const drMint = new Function(`
-  ${slugifyTopicSrc}
-  ${extractFunctionSource(SOURCE, 'findFoldedDecisions')}
-  return { findFoldedDecisions };
-`)();
-
-const dec = (id) => ({ id, type: 'DECISION', content: `decision ${id}` });
-const know = (id) => ({ id, type: 'KNOWLEDGE', content: `knowledge ${id}` });
-
-test('findFoldedDecisions: flags folded DECISION nuggets, passes records and the two pinned skips', () => {
-  const clusters = [{ topicKey: 'topic-a', nuggets: [dec('a'), dec('b'), dec('c'), dec('d'), dec('e'), dec('f'), dec('g')] }];
-  const results = [{ topic_key: 'topic-a', wiki_path: 'docs/wiki/topic-a.md', dispositions: [
-    { nugget_id: 'a', op: 'ADD_SECTION' },
-    { nugget_id: 'b', op: 'CREATE_DR' },
-    { nugget_id: 'c', op: 'CREATE_DR', target: 'docs/wiki/elsewhere.md' },
-    { nugget_id: 'd', op: 'CREATE_DR', target: 'docs/decisions/DR-001-x.md' },
-    { nugget_id: 'e', op: 'SKIP', reason: 'DR-ALLOCATOR-UNAVAILABLE: no launcher' },
-    { nugget_id: 'f', op: 'SKIP', reason: 'DR-EXISTS docs/decisions/DR-002-y.md' },
-    { nugget_id: 'g', op: 'SKIP', reason: 'EPHEMERAL at source' },
-  ] }];
-  const out = drMint.findFoldedDecisions(clusters, results);
-  assert.equal(out.length, 1);
-  assert.deepEqual(out[0].foldedNuggets.map((n) => n.id), ['a', 'g'], 'a CREATE_DR disposition is a record: finalize mints it');
-  assert.equal(out[0].wikiPath, 'docs/wiki/topic-a.md');
-});
-
-test('findFoldedDecisions: a fleet-rule SKIP is not folded; the bare prefix without an owner and a different spelling still are', () => {
-  const clusters = [{ topicKey: 'topic-a', nuggets: [dec('a'), dec('b'), dec('c')] }];
-  const results = [{ topic_key: 'topic-a', wiki_path: 'w.md', dispositions: [
-    { nugget_id: 'a', op: 'SKIP', reason: 'FLEET-RULE-OWNED-ELSEWHERE claude-klabauter bash-to-python rule' },
-    { nugget_id: 'b', op: 'SKIP', reason: 'FLEET-RULE-OWNED-ELSEWHERE' },
-    { nugget_id: 'c', op: 'SKIP', reason: 'fleet rule owned elsewhere' },
-  ] }];
-  const out = drMint.findFoldedDecisions(clusters, results);
-  assert.deepEqual(out[0].foldedNuggets.map((n) => n.id), ['b', 'c']);
-});
-
-test('findFoldedDecisions: ignores non-DECISION nuggets and nuggets with no disposition', () => {
-  const clusters = [{ topicKey: 'topic-a', nuggets: [know('k'), dec('x')] }];
-  const results = [{ topic_key: 'topic-a', wiki_path: 'w.md', dispositions: [{ nugget_id: 'k', op: 'ADD_SECTION' }] }];
-  assert.deepEqual(drMint.findFoldedDecisions(clusters, results), []);
+test('the workflow mints and reports no decision record: no folded-decision gate, phase-3b or dr_minting', () => {
+  assert.doesNotMatch(SOURCE, /findFoldedDecisions|foldedUnresolved|reconcileDrTargets|phase3b|drMinting|dr_minting|decision_records|CREATE_DR/);
 });
 
 test('coverage gate: a report only, no dispatch and no re-synth', () => {
@@ -2475,144 +2432,6 @@ test('coverage gate: a report only, no dispatch and no re-synth', () => {
   assert.equal((gate.match(/agent\(/g) || []).length, 0);
   assert.doesNotMatch(gate, /resynthWork|gapSynth/);
   assert.match(gate, /unsynthesizedTopicKeys/);
-});
-
-// C4 — dr_minting reconciliation and the phase-3b skip branch.
-const reconcileDrTargets = new Function(`${extractFunctionSource(SOURCE, 'reconcileDrTargets')}; return reconcileDrTargets;`)();
-
-test('reconcileDrTargets: all found, one missing, backslash form', () => {
-  assert.deepEqual(reconcileDrTargets(['docs/decisions/DR-1-a.md'], ['docs/decisions/DR-1-a.md']), []);
-  assert.deepEqual(reconcileDrTargets(['docs/decisions/DR-1-a.md', 'docs/decisions/DR-2-b.md'], ['docs/decisions/DR-1-a.md']), ['docs/decisions/DR-2-b.md']);
-  assert.deepEqual(reconcileDrTargets(['docs/decisions/DR-1-a.md'], ['docs\\decisions\\DR-1-a.md']), []);
-  assert.deepEqual(reconcileDrTargets(['docs/decisions/DR-1-a.md'], undefined), ['docs/decisions/DR-1-a.md']);
-});
-
-const skipBranchSrc = extractBlockSource(
-  SOURCE,
-  'const decisionNuggets = clusters.flatMap',
-  '// END phase-3b skip branch'
-);
-
-function runSkipBranch(clusters, dispositions, createDr = []) {
-  const fn = new Function('clusters', 'synthResults', 'createDrDispositions', `
-    ${skipBranchSrc}
-    }
-    return phase3b;
-  `);
-  return fn(clusters, [{ topic_key: 't', dispositions }], createDr);
-}
-
-const scriptBranchSrc = extractBlockSource(
-  SOURCE,
-  'const mergedByRecord = new Map()',
-  "status: 'script',\n  }"
-);
-
-test('phase-3b: no model agent is dispatched; finalize DR-EXISTS skips and minted targets are reported by script', () => {
-  const start = LIVE_CODE.indexOf("phase('phase-3b')");
-  const end = LIVE_CODE.indexOf("phase('phase-3d')");
-  assert.ok(start > 0 && end > start);
-  const phase3bCode = LIVE_CODE.slice(start, end);
-  assert.equal((phase3bCode.match(/agent\(/g) || []).length, 0);
-  assert.doesNotMatch(LIVE_CODE, /label: 'dr-dedup'|DR_DEDUP_SCHEMA|drDedupBrief/);
-  const run = (createDr, existing) => new Function('createDrDispositions', 'existingRecordSkips', 'log', `
-    let phase3b
-    ${scriptBranchSrc}
-    return phase3b;
-  `)(createDr, existing, () => {});
-  const out = run(
-    [{ nugget_id: 'd1', target: 'docs/decisions/DR-5-new.md' }],
-    [{ nugget_id: 'd2', reason: 'DR-EXISTS docs/decisions/DR-2-old.md' }, { nugget_id: 'd3', reason: 'DR-EXISTS docs/decisions/DR-2-old.md' }]
-  );
-  assert.equal(out.status, 'script');
-  assert.equal(out.failure, false);
-  assert.deepEqual(out.dr_files_found, ['docs/decisions/DR-5-new.md']);
-  assert.deepEqual(out.dr_dedup, [
-    { canonical_id: 'docs/decisions/DR-5-new.md', duplicate_ids: [], merge_rationale: '' },
-    { canonical_id: 'docs/decisions/DR-2-old.md', duplicate_ids: ['d2', 'd3'], merge_rationale: out.dr_dedup[1].merge_rationale },
-  ]);
-});
-
-test('phase-3b skip branch: no DECISION nuggets is not a failure', () => {
-  const out = runSkipBranch([{ nuggets: [know('k1')] }], [{ nugget_id: 'k1', op: 'ADD_SECTION' }]);
-  assert.equal(out.failure, false);
-  assert.equal(out.status, 'skipped-empty');
-  assert.match(out.failure_detail, /no decision-shaped content/);
-});
-
-test('phase-3b skip branch: a folded DECISION nugget keeps failure and names the count', () => {
-  const out = runSkipBranch([{ nuggets: [dec('d1'), dec('d2')] }], [
-    { nugget_id: 'd1', op: 'ADD_SECTION' },
-    { nugget_id: 'd2', op: 'SKIP', reason: 'DR-EXISTS docs/decisions/DR-9-x.md' },
-  ]);
-  assert.equal(out.failure, true);
-  assert.match(out.failure_detail, /1 of 2 DECISION/);
-});
-
-test('phase-3b skip branch: an allocator-skipped DECISION nugget keeps failure', () => {
-  const out = runSkipBranch([{ nuggets: [dec('d1')] }], [
-    { nugget_id: 'd1', op: 'SKIP', reason: 'DR-ALLOCATOR-UNAVAILABLE: no CLI' },
-  ]);
-  assert.equal(out.failure, true);
-  assert.match(out.failure_detail, /1 of 1 DECISION/);
-});
-
-test('phase-3b skip branch: all DR-EXISTS skips is not a failure and names the records', () => {
-  const out = runSkipBranch([{ nuggets: [dec('d1')] }], [
-    { nugget_id: 'd1', op: 'SKIP', reason: 'DR-EXISTS docs/decisions/DR-9-x.md' },
-  ]);
-  assert.equal(out.failure, false);
-  assert.match(out.failure_detail, /docs\/decisions\/DR-9-x\.md/);
-});
-
-test('phase-3b skip branch: fleet-rule skips (alone or with DR-EXISTS) are not a failure and name the owner; a folded sibling still fails', () => {
-  const fleet = { nugget_id: 'd1', op: 'SKIP', reason: 'FLEET-RULE-OWNED-ELSEWHERE coordinator-content-repo CLAUDE.md venv ban' };
-  const alone = runSkipBranch([{ nuggets: [dec('d1')] }], [fleet]);
-  assert.equal(alone.failure, false);
-  assert.match(alone.failure_detail, /fleet rule owned by coordinator-content-repo CLAUDE\.md venv ban/);
-  const mixed = runSkipBranch([{ nuggets: [dec('d1'), dec('d2')] }], [
-    fleet,
-    { nugget_id: 'd2', op: 'SKIP', reason: 'DR-EXISTS docs/decisions/DR-9-x.md' },
-  ]);
-  assert.equal(mixed.failure, false);
-  assert.match(mixed.failure_detail, /DR-9-x\.md/);
-  const folded = runSkipBranch([{ nuggets: [dec('d1'), dec('d2')] }], [
-    fleet,
-    { nugget_id: 'd2', op: 'ADD_SECTION' },
-  ]);
-  assert.equal(folded.failure, true);
-  assert.match(folded.failure_detail, /1 of 2 DECISION/);
-});
-
-test('dr_minting: returned, and a found record no disposition names lands in unclaimed_files', () => {
-  assert.match(LIVE_CODE, /dr_minting: drMinting,/);
-  const drMintingSrc = extractBlockSource(SOURCE, 'const drTargets = createDrDispositions', 'unclaimed_files: (phase3b.dr_files_found || []).map(normDrPath).filter((p) => !drTargetsNorm.has(p)),\n}');
-  const run = (phase3b) => new Function('createDrDispositions', 'phase3b', 'decisionNuggets', 'allDispositions', 'allocatorUnavailableCount', 'foldedUnresolved', 'reconcileDrTargets', `${drMintingSrc}; return drMinting;`)(
-    [{ target: 'docs/decisions/DR-1-a.md' }], phase3b, [{ id: 'd1' }], [], 0, [], reconcileDrTargets);
-  const ok = run({ status: 'ran', dr_files_found: ['docs/decisions/DR-1-a.md', 'docs\\decisions\\DR-2-b.md'] });
-  assert.deepEqual(ok.unclaimed_files, ['docs/decisions/DR-2-b.md']);
-  assert.deepEqual(ok.missing_files, []);
-  const none = run({ status: 'script', dr_files_found: [] });
-  assert.deepEqual(none.missing_files, ['docs/decisions/DR-1-a.md']);
-  assert.deepEqual(none.unclaimed_files, []);
-});
-
-test('dr_minting.create_dr counts records minted: two CREATE_DR on one page naming one record count once', () => {
-  const drMintingSrc = extractBlockSource(SOURCE, 'const drTargets = createDrDispositions', 'unclaimed_files: (phase3b.dr_files_found || []).map(normDrPath).filter((p) => !drTargetsNorm.has(p)),\n}');
-  const run = (createDr) => new Function('createDrDispositions', 'phase3b', 'decisionNuggets', 'allDispositions', 'allocatorUnavailableCount', 'foldedUnresolved', 'reconcileDrTargets', `${drMintingSrc}; return drMinting;`)(
-    createDr, { status: 'script', dr_files_found: [] }, [{ id: 'd1' }], [], 0, [], reconcileDrTargets);
-  const twoOnePage = run([
-    { nugget_id: 'a', target: 'docs/decisions/DR-1-a.md' },
-    { nugget_id: 'b', target: 'docs\\decisions\\DR-1-a.md' },
-    { nugget_id: 'c', target: 'docs/decisions/DR-2-b.md' },
-  ]);
-  assert.equal(twoOnePage.create_dr, 2);
-  assert.equal(twoOnePage.create_dr_dispositions, 3);
-  const distinct = run([
-    { nugget_id: 'a', target: 'docs/decisions/DR-1-a.md' },
-    { nugget_id: 'b', target: 'docs/decisions/DR-2-b.md' },
-  ]);
-  assert.equal(distinct.create_dr, 2);
 });
 
 test('re-entry cap log: reports rounds run, and says none ran when it is 0', () => {
@@ -2630,14 +2449,13 @@ test('re-entry cap log: reports rounds run, and says none ran when it is 0', () 
 });
 
 test('coverage gate logs carry the full uncovered nugget ids and unsynthesized topic keys', () => {
-  const src = extractBlockSource(SOURCE, 'const totalAssignedNuggets =', "`nugget(s) uncovered by any landed op or record — ` +\n    `${remainingGaps.map((g) => `${g.topicKey} [${g.uncoveredNuggets.map((n) => n.id).join(', ')}]`).join('; ')}`)\n}");
+  const src = extractBlockSource(SOURCE, 'const totalAssignedNuggets =', "`nugget(s) uncovered by any landed op — ` +\n    `${remainingGaps.map((g) => `${g.topicKey} [${g.uncoveredNuggets.map((n) => n.id).join(', ')}]`).join('; ')}`)\n}");
   const lines = [];
   const ids = Array.from({ length: 30 }, (_, i) => `n-${i}`);
-  new Function('clusters', 'synthResults', 'findCoverageGaps', 'findFoldedDecisions', 'sameTopic', 'deferredTopics', 'deferredNuggetIds', 'log', `${src}`)(
+  new Function('clusters', 'synthResults', 'findCoverageGaps', 'sameTopic', 'deferredTopics', 'deferredNuggetIds', 'log', `${src}`)(
     [{ topicKey: 't1', nuggets: ids.map((id) => ({ id })) }, { topicKey: 't2', nuggets: [] }, { topicKey: 't3', nuggets: [] }],
     [{ topic_key: 't1' }],
     () => [{ topicKey: 't1', uncoveredNuggets: ids.map((id) => ({ id })) }],
-    () => [],
     (a, b) => a === b,
     [], [], (l) => lines.push(l));
   const text = lines.join('\n');
@@ -2842,19 +2660,6 @@ function capHaltFor({ clusters, consolidated, shard, calls, prefix }) {
 // example-game-repo B: re-entry agents handed 35-39 artifacts read the "under ~10 minutes" preface as infeasible
 // and returned every row SEND_BACK without a tool call; groups are capped at REENTRY_GROUP_MAX.
 
-
-// DR ledger, link-depth and title guards: pure helpers extracted by text.
-const drSynthResults = [
-  { topic_key: 't1', wiki_path: 'docs/wiki/a.md', dispositions: [
-    { nugget_id: 'd1', op: 'CREATE_DR', target: 'docs/decisions/DR-1-use-ledger.md' },
-    { nugget_id: 'k1', op: 'ADD_SECTION' },
-    { nugget_id: 'd2', op: 'CREATE_DR' },
-  ] },
-  { topic_key: 't2', wiki_path: 'docs/wiki/b.md', dispositions: [
-    { nugget_id: 'd3', op: 'CREATE_DR', target: 'docs/decisions\\DR-2-split.md' },
-    { nugget_id: 'd4', op: 'CREATE_DR', target: 'docs/decisions/DR-1-use-ledger.md' },
-  ] },
-];
 
 
 
@@ -3152,10 +2957,10 @@ test('intake guard: wired after the provenance downgrade at build and again on t
 // Meaning-match homing: one batched model call over every homeless cluster with candidates.
 // ---------------------------------------------------------------------------
 const meaningExtracted = new Function(`
-  const DR146_MIN_STEM_LEN = ${DR146_MIN_STEM_LEN};
+  const FUZZY_MIN_STEM_LEN = ${FUZZY_MIN_STEM_LEN};
   const STEM_PREFIX_LEN = ${STEM_PREFIX_LEN};
-  const DR146_STRIP_SUFFIXES = ['-shape', '-design', '-v2'];
-  const DR146_DATE_PREFIX_RE = /^\\d{4}-\\d{2}-\\d{2}-/;
+  const FUZZY_STRIP_SUFFIXES = ['-shape', '-design', '-v2'];
+  const FUZZY_DATE_PREFIX_RE = /^\\d{4}-\\d{2}-\\d{2}-/;
   const MEANING_MATCH_MAX_CANDIDATES = ${readConstFromSource('MEANING_MATCH_MAX_CANDIDATES')};
   const MEANING_MATCH_NUGGET_SAMPLE = ${readConstFromSource('MEANING_MATCH_NUGGET_SAMPLE')};
   const MEANING_MATCH_NUGGET_CHARS = ${readConstFromSource('MEANING_MATCH_NUGGET_CHARS')};
@@ -3167,7 +2972,7 @@ const meaningExtracted = new Function(`
   const MEANING_MATCH_PREVIEW_LEAD_CHARS = ${readConstFromSource('MEANING_MATCH_PREVIEW_LEAD_CHARS')};
   const MEANING_MATCH_STOP_WORDS = new Set(['and', 'the', 'for', 'with', 'from', 'into', 'shape', 'design', 'v2']);
   ${slugifyTopicSrc}
-  ${dr146NormalizeSrc}
+  ${fuzzyNormalizeSlugSrc}
   ${leadingStemSrc}
   ${findFuzzyWikiHomeSrc}
   ${consolidateClustersSrc}
@@ -3252,11 +3057,11 @@ const citedCluster = (nuggets) => ({ topicKey: 'topic', nuggets });
 
 test('cited-record matcher: nuggetCitations collects sources, normalised DR refs and backticked spans', () => {
   const c = citedExtracted.nuggetCitations(citedCluster([
-    { source: 'docs\\plans\\a.md', content: 'See docs/decisions/DR-0127-x.md and DR-0127, also DR-9; uses `foo_bar` and `a b`, not `x`.' },
+    { source: 'docs\\plans\\a.md', content: 'See docs/decisions/DR-9127-x.md and DR-9127, also DR-9; uses `foo_bar` and `a b`, not `x`.' },
     { source: 'docs/plans/a.md', content: 'again `foo_bar`' },
   ]));
   assert.deepEqual(c.sources, ['docs/plans/a.md']);
-  assert.deepEqual(c.drRefs, ['docs/decisions/DR-0127-x.md', 'DR-127', 'DR-9']);
+  assert.deepEqual(c.drRefs, ['docs/decisions/DR-9127-x.md', 'DR-9127', 'DR-9']);
   assert.deepEqual(c.symbols, ['foo_bar', 'a b']);
 });
 
@@ -3529,9 +3334,11 @@ test('synth brief: states the op contract, forbids tool use, and carries the dec
     "'all-nuggets-duplicate'",
     "'insufficient-substance'",
     'finalize scaffolds its title and nav',
-    'finalize mints the record and allocates its number, never you',
+    'A DECISION nugget is an ordinary nugget: land it as an op',
     'Payload:',
   ]) assert.ok(brief.includes(rule), `brief lacks: ${rule}`);
+  assert.ok(!/decision_records|finalize mints/.test(brief), 'the brief asks for no decision record');
+  assert.ok(brief.includes('a DECISION nugget in it carries a home_suggestion'), 'a judge-only DECISION nugget asks for a home, not a record');
 });
 
 test('synth: a stale-code-state return is counted as that reason, not unreasoned; the brief carries the stale rule', () => {
@@ -3569,7 +3376,7 @@ test('synth: the brief asks for nugget_reasons, and a JUDGED or uncited disposit
   const out = derive(clusters, returns, [], 'r', (c) => c.wikiPath, {
     spliced: ['topic-0'],
     dispositions: [{ nugget_id: 'a', disposition: 'ADD_SECTION' }, { nugget_id: 'b', disposition: 'JUDGED:stale-code-state' },
-      { nugget_id: 'c', disposition: 'uncited' }, { nugget_id: 'd', disposition: 'CREATE_DR' }],
+      { nugget_id: 'c', disposition: 'uncited' }, { nugget_id: 'd', disposition: 'ADD_SECTION' }],
   });
   assert.deepEqual(out[0].dispositions.map((d) => d.nugget_id), ['a', 'd']);
 });
@@ -3655,18 +3462,19 @@ test('synthOutcomeOf: topics_with_ops counts a topic only when a return carries 
   const op = { section_heading: 'H', action: 'append', markdown: 'm', cites: ['batch-1-001-01'] };
   assert.equal(synthOutcomeOf(clusters, [], payloads, [{ topics: [{ topic_key: 'nugget-batch-1', ops: [op] }] }]).topics_with_ops, 1);
   const dr = { nugget_id: 'batch-1-001-01', cites: ['batch-1-001-01'] };
-  assert.equal(synthOutcomeOf(clusters, [], payloads, [{ topics: [{ topic_key: 'nugget-batch-1', ops: [], decision_records: [dr] }] }]).topics_with_ops, 1);
+  assert.equal(synthOutcomeOf(clusters, [], payloads, [{ topics: [{ topic_key: 'nugget-batch-1', ops: [], decision_records: [dr] }] }]).topics_with_ops, 0,
+    'a decision_records field lands nothing');
 });
 
 test('deriveSynthResults: a per-nugget cluster takes its disposition from the batch unit that carried it', () => {
   const { deriveSynthResults } = synthUnitHarness();
   const { clusters, payloads } = r7bFixture();
-  const dr = { nugget_id: 'batch-1-001-01', cites: ['batch-1-001-01'] };
-  const out = deriveSynthResults(clusters, [{ topics: [{ topic_key: 'nugget-batch-1', ops: [], decision_records: [dr] }] }],
+  const op = { section_heading: 'H', action: 'append', markdown: 'm', cites: ['batch-1-001-01'] };
+  const out = deriveSynthResults(clusters, [{ topics: [{ topic_key: 'nugget-batch-1', ops: [op] }] }],
     payloads, 'r', (c) => c.wikiPath, null);
   assert.equal(out.length, clusters.length);
   assert.deepEqual(out[0].dispositions.map((d) => d.nugget_id), ['batch-1-001-01']);
-  assert.ok(out.slice(1).every((r) => r.dispositions.length === 0 && r.op === 'skipped'));
+  assert.ok(out.slice(1).every((r) => r.dispositions.length === 0));
 });
 
 const CITED_WIKI = {
@@ -3961,7 +3769,7 @@ test('leg 2 loads a prepare-shaped curated (counts derived beside the lists) and
 });
 
 test('invocation-A resume_hint names prepare --verdicts and no hand-set curated field', () => {
-  const m = /resume_hint:\s*\n\s*`Run claude-klabauter distill\.curate_clusters[\s\S]*?'and will silently re-dispatch the whole scan wave\.',/.exec(SOURCE);
+  const m = /resume_hint:\s*\n\s*`Run agent-klabauter distill\.curate_clusters[\s\S]*?'and will silently re-dispatch the whole scan wave\.',/.exec(SOURCE);
   assert.ok(m, 'invocation-A resume_hint found');
   assert.match(m[0], /prepare with --nuggets[\s\S]*--verdicts/);
   assert.match(m[0], /prepared\.curated/);
@@ -4132,7 +3940,7 @@ function shardPrepared(shard) {
 }
 
 const synthReturnFor = () => ({ topics: [{ topic_key: 'alpha', ops: [
-  { section_heading: 'Alpha', action: 'append', markdown: 'text', cites: ['b1-001-01'] }], decision_records: [] }] });
+  { section_heading: 'Alpha', action: 'append', markdown: 'text', cites: ['b1-001-01'] }] }] });
 
 test('launch shard index 1: synth calls only, promote-ready with the shard on the manifest and no deletion manifest', async () => {
   const marker = { index: 1, count: 2, run_id: 'run-shard' };

@@ -17,7 +17,7 @@ Reference wiki for `/workday-complete` Step 6b-7, holding the heavy-weight artif
 ## Weekly Reviewer — Sonnet Observer, No Persona Routing
 
 The strategic review runs once a week in `/workweek-complete` Step 7b, as an **unnamed Sonnet
-worker** (`general-purpose`, `model: "sonnet"`). It is the one agent the daily/weekly doc path
+worker** (`coordinator:lean-editor`). It is the one agent the daily/weekly doc path
 keeps: its alignment notes and architectural-risk flags need model judgment. There is no
 domain→persona routing: personas (the Game Dev Reviewer / the Front-End Reviewer / the Data Science Reviewer / the Staff Engineer) are Opus-only, and the daily
 ceremony dispatches no agent.
@@ -33,7 +33,7 @@ floor: the observer runs every week, however few commits.
 
 ## Daily Summary Script Contract
 
-Script first, no model call, no analyst dispatch (`docs/decisions/DR-1649-bookkeeping-is-script-first-under-a-1m-bar.md`).
+Use the script for this bookkeeping step. It requires no model call or analyst dispatch.
 The project-rag `plans-completed --project-root . [--since <when>] [--until <when>]` door lists the plans whose
 `status` flipped to a terminal value in a commit inside the window (default: the 24h ending now),
 sorted by sizing (XXL first, `?` last), each with the sha that recovers a plan distill has deleted;
@@ -153,7 +153,7 @@ summary — the flat file is canonical; the machine axis collapses post-consolid
 ## Weekly Strategic Observer Prompt Template
 
 Dispatched once per `/workweek-complete` Step 7b, before Step 8, as an **unnamed Sonnet worker**
-(`general-purpose`, `model: "sonnet"`) — **never a named persona**. The worker is an **observer
+(`coordinator:lean-editor`) — **never a named persona**. The worker is an **observer
 leaving a paper trail for the Staff Engineer**, not a judge. It flags candidates; the Opus the Staff Engineer arch pass
 adjudicates.
 

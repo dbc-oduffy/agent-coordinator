@@ -49,7 +49,7 @@ Cross-repo provenance: the engine plane's commit `339470fd6bd7` shipped
 `mint-run-id <cadence>` as a sibling subcommand to `brief`/`apply` on the
 same `backlog-grind-assemble` trampoline; the consumer contract this hook
 relies on is pinned in
-`cross-repo/inbox/2026-08-04-claude-klabauter-em-mint-run-id-verb-shipped.md`:
+`cross-repo/inbox/2026-08-04-agent-klabauter-em-mint-run-id-verb-shipped.md`:
 
   - `inventory_path` is repo-relative POSIX on every platform, never
     machine-absolute -- it is the path the id IMPLIES, not a path that
@@ -121,7 +121,7 @@ _BRIEF_TIMEOUT_SECONDS = 12
 
 
 def resolve_settings_home() -> Path:
-    """Resolve the coordinator-claude settings-home root.
+    """Resolve the agent-coordinator settings-home root.
 
     Precedence: an explicit `COORDINATOR_SETTINGS_HOME` override is used
     AS-IS; otherwise `CLAUDE_HOME` (or `HOME`) joined with the fixed

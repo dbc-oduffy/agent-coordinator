@@ -25,7 +25,7 @@ Contract:
 
 Where the record goes: `<session hub>/hook-observations/PostCompact.jsonl`
 (one JSON object per line). This is DERIVED bookkeeping, not authored state, so it lives outside
-`state/subagent-share/` (DR-091 — that namespace is authored-only). `<git-common-dir>` is found by
+`state/subagent-share/` (that namespace is authored-only). `<git-common-dir>` is found by
 walking up from the payload's `cwd` (if present — since the payload shape is unconfirmed, this
 handler does not assume `cwd` exists either) looking for `.git` (directory or gitdir-pointer
 file), then resolving that git dir's own `commondir` file if one exists — the same resolution

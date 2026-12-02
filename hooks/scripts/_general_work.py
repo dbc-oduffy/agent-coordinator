@@ -15,6 +15,7 @@ from __future__ import annotations
 import os
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import _engine_root
@@ -30,6 +31,8 @@ CLONE_TIMEOUT = 20
 GH_TIMEOUT = 10
 GH_REPO_NAME = "general-work"
 DEFAULT_DIRNAME = "_general-work"
+PROJECT_FILE = "AGENTS.md"
+LEGACY_FILE = "CLAUDE.md"
 _PLUGIN_ROOT = Path(__file__).resolve().parents[2]
 _TEMPLATE = _PLUGIN_ROOT / "templates" / "general-work-home" / "home-CLAUDE.md"
 
@@ -159,7 +162,7 @@ END = "<!-- END generated: repos -->"
 def _strip_repos_fence(existing: str) -> str:
     """Remove a legacy generated-repos fence (markers and everything between); text outside it is
     untouched, and a text without a complete fence comes back as is. The registry is per-box, so it
-    never belongs in the committed CLAUDE.md."""
+    never belongs in the committed AGENTS.md."""
     a = existing.find(BEGIN)
     b = existing.find(END, a + 1) if a >= 0 else -1
     if a < 0 or b < 0:
@@ -384,13 +387,13 @@ def _pin_identity(root: Path) -> None:
 
 def _seed_tree(root: Path) -> list[str]:
     """Converge the full coordinator tree via `seed_full_tree` and return the commit set: its paths
-    plus `.gitignore` and `CLAUDE.md` when they exist (posix, root-relative)."""
+    plus `.gitignore` and `AGENTS.md` when they exist (posix, root-relative)."""
     try:
         paths = _general_work_tree.seed_full_tree(root, _PLUGIN_ROOT)
         _gem_home._ensure_ignored(root, _IGNORE_ENTRIES)
     except OSError:
         paths = []
-    return sorted({*paths, *(rel for rel in (".gitignore", "CLAUDE.md") if (root / rel).is_file())})
+    return sorted({*paths, *(rel for rel in (".gitignore", PROJECT_FILE) if (root / rel).is_file())})
 
 
 def _commit_seed(root: Path, paths: list[str], message: str = "general-work root: seed coordinator state tree") -> None:
@@ -414,32 +417,106 @@ def _commit_seed(root: Path, paths: list[str], message: str = "general-work root
     _git(root, "commit", "-q", "-m", message, "--", *use, pre=_identity_pre(root))
 
 
+def _tracked(root: Path, rel: str) -> bool:
+    res = _git(root, "ls-files", "--error-unmatch", "--", rel)
+    return res is not None and res.returncode == 0
+
+
+def _plan_legacy(root: Path) -> str:
+    """`absent`, `moved` (CLAUDE.md becomes AGENTS.md), `removed` (identical copy), `differ` or
+    `blocked`. A name that exists on disk only under another casing, a link or a directory in either
+    slot, and a link that does not point at its sibling are all `blocked`; both files with different
+    bytes stay `differ`."""
+    names = set(os.listdir(root))
+    old, new = root / LEGACY_FILE, root / PROJECT_FILE
+    for name, path in ((PROJECT_FILE, new), (LEGACY_FILE, old)):
+        if name not in names and os.path.lexists(path):
+            return "blocked"
+    a, c = _gem_home._kind(new), _gem_home._kind(old)
+    if "other" in (a, c):
+        return "blocked"
+    if a == "link":
+        return "moved" if c == "file" and _gem_home._points_to(new, old) else "blocked"
+    if c == "none":
+        return "absent"
+    if a == "none":
+        return "blocked" if c == "link" and _gem_home._points_to(old, new) else "moved"
+    if c == "link":
+        return "removed" if _gem_home._points_to(old, new) else "blocked"
+    return "removed" if old.read_bytes() == new.read_bytes() else "differ"
+
+
+def _migrate_legacy_file(root: Path) -> None:
+    """Fold a root `CLAUDE.md` into `AGENTS.md`; never raises. Alone: renamed, bytes unchanged.
+    Beside an identical `AGENTS.md`: removed. Beside a different one: both kept unedited and one
+    stderr line names the root on every call until the owner merges them. A symlink, a directory,
+    an unreadable path or a differently cased name touches nothing and logs one stderr line. A
+    vanished file (a concurrent call) is replanned, three tries."""
+    old, new = root / LEGACY_FILE, root / PROJECT_FILE
+    for _ in range(3):
+        try:
+            outcome = _plan_legacy(root)
+            if outcome == "absent":
+                break
+            if outcome == "moved":
+                os.replace(old, new)
+            elif outcome == "removed":
+                os.unlink(old)
+            else:
+                print(
+                    f"general-work root: {LEGACY_FILE} and {PROJECT_FILE} in {root} "
+                    + ("differ; both kept, merge them by hand" if outcome == "differ" else "cannot be migrated; left untouched"),
+                    file=sys.stderr,
+                )
+                return
+            break
+        except FileNotFoundError:
+            continue
+        except OSError:
+            print(f"general-work root: {LEGACY_FILE} in {root} cannot be migrated; left untouched", file=sys.stderr)
+            return
+    _record_migration(root)
+
+
+def _record_migration(root: Path) -> None:
+    """Commit the rename or removal when HEAD still tracks `CLAUDE.md` and the worktree lacks it
+    beside an `AGENTS.md`; exactly those two paths, so a rename whose commit failed is recorded on a
+    later call and a staged change elsewhere is never swept in."""
+    if os.path.lexists(root / LEGACY_FILE) or not (root / PROJECT_FILE).is_file():
+        return
+    held = _git(root, "ls-tree", "--name-only", "HEAD", "--", LEGACY_FILE)
+    if held is None or held.returncode != 0 or LEGACY_FILE not in held.stdout.decode("utf-8", "replace").split():
+        return
+    _commit_seed(root, [PROJECT_FILE, LEGACY_FILE], "general-work root: migrate CLAUDE.md to AGENTS.md")
+
+
 def ensure_root(template: Path | None = None) -> Path:
     """Create the root, git-init it when it has no `.git`, pin `coordinator.general_work_root` and
-    `repos.general_work` when unset, converge the full coordinator-repo tree (the canonical-structure
+    `repos.general_work` when unset, fold a root `CLAUDE.md` into `AGENTS.md` (see
+    `_migrate_legacy_file`), converge the full coordinator-repo tree (the canonical-structure
     eager `state/` dirs, `docs/plans`, `archive/`, `tasks/`, `coordinator.local.md`, the canonical
-    `.gitignore` block, `state/orientation_cache.md`) and CLAUDE.md when absent, retire a `## No ceremony here` section,
-    strip a legacy generated-repos fence from CLAUDE.md (committed alone), put an unborn HEAD on
-    `main`, and commit only those seed paths by explicit pathspec (excluded or ignored paths are
-    skipped, never forced). The per-box repo list is never written: CLAUDE.md points at the
-    machine-local registry. A repeat call with unchanged content adds no commit; best-effort, never
-    raises on git or registry failure."""
+    `.gitignore` block, `state/orientation_cache.md`) and AGENTS.md when absent, retire a
+    `## No ceremony here` section, strip a legacy generated-repos fence from AGENTS.md (committed
+    alone), put an unborn HEAD on `main`, and commit only those seed paths by explicit pathspec
+    (excluded or ignored paths are skipped, never forced). The per-box repo list is never written:
+    AGENTS.md points at the machine-local registry. A repeat call with unchanged content adds no
+    commit; best-effort, never raises on git or registry failure."""
     root = resolve_root()
     root.mkdir(parents=True, exist_ok=True)
     _git_init(root)
     _pin_identity(root)
-    seed = root / "CLAUDE.md"
+    _move_unborn_to_main(root)
+    _migrate_legacy_file(root)
+    seed = root / PROJECT_FILE
     src = template or _TEMPLATE
     tpl_text = src.read_text(encoding="utf-8") if src.is_file() else None
-    # A missing template skips CLAUDE.md seeding silently; templates/general-work-home/home-CLAUDE.md must ship.
     if seed.exists():
         on_disk = seed.read_text(encoding="utf-8")
         stripped = _strip_repos_fence(on_disk)
         if stripped != on_disk:
             seed.write_text(stripped, encoding="utf-8", newline="\n")
-            tracked = _git(root, "ls-files", "--error-unmatch", "--", "CLAUDE.md")
-            if tracked is not None and tracked.returncode == 0:
-                _commit_seed(root, ["CLAUDE.md"], "general-work root: drop per-box repos fence from CLAUDE.md")
+            if _tracked(root, PROJECT_FILE):
+                _commit_seed(root, [PROJECT_FILE], "general-work root: drop per-box repos fence from AGENTS.md")
         current = stripped
         if tpl_text is not None:
             current = _retire_no_ceremony(current, tpl_text)
@@ -450,6 +527,5 @@ def ensure_root(template: Path | None = None) -> Path:
     if current is not None and (not seed.exists() or current != seed.read_text(encoding="utf-8")):
         seed.write_text(current, encoding="utf-8", newline="\n")
     paths = _seed_tree(root)
-    _move_unborn_to_main(root)
     _commit_seed(root, paths)
     return root

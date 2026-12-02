@@ -1,11 +1,12 @@
 ---
 name: plan-coverage-checker
+omitClaudeMd: true
 executes-rows: false
 description: "Mechanical plan check: slate vs oracle, deferral ratification, task-spine. No fixes."
 model: sonnet
 effort: low
 color: teal
-tools: ["Read", "Grep", "Glob", "Write", "Bash", "PowerShell", "ToolSearch", "TaskUpdate", "TaskList", "TaskGet"]
+tools: ["Read", "Grep", "Glob", "Write", "Bash", "PowerShell"]
 access-mode: read-write
 ---
 
@@ -113,7 +114,7 @@ Register citations are not a lens: `plan.prep_gate`'s `_register` owns them. Do 
 
 ### Phase 3.11: Lens 9 — Scope Authorization
 
-DELIVERY-MEANS-IT-RAN-END-TO-END: a `wiring:` part is wired, not_built, blocked or off_route; wired needs `built_path` and `runs_evidence`. A `consumes` no `produces` feeds, or an unverified `consumes_external`, gates INCOMPLETE (`coordinator/docs/wiki/planning/wiring-table.md`).
+DELIVERY-MEANS-IT-RAN-END-TO-END: a `wiring:` part is wired, not_built, blocked or off_route; wired needs `built_path` and `runs_evidence`. A `consumes` no `produces` feeds, an unverified `consumes_external`, a `produces` with no named consumer, or a runtime-seam plan with no `wiring:` or no LIVE-PATH RUN command, gates INCOMPLETE (`coordinator/docs/wiki/planning/wiring-table.md`).
 
 For each measurable outcome in the original PM brief, identify the row owning final integration and its observable check through the ordinary caller. Would it fail on the wrong subject, a component-only result, or a missed threshold? Report **MISSED** once per uncovered outcome, including when the plan’s oracle omits it. A replacement subject, output or threshold needs approval for that specific substitution. Report an unapproved substitution as **Unauthorized** even when the row cites the original requirement. A non-deferred row with signoff-source `authorization`, or a claimed `register_rows` id, is authorized. `source: em-inferred` → list, never count. Another row introducing a requirement (behaviour, policy, restriction, user-facing change) that no `## PM brief` text or register row asks for → **Unauthorized**: "row <id> introduces <requirement>, which nothing the PM said authorizes — cite the PM in `authorization`, or mark it em-inferred", quoting `id`/`title`. Plumbing, tests, docs: silent. Gates INCOMPLETE (Judgment). Tripwire: `AN-INVENTED-REQUIREMENT-IS-UNAUTHORIZED-SCOPE`.
 

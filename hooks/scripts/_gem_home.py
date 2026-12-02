@@ -10,10 +10,14 @@ box-holder record. Zero-spawn on the resolve path (registry TOML read directly);
 from __future__ import annotations
 from types import ModuleType
 
+import hashlib
 import os
+import stat
+import tempfile
 import subprocess
 import sys
 from pathlib import Path
+from typing import Callable
 
 import _engine_root
 from _win_portability import no_console_spawn_kwargs, noninteractive_git_env
@@ -189,8 +193,11 @@ def _ensure_ignored(home: Path, entries: tuple[str, ...] = _IGNORED) -> None:
 
 def ensure_home(template: Path | None = None, refresh: bool = False, seed_dir: Path | None = None) -> Path:
     """Migrate a legacy home when safe, then create the home, `git init` it, add `state/`, ignore
-    `.coordinator-local/`, seed CLAUDE.md when absent (or on refresh), and seed the state tree
-    under `seed_dir` (default `templates/group-em-home/seed/`) write-when-absent."""
+    `.coordinator-local/`, turn a CLAUDE.md into AGENTS.md (`migrate_claude_md`; a CLAUDE.md equal
+    to the last-seeded copy or a known template version is dropped, not appended; the rename is
+    committed in the home's repo), seed AGENTS.md when absent (or on refresh), and seed the state
+    tree under `seed_dir` (default `templates/group-em-home/seed/`) write-when-absent. The engine
+    writes the same targets with the same outcome names."""
     migrate_legacy_home()
     home = resolve_home()
     home.mkdir(parents=True, exist_ok=True)
@@ -204,25 +211,51 @@ def ensure_home(template: Path | None = None, refresh: bool = False, seed_dir: P
         )
     (home / "state").mkdir(exist_ok=True)
     _ensure_ignored(home)
-    seed = home / "CLAUDE.md"
     src = template or _TEMPLATE
-    # A missing template skips seeding silently; templates/group-em-home/home-CLAUDE.md must ship.
-    # Its non-CLAUDE.md name keeps the template outside the CLAUDE.md write guard.
-    # refresh always lands the template: the install updates everything, and a local edit worth
-    # keeping is standardised into the template, never kept by hand on one box. A home matching
-    # no known version (template, last seeded, any KNOWN_VERSIONS line) is first saved under
-    # DIVERGED_DIR so its edits can be proposed for the template; nothing is lost.
-    if src.is_file():
-        text = src.read_text(encoding="utf-8")
-        last = home / LAST_SEEDED
-        if refresh and seed.exists() and not _unedited(seed, text, last, src):
-            _save_diverged(home, seed)
-        if not seed.exists() or refresh:
-            seed.write_text(text, encoding="utf-8")
-            last.parent.mkdir(parents=True, exist_ok=True)
-            last.write_text(text, encoding="utf-8")
+    last = home / LAST_SEEDED
+    outcome = migrate_claude_md(home, discard=_migration_discard(last, src))
+    if outcome == "blocked":
+        print(
+            f"group-em home: {home / CLAUDE_MD} could not be migrated to {AGENTS_MD}; "
+            "both files left in place",
+            file=sys.stderr,
+        )
+    else:
+        pending = home / MIGRATION_PENDING
+        if outcome in ("moved", "merged", "removed"):
+            try:
+                pending.parent.mkdir(parents=True, exist_ok=True)
+                pending.write_text("", encoding="utf-8")
+            except OSError:
+                pass
+        if pending.exists() and _record_migration(home):
+            pending.unlink(missing_ok=True)
+        _seed_agents(home, src, last, refresh)
     _seed_state(home, seed_dir if seed_dir is not None else _SEED_DIR)
     return home
+
+
+def _seed_agents(home: Path, src: Path, last: Path, refresh: bool) -> None:
+    """Write the template to AGENTS.md when absent, or on refresh. A missing template skips seeding
+    silently; templates/group-em-home/home-CLAUDE.md must ship, and its non-CLAUDE.md name keeps
+    it outside the CLAUDE.md write guard. A refresh over an AGENTS.md matching no known version
+    (template, last seeded, any KNOWN_VERSIONS line) first saves it under DIVERGED_DIR; when the
+    save or read fails the edited file stays."""
+    seed = home / AGENTS_MD
+    if (seed.exists() and not refresh) or not src.is_file():
+        return
+    text = src.read_text(encoding="utf-8")
+    if refresh and seed.exists():
+        try:
+            raw = seed.read_bytes()
+        except OSError as exc:
+            print(f"group-em home: kept {seed}, not replaced: it could not be read ({exc})", file=sys.stderr)
+            return
+        if not _unedited(raw, text, last, src) and _save_diverged(home, seed, raw) is None:
+            return
+    seed.write_text(text, encoding="utf-8")
+    last.parent.mkdir(parents=True, exist_ok=True)
+    last.write_text(text, encoding="utf-8")
 
 
 LAST_SEEDED = Path(".coordinator-local") / "home-CLAUDE.last-seeded.md"
@@ -258,17 +291,28 @@ def _seed_state(home: Path, seed_dir: Path) -> None:
 
 KNOWN_VERSIONS = "home-CLAUDE.known-versions.sha256"
 DIVERGED_DIR = Path(".coordinator-local") / "diverged-home-CLAUDE"
+MIGRATION_PENDING = Path(".coordinator-local") / "claude-md-migration-pending"
+AGENTS_MD = "AGENTS.md"
+CLAUDE_MD = "CLAUDE.md"
 
 
-def _save_diverged(home: Path, seed: Path) -> Path:
-    """Copy a diverged home CLAUDE.md to DIVERGED_DIR/<content hash>.md before refresh replaces
-    it; the content-hash name makes a repeat refresh idempotent."""
-    text = seed.read_text(encoding="utf-8")
-    dest = home / DIVERGED_DIR / f"{version_hash(text)[:16]}.md"
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    if not dest.exists():
-        dest.write_text(text, encoding="utf-8")
-    print(f"group-em home: replaced a diverged CLAUDE.md; saved it at {dest}", file=sys.stderr)
+def _save_diverged(home: Path, seed: Path, raw: bytes) -> Path | None:
+    """Copy a diverged home AGENTS.md's raw bytes to DIVERGED_DIR/<first 16 hex of their sha256>.md
+    before refresh replaces it; written only when absent, so a repeat refresh is idempotent. None
+    when the copy cannot be written."""
+    dest = home / DIVERGED_DIR / f"{hashlib.sha256(raw).hexdigest()[:16]}.md"
+    try:
+        if not dest.exists():
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_bytes(raw)
+    except OSError as exc:
+        print(
+            f"group-em home: kept {seed}, not replaced: it differs from every known template "
+            f"version and saving its copy to {dest} failed ({exc})",
+            file=sys.stderr,
+        )
+        return None
+    print(f"group-em home: {seed.name} differed from every known template version; saved to {dest}", file=sys.stderr)
     return dest
 
 
@@ -284,23 +328,189 @@ def known_version_hashes(template: Path) -> frozenset[str]:
 
 def version_hash(text: str) -> str:
     # CRLF-normalised: a home written in text mode on Windows carries CRLF line endings.
-    import hashlib
-
     return hashlib.sha256(text.replace("\r\n", "\n").encode("utf-8")).hexdigest()
 
 
-def _unedited(seed: Path, template_text: str, last: Path, template: Path | None = None) -> bool:
-    current = seed.read_text(encoding="utf-8")
+def _unedited(raw: bytes, template_text: str, last: Path, template: Path | None = None) -> bool:
+    """True when `raw` is the template, the last-seeded copy, or a known template version."""
+    try:
+        current = raw.decode("utf-8")
+    except UnicodeDecodeError:
+        return False
     if current == template_text:
         return True
-    if last.is_file() and current == last.read_text(encoding="utf-8"):
-        return True
+    try:
+        if last.is_file() and current == last.read_text(encoding="utf-8"):
+            return True
+    except (OSError, UnicodeDecodeError):
+        pass
     return template is not None and version_hash(current) in known_version_hashes(template)
+
+
+def _migration_discard(last: Path, template: Path) -> Callable[[bytes], bool]:
+    """True for a CLAUDE.md whose text is the template, a known template version, or the last-seeded copy."""
+
+    def discard(claude: bytes) -> bool:
+        try:
+            current = claude.decode("utf-8")
+        except UnicodeDecodeError:
+            return False
+        hashes = set(known_version_hashes(template))
+        for src in (template, last):
+            try:
+                hashes.add(version_hash(src.read_text(encoding="utf-8")))
+            except (OSError, UnicodeDecodeError):
+                continue
+        return version_hash(current) in hashes
+
+    return discard
+
+
+def _kind(path: Path) -> str:
+    """none | file | link | other (a directory or special file)."""
+    try:
+        mode = os.lstat(path).st_mode
+    except FileNotFoundError:
+        return "none"
+    if stat.S_ISLNK(mode):
+        return "link"
+    return "file" if stat.S_ISREG(mode) else "other"
+
+
+def _points_to(link: Path, target: Path) -> bool:
+    raw = os.readlink(link)
+    joined = os.path.normpath(os.path.join(os.path.dirname(link), raw))
+    return joined == os.path.normpath(target) or os.path.realpath(link) == os.path.realpath(target)
+
+
+def _merged(agents: bytes, claude: bytes) -> bytes:
+    nl = b"\r\n" if b"\r\n" in agents else b"\n"
+    if not agents:
+        return claude
+    if agents.endswith(nl + nl):
+        sep = b""
+    elif agents.endswith(b"\n"):
+        sep = nl
+    else:
+        sep = nl + nl
+    return agents + sep + claude
+
+
+def _plan(home: Path, discard: Callable[[bytes], bool] | None) -> tuple[str, bytes | None]:
+    names = set(os.listdir(home))
+    ap, cp = home / AGENTS_MD, home / CLAUDE_MD
+    for name, p in ((AGENTS_MD, ap), (CLAUDE_MD, cp)):
+        if name not in names and os.path.lexists(p):
+            return "blocked", None
+    a, c = _kind(ap), _kind(cp)
+    if "other" in (a, c):
+        return "blocked", None
+    if a == "link":
+        return ("moved", None) if c == "file" and _points_to(ap, cp) else ("blocked", None)
+    if a == "none" and c == "none":
+        return "absent", None
+    if c == "none":
+        return "present", None
+    if a == "none":
+        return ("blocked", None) if c == "link" and _points_to(cp, ap) else ("moved", None)
+    if c == "link":
+        return ("removed", None) if _points_to(cp, ap) else ("blocked", None)
+    claude, agents = cp.read_bytes(), ap.read_bytes()
+    if claude.strip() == b"@AGENTS.md" or claude in agents:
+        return "removed", None
+    if discard is not None and discard(claude):
+        return "removed", None
+    return "merged", _merged(agents, claude)
+
+
+def _write_atomic(path: Path, data: bytes) -> None:
+    """Write `data` to a same-directory temp file, fsync it, give it `path`'s mode when `path`
+    exists, and `os.replace` it in; the temp file never outlives a failure."""
+    fd, tmp = tempfile.mkstemp(dir=str(path.parent), prefix=f".{path.name}.", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "wb") as fh:
+            fh.write(data)
+            fh.flush()
+            os.fsync(fh.fileno())
+        try:
+            os.chmod(tmp, stat.S_IMODE(os.stat(path).st_mode))
+        except FileNotFoundError:
+            pass
+        os.replace(tmp, path)
+    finally:
+        try:
+            os.unlink(tmp)
+        except FileNotFoundError:
+            pass
+
+
+def migrate_claude_md(home: Path, discard: Callable[[bytes], bool] | None = None) -> str:
+    """Turn the home's CLAUDE.md into AGENTS.md; same outcomes as the engine's `project_doctrine.migrate`.
+
+    Returns absent, present, moved, merged, removed or blocked; blocked removes nothing. A merge
+    writes AGENTS.md before it unlinks CLAUDE.md, so a rerun after a crash only unlinks.
+    Never raises."""
+    ap, cp = home / AGENTS_MD, home / CLAUDE_MD
+    for _ in range(3):
+        try:
+            outcome, merged = _plan(home, discard)
+            if outcome in ("absent", "present", "blocked"):
+                return outcome
+            if outcome == "moved":
+                os.replace(cp, ap)
+            elif outcome == "merged":
+                _write_atomic(ap, merged or b"")
+                os.unlink(cp)
+            else:
+                os.unlink(cp)
+        except FileNotFoundError:
+            continue
+        except OSError:
+            return "blocked"
+        return outcome
+    return "blocked"
+
+
+def _git(home: Path, *args: str) -> subprocess.CompletedProcess:
+    return subprocess.run(
+        ["git", "-C", str(home), *args],
+        capture_output=True,
+        text=True,
+        env=noninteractive_git_env(),
+        **no_console_spawn_kwargs(),
+    )
+
+
+def _record_migration(home: Path) -> bool:
+    """Commit the CLAUDE.md -> AGENTS.md rename in the home's repo; only the two migrated paths are
+    staged and committed. True when nothing is left to record, False when a git step failed."""
+    if os.path.lexists(home / CLAUDE_MD) or not (home / AGENTS_MD).is_file():
+        return True
+    held = _git(home, "ls-tree", "--name-only", "HEAD", "--", CLAUDE_MD)
+    if held.returncode != 0 or CLAUDE_MD not in held.stdout.split():
+        return True
+    step = "rm"
+    res = _git(home, "rm", "-q", "--cached", "--ignore-unmatch", "--", CLAUDE_MD)
+    if res.returncode == 0:
+        step = "add"
+        res = _git(home, "add", "-A", "--", AGENTS_MD)
+    if res.returncode == 0:
+        step = "commit"
+        message = f"group-em home: {CLAUDE_MD} migrated to {AGENTS_MD}"
+        res = _git(home, "commit", "-q", "-m", message, "--", CLAUDE_MD, AGENTS_MD)
+    if res.returncode == 0:
+        return True
+    print(
+        f"group-em home: recording the {CLAUDE_MD} migration failed at git {step}: "
+        f"{(res.stderr or res.stdout).strip()}",
+        file=sys.stderr,
+    )
+    return False
 
 
 def _nomination_module() -> ModuleType | None:
     try:
-        root = _engine_root.resolve_claude_klabauter_root()
+        root = _engine_root.resolve_agent_klabauter_root()
         if not root:
             return None
         _engine_root.place_engine_root_on_path(root)

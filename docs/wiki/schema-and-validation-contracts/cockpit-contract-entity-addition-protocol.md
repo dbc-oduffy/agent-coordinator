@@ -155,10 +155,10 @@ standing-owner decision under `docs/decisions/`). The surface comprises:
 
 - the engine repo's Python `artifact.emit` — the records-spine → `cockpit-emission.json`
   projection step (sole production emitter as of the engine repo's producer-identity rulings).
-  `plugins/coordinator-claude/coordinator/bin/emit-cockpit-snapshot.sh` remains on disk
+  `plugins/agent-coordinator/coordinator/bin/emit-cockpit-snapshot.sh` remains on disk
   as a fail-loud facade stub (zero caller repoints, the engine repo's producer-identity ruling AC8) but is not an independent
   producer — see producer-identity note above.
-- `plugins/coordinator-claude/coordinator/cockpit-contract/` — the entity definitions,
+- `plugins/agent-coordinator/coordinator/cockpit-contract/` — the entity definitions,
   schema bundle, and TypeScript contract package.
 
 **What the owner does:** lands entity additions, runs version bumps, wires the entity
@@ -373,7 +373,7 @@ envelope.
 Regenerate all derived artifacts:
 
 ```bash
-cd plugins/coordinator-claude/coordinator/cockpit-contract
+cd plugins/agent-coordinator/coordinator/cockpit-contract
 pnpm run build          # rebuilds dist/
 pnpm run emit           # emits per-entity *.schema.json files
 ```
@@ -507,7 +507,7 @@ not sequential — choose based on the upstream writer's output format.
 Before proceeding to the reader-first handshake, run:
 
 ```bash
-cd plugins/coordinator-claude/coordinator/cockpit-contract
+cd plugins/agent-coordinator/coordinator/cockpit-contract
 pnpm test
 ```
 

@@ -66,21 +66,36 @@ class MissingRelayKeyError(RuntimeError):
     """No relay key resolves for an ordinary roster invocation; raised before any supervisor startup."""
 
 
+def _override_home(env: str) -> Path:
+    """`env` verbatim, except `<home>/.coordinator-claude-settings` while `<home>/.agent-coordinator-settings` exists."""
+    base = Path.home()
+    new, legacy = base / ".agent-coordinator-settings", base / ".coordinator-claude-settings"
+    stale = new.exists() and os.path.normcase(os.path.normpath(env)) == os.path.normcase(os.path.normpath(str(legacy)))
+    return new if stale else Path(env)
+
+
 def settings_home() -> Path:
-    """The settings home named by $COORDINATOR_SETTINGS_HOME; raises MissingSettingsError when unset or empty."""
+    """The settings home named by $COORDINATOR_SETTINGS_HOME, else the one this installed script lives under; raises MissingSettingsError otherwise."""
     env = os.environ.get(SETTINGS_HOME_KEY)
     if not env or not env.strip():
+        installed = _core_module("hook_roots").installed_settings_home(__file__)
+        if installed:
+            return installed
         raise MissingSettingsError(f"missing-settings: {SETTINGS_HOME_KEY} is unset; set it to the settings home")
-    return Path(env)
+    return _override_home(env)
 
 
 def delivery_settings_home() -> Path:
-    """The settings home for a delivery leg: $COORDINATOR_SETTINGS_HOME, else ~/.coordinator-claude-settings; never raises.
+    """The settings home for a delivery leg: $COORDINATOR_SETTINGS_HOME, else ~/.agent-coordinator-settings (the legacy directory while only it exists); never raises.
 
     An sshd forced command and a supervisor-spawned bridge or router carry no env, so every helper
     reachable from a relay delivery or a bridge send uses this form. Ordinary roster callers use settings_home()."""
     env = os.environ.get(SETTINGS_HOME_KEY)
-    return Path(env) if env and env.strip() else Path.home() / ".coordinator-claude-settings"
+    if env and env.strip():
+        return _override_home(env)
+    base = Path.home()
+    new, legacy = base / ".agent-coordinator-settings", base / ".coordinator-claude-settings"
+    return legacy if legacy.exists() and not new.exists() else new
 
 
 def export_settings_home() -> None:
@@ -1667,12 +1682,26 @@ def engine_fields(row):
     return {k: row[k] for k in ENGINE_FIELDS if k in row}
 
 
+def muse_session_registered(entry) -> bool:
+    """True when a vendorless sessions entry carries the session id of a Muse root in the host-sessions registry."""
+    sid = entry.get("sessionId")
+    if entry.get("vendor") or not isinstance(sid, str) or not re.fullmatch(r"[0-9A-Za-z][0-9A-Za-z._-]{0,127}", sid):
+        return False
+    try:
+        row = json.loads((delivery_settings_home() / "host-sessions" / "muse" / f"{sid}.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+    return isinstance(row, dict) and row.get("provider") == "muse" and row.get("session_id") == sid
+
+
 def session_identity(entry, box=None) -> dict:
     """Add display metadata without changing the address owned by the harness."""
     vendor = entry.get("vendor")
     if vendor not in ("claude", "transport") and vendor not in _contract().VENDORS:
         sid = entry.get("sessionId") or ""
-        if isinstance(sid, str) and sid.startswith("peer-codex-"):
+        if muse_session_registered(entry):
+            vendor = "muse"
+        elif isinstance(sid, str) and sid.startswith("peer-codex-"):
             vendor = "codex"
         elif isinstance(sid, str) and sid.startswith("peer-agy-"):
             vendor = "agy"
@@ -1778,7 +1807,7 @@ def bridge_unlisted(pid):
     return not os.path.exists(os.path.join(sessions_dir(), f"{pid}.json"))
 
 
-def mirror_record(row, cfg, scan, owner, ip):
+def mirror_record(row, cfg, scan, owner, ip) -> dict:
     e = row["entry"]
     far_sock = e["messagingSocketPath"]
     d = {k: v for k, v in e.items() if k not in ("pid", "procStart", "pidDomain", "messagingSocketPath")}
@@ -1793,6 +1822,9 @@ def mirror_record(row, cfg, scan, owner, ip):
         d[REMOTE_IP_FIELD] = ip
     d.update(farPid=e["pid"], unimatrixRemote=cfg.remote,
              **{FAR_SOCKET_FIELD: far_sock}, **owner, **far_seen_fields(), **engine_fields(row))
+    role = _core_module("sender_role")
+    if d.get(role.ROLE_FIELD) not in role.ROLES:
+        d.pop(role.ROLE_FIELD, None)
     return d
 
 
@@ -1900,13 +1932,30 @@ def rename_live_mirror(pid, sock, row, cfg, say, scan=None, adopt_restart=False)
             updates[field] = value
     if not _liveness().stamp_fresh(d, FAR_SEEN_FIELD, POLL_SECONDS):
         updates.update(far_seen_fields())
-    if isinstance(name, str) and name and not far_identity_crossed(d, row, sock):
+    crossed = far_identity_crossed(d, row, sock)
+    if isinstance(name, str) and name and not crossed:
         want = mirror_entry_name(row["entry"], cfg.remote, sock, scan)
         if d.get("unimatrixFarName") != name:
             updates["unimatrixFarName"] = name
         if d.get("name") != want:
             updates["name"] = want
-    if updates or left_pending:
+    projection_cleared = False
+    if not crossed:
+        for field in ("target", "aliases"):
+            if field in row["entry"]:
+                if d.get(field) != row["entry"][field]:
+                    updates[field] = row["entry"][field]
+            elif field in d:
+                d.pop(field)
+                projection_cleared = True
+    role = _core_module("sender_role")
+    far_role = row["entry"].get(role.ROLE_FIELD)
+    role_dropped = False
+    if crossed or far_role not in role.ROLES:
+        role_dropped = d.pop(role.ROLE_FIELD, None) is not None
+    elif d.get(role.ROLE_FIELD) != far_role:
+        updates[role.ROLE_FIELD] = far_role
+    if updates or left_pending or role_dropped or projection_cleared:
         d.update(updates)
         write_json_atomic(path, d)
         if left_pending or set(updates) != {FAR_SEEN_FIELD}:
@@ -1952,14 +2001,30 @@ def crossed_mirrors(bridges, rows):
     return [(seen[s], s) for s in rows if s in crossed]
 
 
-def replaced_by_live_row(pid, far_sids):
+def renamed_muse_target(entry, rows) -> bool:
+    """True when Muse `entry` (a far row or a mirror record) names a session that a live far row in `rows`
+    lists under another name: its registry row was rewritten, and the new row carries the old address as an alias."""
+    if not isinstance(entry, dict) or entry.get("vendor") != "muse":
+        return False
+    target = entry.get("target")
+    if not isinstance(target, str) or not target:
+        return False
+    name = bare_name(entry.get("unimatrixFarName") or entry.get("name"))
+    return any(r["entry"].get("target") == target and bare_name(r["entry"].get("name")) != name
+               for r in rows.values())
+
+
+def replaced_by_live_row(pid, far_sids, rows=None) -> bool:
     """True when mirror `pid`'s far session has been replaced: `far_sids` (bare far name -> live session ids)
-    lists its far name only under other session ids, so no re-registration gap can bring it back."""
+    lists its far name only under other session ids, so no re-registration gap can bring it back.
+    A Muse mirror whose session `rows` list under a rewritten name is replaced too (`renamed_muse_target`)."""
     try:
         with open(os.path.join(sessions_dir(), f"{pid}.json"), encoding="utf-8") as fh:
             d = json.load(fh)
     except (OSError, ValueError):
         return False
+    if rows and isinstance(d, dict) and renamed_muse_target(d, rows):
+        return True
     live = far_sids.get(bare_name(d.get("unimatrixFarName"))) if isinstance(d, dict) else None
     sid = d.get("sessionId") if isinstance(d, dict) else None
     return bool(live) and isinstance(sid, str) and bool(sid) and sid not in live and None not in live
@@ -2013,7 +2078,7 @@ def _mirror_control(req):
     return mod.request_line(mod.endpoint_path(mod.ROUTER_ENDPOINT_SEED), req, 3)
 
 
-def sync_shared(bridges, current, rows, cfg, owner, say):
+def sync_shared(bridges, current, rows, cfg, owner, say) -> bool:
     """Publish hub routes while retaining legacy endpoints for replies already in flight."""
     far_ids = {}
     for row in rows.values():
@@ -2024,7 +2089,8 @@ def sync_shared(bridges, current, rows, cfg, owner, say):
     for sock in current.keys() - rows.keys():
         prior = current[sock]["entry"]
         live_ids = far_ids.get(bare_name(prior.get("name")), ())
-        replaced = live_ids and prior.get("sessionId") and prior["sessionId"] not in live_ids and None not in live_ids
+        replaced = (live_ids and prior.get("sessionId") and prior["sessionId"] not in live_ids and None not in live_ids
+                    or renamed_muse_target(prior, rows))
         missed = previous_misses.get(sock, 0) + 1
         if not replaced and missed < ABSENT_POLLS_BEFORE_UNMIRROR:
             kept[sock], misses[sock] = current[sock], missed
@@ -2131,7 +2197,7 @@ def sync(bridges, rows, cfg, say) -> None:
     for sock in [s for s in bridges if s not in rows]:
         missed = _ABSENT[sock] = _ABSENT.get(sock, 0) + 1
         if (missed < ABSENT_POLLS_BEFORE_UNMIRROR and bridges[sock].poll() is None
-                and not replaced_by_live_row(bridges[sock].pid, far_sids)):
+                and not replaced_by_live_row(bridges[sock].pid, far_sids, rows)):
             say(f"row for {sock} absent ({missed}/{ABSENT_POLLS_BEFORE_UNMIRROR}); mirror kept")
             continue
         _ABSENT.pop(sock, None)

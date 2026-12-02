@@ -6,17 +6,13 @@
 
 ## Start here: the install playbook
 
-Read **`INSTALL.md`** — the root sibling of this file — then follow the per-agent playbook it
-links for the agent type you are. The route is by agent type; do not run another agent's commands.
-
-| You are | Follow |
-|---|---|
-| Claude Code | [`install/claude-code.md`](install/claude-code.md) |
-| claude-coordinator (Claude Code via shim) | [`install/claude-coordinator.md`](install/claude-coordinator.md) |
-| Codex | [`install/codex.md`](install/codex.md) |
-| agy (Gemini / Antigravity) | [`install/agy.md`](install/agy.md) |
-| Grok | [`install/grok.md`](install/grok.md) |
-| Muse Code | [`install/muse.md`](install/muse.md) |
+Choose your host in the [installation guide](INSTALL.md) and follow its playbook.
+Muse Code installs from [install/muse.md](install/muse.md).
+Mistral Vibe installs from [install/mistral.md](install/mistral.md). For every host, the host leg
+(`coordinator-install --host <host>`) is part of the install, not optional: without it the host
+has no rules file, hooks, skills or status line, and is not integrated to the fleet.
+For a host without a playbook in this release, check the [README](README.md)
+for its supported setup steps and which capabilities still need verification.
 
 The native `claude plugin` CLI path (`claude plugin marketplace add dbc-oduffy/agent-coordinator` +
 `claude plugin install coordinator@agent-coordinator`) is the Claude Code route only; it lives in
@@ -65,9 +61,8 @@ Read the engine repo's own `INSTALL.md` and `AGENTS.md` rather than improvising 
 
 Until the engine is installed, every pure-prompt flow (planning, review, personas, shaping) still
 works; the state machine (claiming handoffs, memo resolution, coverage computation, terminal
-stamping) does not. **The safety guards also live there now** — a doctrine-only install has no
-destructive-`rm` guard, no destructive-git guard and no `--no-verify` block, because those hooks
-moved into the engine. Say all of this plainly; do not present the install as complete without both
-legs done.
+stamping) does not. **The safety guards also live in the engine** — a doctrine-only install has no
+destructive-`rm` guard, no destructive-git guard and no `--no-verify` block. Say all of
+this plainly; do not present the install as complete without both legs done.
 
 Follow the playbook. Then report back to the human.

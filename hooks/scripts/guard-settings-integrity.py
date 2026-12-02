@@ -6,14 +6,14 @@ announcer.
 Replaces `guard-settings-integrity.sh` — zero Git-Bash cold-start per boot
 (each bash.exe spawn costs 200-500ms on Windows; this is the whole point).
 
-This doctrine-plane repo owns only this thin PLUMBING shim (DR-047 transport-seam carve-out): resolve
+This doctrine-plane repo owns only this thin PLUMBING shim (transport-seam carve-out): resolve
 the engine repo, hand it the config dir, relay its stdout text. The engine repo owns
 the guard LOGIC (`coordinator_core.ops.session.guard_settings_integrity`, direct
 Python port of the bash oracle — W4a-sessionstart-recipe.md § 2.3). All three
 engine functions below are imported and called IN-PROCESS — no bash, no
 `python3 -m` subprocess re-spawn, no async IPC round-trip — so a whole boot
 pays exactly one Python interpreter start, regardless of how many checks run.
-Mirrors `preuse-write-dispatch.py`'s `_resolve_claude_klabauter_root()` shape exactly
+Mirrors `preuse-write-dispatch.py`'s `_resolve_agent_klabauter_root()` shape exactly
 (env -> <settings-home>/machine-local/registry.local.toml direct tomllib
 read, checked before the tracked registry.toml baseline -> sibling-dir
 marker).
@@ -80,12 +80,12 @@ if _HOOKS_DIR not in sys.path:
 try:
     from _engine_root import (  # noqa: E402
         arm_lazy_ops as _arm_lazy_ops,
-        resolve_claude_klabauter_root as _resolve_claude_klabauter_root,
+        resolve_agent_klabauter_root as _resolve_agent_klabauter_root,
     )
 except Exception:
     # Defensive fallback -- a deploy missing its sibling _engine_root.py must
     # still fail-open rather than crash on import.
-    def _resolve_claude_klabauter_root() -> str | None:
+    def _resolve_agent_klabauter_root() -> str | None:
         return None
 
     def _arm_lazy_ops() -> None:
@@ -98,7 +98,7 @@ def main() -> int:
     except Exception:
         pass
 
-    root = _resolve_claude_klabauter_root()
+    root = _resolve_agent_klabauter_root()
     if not root:
         return 0  # fail-open -- engine repo unresolvable on this machine
 

@@ -1,5 +1,6 @@
 ---
 name: atlas-clarity-reviewer
+omitClaudeMd: true
 executes-rows: false
 description: "Clarity verdict for one atlas page: followability, ambiguity; never accuracy."
 model: sonnet

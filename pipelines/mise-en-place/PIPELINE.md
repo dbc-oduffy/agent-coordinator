@@ -265,7 +265,7 @@ The review wave's range must include ancestor commits nobody reviewed, not only 
 
 Per-item Haiku verifiers cover footprint + AC compliance only; the review wave owns review.
 
-Freeze the run's diff before routing, so the capping ceremony inherits a materialized artifact instead of re-deriving a range across a shared branch: `<claude-klabauter-bin>/freeze-review-diff.py --range "<start_sha>..HEAD" --slice-id "mise-<run-id>"` (resolve `<claude-klabauter-bin>` via the `resolve-claude-klabauter-bin` snippet). Take `<start_sha>` from the inventory record's frontmatter (§ Phase 1). It writes TWO files per
+Freeze the run's diff before routing, so the capping ceremony inherits a materialized artifact instead of re-deriving a range across a shared branch: `<agent-klabauter-bin>/freeze-review-diff.py --range "<start_sha>..HEAD" --slice-id "mise-<run-id>"` (resolve `<agent-klabauter-bin>` via the `resolve-agent-klabauter-bin` snippet). Take `<start_sha>` from the inventory record's frontmatter (§ Phase 1). It writes TWO files per
 slice into `state/review-trail/diffs/` — `<slice-id>.diff` and `<slice-id>.head.sha` — and that
 tree is gitignored by design, so absence from the commit is expected and is not a missing freeze.
 Say so in the run record rather than leaving it inferred. Tripwire:

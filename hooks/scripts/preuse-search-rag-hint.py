@@ -85,6 +85,11 @@ def main(stdin_text: str | None = None) -> int:
                 sys.stderr.write(warn + "\n")
                 out["additionalContext"] = warn
             else:
+                from _protected_act import advise_and_record, protected_act_for
+
+                if protected_act_for("preuse-search-rag-hint") is None:
+                    advise_and_record("preuse-search-rag-hint", deny_text(sym, payload.get("cwd")), "PreToolUse")
+                    return 0
                 out = {
                     "hookEventName": "PreToolUse",
                     "permissionDecision": "deny",

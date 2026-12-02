@@ -7,7 +7,7 @@ round-trip). Moved here as ordinary multi-line Python once `LOADER` (see
 `fail_open_launcher.py`) took over the registration payload: `LOADER` pops the last `argv`
 element, treats it as this file's path, and `exec()`s its text into its own globals if the file
 resolves. `os` and `sys` are therefore already bound in this file's execution namespace before a
-single line here runs; only `runpy`, used below, needs importing.
+single line here runs; only `types`, used below, needs importing.
 
 THE ACCEPTED REGRESSION, NAMED NOT BURIED. Today a missing *target* script fails open alone;
 with this file in the seam, a missing `_hook_boot.py` itself fails EVERY hook open at once,
@@ -54,7 +54,7 @@ banner. Accepted, because such a session now banners `injector skip -- missing` 
 fire instead — strictly louder than the thing it lost, and pointing at the same fix (restart
 the session). Nothing on disk can reach those sessions retroactively either way.
 """
-import runpy
+import types as _types
 
 _LEGACY_INJECTOR_TAIL = '_hook_venv_inject.py'
 if sys.argv and sys.argv[-1].endswith(_LEGACY_INJECTOR_TAIL):
@@ -122,20 +122,10 @@ def _detect_hook_seam_drift() -> None:
         # where fail_open_launcher.py lives.
         hooks_dir = os.path.dirname(os.path.dirname(os.path.abspath(script_arg)))
         launcher_path = os.path.join(hooks_dir, 'fail_open_launcher.py')
-        if not os.path.isfile(launcher_path):
+        try:
+            launcher_stat = os.stat(launcher_path)
+        except OSError:
             return
-
-        import importlib.util
-        spec = importlib.util.spec_from_file_location('_coord_seam_drift_probe', launcher_path)
-        if spec is None or spec.loader is None:
-            return
-        mod = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(mod)
-        current_loader = getattr(mod, 'LOADER', None)
-        if not isinstance(current_loader, str) or snapshotted_loader in (
-            current_loader, getattr(mod, 'WORKFLOW_LOADER', None),
-        ):
-            return  # current, or the source doesn't define LOADER at all -- not our call
 
         session_id = os.environ.get('CLAUDE_CODE_SESSION_ID')
         if not session_id:
@@ -153,6 +143,30 @@ def _detect_hook_seam_drift() -> None:
             from pathlib import Path
             claude_home = os.environ.get('CLAUDE_HOME') or Path.home()
             home = os.path.join(claude_home, '.coordinator-claude-settings')
+
+        # invariant: the launcher is exec'd at most once per (session, launcher mtime+size);
+        # every later fire pays one stat and one isfile instead of loading the module.
+        checked_dir = os.path.join(home, 'hook-seam-drift-checked')
+        checked = os.path.join(
+            checked_dir, '%s.%d-%d.flag' % (session_id, launcher_stat.st_mtime_ns, launcher_stat.st_size))
+        if os.path.isfile(checked):
+            return
+
+        import importlib.util
+        spec = importlib.util.spec_from_file_location('_coord_seam_drift_probe', launcher_path)
+        if spec is None or spec.loader is None:
+            return
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        current_loader = getattr(mod, 'LOADER', None)
+        if not isinstance(current_loader, str) or snapshotted_loader in (
+            current_loader, getattr(mod, 'WORKFLOW_LOADER', None),
+        ):
+            os.makedirs(checked_dir, exist_ok=True)
+            with open(checked, 'w', encoding='utf-8') as _fh:
+                _fh.write('1')
+            return  # current, or the source doesn't define LOADER at all -- not our call
+
         sentinel_dir = os.path.join(home, 'hook-seam-drift-notified')
         sentinel = os.path.join(sentinel_dir, session_id + '.flag')
         if os.path.isfile(sentinel):
@@ -168,6 +182,26 @@ def _detect_hook_seam_drift() -> None:
         os.makedirs(sentinel_dir, exist_ok=True)
         with open(sentinel, 'w', encoding='utf-8') as _fh:
             _fh.write('1')
+        os.makedirs(checked_dir, exist_ok=True)
+        with open(checked, 'w', encoding='utf-8') as _fh:
+            _fh.write('1')
+    except Exception:
+        return
+
+
+def _notify_script_missing(script) -> None:
+    """Tell the user, once per session, that a registered hook script is missing. NEVER RAISES:
+    `b` (this file's path, bound by `LOADER`) locates `_hook_notice.py`; without it, or on any
+    failure, the stderr banner stays the only signal."""
+    try:
+        boot = globals().get('b')
+        if not boot:
+            return
+        scripts_dir = os.path.dirname(os.path.abspath(boot))
+        if scripts_dir not in sys.path:
+            sys.path.insert(0, scripts_dir)
+        import _hook_notice
+        _hook_notice.notify_once('script-missing', script)
     except Exception:
         return
 
@@ -208,6 +242,7 @@ if os.path.basename(p) == 'preuse-workflow-dispatch.py':
             _workflow_deny('hook script missing: ' + os.path.basename(p))
         else:
             sys.stderr.write('COORDINATOR HOOK SEAM: registered hook script unreachable -- failing OPEN. missing: ' + p)
+            _notify_script_missing(p)
         sys.exit(0)
     # Child budget must stay below the hooks.json Workflow timeout (15 s) minus boot time.
     _CHILD_BUDGET_S = 12.0
@@ -241,7 +276,26 @@ elif os.path.isfile(p):
     _hook_dir = os.path.dirname(os.path.abspath(p))
     if _hook_dir not in sys.path:
         sys.path.insert(0, _hook_dir)
-    runpy.run_path(p, run_name='__main__')
+    # trap: stands in for runpy.run_path (pkgutil + typing + weakref import cost): the script runs
+    # as a fresh `__main__` module registered in sys.modules, so dataclasses and pickle resolve.
+    _script = os.path.abspath(p)
+    with open(_script, 'rb') as _fh:
+        _code = compile(_fh.read(), _script, 'exec', dont_inherit=True)
+    _main = _types.ModuleType('__main__')
+    _main.__dict__.update(
+        __file__=_script, __cached__=None, __doc__=None, __loader__=None, __package__='', __spec__=None)
+    _saved_main = sys.modules.get('__main__')
+    _saved_argv0 = sys.argv[0]
+    sys.modules['__main__'] = _main
+    sys.argv[0] = _script
+    try:
+        exec(_code, _main.__dict__)
+    finally:
+        sys.argv[0] = _saved_argv0
+        if _saved_main is None:
+            sys.modules.pop('__main__', None)
+        else:
+            sys.modules['__main__'] = _saved_main
 else:
     sys.stderr.write(
         'COORDINATOR HOOK SEAM: registered hook script unreachable -- '
@@ -249,3 +303,4 @@ else:
         'normal state: the registration and the script have drifted apart (deleted script, '
         'or a path that does not resolve on this host).'
     )
+    _notify_script_missing(p)

@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """
-remove-claude-klabauter-precommit-hook — standalone remover for claude-klabauter's
+remove-agent-klabauter-precommit-hook — standalone remover for agent-klabauter's
 registry-driven `.git/hooks/pre-commit` gate chain.
 
 Purpose: `.git/hooks/` is untracked and per-clone — no commit this repo makes
 can ever repair a hook already installed on another machine. When a future
 change deletes the gate chain this hook calls out to (see
-`coordinator_core.ops.install_claude_klabauter_precommit_hook`), every clone still
+`coordinator_core.ops.install_agent_klabauter_precommit_hook`), every clone still
 carrying an installed hook would BLOCK every commit with "missing script"
 until this remover (or a re-run of the installer) runs. This script exists
 so that remediation is always already on disk, in whatever commit deletes
@@ -20,14 +20,14 @@ resolution, `pathlib`/`subprocess` only. It deliberately does NOT model its
 root resolution on `coordinator/bin/check-registry-codename-leak.py`, whose
 `_import_runner()` reaches the DISPATCH axis
 (`require_dispatch_engine_on_path()`, the published-mirror resolver) — that
-is the exact resolution that makes `install-claude-klabauter-precommit-hook.py`
+is the exact resolution that makes `install-agent-klabauter-precommit-hook.py`
 unreachable from its own CLI today, and reproducing it here would leave this
 remover exposed to the identical failure mode it exists to route around.
 
 Idempotent, refuses to touch a foreign hook: only ever removes
 `.git/hooks/pre-commit` when it carries the registry banner this repo's
 installer stamps into every hook it writes
-(`"Registry-driven (coordinator_core.ops.install_claude_klabauter_precommit_hook)"`).
+(`"Registry-driven (coordinator_core.ops.install_agent_klabauter_precommit_hook)"`).
 An absent hook or a hook lacking that banner (operator-authored, or authored
 by some other tool) is left alone — this script never blind-unlinks a hook
 it did not write.
@@ -38,7 +38,7 @@ or a submodule checkout, and the hooks directory for either lives at the
 common dir, not at the per-worktree `.git` path.
 
 Usage:
-    remove-claude-klabauter-precommit-hook [target-repo-root]
+    remove-agent-klabauter-precommit-hook [target-repo-root]
 
     target-repo-root defaults to the current working directory.
 
@@ -60,12 +60,12 @@ import subprocess
 import sys
 from pathlib import Path
 
-_PROG = "remove-claude-klabauter-precommit-hook"
+_PROG = "remove-agent-klabauter-precommit-hook"
 
-#: The exact banner substring every hook `install_claude_klabauter_precommit_hook`
+#: The exact banner substring every hook `install_agent_klabauter_precommit_hook`
 #: writes carries (see that module's `_hook_body`) — presence is the
 #: authorship test this remover uses before ever touching a hook file.
-_BANNER = "Registry-driven (coordinator_core.ops.install_claude_klabauter_precommit_hook)"
+_BANNER = "Registry-driven (coordinator_core.ops.install_agent_klabauter_precommit_hook)"
 
 
 def _no_console_creationflags() -> int:

@@ -1,13 +1,13 @@
 """Builds a non-Claude family stage prompt with the WORKER ROLE preamble first.
 
-The vendor CLIs (codex, agy, grok, mistral) load EM-session role files; the preamble
+The vendor CLIs (codex, agy, grok, mistral, muse) load EM-session role files; the preamble
 tells the worker they do not apply. Stdlib only; self-resolving.
 
-PREAMBLE must stay byte-equal to claude-klabauter's coordinator_core/ops/workflow_fire/worker_preamble.py:
-Claude-klabauter's test_worker_preamble reads it from this checkout and fails on any drift. Change both
-together, or memo claude-klabauter.
+PREAMBLE must stay byte-equal to the engine's coordinator_core/ops/workflow_fire/worker_preamble.py:
+the engine's test_worker_preamble reads it from this checkout and fails on any drift. Change both
+together, or memo the engine repo.
 
-    family_stage_prompt.py --family {codex,agy,grok,mistral} --brief <file> --out <file>
+    family_stage_prompt.py --family {codex,agy,grok,mistral,muse} --brief <file> --out <file>
 """
 from __future__ import annotations
 
@@ -25,7 +25,7 @@ PREAMBLE = (
     "do only the stage below, and answer with its result."
 )
 
-FAMILIES = ("codex", "agy", "grok", "mistral")
+FAMILIES = ("codex", "agy", "grok", "mistral", "muse")
 
 
 def build(family: str, brief_text: str) -> str:

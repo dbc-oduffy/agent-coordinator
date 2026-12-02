@@ -48,8 +48,8 @@ broken.
 
 **Phase 3 produces (combined across 3a–3d):**
 1. Cross-reference consistency report — contradictions flagged and resolved (3a + optional Opus, folded into the Workflow)
-2. Deduplicated decision records (3b, folded into the Workflow)
-3. `DIRECTORY_GUIDE.md` preview (3c, coordinator-mechanical, consumes the Workflow's returned `phase_3b_dr_dedup`/`synth_results` rather than Phase 2 scratch frontmatter when the Workflow vehicle ran this pass)
+2. Decision nuggets landed as wiki ops (3b, folded into finalize)
+3. `DIRECTORY_GUIDE.md` preview (3c, coordinator-mechanical, consumes the Workflow's returned `synth_results` rather than Phase 2 scratch frontmatter when the Workflow vehicle ran this pass)
 4. **Deletion manifest** — every source artifact resolved to `DELETE`, `SEND_BACK`, `BLOCKED`, or `PRESERVE` with reason (3d, folded into the Workflow)
 
 **Retired: "Phase 3d fanout assembly" (Workflow-fanout mode only).** A prior revision of this

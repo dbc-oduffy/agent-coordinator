@@ -1,10 +1,10 @@
 """PreToolUse hook (Bash|PowerShell|Write|Edit|MultiEdit|NotebookEdit): refuse a write of a file
-directly in the user's home root (`~/x`, `C:\\Users\\<u>\\x`); scratch has a sanctioned home.
+directly in the user's home root (`~/x`, `%USERPROFILE%\\x`); scratch has a sanctioned home.
 
 Denied, PROVEN targets only: a shell output redirect (`>`, `>>`, `2>`, `&>`), `tee`, `Out-File`,
 `Set-Content`, `Add-Content` or `New-Item -ItemType File` whose target resolves to a direct child
 of home, spelled `~/x`, `$HOME/x`, `${HOME}/x`, `$env:USERPROFILE\\x`, `%USERPROFILE%\\x`,
-`/c/Users/<u>/x`, `C:\\Users\\<u>\\x`, or a bare relative name after `cd ~` (or with the hook cwd
+`/c/Users/<u>/x`, or a bare relative name after `cd ~` (or with the hook cwd
 at home); a Write/Edit/NotebookEdit whose path is a direct child of home.
 Allowed: anything in a subdirectory of home (including `~/.coordinator-temp/`), the allowlisted
 dotfiles and p4 files, reads, and any target holding an unresolved variable, glob or substitution.
@@ -115,7 +115,7 @@ def _split(text: str) -> list[tuple[list[str], list[bool]]]:
 
 
 def _homes() -> set[str]:
-    cands = {os.path.expanduser("~"), os.environ.get("HOME", ""), os.environ.get("USERPROFILE", "")}
+    cands = [os.path.expanduser("~"), *(os.environ.get(k, "") for k in ("HOME", "USERPROFILE"))]
     return {h for h in (_norm(c) for c in cands if c) if h and _absolute(h)}
 
 

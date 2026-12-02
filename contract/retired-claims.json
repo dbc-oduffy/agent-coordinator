@@ -15,7 +15,7 @@
     {
       "id": "jp-session-shape-sole-untrusted-gate",
       "claim": "jp-session-shape is the only untrusted-gate judgment point the workstream-complete ceremony carries.",
-      "retired_by": "state/cross-repo/archive/2026-08-10-claude-klabauter-em-wsc-skill-untrusted-gate-count-is-stale.md",
+      "retired_by": "state/cross-repo/archive/2026-08-10-agent-klabauter-em-wsc-skill-untrusted-gate-count-is-stale.md",
       "signatures": [
         "jp-session-shape`?\\s+is\\s+the\\s+only\\s+untrusted-gate",
         "jp-session-shape`?\\s+alone,\\s+not\\s+a\\s+pair"
@@ -37,7 +37,7 @@
     {
       "id": "doe-box-plain-claude-loads-coordinator",
       "claim": "On a DoE box, plain `claude` is vanilla and no coordinator plugin is registered.",
-      "retired_by": "docs/decisions/DR-doe-box-installs-coordinator-plugin-as-fallback.md",
+      "retired_by": "install/coordinator-content-repo.md",
       "signatures": [
         "\\bplain\\s+`claude`\\s+(?:stays|is|remains)\\s+(?:vanilla|the\\s+vanilla)\\b",
         "\\bregister\\s+no\\s+coordinator\\s+plugin\\b",

@@ -186,7 +186,7 @@ def _read_origin_repo(engine_root: Path) -> str:
     raise ValueError("no [remote \"origin\"] url in git config")
 
 
-_LEGACY_REPO = "claude-klabauter"
+_DEFAULT_REPO = "agent-klabauter"
 
 
 def _cache_path() -> Path:
@@ -230,7 +230,7 @@ def _cache_key(repo: str, stamp: str, floor: str) -> str:
     return "%s:%s:%s" % (repo, stamp, floor)
 
 
-def record_ancestry(floor: str, stamp: str, verdict: str, repo: str = _LEGACY_REPO) -> None:
+def record_ancestry(floor: str, stamp: str, verdict: str, repo: str = _DEFAULT_REPO) -> None:
     """Persist an ancestry verdict for (repo, stamp, floor); never raises."""
     try:
         if verdict not in (STATE_CLEAN, STATE_BEHIND, _CACHED_UNDECIDED):

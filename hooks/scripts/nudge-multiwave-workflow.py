@@ -22,7 +22,7 @@ shape `coordinator_core.hooks.track_touched_files` already carries as a
 engine-repo op (see `postuse-advisory-dispatch.py`'s `_origin_worktree`
 plumbing), not the "resolves the doctrine repo root to read doctrine working-data"
 shape the plan's Anti-scope forbids porting. Verdict: CANDIDATE for a
-net-new `common_dir`-scoped engine-repo op, tracked under C6b's DR-127
+net-new `common_dir`-scoped engine-repo op, tracked under C6b's cross-repo-grant
 gate -- not a runner fold in this repo (contrast a hook that reads a genuine
 source-repo sidecar file and therefore stays here on
 `preuse-agent-dispatch.py`'s runner). Actual porting

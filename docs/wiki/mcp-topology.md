@@ -8,7 +8,7 @@ provenance:
 
 > A typed, standalone declarative view over coordinator's first-party MCP servers — the architecture-level answer to MCP tool proliferation.
 >
-> Declaration file: `plugins/coordinator-claude/coordinator/mcp-topology.yaml`
+> Declaration file: `coordinator/mcp-topology.yaml`
 
 ---
 

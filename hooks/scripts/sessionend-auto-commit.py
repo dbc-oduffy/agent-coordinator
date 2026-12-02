@@ -2,7 +2,7 @@
 one hooks.json entry rather than a rewrite.
 
 DEREGISTERED 2026-08-27 per PM ruling
-(`cross-repo/inbox/2026-08-27-claude-klabauter-em-retire-sessionend-auto-commit.md`):
+(`cross-repo/inbox/2026-08-27-agent-klabauter-em-retire-sessionend-auto-commit.md`):
 "commits are for EMs and when they choose to commit". This does NOT reverse the
 2026-07-31 auto-commit pivot wholesale — that ruling still governs the CEREMONY
 callers (`skills/quick-wrap/SKILL.md`, `skills/handoff/residue/040-dirty-tree.md`),
@@ -146,9 +146,9 @@ if _HOOKS_DIR not in sys.path:
     sys.path.insert(0, _HOOKS_DIR)
 from _win_portability import no_console_spawn_kwargs, noninteractive_git_env  # noqa: E402
 try:
-    from _engine_root import resolve_claude_klabauter_root as _resolve_claude_klabauter_root  # noqa: E402
+    from _engine_root import resolve_agent_klabauter_root as _resolve_agent_klabauter_root  # noqa: E402
 except Exception:
-    def _resolve_claude_klabauter_root() -> str | None:
+    def _resolve_agent_klabauter_root() -> str | None:
         return None
 
 
@@ -201,7 +201,7 @@ def main() -> int:
         _log_diagnostic(payload, "SessionEnd payload carried no usable session_id; auto-commit skipped.")
         return 0
 
-    root = _resolve_claude_klabauter_root()
+    root = _resolve_agent_klabauter_root()
     if not root:
         return 0  # fail-open -- engine plane unresolvable on this machine
 
@@ -275,7 +275,7 @@ def main() -> int:
     # --session explicitly, but the CLI degrades to it rather than raising)
     # are both expected outcomes, never worth a diagnostic. Exit 2 (usage
     # error -- would indicate a bug in THIS hook's own invocation) and exit 3
-    # (transport failure -- CLAUDE_KLABAUTER_ROOT resolvable here but not inside the
+    # (transport failure -- AGENT_KLABAUTER_ROOT resolvable here but not inside the
     # trampoline, or the engine import failed) are genuinely unexpected.
     if returncode not in (0, 1):
         _log_diagnostic(

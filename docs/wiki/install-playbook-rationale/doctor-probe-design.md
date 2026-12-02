@@ -195,7 +195,7 @@ This § consolidates rather than replaces: it is the *coverage obligation* that 
 
 **Probe catalog naming.** Probes live under stable `P-N` identifiers (`P-1`, `P-2`, …) keyed in the manifest by `id`. The catalog is the manifest plus the per-probe implementation; consumers (the `<doctor> <probe-id>` scalpel verb, downstream test fixtures, the remediation contract above) reference probes by `id`, not by manifest position or function name.
 
-*Reference:* `plugins/coordinator-claude/coordinator/doctor-probes.toml`.
+*Reference:* `coordinator/doctor-probes.toml`.
 
 ## Corpus Schema Currency — Doctor-Probe + Envelope Shape, Not Identity-on-Disk
 

@@ -97,6 +97,7 @@ import json
 import os
 import sys
 import threading
+import unicodedata
 from pathlib import Path
 
 # ---------------------------------------------------------------------------
@@ -465,6 +466,32 @@ def _gem_display_name(repo_root, session_id: str, nominated_name) -> str:
     return "name unrecorded"
 
 
+_OPERATOR_LINE_PREFIX = "The user's name: "
+# invariant: legs' budget shares plus this line stay within em-payload-budget.json total.limit.
+OPERATOR_LINE_MAX_BYTES = 64
+
+
+def _operator_line() -> str:
+    """The one-line user name from coordinator-identity.yaml, or "" on any failure."""
+    try:
+        if str(_SCRIPTS_DIR) not in sys.path:
+            sys.path.insert(0, str(_SCRIPTS_DIR))
+        import _posture
+
+        claude_home = os.environ.get("CLAUDE_HOME") or Path.home()
+        raw = _posture._read_key_from_file(
+            os.path.join(claude_home, ".claude", "coordinator-identity.yaml"), "operator_name"
+        )
+        if not raw or "\ufffd" in raw:
+            return ""
+        name = " ".join("".join(c for c in raw if unicodedata.category(c)[0] != "C" or c.isspace()).split())
+        room = OPERATOR_LINE_MAX_BYTES - len((_OPERATOR_LINE_PREFIX + "\n").encode("utf-8"))
+        name = name.encode("utf-8")[:room].decode("utf-8", "ignore").rstrip()
+        return f"{_OPERATOR_LINE_PREFIX}{name}\n" if name else ""
+    except Exception:
+        return ""
+
+
 def _w(text: str) -> None:
     """Write raw UTF-8 bytes to stdout -- NOT print()/sys.stdout.write().
 
@@ -543,7 +570,7 @@ def _write_role_marker(repo_root, session_id) -> None:
         import _engine_root
         from _git_common_dir import resolve_git_common_dir
 
-        root = _engine_root.resolve_claude_klabauter_root()
+        root = _engine_root.resolve_agent_klabauter_root()
         if not root:
             return
         _engine_root.place_engine_root_on_path(root)
@@ -615,6 +642,10 @@ def main(argv: list) -> int:
 
         _w(snippet_text)
         _w("\n")
+
+    operator_line = _operator_line()
+    if operator_line:
+        _w(operator_line)
 
     cockpit = _under_cockpit()
     if cockpit:

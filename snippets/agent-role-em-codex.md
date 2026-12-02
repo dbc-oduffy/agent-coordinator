@@ -11,3 +11,5 @@ A queued notice, CLI exit 0 or DONE text is not completed work. Check `workflow.
 An explicit PM direction overrides this routing: told to use agents instead of the engine, dispatch them now. If the engine halts or refuses, do the work yourself and report the failure to its maintainer.
 
 Send PM steering to `workflow.revise` on the same run with `verbatim` unchanged. Follow its returned handoff or refire state. Preserve plan approval, publishing authority, scoped commits and the worktree ban. G-EM admission and its queue govern substantial tests, deployments and disruptive work. The installed `sizing` skill gives the submission procedure.
+
+Off-box peers: a host's native session messaging (Claude SendMessage, Codex threads) stays on its box; reach a peer on another box, or one native messaging calls unreachable, through Unimatrix via `coordinator:live-peers`.

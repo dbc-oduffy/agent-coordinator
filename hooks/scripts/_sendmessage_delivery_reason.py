@@ -12,6 +12,7 @@ from typing import Any
 
 _RECEIPT_RE = re.compile(r"Failed to send|Not sent|No agent named .* is reachable")
 _BIN_DIR = Path(__file__).resolve().parents[2] / "bin"
+OFF_BOX_REASON = "unresolved_locally"
 
 
 def _unimatrix(name: str) -> ModuleType:
@@ -126,7 +127,7 @@ def diagnose(payload: Any, *, sessions_dir: Any = None, pid_alive_fn: Any = None
     grok_home = Path(grok_home_dir) if grok_home_dir is not None else None
     peer = _peer_row(to, state, grok_home)
     if peer is None:
-        return None
+        return {"reason": OFF_BOX_REASON, "evidence": f"no local leg for {to!r}"}
     vendor, target = peer
     found = _grok(target, grok_home, live) if vendor == "grok" else _agy(target, state, live)
     if found is None:
@@ -139,4 +140,8 @@ def diagnose(payload: Any, *, sessions_dir: Any = None, pid_alive_fn: Any = None
 
 def advisory(result: dict) -> str:
     """The additionalContext line for a diagnose() result."""
+    if result["reason"] == OFF_BOX_REASON:
+        return (f"[unimatrix] {result['evidence']}: the target may be on another box or Remote Control is off, "
+                "where SendMessage cannot reach it. List live peers with `unimatrix-send --list`, then send with "
+                "`unimatrix-send --to <exact listed name> '<message>'`.")
     return f"[delivery_reason] {result['reason']}: {result['evidence']}"

@@ -1,8 +1,11 @@
 """Native-door launcher: runs the settings-home ``hook-run`` door with stdin mode ``hook``, no shell.
 
 argv: ``[--quiet] [--pass-2] <hook-run args...>``. ``--quiet`` drops the door's stderr; ``--pass-2``
-maps its exit 2 to 0 (an advisory door never blocks). A missing door is a loud exit 0 with nothing
-on stdout -- fail OPEN, never exit 2, never a deny. Any other exit code propagates.
+maps its exit 2 to 0 (an advisory door never blocks). A missing or unstartable door is a loud exit 0
+-- fail OPEN, never exit 2, never a deny -- with a stderr banner and, once per session per cause, a
+plain ``systemMessage`` on stdout (``_hook_notice``; ``--quiet`` does not hide it). Any other exit code propagates. On POSIX without
+``--pass-2`` the door replaces this process (``execve``), so a fire is one process, not two; Windows
+has no exec and ``--pass-2`` needs the exit code, so both keep the child.
 """
 import os
 import subprocess
@@ -14,6 +17,14 @@ if _HOOKS_DIR not in sys.path:
     sys.path.insert(0, _HOOKS_DIR)
 
 from _win_portability import no_console_spawn_kwargs  # noqa: E402
+
+try:
+    from _hook_notice import notify_once
+except ImportError:  # trap: a mirror lacking _hook_notice must still fail open, silently
+
+    def notify_once(cause: str, detail: str) -> None:
+        """No-op stand-in when the notice module is absent."""
+
 
 _FLAGS = ("--quiet", "--pass-2")
 
@@ -33,6 +44,14 @@ def _fd(stream) -> int:
         return subprocess.DEVNULL
 
 
+def _fail_open_unrunnable(door: Path, exc: OSError) -> int:
+    """Banner and notice for a door that exists but cannot be started; the fail-open exit code."""
+    detail = "%s (%s)" % (door, exc)
+    sys.stderr.write("COORDINATOR DOOR: hook-run not runnable, fails OPEN: %s\n" % detail)
+    notify_once("door-not-runnable", detail)
+    return 0
+
+
 def main(argv: list[str]) -> int:
     """Run the door for ``argv``; returns the process exit code (see module docstring)."""
     quiet = pass_2 = False
@@ -44,19 +63,34 @@ def main(argv: list[str]) -> int:
     door = door_path()
     if not door.is_file():
         sys.stderr.write("COORDINATOR DOOR: hook-run missing, fails OPEN: %s\n" % door)
+        notify_once("door-missing", str(door))
         return 0
+    env = dict(os.environ, COORDINATOR_DOOR_STDIN_MODE="hook")
+    if os.name != "nt" and not pass_2:
+        saved_stderr = None
+        try:
+            sys.stdout.flush()
+            if quiet:
+                saved_stderr = os.dup(2)
+                devnull = os.open(os.devnull, os.O_WRONLY)
+                os.dup2(devnull, 2)
+            # guard-allow: POSIX-EXECVE os.name != "nt" here; execve replaces this process, so no console window exists to suppress
+            os.execve(str(door), [str(door), *rest], env)
+        except OSError as exc:
+            if saved_stderr is not None:
+                os.dup2(saved_stderr, 2)
+            return _fail_open_unrunnable(door, exc)
     try:
         res = subprocess.run(
             [str(door), *rest],
-            env=dict(os.environ, COORDINATOR_DOOR_STDIN_MODE="hook"),
+            env=env,
             stdin=_fd(sys.stdin),
             stdout=_fd(sys.stdout),
             stderr=subprocess.DEVNULL if quiet else _fd(sys.stderr),
             **no_console_spawn_kwargs(),
         )
     except OSError as exc:
-        sys.stderr.write("COORDINATOR DOOR: hook-run not runnable, fails OPEN: %s (%s)\n" % (door, exc))
-        return 0
+        return _fail_open_unrunnable(door, exc)
     return 0 if pass_2 and res.returncode == 2 else res.returncode
 
 

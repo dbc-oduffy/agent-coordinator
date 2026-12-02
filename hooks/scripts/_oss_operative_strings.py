@@ -14,13 +14,13 @@ curatable, and are computed here rather than hand-listed — see
     its prefix exempt automatically — no edit here.
   - An env-var or dotted/hyphenated registry-key IDENTIFIER TOKEN that has a
     sibling repo's name embedded as one of its `_`/`.`-delimited components
-    (`CLAUDE_KLABAUTER_ROOT`, `REPO_CLAUDE_KLABAUTER`, `repos.claude_klabauter`,
-    `plugin.mirrors.claude-klabauter.source_path`) is operative regardless of
+    (`AGENT_KLABAUTER_ROOT`, `REPO_AGENT_KLABAUTER`, `repos.agent_klabauter`,
+    `plugin.mirrors.agent-klabauter.source_path`) is operative regardless of
     which specific token it is — this is ONE SHAPE RULE
     (`is_identifier_shape_operative`), not four entries, and it covers every
     future sibling name with no per-name edit either.
   - A MINTED STABLE ARTIFACT ID whose slug carries a sibling repo's name as a
-    `-`-delimited component (`pln-claude-klabauter-driven-ceremony-redesig-c7fe9a`) is
+    `-`-delimited component (`pln-agent-klabauter-driven-ceremony-redesig-c7fe9a`) is
     a citation of a private DOCUMENT, not a mention of a private REPO. It is
     the same class as the `docs/plans/<slug>.md § Cn` path form the shape
     rule above already exempts incidentally — a path's `.md` supplies the dot
@@ -64,11 +64,9 @@ sources, because it answers two distinct questions:
     `_ENGINE_REPO_NAME` cannot answer for this repo: private,
     published verbatim to the OSS mirror, with every property the detector
     guards, but with no `source_map` row and never one, because it is not a
-    publish-routing target. Those two names are declared as literals below
-    (`_PINNED_UNREACHABLE_RECORD`) rather than sourced from any table — see
-    that constant's own docstring for why no such table exists in this repo
-    to derive from. This arm is NOT subject to fail-open degradation: it is
-    declared in-module and resolves on a fresh clone by construction.
+    publish-routing target. Those names come from `_PINNED_UNREACHABLE_RECORD`:
+    the short form declared in-module, the full name read from the content-root
+    pointer, so the published module spells no private name.
 
 `SIBLING_REPO_NAMES` is kept as a derived tuple view over the union, for
 callers that only need the bare name set.
@@ -119,44 +117,39 @@ def _engine_sibling_record() -> dict:
     }
 
 
-#: Declared literals, not derived from any table — see module docstring.
-#: No in-repo table plays that role here on a fresh OSS clone with no
-#: machine-local registry present (the plan's Anti-scope entry rules out the
-#: candidates: `_ENGINE_REPO_NAME` answers the sibling-routing question, not
-#: the OSS-reachability one; the machine-local `repos.*` registry and
-#: `.content-root` are runtime-detected and absent by design on a fresh install;
-#: `percolate-store.yaml`'s keep-set governs the publish transform, not
-#: detector input). The first name below is this repo: private, published
-#: verbatim to the OSS mirror, with no `source_map` row and never one,
-#: because it is not a publish-routing target. The second is its short
-#: form, declared separately because `_sibling_name_pattern` derives short
-#: forms only from a record entry's own declared `short_forms`, never from
-#: another entry's name.
-_PINNED_UNREACHABLE_RECORD: dict = {
-    "coordinator-content-repo": {
+#: This repo's own names: private, never a publish-routing target, so no
+#: `source_map` row sources them. The content root's directory name comes from
+#: its pointer (`_author_root_paths.content_root_name`) and is absent on an
+#: install without one, where no such repo exists to leak; it is never spelled
+#: here, so the published module carries no private name. The short form is
+#: declared separately because `_sibling_name_pattern` derives short forms only
+#: from an entry's own `short_forms`, never from another entry's name.
+def _pinned_unreachable_record() -> dict:
+    entry = {
         "is_engine_sibling": False,
         "oss_reachable": False,
         "short_forms": (),
         "aliases": (),
         "case_sensitive": True,
-    },
-    "DoE": {
-        "is_engine_sibling": False,
-        "oss_reachable": False,
-        "short_forms": (),
-        # No distinct alias: the entry's own key is already in `forms` via
-        # `_sibling_name_pattern`'s `{name, norm}` seed, and `()` matches the
-        # sibling entries' convention.
-        "aliases": (),
-        "case_sensitive": True,
-    },
-}
+    }
+    record: dict = {"DoE": dict(entry)}
+    try:
+        from _author_root_paths import content_root_name
+
+        name = content_root_name()
+    except Exception:
+        name = None
+    if name:
+        record[name] = dict(entry)
+    return record
+
+
+_PINNED_UNREACHABLE_RECORD: dict = _pinned_unreachable_record()
 
 
 def _sibling_repo_record() -> dict:
     """The union: the engine-sibling arm (fail-open, may be empty) plus the
-    pinned-unreachable literals (never empty, resolve on a fresh clone by
-    construction — see module docstring's fail-open interaction note)."""
+    pinned-unreachable names (never empty: the short form is declared in-module)."""
     record: dict = {}
     record.update(_engine_sibling_record())
     record.update(_PINNED_UNREACHABLE_RECORD)
@@ -189,23 +182,23 @@ SIBLING_REPO_NAMES: tuple = tuple(
 #: one re-reads.
 IRREDUCIBLE_LITERALS: tuple = (
     (
-        "claude-klabauter",
+        "agent-klabauter",
         "coordinator/hooks/scripts/_engine_root.py",
         112,
-        "the `_CLAUDE_KLABAUTER_SIBLING_DIR_NAME` constant — the ONE site this "
+        "the `_AGENT_KLABAUTER_SIBLING_DIR_NAME` constant — the ONE site this "
         "dirname is written, read by the rung-3 sibling-directory "
         "auto-discovery fallback (`repo_root.parent / <it>`). There is "
         "nothing to substitute it with, because it IS the string that path "
         "is built from and compared against, not a reference to a document "
         "about that string. Was pinned at :158 against an inline literal in "
-        "rung 3 until DR-129 added the (since-deleted) engine-snapshot rung "
+        "rung 3 until the (since-deleted) engine-snapshot rung was added "
         "and hoisted the literal to a shared constant; the rename to "
-        "`_CLAUDE_KLABAUTER_SIBLING_DIR_NAME` on the snapshot rung's deletion "
+        "`_AGENT_KLABAUTER_SIBLING_DIR_NAME` on the snapshot rung's deletion "
         "2026-08-05 narrowed the entry back to its original single "
         "operative site.",
     ),
     (
-        "claude-klabauter-em",
+        "agent-klabauter-em",
         "coordinator/snippets/agent-role-em.md",
         13,
         "the `--to` value of the engine-friction memo route, which "
@@ -235,7 +228,7 @@ def _strip_trailing_sentence_period(token: str) -> str:
     arrives here carrying the sentence's period and reads as dotted SHAPE
     with no dotted CONTENT. Stripping it is what keeps the shape rule from
     exempting the single most natural place for an attribution defect to
-    occur. A dot with an actual component after it (`claude_klabauter.module`)
+    occur. A dot with an actual component after it (`agent_klabauter.module`)
     is not trailing and is untouched."""
     return token.rstrip(".")
 
@@ -311,8 +304,8 @@ def is_identifier_shape_operative(token: str, sibling_names: Iterable = SIBLING_
     detector calls for both:
 
       - an env var, or a dotted/hyphenated registry key
-        (`CLAUDE_KLABAUTER_ROOT`, `REPO_CLAUDE_KLABAUTER`, `repos.claude_klabauter`,
-        `plugin.mirrors.claude-klabauter.source_path`);
+        (`AGENT_KLABAUTER_ROOT`, `REPO_AGENT_KLABAUTER`, `repos.agent_klabauter`,
+        `plugin.mirrors.agent-klabauter.source_path`);
       - a minted stable artifact id — see `is_stable_artifact_id`.
 
     Independent of which specific token it is — that is the point: shape
@@ -337,7 +330,7 @@ def is_identifier_shape_operative(token: str, sibling_names: Iterable = SIBLING_
         # not do.
         #
         # A hyphen-only multi-segment token (e.g. a hypothetical
-        # `mirrors-claude-klabauter-path`) also falls into this branch and
+        # `mirrors-agent-klabauter-path`) also falls into this branch and
         # returns False, even though it is structurally the same
         # multi-segment shape this rule targets. No registry key in this
         # repo is hyphen-only-delimited today (dotted keys are the shape

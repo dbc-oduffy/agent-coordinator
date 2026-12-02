@@ -1,5 +1,6 @@
 ---
 name: premise-checker
+omitClaudeMd: true
 executes-rows: false
 description: "Resolves a plan's load-bearing citations against the tree before review."
 model: sonnet

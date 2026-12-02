@@ -5,7 +5,6 @@ Hook payloads carry no token counts, so the subagent's context size is estimated
 `_compaction_defaults.py` (a byte-identical sibling of `lib/compaction_defaults.py`; a hook never reaches into `lib/`, which the served plugin does not carry). The warning fires once per agent per band, as `additionalContext`.
 Main sessions (no `agent_id`) are skipped; the status line and PreCompact bridge cover them.
 Second duty: every WebSearch call appends an `ok` row to the spend ledger (coordinator/contract/websearch-ledger.md).
-Third duty: a failed SendMessage (the receipt arrives here as `tool_response.success=false`) appends a typed `delivery_reason` line.
 
 Contract: stdin PostToolUse JSON; stdout empty or one `hookSpecificOutput` JSON object; exit 0
 on every path -- a broken advisory must never fail a tool call.
@@ -146,15 +145,6 @@ def main() -> int:
             except Exception:
                 pass
         text = evaluate(payload) if isinstance(payload, dict) else None
-        if isinstance(payload, dict) and payload.get("tool_name") == "SendMessage":
-            try:
-                import _sendmessage_delivery_reason as delivery
-
-                result = delivery.diagnose(payload)
-                if result:
-                    text = "\n".join(p for p in (text, delivery.advisory(result)) if p)
-            except Exception:
-                pass
     except Exception:
         return 0
     if text:

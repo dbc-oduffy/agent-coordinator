@@ -14,20 +14,20 @@
       the batches inline; topics past the last batch are prepared.synth.deferred_topics.
 
   finalize --repo-root R --manifest M.json [--manifest M2.json ...] [--run-id ID] [--out-dir D] [--store PATH]
-           [--dry-run] [--no-archive] [--no-scratch] [--invoke-bin PATH] [--doc-new-bin PATH]
+           [--dry-run] [--no-archive] [--no-scratch] [--invoke-bin PATH]
       manifest: {"run_id", "files": [{"staged", "target", "topic_key", "homed"?}],
       "hashes": {topic_key: sha256}, "deletions": [{"artifact_path", "citation_target"}],
       "archive": [{"src", "dst"}], "synth_results"?: [synth JSON objects or paths], "prepared"?: path}.
       A sharded prepare takes one --manifest per shard (each carries its `shard` marker); they merge into
       <out-dir>/merged-manifest.json against <out-dir>/shards.json and splice against the shard files.
-      Runs, in order: synth splice into staged pages (cite-checked) and decision_records minted through
-      coordinator-doc-new (not with --dry-run; a record whose title or slug matches prepared.drIndex is
-      reported under dr_exists, never minted), promote collision check, promote, the leg-2 inputs
+      Runs, in order: synth splice into staged pages (cite-checked; a returned decision_records item is
+      rejected as decision-records-not-accepted), the decision-target refusal (a files row under docs/decisions
+      or coordinator/docs/decisions halts the run as decision-target-refused before promote), promote collision check, promote, the leg-2 inputs
       (<out-dir>/promoted.json and splice-report.json, named under report.leg2),
       verify-citations, archive moves, the fleet.scratch_hygiene scratch drop, and
       DIRECTORY_GUIDE index regen. Writes <out-dir>/finalize-report.json.
 
-Promote and verify-citations run the claude-klabauter-authored coordinator/bin scripts by subprocess.
+Promote and verify-citations run the engine-authored coordinator/bin scripts by subprocess.
 Exit 0 ok, 1 a phase halted (report names it), 2 unusable input. Every report carries
 agent_spawns: 0 and per-phase wall seconds.
 """
@@ -36,6 +36,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import posixpath
 import re
 import shutil
 import subprocess
@@ -50,7 +51,7 @@ BIN_DIR = Path(__file__).resolve().parents[2] / "bin"
 PROMOTE_SCRIPT = "distill-promote-staged.py"
 CANDIDATES_SCRIPT = "distill-candidates-batch.py"
 DEFAULT_STORE = "state/distillation-source-hashes.json"
-# external-constraint: engine-gap run 8b3057 shared scratch/build helper not shipped; swap this literal root for it, no local resolver.
+# external-constraint: engine-gap run 8b3057 shared scratch-and-build helper not shipped; swap this literal root for it, no local resolver.
 SCRATCH_ROOT = "state/scratch/artifact-distillation"
 INVOKE_NAME = "coordinator-invoke"
 # The Workflow runner's launch cap; the same figure as dispatch_emit/emit.py _WORKFLOW_SCRIPT_BYTE_CAP.
@@ -302,7 +303,7 @@ def _per_nugget_cluster(nugget: dict, primary: str, taken: set) -> dict:
     """A one-nugget topic keyed by the nugget's id; its page is minted only from synth's page_title.
 
     A DECISION nugget's key is `decision-<id>`, not `nugget-<id>`: a `nugget-` key is judge-only and
-    cannot mint the decision record the nugget owes.
+    cannot splice the wiki op the nugget owes.
     """
     slug = base = slugify(f"{'decision' if nugget.get('type') == 'DECISION' else 'nugget'}-{nugget.get('id')}")
     k = 1
@@ -849,8 +850,7 @@ SYNTH_BATCH_BYTES = 200000  # ~50K tokens at estimate_tokens' 4 bytes per token
 MAX_SYNTH_CALLS = 3
 SYNTH_OUTLINE_CHARS = 2000
 SYNTH_TOPIC_TOKENS = 10000
-MINTED_DR_DECIDER = "EM"  # the decision was taken in the cited source work; the scaffold's placeholder is replaced. Unverified attribution: a distill-minted record is accepted on the source's authority, not a fresh decision
-_DR_TEXT_FIELDS = ("problem", "decision", "alternatives", "implementation")
+DECISION_RECORDS_REJECTED = "decision-records-not-accepted"
 NO_OPS_REASONS = ("nothing-new-vs-page", "all-nuggets-duplicate", "insufficient-substance", "stale-code-state")
 NO_OPS_DROPPED = "dropped"  # a sent topic the synth never named
 NO_OPS_UNREASONED = "unreasoned"  # a named topic with nothing landing and no valid no_ops_reason
@@ -873,9 +873,9 @@ def judge_topic_key(nugget_id: object) -> str:
 
 
 def record_nuggets(cluster: dict) -> List[dict]:
-    """A per_nugget cluster's nuggets that ride a record-capable topic under the cluster's own key.
+    """A per_nugget cluster's DECISION nuggets that ride a non-judge-only topic under the cluster's own key.
 
-    The harvest workflow forces any `nugget-` key judge-only, so only other keys carry decision records;
+    The harvest workflow forces any `nugget-` key judge-only, so only other keys carry them;
     every other nugget of a per_nugget cluster is judged under its batch key.
     """
     if cluster["topicKey"].startswith("nugget-"):
@@ -892,14 +892,14 @@ def _valid_home_suggestion(hs: object) -> bool:
 
 
 def _is_cited(disposition: str) -> bool:
-    """True for ADD_SECTION, CREATE_DR and DR-EXISTS; false for an uncited or JUDGED nugget."""
+    """True for ADD_SECTION; false for an uncited or JUDGED nugget."""
     return disposition != DISPOSITION_UNCITED and not disposition.startswith(DISPOSITION_JUDGED)
 
 
 def _synth_topic_schema(key: Optional[str] = None, ids: Optional[List[str]] = None) -> dict:
     """One topic entry's schema; with key and ids, topic_key is a const and every cite an enum of ids.
 
-    An entry with no ops and no decision_records must carry no_ops_reason (if/then). The optional
+    An entry with no ops must carry no_ops_reason (if/then). The optional
     nugget_reasons gives each nugget the entry leaves uncited a reason of its own; page_title names the
     page a per-nugget topic would mint.
     """
@@ -921,14 +921,8 @@ def _synth_topic_schema(key: Optional[str] = None, ids: Optional[List[str]] = No
                 "properties": {"section_heading": {"type": "string"},
                                "action": {"enum": ["append", "new_section"]},
                                "markdown": {"type": "string"},
-                               "cites": {"type": "array", "minItems": 1, "items": cite}}}},
-            "decision_records": {"type": "array", "items": {
-                "type": "object", "required": ["nugget_id", "title", "decision", "cites"],
-                "properties": {"nugget_id": cite, "title": {"type": "string"},
-                               "problem": {"type": "string"}, "decision": {"type": "string"},
-                               "alternatives": {"type": "string"}, "implementation": {"type": "string"},
                                "cites": {"type": "array", "minItems": 1, "items": cite}}}}},
-        "if": {"properties": {"ops": _NO_ITEMS, "decision_records": _NO_ITEMS}, "required": ["ops"]},
+        "if": {"properties": {"ops": _NO_ITEMS}, "required": ["ops"]},
         "then": {"required": ["no_ops_reason"]},
     }
 
@@ -953,17 +947,15 @@ def payload_schema(payload: dict) -> dict:
 
 
 def _topic_cite_variant(key: str, ids: List[str], judge_only: bool = False) -> dict:
-    """The per-topic constraint alone: topic_key const and cite enums; the op and record shapes live once in the shared items schema.
+    """The per-topic constraint alone: topic_key const and cite enums; the op shape lives once in the shared items schema.
 
-    A judge-only topic has no page to splice or mint onto, so its ops and decision_records stay empty.
+    A judge-only topic has no page to splice onto, so its ops stay empty.
     """
     cite = {"enum": list(ids)} if ids else {"type": "string"}
     return {"properties": {
         "topic_key": {"const": key},
         "ops": _NO_ITEMS if judge_only else {"items": {"properties": {"cites": {"items": cite}}}},
-        "nugget_reasons": {"items": {"properties": {"nugget_id": cite}}},
-        "decision_records": _NO_ITEMS if judge_only
-        else {"items": {"properties": {"nugget_id": cite, "cites": {"items": cite}}}}}}
+        "nugget_reasons": {"items": {"properties": {"nugget_id": cite}}}}}
 
 
 SYNTH_SCHEMA = {"type": "object", "required": ["topics"],
@@ -1370,7 +1362,7 @@ def shard_prepared(prepared: dict, script_bytes: int, budget: int) -> List[dict]
     One launch fitting returns `[prepared]` unchanged, no SHARD_KEY. Otherwise each returned dict is a prepared
     dict in write_prepared's input form and carries `SHARD_KEY: {"index": i, "count": n, "run_id": runId}`.
     Shard 0 is primary: it alone carries the run context the non-synth phases read (batches, declared counts,
-    file_fates, judgmentPrecheck, drIndex, curated, classified residue). Shards 1..n-1 carry the keys the
+    file_fates, judgmentPrecheck, curated, classified residue). Shards 1..n-1 carry the keys the
     workflow load phase asserts (runId, repoRoot, wikiDirs, wikiSlugs, requiredAgentTypes) and run synth only,
     with declared counts recomputed per shard. Each topic rides exactly one shard."""
     def size(shard: dict) -> int:
@@ -1580,7 +1572,7 @@ def pointer_covered_ids(clusters: List[dict], entries: List[dict]) -> Dict[str, 
     Nuggets carry a source file, not a section, so coverage is judged per path: a path is pointer-covered
     only when every entry of it is an unmarked `section` span. The pass indexes every section of every
     file, so any marked entry (durable, decision, ...) means the file holds material synth must read.
-    A DECISION nugget is never covered: it owes a decision record or a PIPELINE.md SKIP reason.
+    A DECISION nugget is never covered: it owes a wiki op or a PIPELINE.md SKIP reason.
     """
     indexed = {_posix_rel(e["path"]) for e in entries}
     marked = {_posix_rel(e["path"]) for e in entries if e["tag"] != "section"}
@@ -1716,95 +1708,6 @@ def _reject_reason(op: object, nugget_ids: set, repo: Path) -> Optional[str]:
     return None
 
 
-def _dr_reject_reason(dr: object, nugget_ids: set, repo: Path) -> Optional[str]:
-    """Why a decision_record is refused, or None: same cite and stale-path checks as an op."""
-    if not isinstance(dr, dict) or not all(isinstance(dr.get(k), str) and dr[k].strip() for k in ("title", "decision")) \
-            or any(dr.get(k) is not None and not isinstance(dr[k], str) for k in _DR_TEXT_FIELDS):
-        return "malformed-dr"
-    cites = dr.get("cites")
-    if not isinstance(cites, list) or not cites or not all(isinstance(c, str) for c in cites):
-        return "no-cite"
-    unknown = [c for c in [*cites, dr.get("nugget_id")] if c not in nugget_ids]
-    if unknown:
-        return f"unknown-cite: {unknown[0]}"
-    return _reject_reason({"section_heading": "x", "action": "append", "cites": cites,
-                           "markdown": "\n".join(dr.get(k) or "" for k in _DR_TEXT_FIELDS) or "x"},
-                          nugget_ids, repo)
-
-
-def _stamp_decision_head(head: str) -> str:
-    """Frontmatter lines (without fences) of a scaffolded DR with a settled status and the EM as decider."""
-    head = re.sub(r"^deciders:[^\n]*(?:\n[ \t]+-[^\n]*)*\n?", "", head, flags=re.M)
-    head = re.sub(r"^status:[^\n]*\n?", "", head, flags=re.M)
-    return head + f"status: accepted\ndeciders:\n  - {MINTED_DR_DECIDER}\n"
-
-
-def mint_decision_record(dr: dict, run_id: str, repo: Path, doc_new: Optional[List[str]]) -> dict:
-    """Scaffold one docs/decisions record through coordinator-doc-new, fill its sections, stamp provenance.
-
-    The scaffolder allocates the DR number; with no scaffolder the record is refused, never numbered by guess.
-    """
-    if doc_new is None:
-        return {"status": "rejected", "reason": "dr-allocator-unavailable"}
-    proc = run_cmd([*doc_new, "--type", "decision", "--title", dr["title"].strip()], repo)
-    lines = [l.strip() for l in proc.stdout.splitlines() if l.strip()]
-    path = (Path(lines[-1]) if Path(lines[-1]).is_absolute() else repo / lines[-1]) if lines else None
-    if proc.returncode != 0 or path is None or not path.is_file():
-        return {"status": "rejected", "reason": f"dr-mint-failed: {proc.stderr.strip()[:200] or proc.returncode}"}
-    text = path.read_text(encoding="utf-8")
-    for head, field in (("Problem", "problem"), ("Decision", "decision"),
-                        ("Alternatives Considered", "alternatives"), ("Implementation", "implementation")):
-        body = (dr.get(field) or "").strip()
-        if body:
-            text = re.sub(rf"(^## {head}\n\n)<!--.*?-->", lambda m, b=body: m.group(1) + b, text, count=1,
-                          flags=re.S | re.M)
-    prov = f"provenance:\n  run_id: {run_id}\n  source_nuggets: {json.dumps(sorted(set(dr['cites'])))}\n"
-    text = re.sub(r"\A(---\n.*?\n)(---\n)", lambda m: _stamp_decision_head(m.group(1)) + prov + m.group(2), text,
-                  count=1, flags=re.S)
-    text = re.sub(r"^(\|\s*Status\s*\|).*$", r"\1 Accepted |", text, count=1, flags=re.M | re.I)
-    text = re.sub(r"^(\|\s*Deciders\s*\|).*$", rf"\1 {MINTED_DR_DECIDER} |", text, count=1, flags=re.M | re.I)
-    path.write_text(text, encoding="utf-8")
-    try:
-        rel = path.resolve().relative_to(repo.resolve()).as_posix()
-    except ValueError:
-        rel = path.as_posix()
-    return {"status": "minted", "path": rel}
-
-
-DR_MATCH_MIN_WORDS = 2
-DR_MATCH_FRACTION = 0.75
-_DR_STEM_PREFIX = re.compile(r"^(?:dr-)?[0-9a-z]*\d[0-9a-z]*-", re.I)
-
-
-def _index_words(text: str) -> set:
-    return {w for w in re.findall(r"[a-z0-9]+", text.lower()) if len(w) > 3}
-
-
-def existing_dr_for(title: str, dr_index: object) -> Optional[dict]:
-    """The drIndex record a decision_record title already has, or None: same slug, or a word match.
-
-    A word match is DR_MATCH_MIN_WORDS shared words and DR_MATCH_FRACTION of the shorter side's words;
-    the best score wins, ties go to the lower path. Title and file-name slug only, never bodies.
-    """
-    slug, words = slugify(title), _index_words(title)
-    best: Optional[Tuple[int, str, dict]] = None
-    for rec in dr_index if isinstance(dr_index, list) else []:
-        if not isinstance(rec, dict) or not isinstance(rec.get("path"), str):
-            continue
-        stem = _DR_STEM_PREFIX.sub("", Path(rec["path"]).stem)
-        rec_title = str(rec.get("title") or "")
-        if slug and slug in (slugify(rec_title), slugify(stem)):
-            score = 10 ** 6
-        else:
-            rec_words = _index_words(f"{rec_title} {stem}")
-            shared = len(words & rec_words)
-            floor = max(DR_MATCH_MIN_WORDS, DR_MATCH_FRACTION * min(len(words), len(rec_words)))
-            score = shared if shared >= floor else 0
-        if score and (best is None or (-score, rec["path"]) < (-best[0], best[1])):
-            best = (score, rec["path"], rec)
-    return best[2] if best else None
-
-
 _DR_LED_SLUG = re.compile(r"dr-[0-9a-z]+(-|$)")
 
 
@@ -1823,27 +1726,24 @@ def _minted_page(title: str, placeholder: str, wiki_slugs: Dict[str, str], repo:
     return {"target": target, "slug": slug, "homed": inside(repo, target).is_file(), "title": title}
 
 
-def apply_synth(results: List[object], prepared: dict, repo: Path, out_dir: Path, run_id: str = "",
-                doc_new: Optional[List[str]] = None, mint: bool = True) -> Tuple[List[dict], dict]:
-    """Splice synth output into staged page copies and mint decision_records; returns (manifest rows, report).
+def apply_synth(results: List[object], prepared: dict, repo: Path, out_dir: Path) -> Tuple[List[dict], dict]:
+    """Splice synth output into staged page copies; returns (manifest rows, report).
 
-    Ops and records with a missing or unknown cite, or a backticked repo path absent at HEAD, are
-    rejected and listed; the rest land. A topic with a rejected op mints no decision_record
-    (each is listed rejected as topic-has-rejected-op). A record whose title matches a prepared drIndex record
-    (existing_dr_for) is not minted: it is listed under "dr_exists" and its cited nuggets read
-    DR-EXISTS. A topic with no landed op or record is reported under
+    Ops with a missing or unknown cite, or a backticked repo path absent at HEAD, are
+    rejected and listed; the rest land. Each item of a returned `decision_records` is listed rejected as
+    decision-records-not-accepted and writes nothing; its nuggets stay uncited unless an op cites them. A topic
+    with no landed op is reported under
     "unsynthesized"; the ones the synth named with nothing landing are also "no_ops_topics". Topic keys
     join by slug. "no_ops_reasons" maps each sent topic with nothing landing to its no_ops_reason, or
     "dropped" (never named) / "unreasoned"; "coverage" counts sent-topic nuggets cited ("covered"), judged and
-    assigned. A nugget a minted record cites stays CREATE_DR when an op cites it too. "dispositions" gives each
-    nugget ADD_SECTION or CREATE_DR when a landed op or minted record cites it; else JUDGED:<reason> when a
+    assigned. "dispositions" gives each nugget ADD_SECTION when a landed op cites it; else JUDGED:<reason> when a
     valid nugget_reasons entry, or its topic's no_ops_reason when nothing landed there, names it; else uncited.
     An invalid nugget_reasons entry is listed under "nugget_reasons_rejected". One carrying a valid
     home_suggestion {wiki_path, kind} reads JUDGED:home-suggested and is listed under "home_suggestions"; no page
     is written for it. A judge-only topic (nugget-<scan batch id>, covering that batch's per_nugget nuggets) splices
-    and mints nothing: its ops and records are rejected. A per_nugget topic splices only
+    nothing: its ops are rejected. A per_nugget topic splices only
     onto the page its page_title names (_minted_page), never its topic key; without a usable title its ops are
-    rejected as per-nugget-no-content-title. With mint False records are listed as would-mint.
+    rejected as per-nugget-no-content-title.
     """
     topics = {c["topicKey"]: c for c in prepared.get("clusters", [])}
     members: Dict[str, List[str]] = {}
@@ -1858,7 +1758,6 @@ def apply_synth(results: List[object], prepared: dict, repo: Path, out_dir: Path
     for k in sorted(judge_keys):
         by_slug.setdefault(slugify(k), k)
     ops_by_topic: Dict[str, List[dict]] = {}
-    drs_by_topic: Dict[str, List[dict]] = {}
     rejected: List[dict] = []
     named: set = set()
     claimed: Dict[str, str] = {}
@@ -1901,43 +1800,9 @@ def apply_synth(results: List[object], prepared: dict, repo: Path, out_dir: Path
                     rejected.append({"topic_key": key, "reason": why})
                 else:
                     ops_by_topic.setdefault(key, []).append(op)
-            for dr in t.get("decision_records") or []:
-                why = "judge-only-topic-has-ops" if judge else _dr_reject_reason(dr, ids, repo)
-                if why:
-                    rejected.append({"topic_key": key, "reason": why, "decision_record": True})
-                else:
-                    drs_by_topic.setdefault(key, []).append(dr)
-    minted: List[dict] = []
-    dr_exists: List[dict] = []
-    existing_by_nugget: Dict[str, dict] = {}
+            for _ in t.get("decision_records") or []:
+                rejected.append({"topic_key": key, "reason": DECISION_RECORDS_REJECTED, "decision_record": True})
     covered: Dict[str, str] = {}
-    minted_ids: set = set()
-    op_rejected = {r["topic_key"] for r in rejected if not r.get("decision_record")}
-    for key in sorted(drs_by_topic):
-        for dr in drs_by_topic[key]:
-            if key in op_rejected:
-                rejected.append({"topic_key": key, "reason": "topic-has-rejected-op", "decision_record": True})
-                continue
-            if dr["nugget_id"] in minted_ids:
-                rejected.append({"topic_key": key, "reason": f"duplicate-dr: {dr['nugget_id']}", "decision_record": True})
-                continue
-            existing = existing_dr_for(dr["title"], prepared.get("drIndex"))
-            if existing:
-                minted_ids.add(dr["nugget_id"])
-                dr_exists.append({"topic_key": key, "nugget_id": dr["nugget_id"], "title": dr["title"],
-                                  "existing_path": existing["path"], "existing_id": existing.get("id")})
-                for c in dr["cites"]:
-                    covered[c] = "DR-EXISTS"
-                    existing_by_nugget[c] = existing
-                continue
-            got = {"status": "would-mint"} if not mint else mint_decision_record(dr, run_id, repo, doc_new)
-            if got["status"] == "rejected":
-                rejected.append({"topic_key": key, "reason": got["reason"], "decision_record": True})
-                continue
-            minted_ids.add(dr["nugget_id"])
-            minted.append({"topic_key": key, "nugget_id": dr["nugget_id"], "title": dr["title"], **got})
-            for c in dr["cites"]:
-                covered[c] = "CREATE_DR"
     pages: Dict[str, dict] = {}
     for key in sorted(ops_by_topic):
         c = topics[key]
@@ -1965,16 +1830,13 @@ def apply_synth(results: List[object], prepared: dict, repo: Path, out_dir: Path
         staged.write_text(splice_ops(base, entry["ops"], entry["title"]), encoding="utf-8")
         rows.append({"staged": staged.relative_to(repo).as_posix(), "target": entry["target"],
                      "topic_key": entry["topic_key"], "homed": entry["homed"]})
-    landed = set(ops_by_topic) | {m["topic_key"] for m in minted} | {m["topic_key"] for m in dr_exists}
+    landed = set(ops_by_topic)
     dispositions = []
     for key in sorted(topics):
         for n in topics[key]["nuggets"]:
             nid = n.get("id")
             row = {"topic_key": key, "nugget_id": nid, "disposition": covered.get(nid, DISPOSITION_UNCITED)}
-            if row["disposition"] == "DR-EXISTS":
-                row["existing"] = existing_by_nugget[nid]["path"]
-                row["reason"] = f"DR-EXISTS {row['existing']}"
-            elif row["disposition"] == DISPOSITION_UNCITED:
+            if row["disposition"] == DISPOSITION_UNCITED:
                 why = judged.get(nid) or (claimed.get(key) if key in named and key not in landed else None)
                 if why:
                     row["disposition"] = f"{DISPOSITION_JUDGED}{why}"
@@ -1987,8 +1849,7 @@ def apply_synth(results: List[object], prepared: dict, repo: Path, out_dir: Path
     no_ops_reasons = {k: claimed.get(k, NO_OPS_UNREASONED) if k in named else NO_OPS_DROPPED
                       for k in sorted(sent - landed)}
     assigned = [d for d in dispositions if d["topic_key"] in sent]
-    return rows, {"spliced": sorted(ops_by_topic), "rejected": rejected, "decision_records": minted,
-                  "dr_exists": dr_exists,
+    return rows, {"spliced": sorted(ops_by_topic), "rejected": rejected,
                   "unsynthesized": sorted(set(topics) - landed),
                   "no_ops_topics": sorted(named - landed),
                   "no_ops_reasons": no_ops_reasons,
@@ -2001,45 +1862,18 @@ def apply_synth(results: List[object], prepared: dict, repo: Path, out_dir: Path
                   "dispositions": dispositions}
 
 
-DR_INDEX_DIR = "docs/decisions"
-DR_INDEX_PER_NUGGET = 5
-DR_INDEX_MAX = 80
-DR_INDEX_TITLE_CHARS = 120
-_DR_ID_REF = re.compile(r"\bDR-[0-9A-Za-z][\w\-]*", re.I)
+DECISION_HOMES = ("docs/decisions", "coordinator/docs/decisions")
 
 
-def dr_title_index(clusters: List[dict], repo: Path) -> List[dict]:
-    """Existing decision records that may already hold a DECISION nugget of this run: [{"path", "id", "title"}].
-
-    Per DECISION nugget the DR_INDEX_PER_NUGGET records whose title or file name share the most
-    words with it (two at least), plus any record the nugget names by id; at most DR_INDEX_MAX in
-    all. Titles only, never bodies: the phase-3b agent has no tool to list docs/decisions/.
-    """
-    decisions = [n for c in clusters for n in c["nuggets"] if n.get("type") == "DECISION"]
-    root = repo / DR_INDEX_DIR
-    if not decisions or not root.is_dir():
-        return []
-    records = []
-    for path in sorted(root.glob("*.md")):
-        with path.open(encoding="utf-8", errors="replace") as fh:
-            fm, _ = _split_frontmatter(fh.read(4096))
-        title = (fm.get("title") or path.stem).strip().strip("\"'")
-        rid = (fm.get("id") or path.stem).strip().strip("\"'")
-        records.append({"path": f"{DR_INDEX_DIR}/{path.name}", "id": rid, "title": title[:DR_INDEX_TITLE_CHARS],
-                        "words": _index_words(f"{title} {path.stem}")})
-    picked: Dict[str, dict] = {}
-    for n in decisions:
-        text = f"{n.get('content', '')} {n.get('system_tag', '')}"
-        words = _index_words(text)
-        named = {m.lower() for m in _DR_ID_REF.findall(text)}
-        for r in records:
-            if r["id"].lower() in named or any(r["path"].rsplit("/", 1)[-1].lower().startswith(x + "-") for x in named):
-                picked.setdefault(r["path"], r)
-        scored = sorted(((len(words & r["words"]), r["path"], r) for r in records), key=lambda t: (-t[0], t[1]))
-        for score, _, r in scored[:DR_INDEX_PER_NUGGET]:
-            if score >= 2:
-                picked.setdefault(r["path"], r)
-    return [{k: v for k, v in r.items() if k != "words"} for r in list(picked.values())[:DR_INDEX_MAX]]
+def decision_targets(rows: List[dict]) -> List[str]:
+    """Manifest row targets under a decision-record directory, normalised, sorted and unique."""
+    out = set()
+    for r in rows:
+        norm = posixpath.normpath(str(r.get("target", "")).replace("\\", "/"))
+        padded = "/" + norm.casefold().strip("/") + "/"
+        if any("/" + d + "/" in padded for d in DECISION_HOMES):
+            out.add(norm)
+    return sorted(out)
 
 
 # --------------------------------------------------------------------------- judgment precheck
@@ -2203,7 +2037,6 @@ def prepare(repo: Path, input_file: Path, nuggets_file: Optional[Path], verdicts
         "candidates": cands,
         "candidates_status": cand_status,
         "classifiedFiles": list(dict.fromkeys(read_files)),
-        "drIndex": dr_title_index(clusters, repo),
         "file_fates": file_fates,
         "requiredAgentTypes": sorted({DISTILL_WRITER_TYPE, *([SYNTH_AGENT_TYPE] if synth["payloads"] else [])}),
         "agent_spawns": 0,
@@ -2503,7 +2336,7 @@ def _load_run_watermark() -> types.ModuleType:
     spec = importlib.util.spec_from_file_location("_distill_engine_root", _ENGINE_ROOT_MODULE)
     seam = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(seam)
-    root = seam.resolve_claude_klabauter_root()
+    root = seam.resolve_agent_klabauter_root()
     if not root:
         raise DriverError("engine-unresolved", "no stamped engine root answers; fetch agent-klabauter")
     seam.place_engine_root_on_path(root)
@@ -2525,8 +2358,7 @@ def promote_watermark(repo: Path, run_id: str) -> dict:
 
 
 def finalize(repo: Path, manifest_file: Union[Path, List[Path]], run_id: Optional[str], out_dir: Optional[Path],
-             store: str, dry_run: bool, no_archive: bool, no_scratch: bool, invoke_bin: Optional[str],
-             doc_new_bin: Optional[str] = None) -> dict:
+             store: str, dry_run: bool, no_archive: bool, no_scratch: bool, invoke_bin: Optional[str]) -> dict:
     """Promote one run. `manifest_file` is one promote manifest, or one per shard of a sharded prepare: the
     shard manifests merge against <out-dir>/shards.json into <out-dir>/merged-manifest.json, which the run
     then treats as its one manifest. A lone manifest stamped as one shard of several is refused."""
@@ -2566,12 +2398,17 @@ def finalize(repo: Path, manifest_file: Union[Path, List[Path]], run_id: Optiona
         prepared_path = manifest.get("prepared")
         prepared = (read_sharded_prepared(shards_index, out_dir) if shards_index is not None
                     else read_prepared(Path(prepared_path) if prepared_path else out_dir / "prepared.json"))
-        spliced_rows, synth_report = apply_synth(results, prepared, repo, out_dir, run_id,
-                                                 _resolve_bin("coordinator-doc-new", doc_new_bin), not dry_run)
+        spliced_rows, synth_report = apply_synth(results, prepared, repo, out_dir)
         have = {r["target"] for r in rows}
         rows += [r for r in spliced_rows if r["target"] not in have]
         report["phases"]["synth-splice"] = synth_report
     timings["synth-splice"] = time.perf_counter() - t
+
+    refused = decision_targets(rows)
+    if refused:
+        report["phases"]["decision-target-refused"] = {"targets": refused}
+        report["halted"] = "decision-target-refused"
+        return finish()
 
     t = time.perf_counter()
     collisions = collision_check(rows, repo, repo / store)
@@ -2676,7 +2513,6 @@ def main(argv: List[str]) -> int:
             p.add_argument("--no-archive", action="store_true")
             p.add_argument("--no-scratch", action="store_true")
             p.add_argument("--invoke-bin")
-            p.add_argument("--doc-new-bin")
     ns = ap.parse_args(argv)
     repo = Path(ns.repo_root).resolve()
     out_dir = Path(ns.out_dir).resolve() if ns.out_dir else None
@@ -2690,7 +2526,7 @@ def main(argv: List[str]) -> int:
         else:
             manifests = [Path(m).resolve() for m in ns.manifest]
             result = finalize(repo, manifests if len(manifests) > 1 else manifests[0], ns.run_id, out_dir, ns.store,
-                              ns.dry_run, ns.no_archive, ns.no_scratch, ns.invoke_bin, ns.doc_new_bin)
+                              ns.dry_run, ns.no_archive, ns.no_scratch, ns.invoke_bin)
     except DriverError as exc:
         print(json.dumps({"status": "error", "halted": exc.code, "detail": exc.detail}))
         return 2 if exc.code in ("unusable-input", "not-a-manifest", "bad-run-id") else 1

@@ -56,7 +56,7 @@ outlet outright.
 box running 50–70 concurrent agents.**
 
 Read-only commands and guard-named remedies are exempt from the refusal; the exemption covers that
-command, never the rest of the turn. Engine ref read: `claude-klabauter`
+command, never the rest of the turn. Engine ref read: `agent-klabauter`
 (`_segment_writes_outside_store`, `_sanctioned_remedy.probe_remedy`); full statement in
 [`bash-guard-threat-model.md`](./bash-guard-threat-model.md).
 

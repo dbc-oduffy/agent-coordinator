@@ -4,7 +4,7 @@ export const meta = {
   phases: ["submit"],
 }
 
-// The submit target, never the run. The PreToolUse(Workflow) hook (claude-klabauter
+// The submit target, never the run. The PreToolUse(Workflow) hook (agent-klabauter
 // `coordinator_core.hooks.submit_engine_ask`, reached through
 // `hooks/scripts/preuse-workflow-dispatch.py`) emits the warp run from `args` and rewrites this
 // call to fire it, so a submission never executes this body. The harness resolves `name` before

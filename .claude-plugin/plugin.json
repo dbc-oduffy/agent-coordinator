@@ -1,7 +1,7 @@
 {
   "name": "coordinator",
-  "version": "0.1.0",
-  "description": "Coordinate planning, implementation, code review and handoffs across Claude Code, Codex, Grok, agy and Muse Code. See INSTALL.md for setup in each host.",
+  "version": "0.1.1",
+  "description": "Coordinate planning, implementation, code review and handoffs across agent sessions. Choose your host in INSTALL.md for setup and available capabilities.",
   "author": {
     "name": "Dónal O'Duffy & Claude"
   },
@@ -12,6 +12,7 @@
     "grok",
     "agy",
     "muse-code",
+    "mistral-vibe",
     "developer-tools",
     "quality-pipeline",
     "session-management",

@@ -7,13 +7,13 @@ PostToolUse registration (the fire-and-forget `advisory_call
 `python3` hook entry -- zero Git-Bash cold-start per Agent-tool completion on
 Windows (each bash.exe spawn costs 200-500ms; this is the whole point).
 
-The doctrine plane owns only this thin PLUMBING shim (DR-047 transport-seam carve-out):
+The doctrine plane owns only this thin PLUMBING shim (transport-seam carve-out):
 resolve the engine repo, hand it the mapped params, relay its stdout.
 The engine repo owns the write LOGIC (coordinator_core.hooks.agent_completion_log,
 registered under the JSON-RPC method "hooks.agent_completion_log") -- the
 actual jsonl append to .git/coordinator-sessions/logs/agent-audit.jsonl. The
 engine is imported and run IN-PROCESS via coordinator_core.ipc.dispatch_from_hook
-(DR-175 -- the named hook-dispatch seam, above the dispatch_message telemetry
+(the named hook-dispatch seam, above the dispatch_message telemetry
 wrapper) -- no bash, no `python3 -m` subprocess re-spawn -- so a whole
 Agent-tool completion pays exactly one Python interpreter start.
 
@@ -70,7 +70,7 @@ Graceful degradation -- REQUIRED: any failure to resolve/import/run the
 engine repo, or to parse stdin, falls through to fail-open (exit 0, no
 stdout). A missing sibling engine, or a missing/unresolvable cwd, must NEVER
 brick an Agent-tool completion -- identical philosophy to
-preuse-write-dispatch.py._resolve_claude_klabauter_root (kept in lockstep deliberately;
+preuse-write-dispatch.py._resolve_agent_klabauter_root (kept in lockstep deliberately;
 see W2-stub-contract.md).
 
 NOTE: hooks.json is rewired to this dispatcher (this file, agent-completion-log.py)
@@ -110,18 +110,18 @@ _HOOKS_DIR = str(Path(__file__).resolve().parent)
 if _HOOKS_DIR not in sys.path:
     sys.path.insert(0, _HOOKS_DIR)
 try:
-    from _engine_root import resolve_claude_klabauter_root as _resolve_claude_klabauter_root  # noqa: E402
+    from _engine_root import resolve_agent_klabauter_root as _resolve_agent_klabauter_root  # noqa: E402
 except Exception:
     # A deploy missing its sibling _engine_root.py must still fail-open
     # rather than crash on import.
-    def _resolve_claude_klabauter_root() -> str | None:
+    def _resolve_agent_klabauter_root() -> str | None:
         return None
 
 
 def main() -> int:
     raw = sys.stdin.read()
 
-    root = _resolve_claude_klabauter_root()
+    root = _resolve_agent_klabauter_root()
     if not root:
         return 0  # fail-open -- engine repo unresolvable on this machine
 

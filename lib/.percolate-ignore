@@ -1,8 +1,8 @@
-# .percolate-ignore — coordinator/lib/ contributing source root for the claude-klabauter
-# OSS mirror (rows 6 and 7, `claude-klabauter-lib` / `claude-klabauter-coordinator-lib`, authored sibling-side in
+# .percolate-ignore — coordinator/lib/ contributing source root for the agent-klabauter
+# OSS mirror (rows 6 and 7, `agent-klabauter-lib` / `agent-klabauter-coordinator-lib`, authored sibling-side in
 # coordinator-content-repo:setup/publish-targets.portable).
 #
-# SOURCE_DIR for this file is `claude-klabauter/coordinator/lib/` itself. Patterns are
+# SOURCE_DIR for this file is `agent-klabauter/coordinator/lib/` itself. Patterns are
 # SOURCE_DIR-RELATIVE — they carry NO `coordinator/lib/` prefix, or they double-prefix
 # and match nothing. Read `coordinator_core/.percolate-ignore`'s MECHANISM
 # block for the full single-source explanation; it applies here verbatim.
@@ -33,7 +33,7 @@ __pycache__/
 
 # --- dev-only percolate/publish-pipeline integration tests ---
 # These import `coordinator_core.percolate`, the private publish TOOLING
-# deliberately absent from the `claude-klabauter` engine payload (see
+# deliberately absent from the `agent-klabauter` engine payload (see
 # `coordinator/bin/.percolate-ignore`'s matching entry for the full rationale;
 # coordinator_core/percolate/tests/test_published_surface_private_names.py::
 # test_published_tree_has_zero_unresolved_imports pins this).

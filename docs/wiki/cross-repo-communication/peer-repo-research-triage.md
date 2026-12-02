@@ -31,7 +31,7 @@ Transport-shape hits without topic/vocabulary corroboration are noise; surface t
 
 ## Sizing scouts before Pipeline B
 
-**Run a sizing pass before deep research.** For first-time evaluation of upstream alternatives, dispatch parallel sizing scouts (Sonnet `general-purpose`, ~30 min each) producing structured briefs *before* committing to full Pipeline B. The sizing pass converts "unknown depth" into "decided depth per repo" cheaply, and routes each candidate to its right intervention shape:
+**Run a sizing pass before deep research.** For first-time evaluation of upstream alternatives, dispatch parallel sizing scouts (`coordinator:lean-reader`, ~30 min each) producing structured briefs *before* committing to full Pipeline B. The sizing pass converts "unknown depth" into "decided depth per repo" cheaply, and routes each candidate to its right intervention shape:
 
 - **catalog** — small scout deliverable, no follow-up. The repo's relevant content is enumerable in the scout's output.
 - **prototype** — quick proof-of-concept against the repo's API/pattern. No full deep-research run needed.
@@ -42,7 +42,7 @@ Transport-shape hits without topic/vocabulary corroboration are noise; surface t
 
 **Practical recipe.** Before `/deep-research --pipeline=repo` on a multi-candidate batch:
 
-1. Dispatch one Sonnet `general-purpose` sizing scout per candidate. Each scout's brief: "Read the repo's README, top-level docs, and 2-3 representative files. Classify as catalog / prototype / port / skip. ~30 min budget. Return a structured brief naming the classification and ≤3 sentences of rationale."
+1. Dispatch one Sonnet `coordinator:lean-reader` sizing scout per candidate. Each scout's brief: "Read the repo's README, top-level docs, and 2-3 representative files. Classify as catalog / prototype / port / skip. ~30 min budget. Return a structured brief naming the classification and ≤3 sentences of rationale."
 2. Review the briefs together. Fire deep research **only on the `port` classifications**.
 3. Catalog/prototype outcomes feed downstream work directly from the scout brief.
 4. Skip outcomes get one-line entries in `$(python3 <the engine repo's coordinator/lib/coordinator-state-root.py> --central)/repo-registry.md` (engine-repo-resident — see `docs/wiki/hook-best-practices/state-placement-law.md`) so future passes don't re-investigate.

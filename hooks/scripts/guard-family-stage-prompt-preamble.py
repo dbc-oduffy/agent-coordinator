@@ -1,4 +1,4 @@
-"""PreToolUse hook (matcher: Bash|PowerShell): deny a codex/agy/grok/vibe stage call whose prompt lacks the WORKER ROLE preamble.
+"""PreToolUse hook (matcher: Bash|PowerShell): deny a codex/agy/grok/vibe/muse stage call whose prompt lacks the WORKER ROLE preamble.
 
 Tripwire DENY-FAMILY-STAGE-PROMPT-WITHOUT-PREAMBLE. The vendor CLIs load EM-session role files
 (`~/.codex/AGENTS.md`); a prompt that does not lead with the preamble makes the worker act as an EM.
@@ -10,6 +10,8 @@ Per statement (`;`, `&&`, `||`, `|`, `&`, newline), with the vendor name in comm
   - `grok ... --prompt-file <file>`: the file is read.
   - `agy -p=<v>` / `agy -p <v>`: `<v>` is literal text, or `$(cat <file>)` / `$(Get-Content -Raw <file>)`.
   - `vibe --prompt-file <file>`: the file is read; `vibe -p <v>` is checked like agy's. Its grant family is `mistral`.
+  - `muse exec --prompt-file <file>`: the file is read; `muse exec -p <v>` or a positional `<v>` is checked
+    like agy's, and no prompt at all is denied. Interactive `muse` and other subcommands are not ours.
 A call carrying --help, -h or --version, and a path built from a variable, are allowed. A literal
 prompt file that does not exist yet is allowed only when `family_stage_prompt.py --out` builds it
 earlier in the same command; otherwise it is denied. `bash -c`/`pwsh -Command` bodies are parsed too.
@@ -21,7 +23,7 @@ prompt leads with no WORKER preamble by design; the launcher's grant is the EM-v
 (A-HEADLESS-EM-WITHOUT-THE-LAUNCHER-GRANT-IS-A-WORKER). The grant check is the engine's own
 `headless_em_grant_matches`; when the engine cannot load, the exemption fails closed.
 
-Cost: an in-process regex prefilter returns at once for a command naming none of the three vendors.
+Cost: an in-process regex prefilter returns at once for a command naming none of the vendors.
 Override: COORDINATOR_ALLOW_FAMILY_STAGE_PROMPT_WITHOUT_PREAMBLE=1 in the hook environment
 (guard-override-keys convention); the deny text never names it.
 
@@ -44,7 +46,7 @@ OVERRIDE_KEY = "COORDINATOR_ALLOW_FAMILY_STAGE_PROMPT_WITHOUT_PREAMBLE"
 _READ_BYTES = 8192
 _MAX_DEPTH = 2
 
-_PREFILTER = re.compile(r"codex|agy|grok|vibe", re.I)
+_PREFILTER = re.compile(r"codex|agy|grok|vibe|muse", re.I)
 _HEREDOC = re.compile(r"<<-?\s*['\"]?([A-Za-z_][A-Za-z0-9_]*)['\"]?")
 _ENV = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 _WRAP = {"sudo", "env", "nohup", "time", "command", "exec", "timeout", "nice", "call", "start",
@@ -63,7 +65,14 @@ _SUBST = re.compile(r"^\$\(\s*(.*?)\s*\)$", re.S)
 SESSION_ENV = "COORDINATOR_SESSION_ID"
 GRANT_ENV = "COORDINATOR_ALLOW_HEADLESS_EM_TOKEN"
 _PS_ENV = re.compile(r"^\$env:([A-Za-z_][A-Za-z0-9_]*)(?:=(.*))?$", re.I)
-_GRANT_FAMILIES = {"codex", "agy", "grok", "mistral"}
+_GRANT_FAMILIES = {"codex", "agy", "grok", "mistral", "muse"}
+_MUSE_VALUE_FLAGS = {"-m", "--model", "--output-schema", "--approval-mode", "--contributor-mode",
+                     "--reasoning-effort", "--effort", "--prompt-file", "--agents", "--provider", "--preset",
+                     "-c", "--config", "--base-url", "--image", "--workspace", "--worktree-base",
+                     "--worktree-existing", "--permission-profile", "--approval-judge", "--sandbox-network",
+                     "--echo-delay-ms", "--context-compaction-strategy", "--context-compaction-soft-threshold",
+                     "--context-compaction-hard-threshold", "--max-model-steps", "--max-tool-output-bytes",
+                     "--session-id"}
 
 
 def _strip_heredocs(text: str) -> str:
@@ -295,6 +304,8 @@ def _verdicts(tokens: list[str], cwd: str) -> tuple[str, str] | None:
         return _check_agy(args, cwd)
     if name == "vibe":
         return _check_vibe(args, cwd)
+    if name == "muse" and _muse_is_exec(args):
+        return _check_muse(args, cwd)
     return None
 
 
@@ -355,6 +366,46 @@ def _check_vibe(args: list[str], cwd: str) -> tuple[str, str] | None:
     if _starts_with_preamble(value):
         return None
     return ("vibe -p", "the prompt text does not start with the preamble")
+
+
+def _muse_is_exec(args: list[str]) -> bool:
+    return bool(args) and _muse_positionals(args)[:1] == ["exec"]
+
+
+def _muse_positionals(args: list[str]) -> list[str]:
+    out: list[str] = []
+    i = 0
+    while i < len(args):
+        a = args[i]
+        if a.startswith("-") and len(a) > 1:
+            i += 2 if a.lower() in _MUSE_VALUE_FLAGS else 1
+            continue
+        out.append(a)
+        i += 1
+    return out
+
+
+def _check_muse(args: list[str], cwd: str) -> tuple[str, str] | None:
+    present, value = _flag_value(args, ("--prompt-file",))
+    if present:
+        return None if value is None else _judge_file("muse exec --prompt-file", value, cwd)
+    present, value = _flag_value(args, ("-p", "--prompt"))
+    if present and value is None:
+        return None
+    if not present:
+        rest = _muse_positionals(args)[1:]
+        if not rest:
+            return ("muse exec", "no prompt file: the prompt is on stdin, a pipe or a heredoc")
+        value = rest[0]
+    sub = _SUBST.match(value)
+    if sub:
+        path = _cat_file(sub.group(1))
+        if path is None:
+            return ("muse exec", "the prompt is a command substitution that does not read one file")
+        return _judge_file("muse exec", path, cwd)
+    if _starts_with_preamble(value):
+        return None
+    return ("muse exec", "the prompt text does not start with the preamble")
 
 
 def _judge_file(label: str, path: str, cwd: str) -> tuple[str, str] | None:
@@ -435,8 +486,8 @@ def _grant_holds(env: dict[str, str], family: str) -> bool:
         return False
     try:
         sys.path.insert(0, str(Path(__file__).resolve().parent))
-        from _engine_root import resolve_claude_klabauter_root
-        root = resolve_claude_klabauter_root()
+        from _engine_root import resolve_agent_klabauter_root
+        root = resolve_agent_klabauter_root()
         if not root:
             return False
         from _engine_root import place_engine_root_on_path
@@ -511,7 +562,7 @@ def _deny_reason(kind: str, detail: str, command: str) -> str:
         "Set family, brief and prompt to the vendor and file paths. Build the prompt with "
         '`python3 "${CLAUDE_PLUGIN_ROOT}/scripts/family_stage_prompt.py" --family "$family" --brief "$brief" --out "$prompt"`, never write the prompt by '
         "hand, and feed that built file to the CLI (codex: `- < <prompt>`; grok: `--prompt-file <prompt>`; "
-        "agy: `-p=\"$(cat <prompt>)\"`; vibe: `--prompt-file <prompt>`). See the tripwire-registry page "
+        "agy: `-p=\"$(cat <prompt>)\"`; vibe, muse exec: `--prompt-file <prompt>`). See the tripwire-registry page "
         f"deny-family-stage-prompt-without-preamble. Tripwire: {TRIPWIRE}."
     )
 

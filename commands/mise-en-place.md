@@ -292,7 +292,7 @@ Per wave:
    The wave gate's pathspec and the verifier's first evidence source both read what it produces. Never a hand-rolled `Agent` call to attach
    them (`AN-ORPHANED-RETURN-CONTRACT-IS-A-DROPPED-ONE`).
 
-<!-- engine-gap: field=tracker_sweep.item_state producer=unknown memo=2026-08-27-claude-klabauter-em-doe-unmarked-obligations-and-four-lost-markers.md -->
+<!-- engine-gap: field=tracker_sweep.item_state producer=unknown memo=2026-08-27-agent-klabauter-em-doe-unmarked-obligations-and-four-lost-markers.md -->
 2. On DONE (verify via disk — DONE path + `dirty-tree-gate --terminator mise-item-done`, which
    classifies every dirty path as session-authored, known-peer, or unattributable; never trust idle-alone; never double-dispatch onto a live footprint):
    the Workflow's verifier phase runs a Haiku verifier per
@@ -422,7 +422,7 @@ agent's rate-limit error is recovered; the account's threshold advisory ends the
 | Ambiguous spec / scope far larger / breaking change / 2+ workaround pattern / structural verification failure | Stop early: commit current work, update tasks/plan status, verify pushed, hibernate anyway if invoked |
 | Fixable verification error | Fix and continue |
 | Executor BLOCKED | Spec-fixable → update+re-dispatch; architectural → stop early |
-| Executor wrote outside its footprint | Revert, re-analyze overlap, adjust waves, re-execute |
+| Executor wrote outside its footprint | Reconcile and record: read the report's `Beyond brief:`, keep a write that is sound, re-analyze overlap for later waves; revert only a write onto a peer's declared path |
 | Peer commit landed INSIDE this wave's footprint | Per step 3's collision check; never revert the peer's commit |
 | Wave landed partially | Per § Partial wave landing; verdict is CONTINUANCE |
 | Push fails before hibernate | Do NOT hibernate — stop and report |

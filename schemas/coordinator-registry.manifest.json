@@ -36,7 +36,7 @@
       "excludeReason": "durable verdict record for coordinator:spike, homed at docs/research/spike-verdicts/ (not state/handoffs/ — DEC-3a's handoff reuse retired in favor of a dedicated schema); authored exclusively by coordinator:spike at end-of-run (no kindOfferOverride entry — never manually scaffolded), not the schemaName-keyed SCAFFOLD_OFFER_MAP" },
     { "type": "tier-u-grant", "schemaName": "tier-u-grant", "isSidecar": false, "offerable": false,
       "neverManuallyScaffoldable": true,
-      "excludeReason": "Tier-U test-invocation authority grant token stored at .git/coordinator-sessions/<sid>/tier-u-grant.json (DR-088 ladder enforcement layer 5); authored exclusively by the engine-side grant writer at PM-authorization or ceremony-grant time, never hand-scaffolded" },
+      "excludeReason": "Tier-U test-invocation authority grant token stored at .git/coordinator-sessions/<sid>/tier-u-grant.json (ladder enforcement layer 5); authored exclusively by the engine-side grant writer at PM-authorization or ceremony-grant time, never hand-scaffolded" },
     { "type": "memo",            "schemaName": null,      "isSidecar": false, "offerable": false,
       "excludeReason": "local draft path has no stable schema glob; cross-repo memos use buildMemoOfferPayload, not the scaffold offer" },
     { "type": "audit-record",    "schemaName": "audit-record", "isSidecar": false, "offerable": false,

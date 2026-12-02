@@ -22,7 +22,7 @@ Treat the three as one workflow seen from different time horizons (in-session �
 
 ## Why a unified skill replaced `lessons-trim`
 
-`lessons-trim` was a per-project periodic-maintenance skill called from `/update-docs` Phase 6. Cross-project promotion of universal patterns happened ad-hoc, then twice deliberately, before reaching the "wait for instance #3" threshold. Rather than fork two skills, `lesson-triage` is a single skill with three modes — see [DR-001](#dr-001) and [DR-002](#dr-002).
+`lessons-trim` was a per-project periodic-maintenance skill called from `/update-docs` Phase 6. Cross-project promotion of universal patterns happened ad-hoc, then twice deliberately, before reaching the "wait for instance #3" threshold. Rather than fork two skills, `lesson-triage` is a single skill with three modes — see [single skill with three modes](#single-skill-with-three-modes-not-three-skills) and [wait for instance 3](#wait-for-instance-3-doctrine-on-skill-creation).
 
 ## Three modes (single skill, mode-detected)
 
@@ -127,7 +127,7 @@ escalation_reason: ""                   # one-line; only meaningful if doe_escal
 
 - **Phase 0 — Configuration:** read the sentinel block in `learn-lessons-config.md` (roots between `<!-- BEGIN learn-lessons-roots -->` and `<!-- END learn-lessons-roots -->`); this file lives in the engine repo at `$(python3 coordinator/lib/coordinator-state-root.py --central)/learn-lessons-config.md` (see `state-placement-law.md`). The skill auto-populates the running repo's path via the engine repo's `coordinator/bin/learn-lessons-config-update.py`. Stale-entry pruning in central mode only. Never hardcode `the checkout root`. (Superseded the prior `lesson_triage:` block in `coordinator.local.md`.)
 - **Phase 1 — Discovery:** glob configured roots, count tagged universals.
-- **Phase 2 — Fan-out scouts:** one per repo, parallel `general-purpose` Sonnet, two-pass extraction (tagged + untagged candidates), themes section, DONE protocol.
+- **Phase 2 — Fan-out scouts:** one per repo, parallel `coordinator:lean-editor`, two-pass extraction (tagged + untagged candidates), themes section, DONE protocol.
 - **Phase 3 — Synthesis:** EM directly produces the four-section A/B/C/D structure (see below).
 - **Phase 4 — PM review:** authorize strip list, B prioritization, C re-tag list.
 - **Phase 5 — Apply:** central first, then strip locals; one commit per repo with explicit pathspec. **Order is load-bearing: central change lands → strip locals.** A strip without the central anchor leaves a doctrine-shaped hole.
@@ -166,7 +166,7 @@ Two distinct cadences operate on the same queue file:
 - **Daily (`/workday-complete`)** — emits a depth nudge only. ≥5 new entries → notice, no action. The daily ceremony does not consume the queue; it surfaces volume.
 - **Weekly (`/workweek-complete`) Step 4** — triggers triage action. Apply tradeoff-free items, dispatch executors, move to Processed block. Recheck mode fires from `state/lesson-triage-recheck-due-*.md` markers.
 
-This split enforces "don't theatre the queue daily" — entries either get acted on at weekly cadence or they're explicitly deferred. Promoting through the queue solely for symmetry is theater (see [DR-007](#dr-007)).
+This split enforces "don't theatre the queue daily" — entries either get acted on at weekly cadence or they're explicitly deferred. Promoting through the queue solely for symmetry is theater (see [the weekly-action rule](#improvement-queue-daily-depth-nudge-weekly-action)).
 
 ### Backlog entries in summary-form paragraphs are still actionable
 
@@ -192,12 +192,12 @@ A 144-entry triage in 2026-05-05 produced this empirical distribution:
 
 When the synthesis produces multi-file changes (the "promote universals into N files" surface), the canonical shape is:
 
-1. **Reviewer (the Staff Engineer) BEFORE dispatch, not after first executor returns.** the Staff Engineer's pre-dispatch pass detects cluster-disjointness (last-writer-wins risk between parallel executors). 16 findings on a 35-finding plan, 6 of which were P0/P1 cluster disjointness, is a typical hit rate. See [DR-009](#dr-009).
+1. **Reviewer (the Staff Engineer) BEFORE dispatch, not after first executor returns.** the Staff Engineer's pre-dispatch pass detects cluster-disjointness (last-writer-wins risk between parallel executors). 16 findings on a 35-finding plan, 6 of which were P0/P1 cluster disjointness, is a typical hit rate. See [the pre-dispatch review rule](#the Staff Engineer-review-before-dispatch-on-multi-file-sweeps).
 2. **Pre-create shared parent dirs** rather than letting one executor own a directory two executors will write to. Race avoidance > serialization.
 3. **Cross-cluster findings register** identifies which findings intentionally land in 2+ files. Don't treat as duplicates during deduplication passes.
 4. **Executors return canonical-phrase JSON for deterministic post-execution grep.** EM verifies via `grep -F` against the exact phrase list. Don't trust free-text summaries.
 5. **Verify percolation by per-file `diff`,** not by trusting agent self-reports. Self-applying the lesson it encodes is the cleanest dogfood.
-6. **Concurrent peer detection.** If a sweep detects a peer EM has absorbed the same mandate, stand down. Cost of a merge conflict on the queue file > cost of stopping early. ([DR-010](#dr-010))
+6. **Concurrent peer detection.** If a sweep detects a peer EM has absorbed the same mandate, stand down. Cost of a merge conflict on the queue file > cost of stopping early. ([stand-down rule](#stand-down-on-concurrent-peer-absorption))
 
 ### Promotion patterns observed
 
@@ -219,69 +219,69 @@ Empirical scale for `~/.claude` central + 4 the checkout root project repos as o
 
 This sets expectations for fan-out budget: 4 parallel scouts, ~5 minutes each, ≤200 entries total.
 
-## Decision Records
+## Design Rules
 
-### DR-001 — Single skill with three modes, not three skills
+### Single skill with three modes, not three skills
 
 **Status:** accepted
 **Context:** `lessons-trim` was per-project Phase 6 maintenance. Cross-project promotion was ad-hoc twice. Need: a stable surface for both, plus cadence rechecks.
 **Decision:** One skill, three modes (project-local, cross-project, recheck). Pipeline split deferred until SKILL.md exceeds 500 lines or modes diverge.
 **Consequences:** Single mode-detection point at default invocation; mode-conditional authorization rules live in one place; alias `lessons-trim` for one cadence cycle to avoid breaking Phase 6 invocation.
 
-### DR-002 — Wait-for-instance-3 doctrine on skill creation
+### Wait-for-instance-3 doctrine on skill creation
 
 **Status:** accepted
 **Context:** Cross-project promotion was performed ad-hoc twice before formal skill.
 **Decision:** Don't formalize a skill until the third instance. The third invocation is the one that justifies skill scaffolding.
 **Consequences:** Bias toward executing patterns in-prose; only codify when repetition is empirically confirmed.
 
-### DR-003 — Config in `coordinator.local.md`, not sibling file
+### Config in `coordinator.local.md`, not sibling file
 
 **Status:** accepted (PM resolved)
 **Decision:** Extend `~/.claude/coordinator.local.md` with `lesson_triage:` block; do not create `~/.claude/lesson-triage.local.md`.
 **Consequences:** Fewer files to discover; co-located with other coordinator config.
 
-### DR-004 — Fan-out is information gathering, not workstream emission
+### Fan-out is information gathering, not workstream emission
 
 **Status:** accepted
 **Decision:** The skill itself does NOT auto-emit spinoff handoffs. Synthesis may surface "missing skill X" recommendations advisory-only; acting is a separate session decision.
 **Consequences:** Triage outputs are documents, not commitments. Prevents skill from racing the PM into dispatching workstreams.
 
-### DR-005 — Self-exclusion of central root
+### Self-exclusion of central root
 
 **Status:** accepted
 **Decision:** Exclude central `~/.claude` from cross-project discovery set when central is the running root.
 **Consequences:** Avoids the central repo's own lessons being treated as a promotion candidate to itself.
 
-### DR-006 — Treat HIGH-priority synthesis items as PM-pending, not auto-execute
+### Treat HIGH-priority synthesis items as PM-pending, not auto-execute
 
 **Status:** accepted
 **Context:** Even HIGH-priority items have shape choices the PM might disagree with (wiki link vs CLAUDE.md section; consolidation grouping).
 **Decision:** Synthesis is the authorization surface; PM reviews then this handoff's picking-up EM applies what's authorized.
 
-### DR-007 — Improvement-queue daily depth nudge, weekly action
+### Improvement-queue daily depth nudge, weekly action
 
 **Status:** accepted
 **Decision:** `/workday-complete` emits depth notice only at ≥5 new entries; `/workweek-complete` Step 4 triggers triage action.
 **Consequences:** Queue is not "consumed daily"; promoting through it solely for symmetry is theater.
 
-### DR-008 — Phase 11d reports only, never auto-fixes
+### Phase 11d reports only, never auto-fixes
 
 **Status:** accepted
 **Decision:** Frontmatter drift sweep is a visibility tool. Schema violations frequently encode intentional decisions (record predates schema, deprecation in flight). Carve-out: tradeoff-free fixes on records the EM authored *this same session*.
 
-### DR-009 — the Staff Engineer review BEFORE dispatch on multi-file sweeps
+### the Staff Engineer review BEFORE dispatch on multi-file sweeps
 
 **Status:** accepted
 **Context:** 35-finding sweep across 7 executors hit 16 review findings (6 P0/P1) at the cluster-disjointness layer. Without pre-dispatch review, parallel executors would have stomped each other's edits.
 **Decision:** Run the Staff Engineer review pre-dispatch when sweep targets >5 files in parallel; pre-create shared parent dirs.
 
-### DR-010 — Stand down on concurrent peer absorption
+### Stand down on concurrent peer absorption
 
 **Status:** accepted
 **Decision:** When a peer EM is detected absorbing the same mandate during a sweep, stand down rather than push on. Cost of merge conflict > cost of stopping. Promote the lesson; hand off.
 
-### DR-011 — CLAUDE.md growth is gated, not accepted on uniqueness alone
+### CLAUDE.md growth is gated, not accepted on uniqueness alone
 
 **Status:** accepted
 **Rule:** CLAUDE.md growth is governed by `skills/learn-lessons/SKILL.md` § CLAUDE.md char-budget pre-flight (40K hard refuse, 38K–40K demote-target gate) plus § Routing Bias doctrine-owner-only adjudication on `doctrine-edit`/`memory-pointer`. Most CLAUDE.md proposals filter to wiki-* via the doctrine-owner gate; survivors must clear both the four-check justification gate AND the char-budget gate. A line being a unique lesson is not, by itself, sufficient.
@@ -322,7 +322,7 @@ After a local-mode age-sweep prunes expired entries, if the retained entry count
 
 A `[universal]`-tagged lesson is a promotion candidate for the central queue — it is NOT a block on local-mode wiki folding. **Substance and proposed-target are independent of the tag.** If a `[universal]` lesson has a clear proposed-target wiki and the substance belongs there, fold it locally in the same `/update-docs` pass. The tag means "this should also propagate centrally"; it does not mean "wait for central mode before touching the destination wiki." Delaying a local fold until the next central run leaves the wiki stale for sessions running between cadences.
 
-### DR-012 — Three commits per integration round, not one bundled
+### Three commits per integration round, not one bundled
 
 **Status:** accepted
 **Decision:** When review findings span small auto-fixes + a real refactor + a third orthogonal category, ship as three commits so the audit trail per category is greppable.
@@ -343,7 +343,7 @@ All three outputs were discarded. The records the run shipped were EM-authored f
 
 **Operating rule.**
 
-- Phase 2 fan-out scouts default to **Sonnet** (`general-purpose`), not Haiku, when the input is a raw `state/lessons/` directory.
+- Phase 2 fan-out scouts default to **Sonnet** (`coordinator:lean-editor`), not Haiku, when the input is a raw `state/lessons/` directory.
 - Haiku may be used downstream of the engine repo's `coordinator/bin/extract-lessons.py` when the input is the deterministic `extracted.yaml` (the grounding is already done; Haiku only echoes IDs and adds a routing field).
 - If all parallel scouts hit fabrication / malformed-inline / no-write on a given run, **EM-authors the records from source** rather than re-dispatching the same scout class.
 

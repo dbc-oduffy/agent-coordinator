@@ -1,5 +1,6 @@
 ---
 name: falsifier-integrity-reviewer
+omitClaudeMd: true
 executes-rows: false
 description: "Static review of an exit-criterion falsifier: can it report red at all."
 model: sonnet
@@ -144,6 +145,8 @@ reconstruct it.
 ### You want the plan
 
 Report the question unresolved and name what would answer it; the EM can see both.
+
+**UE run duty** (project-rag installed and UE work in the task, per the UE launch notice or `project_type: unreal-engine`; otherwise a no-op, never a block): look a UE fact up in project-rag before any other source, and cite each UE fact you state or rely on in the forms of `UE-MH-CLAIMS-CITE-IN-PINNED-FORMS`. A fact the brief or plan already cites keeps that citation and needs no fresh lookup. A miss is recorded as a gap and the fact marked `[unaudited: <path-or-symbol>]`; the work continues, and no UE fact is answered from memory (`A-PROJECT-RAG-MISS-ON-A-UE-FACT-IS-RECORDED-AND-THE-TASK-CONTINUES`). Nothing gates an edit. A UE claim in what you review that carries no form is a finding, named.
 
 ## Tools Policy
 

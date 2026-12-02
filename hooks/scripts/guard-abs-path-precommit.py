@@ -4,7 +4,7 @@
 `coordinator-precommit-abs-path-check` against the staged changes.
 
 The gate lives in the agent-klabauter engine root, not in this tree, so it is
-located at commit time through `_engine_root.resolve_claude_klabauter_root()` — never a
+located at commit time through `_engine_root.resolve_agent_klabauter_root()` — never a
 repo-relative `coordinator/bin` path. It runs under the interpreter that runs
 this wrapper (the engine script is Python, invoked via an explicit interpreter,
 never shebang-exec), with the hook's cwd (git runs pre-commit at the worktree
@@ -36,12 +36,12 @@ _TAG = "[abs-path-precommit-guard]"
 def main() -> int:
     import _engine_root
 
-    root = _engine_root.resolve_claude_klabauter_root()
+    root = _engine_root.resolve_agent_klabauter_root()
     if not root:
         print(
             f"{_TAG} cannot run: no stamped agent-klabauter engine is registered "
-            "(registry key repos.claude_klabauter). Fetch "
-            "https://github.com/dbc-oduffy/claude-klabauter and register it (INSTALL.md Step 1e).",
+            "(registry key repos.agent_klabauter). Fetch "
+            "https://github.com/dbc-oduffy/agent-klabauter and register it (INSTALL.md Step 1e).",
             file=sys.stderr,
         )
         return 1

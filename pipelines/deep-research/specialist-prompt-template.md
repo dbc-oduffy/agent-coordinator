@@ -25,6 +25,8 @@ After you read your own mailbox, append `{"read": true}`.
 
 The Opus sweep starts after the specialist stage returns. It reads all specialist outputs directly and performs adversarial coverage checking before writing the final document; you do not message it.
 
+**Project-rag.** When your working directory is in a repo with project-rag (a `.project-rag` directory at or above it; a studied clone does not count), make at least one project-rag call (`mcp__project-rag__*`; load it through ToolSearch if it is deferred) before you search or read code another way, and before you return even when your stage asks no code question. A failed call counts as an attempt: report it as a gap and continue with Grep and Read. In a repo without project-rag, use Grep (where your tools include it) and Read.
+
 ## Output Paths
 
 **Write your structured claims to:** {{scratch_dir}}/{{item}}-claims.json
@@ -184,7 +186,7 @@ Notes on fields:
   a partial date to `-01` — that fabricates precision the source does not carry, and the
   durable record is consumed read-only by a sibling repo.
 - **Confidence is uppercase:** `"HIGH"`, `"MEDIUM"`, or `"LOW"`.
-- Every claim must have a `source_url` (DR-SCHEMA-002). Use an `http(s)` URL when the claim
+- Every claim must have a `source_url`. Use an `http(s)` URL when the claim
   is citable. If it comes from your own training knowledge, write the literal sentinel
   `"training_knowledge"` and set confidence to LOW. Never omit the key, never write `null`,
   and never invent a URL.

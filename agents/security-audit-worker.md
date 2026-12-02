@@ -1,5 +1,6 @@
 ---
 name: security-audit-worker
+omitClaudeMd: true
 executes-rows: false
 description: "Static-security scan of a diff: traversal, injection, secrets."
 model: sonnet

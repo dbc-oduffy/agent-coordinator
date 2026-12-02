@@ -159,7 +159,7 @@
       }
     },
     "system_prerequisites": {
-      "description": "OPTIONAL. Machine-level system prerequisites probed at Step Zero before any install proceeds. `cmd` is the universal probe every consumer resolves; `ref` is a fast-path valid ONLY for verbatim-vendors of prereq_probe.sh and MUST NOT be relied on by non-vendors. `tier` is the ENV-PREREQ-PROBE taxonomy (hard|semi-hard|advisory mirrored from step-zero-emitter-contract.md § severity Enum); it is ORTHOGONAL to `direct_deps[].severity` (the manifest-dep taxonomy hard|soft|optional in agent-install-contract.md § Severity semantics). Distinct JSON paths; shared `hard`/`semi-hard` spellings are intentional alignment with the emitter, not aliasing. Canonical shape settled by DR-INSTALL-002 (central is the canonical-shape owner; DAG-root contract-minting authority).",
+      "description": "OPTIONAL. Machine-level system prerequisites probed at Step Zero before any install proceeds. `cmd` is the universal probe every consumer resolves; `ref` is a fast-path valid ONLY for verbatim-vendors of prereq_probe.sh and MUST NOT be relied on by non-vendors. `tier` is the ENV-PREREQ-PROBE taxonomy (hard|semi-hard|advisory mirrored from step-zero-emitter-contract.md § severity Enum); it is ORTHOGONAL to `direct_deps[].severity` (the manifest-dep taxonomy hard|soft|optional in agent-install-contract.md § Severity semantics). Distinct JSON paths; shared `hard`/`semi-hard` spellings are intentional alignment with the emitter, not aliasing. Central is the canonical-shape owner; DAG-root contract-minting authority.",
       "type": "array",
       "items": {
         "$ref": "#/$defs/SystemPrereq"
@@ -275,18 +275,18 @@
           "minLength": 1
         },
         "tier": {
-          "description": "ENV-PREREQ-PROBE severity tier (DR-INSTALL-002 settled enum). hard = block install. semi-hard = warn loudly, offer remediation, continue only with confirmation (this is the 'soft-but-important / escapable-with-flag' case). advisory = warn, never block. The pre-DR `optional` value was retired — it carried no distinct semantic vs `advisory`.",
+          "description": "ENV-PREREQ-PROBE severity tier (settled enum). hard = block install. semi-hard = warn loudly, offer remediation, continue only with confirmation (this is the 'soft-but-important / escapable-with-flag' case). advisory = warn, never block. The `optional` value was retired — it carried no distinct semantic vs `advisory`.",
           "type": "string",
           "enum": ["hard", "semi-hard", "advisory"]
         },
         "probe": {
-          "description": "Probe definition. Reuses the FunctionalProbe `kind`+`cmd` shape (DR-INSTALL-002). `kind` is required (system-prereq probes are presence checks — `command_succeeds`); auth/liveness is verified by setup scripts + doctor probes, not collapsed into the manifest probe. `ref` is a fast-path to a _co_probe_<id> function in prereq_probe.sh and is valid ONLY for verbatim-vendors of that lib.",
+          "description": "Probe definition. Reuses the FunctionalProbe `kind`+`cmd` shape. `kind` is required (system-prereq probes are presence checks — `command_succeeds`); auth/liveness is verified by setup scripts + doctor probes, not collapsed into the manifest probe. `ref` is a fast-path to a _co_probe_<id> function in prereq_probe.sh and is valid ONLY for verbatim-vendors of that lib.",
           "type": "object",
           "required": ["kind", "cmd"],
           "additionalProperties": false,
           "properties": {
             "kind": {
-              "description": "Probe kind, reusing the FunctionalProbe enum vocabulary (DR-INSTALL-002 §2c). System prerequisites are presence probes — `command_succeeds` in practice.",
+              "description": "Probe kind, reusing the FunctionalProbe enum vocabulary. System prerequisites are presence probes — `command_succeeds` in practice.",
               "type": "string",
               "enum": [
                 "sibling_dir_exists",
@@ -301,7 +301,7 @@
               "minLength": 1
             },
             "shell": {
-              "description": "OPTIONAL (DR-INSTALL-002 §2c, ratified from ue-addon). When true, the probe `cmd` must run through a shell rather than as a bare exec.",
+              "description": "OPTIONAL (ratified from ue-addon). When true, the probe `cmd` must run through a shell rather than as a bare exec.",
               "type": "boolean"
             },
             "ref": {
@@ -310,7 +310,7 @@
               "minLength": 1
             },
             "windows": {
-              "description": "OPTIONAL. Windows-native probe command, mirroring `install.windows`'s posix/windows split (DR-INSTALL-002 §2d precedent). Runs natively on Windows (`where.exe <name>` or a PowerShell one-liner) instead of relying on `cmd`'s POSIX-shell idiom (`command -v`, `||`, `test`), which is not runnable as declared outside WSL/Git-Bash. Additive and optional — `cmd` stays the unconditionally-required universal leg so a windows-less entry never strands POSIX consumers. Absent `windows`, a runner MUST fall back to `cmd`.",
+              "description": "OPTIONAL. Windows-native probe command, mirroring `install.windows`'s posix/windows split. Runs natively on Windows (`where.exe <name>` or a PowerShell one-liner) instead of relying on `cmd`'s POSIX-shell idiom (`command -v`, `||`, `test`), which is not runnable as declared outside WSL/Git-Bash. Additive and optional — `cmd` stays the unconditionally-required universal leg so a windows-less entry never strands POSIX consumers. Absent `windows`, a runner MUST fall back to `cmd`.",
               "type": "string",
               "minLength": 1
             },
@@ -321,14 +321,14 @@
           }
         },
         "install": {
-          "description": "Install instructions for a human or agent when the prerequisite is missing. Shape settled by DR-INSTALL-002 §2d: `mode` is required; `posix`/`windows` carry per-platform install command strings (load-bearing for `auto-with-confirmation`); `remediation` carries the one-line human instruction for `manual`. Both auto and manual entries validate under this additive shape.",
+          "description": "Install instructions for a human or agent when the prerequisite is missing. `mode` is required; `posix`/`windows` carry per-platform install command strings (load-bearing for `auto-with-confirmation`); `remediation` carries the one-line human instruction for `manual`. Both auto and manual entries validate under this additive shape.",
           "type": "object",
           "required": ["mode"],
-          "$comment": "DR-INSTALL-002 settled this shape as ADDITIVE — the cross-field dependency (auto-with-confirmation SHOULD carry posix/windows; manual SHOULD carry remediation) is a RUNTIME emitter responsibility, intentionally NOT schema-enforced via allOf. A mode-only entry validates clean. Do not add conditional enforcement without re-ratifying the DR — it would reject already-shipped consumer entries.",
+          "$comment": "This shape is ADDITIVE — the cross-field dependency (auto-with-confirmation SHOULD carry posix/windows; manual SHOULD carry remediation) is a RUNTIME emitter responsibility, intentionally NOT schema-enforced via allOf. A mode-only entry validates clean. Do not add conditional enforcement without ratifying the change — it would reject already-shipped consumer entries.",
           "additionalProperties": false,
           "properties": {
             "mode": {
-              "description": "Install mode (DR-INSTALL-002). 'auto-with-confirmation' = first-class automated install with a printed confirmation + opt-out (encoded by the literal string); the per-platform `posix`/`windows` command strings supply what runs. 'manual' = the operator installs it themselves; `remediation` carries the instruction, no automated path is provided.",
+              "description": "Install mode. 'auto-with-confirmation' = first-class automated install with a printed confirmation + opt-out (encoded by the literal string); the per-platform `posix`/`windows` command strings supply what runs. 'manual' = the operator installs it themselves; `remediation` carries the instruction, no automated path is provided.",
               "type": "string",
               "enum": ["auto-with-confirmation", "manual"]
             },
@@ -350,7 +350,7 @@
           }
         },
         "applies_to": {
-          "description": "OPTIONAL (DR-INSTALL-002 §2e, ratified from ue-addon). Which install class(es) this prerequisite applies to. Defaults to [\"consumer\"] when omitted.",
+          "description": "OPTIONAL (ratified from ue-addon). Which install class(es) this prerequisite applies to. Defaults to [\"consumer\"] when omitted.",
           "type": "array",
           "items": {
             "type": "string",
@@ -360,7 +360,7 @@
           "default": ["consumer"]
         },
         "reference": {
-          "description": "REQUIRED (DR-INSTALL-002 §3 required item keys). Doc pointer — path or URL to further documentation about this prerequisite.",
+          "description": "REQUIRED. Doc pointer — path or URL to further documentation about this prerequisite.",
           "type": "string",
           "minLength": 1
         },
@@ -431,7 +431,7 @@
     },
     "DirectDep": {
       "type": "object",
-      "description": "A single direct upstream dependency declaration. NOTE: agent-coordinator's own chain-walker (coordinator_core.ops.setup_chain_walker.dep_probe, claude-klabauter) reads FLAT functional_probe_kind/functional_probe_args fields, not a nested functional_probe object -- this sub-schema was corrected 2026-07-19 (W0.5 Option B+C) to match that ACTUAL parser, which is the authoritative shape for coordinator's own manifest. Distinct from SystemPrereq.probe (nested {kind, cmd}), which is a separate, unrelated field consumed by a different probe path.",
+      "description": "A single direct upstream dependency declaration. NOTE: agent-coordinator's own chain-walker (coordinator_core.ops.setup_chain_walker.dep_probe, agent-klabauter) reads FLAT functional_probe_kind/functional_probe_args fields, not a nested functional_probe object -- this sub-schema was corrected 2026-07-19 (W0.5 Option B+C) to match that ACTUAL parser, which is the authoritative shape for coordinator's own manifest. Distinct from SystemPrereq.probe (nested {kind, cmd}), which is a separate, unrelated field consumed by a different probe path.",
       "required": [
         "id",
         "version",
@@ -458,7 +458,7 @@
           "enum": ["hard", "soft", "optional"]
         },
         "sibling_dir_name": {
-          "description": "Expected directory name of the sibling clone, relative to the consumer repo's parent directory. The chain-walker checks for sibling presence at <parent>/<sibling_dir_name> before running the functional probe -- EXCEPT for the claude_klabauter_seam_resolvable probe kind, which bypasses the sibling check entirely (registry/env-resolved dep, not sibling-directory-colocated). Still required by this schema for uniformity; the walker ignores its value for that one probe kind.",
+          "description": "Expected directory name of the sibling clone, relative to the consumer repo's parent directory. The chain-walker checks for sibling presence at <parent>/<sibling_dir_name> before running the functional probe -- EXCEPT for the agent_klabauter_seam_resolvable probe kind, which bypasses the sibling check entirely (registry/env-resolved dep, not sibling-directory-colocated). Still required by this schema for uniformity; the walker ignores its value for that one probe kind.",
           "type": "string",
           "minLength": 1
         },
@@ -468,18 +468,18 @@
           "pattern": "^https://github\\.com/[^/]+/[^/]+$"
         },
         "functional_probe_kind": {
-          "description": "Probe kind. sibling_dir_exists: implicit always-run check, no additional fields. file_exists: functional_probe_args.path required. python_import: functional_probe_args.expr required. command_succeeds: functional_probe_args.cmd required. claude_klabauter_seam_resolvable: no additional fields -- bypasses the sibling_dir_exists gate and confirms via a live find_spec(\"coordinator_core.invoke\") check (added W0.5 Option B+C for the claude-klabauter dep, which is registry/env-resolved, not sibling-colocated).",
+          "description": "Probe kind. sibling_dir_exists: implicit always-run check, no additional fields. file_exists: functional_probe_args.path required. python_import: functional_probe_args.expr required. command_succeeds: functional_probe_args.cmd required. agent_klabauter_seam_resolvable: no additional fields -- bypasses the sibling_dir_exists gate and confirms via a live find_spec(\"coordinator_core.invoke\") check (added W0.5 Option B+C for the agent-klabauter dep, which is registry/env-resolved, not sibling-colocated).",
           "type": "string",
           "enum": [
             "sibling_dir_exists",
             "file_exists",
             "python_import",
             "command_succeeds",
-            "claude_klabauter_seam_resolvable"
+            "agent_klabauter_seam_resolvable"
           ]
         },
         "functional_probe_args": {
-          "description": "OPTIONAL. Kind-specific probe arguments: {\"path\": ...} for file_exists, {\"expr\": ...} for python_import, {\"cmd\": ...} for command_succeeds. Omitted (or empty object) for sibling_dir_exists and claude_klabauter_seam_resolvable, which take no arguments.",
+          "description": "OPTIONAL. Kind-specific probe arguments: {\"path\": ...} for file_exists, {\"expr\": ...} for python_import, {\"cmd\": ...} for command_succeeds. Omitted (or empty object) for sibling_dir_exists and agent_klabauter_seam_resolvable, which take no arguments.",
           "type": "object"
         },
         "consumer_install_args": {
@@ -622,7 +622,7 @@
       "enum": ["macos", "linux", "windows"]
     },
     "ConfigurableLocation": {
-      "description": "Packageability contract point 6 — one configurable location this repo resolves, expressed as detect → suggest → default → override rather than agent-only instructions. Vocabulary follows the machine-local-registry.md § 4 resolution ladder (env/flag → tracked search-roots autodiscovery → tracked path-exceptions → registry.local.toml last-resort). Covers both single-repo locations (install root, projects root, package store, data root) and dep/sibling-root locations (`dependency_id` present) — the latter a first-class location-class per the 2026-07-11 claude-klabauter point-6 ruling. Override is a single unified `{flag, env}` vocabulary; a dep-root location's override MUST carry both (the per-dep knob is load-bearing), never a parallel top-level `root_override` object.",
+      "description": "Packageability contract point 6 — one configurable location this repo resolves, expressed as detect → suggest → default → override rather than agent-only instructions. Vocabulary follows the machine-local-registry.md § 4 resolution ladder (env/flag → tracked search-roots autodiscovery → tracked path-exceptions → registry.local.toml last-resort). Covers both single-repo locations (install root, projects root, package store, data root) and dep/sibling-root locations (`dependency_id` present) — the latter a first-class location-class per the 2026-07-11 agent-klabauter point-6 ruling. Override is a single unified `{flag, env}` vocabulary; a dep-root location's override MUST carry both (the per-dep knob is load-bearing), never a parallel top-level `root_override` object.",
       "type": "object",
       "required": ["name", "discovery", "default", "override"],
       "additionalProperties": false,
@@ -659,10 +659,10 @@
         "override": {
           "type": "object",
           "additionalProperties": false,
-          "description": "How a human/GUI (e.g. Example-os-repo) injects an explicit path for this location, bypassing discovery/default. Unified vocabulary: a flag and/or an env var. At least one is required. A dependency-root location (dependency_id present) requires BOTH — the per-dep override is the load-bearing knob per the 2026-07-11 claude-klabauter point-6 ruling.",
+          "description": "How a human/GUI (e.g. Example-os-repo) injects an explicit path for this location, bypassing discovery/default. Unified vocabulary: a flag and/or an env var. At least one is required. A dependency-root location (dependency_id present) requires BOTH — the per-dep override is the load-bearing knob per the 2026-07-11 agent-klabauter point-6 ruling.",
           "properties": {
             "flag": { "type": "string", "minLength": 1, "description": "CLI flag, e.g. '--install-root' or '--coordinator-root'." },
-            "env":  { "type": "string", "minLength": 1, "description": "Environment variable, e.g. 'INSTALL_ROOT' or 'COORDINATOR_CLAUDE_ROOT'." }
+            "env":  { "type": "string", "minLength": 1, "description": "Environment variable, e.g. 'INSTALL_ROOT' or 'AGENT_COORDINATOR_ROOT'." }
           },
           "anyOf": [ { "required": ["flag"] }, { "required": ["env"] } ]
         }
@@ -735,7 +735,7 @@
               "minLength": 1
             },
             "cmd": {
-              "description": "REQUIRED for command_succeeds. Universal probe command, e.g. 'command -v nlm'. Cross-field requirement (kind-specific fields) is a runtime emitter responsibility, same convention as SystemPrereq.install — not schema-enforced via allOf, per DR-INSTALL-002 §2d precedent.",
+              "description": "REQUIRED for command_succeeds. Universal probe command, e.g. 'command -v nlm'. Cross-field requirement (kind-specific fields) is a runtime emitter responsibility, same convention as SystemPrereq.install — not schema-enforced via allOf.",
               "type": "string",
               "minLength": 1
             },

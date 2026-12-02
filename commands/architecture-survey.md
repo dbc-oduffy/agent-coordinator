@@ -43,7 +43,7 @@ Announce the resolved mode before starting.
 6. Generate run ID, create the scratch dir.
 7. Run the consume-gate script through its settings-home launcher (`snippets/resolve-coordinator-bin.md`):
    `"${COORDINATOR_SETTINGS_HOME:-$HOME/.coordinator-claude-settings}/bin/survey-consume-gate"` (PowerShell: `& "$env:COORDINATOR_SETTINGS_HOME\bin\survey-consume-gate.exe"`, same arguments), feeding it the JSON config
-   (`repo_root`, `claude_klabauter_root`, `run_id`, `census_buckets`, `mode`, `since`, `system_dirs`,
+   (`repo_root`, `agent_klabauter_root`, `run_id`, `census_buckets`, `mode`, `since`, `system_dirs`,
    `excluded_dirs`, which is required and has no default: pass `["state/", "cross-repo/"]`) on stdin. Capture its stdout verbatim and pass it straight into the
    Workflow's `INPUT.consumeGate` — a pure pass-through, do not branch on `ok`/
    `declined_reason`. Under rag-present the gate yields the tree census

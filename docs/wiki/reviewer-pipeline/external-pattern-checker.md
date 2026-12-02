@@ -5,8 +5,8 @@ type: doctrine
 related:
   - docs/wiki/reviewer-pipeline/prior-art-checker.md
   - docs/wiki/reviewer-pipeline/docs-checker-pre-review.md
-  - plugins/coordinator-claude/coordinator/agents/external-pattern-checker.md
-  - plugins/coordinator-claude/coordinator/docs/wiki/reviewer-pipeline.md
+  - plugins/agent-coordinator/coordinator/agents/external-pattern-checker.md
+  - plugins/agent-coordinator/coordinator/docs/wiki/reviewer-pipeline.md
 ---
 
 <!-- Spec backlink: ~/.claude/plans/external-pattern-checker.md Phase 2 -->
@@ -40,7 +40,7 @@ Three reasons the external triage belongs in a separate agent rather than an ext
 prior-art-checker's `Silent` verdict is load-bearing: it tells the EM and reviewer "we have no established doctrine here — decide fresh." If prior-art-checker sometimes fetches external context when claims are Silent, the Silent verdict becomes ambiguous: does it mean "no internal prior art and no external signal" or "no internal prior art but I didn't check external"? The signal degrades. A separate agent preserves the clean semantics.
 
 **2. Lens confusion compounds across the pipeline.**
-docs-checker verifies facts. prior-art-checker recalls doctrine. A prior-art-checker that also fetches web context blurs the boundary with both docs-checker (factual verification) and the `general-purpose` Sonnet scout (open research). Downstream consumers — Opus reviewers applying their own findings, future EM sessions — rely on the lens boundary to know what kind of trust to place in each sidecar.
+docs-checker verifies facts. prior-art-checker recalls doctrine. A prior-art-checker that also fetches web context blurs the boundary with both docs-checker (factual verification) and the `coordinator:lean-web` scout (open research). Downstream consumers — Opus reviewers applying their own findings, future EM sessions — rely on the lens boundary to know what kind of trust to place in each sidecar.
 
 **3. Latency creep on a default-on agent.**
 prior-art-checker runs by default on every plan. Adding bounded web calls to a default-on agent turns a 2–5K token scan into a 10–25K token scan on every plan review. Opt-in is the correct default: pay the cost only when the two-condition trigger gate is met.
@@ -64,7 +64,7 @@ If neither condition holds, the EM does not invoke it. The cost exceeds the valu
 
 **Running it default-on.** external-pattern-checker is explicitly opt-in. It should never appear in a skill, command, or hook as a default step. The prior-art-checker's `Silent` bucket is the upstream gate — and even that is not sufficient alone (both trigger conditions must hold).
 
-**Using it as a research pipeline.** If you find yourself dispatching external-pattern-checker to do the research you need, you are using the wrong tool. The agent's job is to determine whether a `general-purpose` web scout or `/deep-research` is warranted — not to complete that research itself. When the sidecar says `RESEARCH-RECOMMENDED`, dispatch the appropriate tool. Do not re-dispatch external-pattern-checker with looser instructions.
+**Using it as a research pipeline.** If you find yourself dispatching external-pattern-checker to do the research you need, you are using the wrong tool. The agent's job is to determine whether a `coordinator:lean-web` web scout or `/deep-research` is warranted — not to complete that research itself. When the sidecar says `RESEARCH-RECOMMENDED`, dispatch the appropriate tool. Do not re-dispatch external-pattern-checker with looser instructions.
 
 **Citing the sidecar as authoritative.** The sidecar header says "External triage, not prior art — informational, not authoritative." An EM who writes "external-pattern-checker confirmed X is the right approach" has misread the sidecar. The agent reports external signal; it does not validate design decisions.
 
@@ -72,7 +72,7 @@ If neither condition holds, the EM does not invoke it. The cost exceeds the valu
 
 **Invoking on prototype or patch scope.** Plans in `scope_mode: prototype` or `scope_mode: patch` are too narrow for the external triage cost to be justified. The agent abstains automatically (SCOPE-MISMATCH) but the EM should not dispatch it for these cases in the first place.
 
-**Conflating with the `general-purpose` Sonnet web scout.** The `general-purpose` scout produces a free-form brief from an open-ended session. external-pattern-checker produces a structured sidecar with hard caps. They are not interchangeable. Use the scout when you know you need research; use external-pattern-checker when you are uncertain whether external research is warranted.
+**Conflating with the `coordinator:lean-web` scout.** The `coordinator:lean-web` scout produces a free-form brief from an open-ended session. external-pattern-checker produces a structured sidecar with hard caps. They are not interchangeable. Use the scout when you know you need research; use external-pattern-checker when you are uncertain whether external research is warranted.
 
 **Treating external-pattern-checker as a mandatory gate before `/deep-research`.** The EM fires `/research` at deep or corpus directly when external research is known-needed. external-pattern-checker exists for the case where the EM is *uncertain* whether external research is warranted at all. If the EM has already decided to fire `/research` at deep or corpus, skip external-pattern-checker — it is redundant in that case.
 

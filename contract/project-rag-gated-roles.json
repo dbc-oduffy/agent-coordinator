@@ -1,7 +1,7 @@
 {
   "schema": "project-rag-gated-roles",
   "version": 1,
-  "description": "Tier contract for the project-rag duty. Read by the DoE hooks (nags, duty text) and imported by the engine, which alone aborts a run. Core holds the generic tier mechanism; an installed provider registers a stricter tier under `providers`.",
+  "description": "Tier contract for the project-rag duty. Read by the DoE hooks (nags, duty text) and imported by the engine, which alone aborts a run. Core holds the generic tier mechanism; a provider registers a stricter tier under `providers`, which applies to a repo of that provider's kind and never to a box for what is installed on it.",
   "tiers": ["none", "rag", "ue"],
   "halt_reasons": ["project_rag_unused", "project_rag_cadence", "project_rag_not_serving", "ue_corpus_gap", "ue_retrieval_missing", "ue_retrieval_check_failed", "project_rag_outage_reported", "ue_phase_retrieval_missing"],
   "halt_reason_notes": {

@@ -49,9 +49,9 @@ def _payload_cwd() -> "str | None":
 
 def main() -> int:
     try:
-        from _engine_root import resolve_claude_klabauter_root, place_engine_root_on_path
+        from _engine_root import resolve_agent_klabauter_root, place_engine_root_on_path
 
-        engine_root = resolve_claude_klabauter_root()
+        engine_root = resolve_agent_klabauter_root()
         if not engine_root:
             return 0
         place_engine_root_on_path(str(engine_root))

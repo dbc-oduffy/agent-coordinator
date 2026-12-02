@@ -1,5 +1,6 @@
 ---
 name: notebooklm-research-scout
+omitClaudeMd: true
 executes-rows: false
 description: "Haiku NotebookLM scout: finds sources per topic, writes sources.md."
 model: haiku

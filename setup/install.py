@@ -1,4 +1,4 @@
-"""Standalone OSS agent-coordinator installer for the publish repo. Deliberately self-contained -- no claude-klabauter/coordinator_core import, since it runs on end-user machines with no sibling engine clone."""
+"""Standalone OSS agent-coordinator installer for the publish repo. Deliberately self-contained -- no agent-klabauter/coordinator_core import, since it runs on end-user machines with no sibling engine clone."""
 
 # install.py — agent-coordinator installer.
 #
@@ -12,12 +12,12 @@
 # --plugins LIST     Comma-separated list of plugins to install (coordinator
 #                     always included)
 #
-# DELIBERATELY SELF-CONTAINED — not a claude-klabauter direct-import trampoline (unlike
+# DELIBERATELY SELF-CONTAINED — not a agent-klabauter direct-import trampoline (unlike
 # most other bash-to-Python ports in this migration). This file percolates
 # verbatim into the standalone OSS `agent-coordinator` publish repo
 # (`setup/install.py` there — see dist/publish-repo-setup/README.md), which
-# ships to third-party end users with NO `claude-klabauter` sibling clone, no
-# `coordinator_core`, and no `.claude-klabauter-root` machine-local pointer. A
+# ships to third-party end users with NO `agent-klabauter` sibling clone, no
+# `coordinator_core`, and no `.agent-klabauter-root` machine-local pointer. A
 # `from coordinator_core.ops... import main` trampoline would resolve the
 # live-working-tree engine root — COORDINATOR_ENGINE_ROOT — successfully on a
 # Claude-Central/DoE developer machine but raise/exit-1 for EVERY OSS
@@ -783,7 +783,7 @@ def _atomic_write_json(dest: Path, data: dict) -> None:
 # setup-templates-manifest.sh + bounded `bash -c 'source ...; printf ...'`
 # subprocess read). Imported directly via a scoped sys.path insert rather
 # than duplicated inline, per that manifest's own "edit HERE and nowhere
-# else" contract. The manifest module has no claude-klabauter/coordinator_core
+# else" contract. The manifest module has no agent-klabauter/coordinator_core
 # dependency, so this import works unmodified in both the coordinator-content-repo dev
 # checkout and the standalone OSS publish repo this file percolates into
 # (see this file's own header — DELIBERATELY SELF-CONTAINED).

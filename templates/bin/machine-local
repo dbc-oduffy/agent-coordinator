@@ -283,7 +283,7 @@ def main() -> int:
         # grandchild's stdout flush -- `machine-local get <key> > file` can
         # observe a 0-byte file at a clean exit code, indistinguishable from
         # a genuinely-absent key (the file is correct moments later). Measured
-        # on a live Windows box: cross-repo/archive/2026-08-07-claude-klabauter-
+        # on a live Windows box: cross-repo/archive/2026-08-07-agent-klabauter-
         # em-hook-console-allocation-ledger.md, Defect B. subprocess.run()
         # blocks this parent until the child exits, so its output is always
         # fully flushed before we return -- at the cost of a second process,

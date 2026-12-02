@@ -11,6 +11,12 @@ Confirm it is available with:
 
     which cross-repo-memo
 
+In PowerShell use `Get-Command cross-repo-memo`. Start in the sending project's
+registered checkout so the draft carries the intended sender. A self-addressed
+refusal names the sender the CLI resolved. Check that identity and your current
+directory before retrying. For immediate session replies, send from the live
+agent session so its native identity is available.
+
 ## Sending a memo — draft → compose → send (preferred; body-heavy memos)
 
     cross-repo-memo draft <topic> --to <receiver-em> --title "<one-line summary>"
@@ -45,6 +51,10 @@ the `state/` root one at a time, so the two answers coexist and neither is the f
 
 Run `cross-repo-memo --list-receivers` for valid `--to` targets on this machine.
 Run `cross-repo-memo --help` for the full verb + flag reference.
+
+If send reports an anchored memo awaiting materialization, retain the receipt.
+The receiver can run `cross-repo-memo sweep --apply --repo <receiver>` to
+materialize it. Resending creates unnecessary duplicate work.
 
 See your own inbox's `README.md` for the inbound side of the channel, and the full
 doctrine at `coordinator/docs/wiki/cross-repo-communication.md`.

@@ -33,7 +33,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import _copy_currency as cc  # noqa: E402
 
 COPY = "engine-mirror"
-OWNER = "claude-klabauter"
+OWNER = "agent-klabauter"
 PUBLISH_LAG_SYMBOL = cc.ENGINE_CONSUMED_SYMBOLS[0]
 STAMP_RELPATH = "coordinator_core/_engine_stamp"
 
@@ -44,7 +44,7 @@ _NO_CLONE = "no engine-source clone registered"
 _LIVE_TREE_EVIDENCE = "session executes the live tree; no copy in play"
 
 
-def _default_claude_klabauter_root() -> str | None:
+def _default_agent_klabauter_root() -> str | None:
     import _engine_root
 
     return _engine_root._resolve_live_working_tree()[0]
@@ -53,7 +53,7 @@ def _default_claude_klabauter_root() -> str | None:
 def _default_engine_root() -> str | None:
     import _engine_root
 
-    return _engine_root.resolve_claude_klabauter_root()
+    return _engine_root.resolve_agent_klabauter_root()
 
 
 def _default_live_tree() -> bool:
@@ -111,7 +111,7 @@ def _origin_verdict(engine_root: str | Path, origin: object) -> cc.CopyVerdict |
 
 def check_currency(
     engine_root: str | Path,
-    claude_klabauter_root: str | Path,
+    agent_klabauter_root: str | Path,
     publish_lag: Callable[[Path, Path], object] | None = None,
     import_origin: object = UNCHECKED,
 ) -> cc.CopyVerdict:
@@ -127,7 +127,7 @@ def check_currency(
         fn, reason = cc.resolve_engine_symbol(PUBLISH_LAG_SYMBOL, engine_root)
         if fn is None:
             return cc.could_not_check(COPY, cc.CURRENCY, reason)
-    lag = fn(Path(engine_root), Path(claude_klabauter_root))
+    lag = fn(Path(engine_root), Path(agent_klabauter_root))
     if lag is None:
         return cc.could_not_check(
             COPY,
@@ -158,7 +158,7 @@ def check_currency(
 
 def check_engine_mirror(
     engine_root: Callable[[], str | None] | str | Path | None = None,
-    claude_klabauter_root: Callable[[], str | None] | str | Path | None = None,
+    agent_klabauter_root: Callable[[], str | None] | str | Path | None = None,
     publish_lag: Callable[[Path, Path], object] | None = None,
     live_tree: Callable[[], bool] | bool | None = None,
     import_origin: object = UNCHECKED,
@@ -179,10 +179,10 @@ def check_engine_mirror(
             cc.CopyVerdict(COPY, cc.CURRENCY, cc.CURRENT, evidence=_LIVE_TREE_EVIDENCE),
             _completeness(),
         ]
-    claude_klabauter = claude_klabauter_root() if callable(claude_klabauter_root) else claude_klabauter_root
-    if claude_klabauter_root is None:
-        claude_klabauter = _default_claude_klabauter_root()
-    if not claude_klabauter:
+    agent_klabauter = agent_klabauter_root() if callable(agent_klabauter_root) else agent_klabauter_root
+    if agent_klabauter_root is None:
+        agent_klabauter = _default_agent_klabauter_root()
+    if not agent_klabauter:
         return _both_unchecked(_NO_CLONE)
     engine = engine_root() if callable(engine_root) else engine_root
     if engine_root is None:
@@ -192,7 +192,7 @@ def check_engine_mirror(
             cc.could_not_check(COPY, cc.CURRENCY, "no published engine root resolved"),
             _completeness(),
         ]
-    currency = check_currency(engine, claude_klabauter, publish_lag, import_origin)
+    currency = check_currency(engine, agent_klabauter, publish_lag, import_origin)
     n = origin_behind
     if (
         isinstance(n, int)
@@ -212,7 +212,7 @@ def check_engine_mirror(
 
 def legs(
     engine_root: Callable[[], str | None] | str | Path | None = None,
-    claude_klabauter_root: Callable[[], str | None] | str | Path | None = None,
+    agent_klabauter_root: Callable[[], str | None] | str | Path | None = None,
     publish_lag: Callable[[Path, Path], object] | None = None,
     live_tree: Callable[[], bool] | bool | None = None,
 ) -> list[cc.CopyVerdict]:
@@ -222,7 +222,7 @@ def legs(
         return cc.run_leg(
             COPY,
             name,
-            lambda: check_engine_mirror(engine_root, claude_klabauter_root, publish_lag, live_tree)[index],
+            lambda: check_engine_mirror(engine_root, agent_klabauter_root, publish_lag, live_tree)[index],
         )
 
     return [axis(0, cc.CURRENCY), axis(1, cc.COMPLETENESS)]

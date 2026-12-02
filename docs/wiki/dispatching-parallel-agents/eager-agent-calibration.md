@@ -40,7 +40,7 @@ The analogous doctrine for EM-PM dialogue (how the EM engages the PM) lives in `
 **What it is.** Two helpers that make the registry-correct path reference the *shortest* viable form:
 
 - Python: `<settings-home>/bin/claude_machine_local.py` — importable when `<settings-home>/bin` is on `sys.path`; exposes `repos.<key>` as `pathlib.Path` via `__getattr__`. Example: `from claude_machine_local import repos; repos.project_rag / "subdir/file.py"`.
-- Shell (bash/zsh): `<settings-home>/bin/claude-machine-local.sh` — source-once helper that exports `$REPO_PROJECT_RAG`, `$REPO_COORDINATOR_CLAUDE`, etc. for every declared registry key.
+- Shell (bash/zsh): `<settings-home>/bin/claude-machine-local.sh` — source-once helper that exports `$REPO_PROJECT_RAG`, `$REPO_AGENT_KLABAUTER`, etc. for every declared registry key.
 - Shell (PowerShell): `<settings-home>/bin/claude-machine-local.ps1` — dot-source helper exporting `$env:REPO_*`.
 
 **Why it solves the substrate problem.** Without this surface, telling an executor "use the registry" is telling it to do more typing for the same result. With this surface, `repos.project_rag / "foo"` is comparable in length to a hardcoded absolute path and works on every machine. The right way becomes the easy way — the definition of offer-shape tooling.

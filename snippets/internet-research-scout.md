@@ -1,4 +1,4 @@
-<!-- EM-side dispatch payload. Inline this verbatim into a `general-purpose` Sonnet
+<!-- EM-side dispatch payload. Inline this verbatim into a `coordinator:lean-web`
      scout prompt for a quick solo web lookup. This is that snippet (solo) — the
      multi-agent form is the Deep Research pipeline, invoked separately. -->
 

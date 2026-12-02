@@ -17,7 +17,7 @@ WHAT THIS MODULE DOES NOT DO. It holds no guard *policy* and never authors an al
 allow it relays is a verdict the engine's own `_serve_line` actually returned. It does not decide
 who binds the fixed port first, how a machine-wide binder election resolves, or how a fired hook
 is routed to the correct engine clone on a multi-clone box -- those are
-`docs/decisions/DR-http-hook-forwarder-fixed-port.md`'s Decisions 1 and 3, consumed by whichever
+the fixed-port ruling's port-ownership and routing-key decisions, consumed by whichever
 lifecycle owner (C0b) starts this process; this module is the forwarding body they start, not
 the supervision around it. It mints no `_engine_token` and forwards none: the backend's own
 supervisor self-stamps that token from `skew.compute_client_token` before invoking `_serve_line`
@@ -33,7 +33,7 @@ future edit must not "fix" the asymmetry by copy-paste:
     an ephemeral port nobody else contends for. This forwarder binds a FIXED, well-known port
     that anything on the box could attempt to bind too. Two `SO_REUSEADDR` sockets both bind the
     same fixed port on this host, silently, both succeeding, with indeterminate delivery --
-    measured, not theorised (`DR-http-hook-forwarder-fixed-port.md` Decision 4). This class binds
+    measured, not theorised (the machine-wide binder election). This class binds
     with `allow_reuse_address = False` and additionally asserts `SO_EXCLUSIVEADDRUSE` where the
     platform has it (Windows), so a losing second bind attempt fails loudly rather than silently
     coexisting. The DR names the machine-wide binder election as the portable floor across every
@@ -193,7 +193,7 @@ VETOED_ENV_REASON = (
     "did not run. Two causes are indistinguishable from here: an httpHookAllowedEnvVars "
     "setting that names neither HOME nor USERPROFILE, or a Claude Code process started with "
     "both unset. "
-    'Instead: add HOME and USERPROFILE to that setting, or set "coordinator@coordinator-claude" '
+    'Instead: add HOME and USERPROFILE to that setting, or set "coordinator@agent-coordinator" '
     'to false under "enabledPlugins" in ~/.claude/settings.json -- file tools suffice, and '
     "both take effect in the next session. The backend is not implicated"
 )
@@ -237,7 +237,7 @@ _FORWARD_READ_TIMEOUT_SECS = 45.0
 
 #: The one fixed, machine-global loopback port this module ever binds or dials -- named here so
 #: exactly one place in the tree commits the number (module docstring, "WHAT THIS MODULE DOES
-#: NOT DO"; `DR-http-hook-forwarder-fixed-port.md` Decision 3 assigns *ownership* of the port,
+#: NOT DO"; the port's *ownership* is assigned to the lifecycle owner,
 #: not its value). It carries no clone identity -- routing rides the `COORDINATOR_CLONE_ROOT`
 #: header per that DR's Decision 1 -- so one number serves every clone on the box.
 #:
@@ -294,7 +294,7 @@ PUBLISHED_DOOR_PROTOCOL_VERSION = 1
 HOLDER_NAME = "doe-http-hook-forwarder"
 
 #: HTTP header the `type: "http"` registration carries `${COORDINATOR_CLONE_ROOT}` on, per
-#: `DR-http-hook-forwarder-fixed-port.md` Decision 1's routing key. The DR names the env var but
+#: the fixed-port routing key. The ruling names the env var but
 #: leaves the on-the-wire header name unstated (the registration flip is itself deferred --
 #: `coordinator/hooks/REGISTRATIONS.md`'s note on the folded Bash entry -- so no header has
 #: been exercised end-to-end yet). Chosen here as a single module constant so the registration
@@ -716,7 +716,7 @@ if _SCRIPTS_DIR not in sys.path:
 try:
     from _engine_root import (  # noqa: E402
         place_engine_root_on_path as _place_engine_root,
-        resolve_claude_klabauter_root_with_provenance as _resolve_engine,
+        resolve_agent_klabauter_root_with_provenance as _resolve_engine,
     )
 except Exception:
     def _resolve_engine() -> "Tuple[Optional[str], str, str]":
@@ -1279,7 +1279,7 @@ def _normalize_clone_root(raw: str) -> Optional[Path]:
     stand on disk, not the plan text. The POSIX leg exports from a different site,
     and the distinction matters to anyone reasoning about who arrives header-less.
     `claude-author-shim.sh.tmpl` itself exports NOTHING and must not -- it resolves no plugin dir,
-    and DR-087 forbids promoting its `.content-root` pointer to rung-1 authority (negative-spec
+    and the engine-root ladder forbids promoting its `.content-root` pointer to rung-1 authority (negative-spec
     pinned in `test_launcher_templates_export_clone_root.py`). It delegates instead, terminating
     in `claude-author`, and this repo's `coordinator/bin/claude-author.py` does the
     `setdefault` ABOVE its `os.name == "nt"` branch, so it runs on every platform. A
@@ -1343,7 +1343,7 @@ def _wait_for_discovery(
     downstream of four conditions that already establish a bootable transport: the routing header
     resolved to a real clone on disk, the engine root resolved, `coordinator_core` imported, and
     `is_engine_root` passed. A host with no engine returns `None` above this, at no cost. Nor is
-    the transport Windows-only: read at `claude-klabauter` branch `candidate`, commit `32d80e15`,
+    the transport Windows-only: read at `agent-klabauter` branch `candidate`, commit `32d80e15`,
     `warm/http_listener.py` and `warm/supervisor.py` carry no platform guard at all, and
     `warm/election.py` exposes TWO election doors rather than one branching function -- `elect`
     (Windows) at :282 and `elect_unix_socket` (POSIX, holding a real `fcntl.flock` across
@@ -1482,7 +1482,7 @@ def _resolve_backend(
     """Fresh discovery read for THIS request -- never cached across requests (module docstring).
 
     `clone_root_header` is the raw `ROUTING_HEADER_NAME` header value off the incoming request
-    (or `None`/empty when absent). Per `DR-http-hook-forwarder-fixed-port.md` Decision 1: header
+    (or `None`/empty when absent). Per the fixed-port routing key: header
     missing, blank/whitespace (the measured null for an unexpanded placeholder -- it arrives as
     an EMPTY STRING, not verbatim), or present but unresolvable to a real clone all return a
     `None` backend, and that `None` is the caller's DENY signal, same as every other "no backend"
@@ -2156,7 +2156,7 @@ class _ExclusiveServer(ThreadingHTTPServer):
 
     def server_bind(self) -> None:
         # SO_EXCLUSIVEADDRUSE only exists on Windows. Where it is absent (POSIX), the machine-
-        # wide binder election named in DR-http-hook-forwarder-fixed-port.md Decision 4 is the
+        # wide binder election is the
         # portable floor this class's exclusivity is a hardening layer on top of, not a
         # substitute for -- POSIX's own SO_REUSEADDR semantics (permits rebinding a TIME_WAIT
         # socket; does not grant first-bind-wins exclusivity) do not give this class an
@@ -2216,7 +2216,7 @@ def make_server(port: int = FIXED_PORT, host: Optional[str] = None) -> _Exclusiv
     forwarder itself does not need the engine to bind; only per-request forwarding does). A bind
     failure (port already exclusively held, e.g. by a prior winner of the binder election, or by
     a foreign process) raises `OSError` to the caller -- per
-    `DR-http-hook-forwarder-fixed-port.md` Decision 4, that is a supervisor-level "not my port"
+    the machine-wide binder election, that is a supervisor-level "not my port"
     signal, not a condition this module papers over by retrying a different port or degrading
     silently.
     """
@@ -2387,7 +2387,7 @@ def serve_forever(port: int = FIXED_PORT, host: Optional[str] = None) -> None:
     to `FIXED_PORT` when the caller does not supply one.
 
     Lifecycle (start, keep-alive, respawn, teardown) is deliberately NOT this module's job --
-    `docs/decisions/DR-http-hook-forwarder-lifecycle.md` assigns that to the process that starts
+    the lifecycle ruling assigns that to the process that starts
     this one. This function is the forwarding body such an owner runs; it does not daemonize,
     fork, or manage its own restart.
 
@@ -2428,7 +2428,7 @@ def main(argv: Optional[list] = None) -> int:
     plan commits (see its definition above). An explicit argument is still honoured, for tests
     and any caller that deliberately wants a different port (e.g. a non-colliding port in a
     test harness), but the lifecycle owner named in
-    `docs/decisions/DR-http-hook-forwarder-lifecycle.md` need not pass one.
+    the lifecycle ruling need not pass one.
     """
     args = sys.argv[1:] if argv is None else argv
     if not args:

@@ -184,7 +184,7 @@ policy of the PowerShell the engine uses (`pwsh` first); the other PowerShell sh
 
 **Switching routes later:** answer `forwarder_route` again in the Step 2 `--answers` document
 (`{"forwarder_route":"py"}`), then re-run the engine installer and its check from a new terminal,
-with the clone path from `machine-local get repos.claude_klabauter`:
+with the clone path from `machine-local get repos.agent_klabauter`:
 
 ```bash
 python <klabauter-clone>/scripts/setup.py --i-am-agent
@@ -344,6 +344,46 @@ Setup clones or adopts the user's `group-em` and `.claude` GitHub repos without 
 file, and links both homes into the repos folder (`machine-local get coordinator.repo_home`);
 report each home's action line to the human.
 
+### Installing every host on the box (all-hosts path)
+
+One install covers every agent family on the box. Follow one playbook end to end, then add
+only the other families' Step 5 legs; never re-run the shared legs or the questionnaire per
+host. A family is **detected** when its CLI answers `--version` in the shell: `claude`,
+`codex`, `agy`, `grok`, `muse`, `vibe`.
+
+**Shared legs, run once:**
+
+1. **Sources** (Step 1a, 1b and 1e): the agent-coordinator clone and the engine clone.
+2. **Environment wiring** (Step 2), with the one `--plan` and one `--answers` document.
+3. **Engine** (Step 3).
+
+**The questionnaire, asked once** (Step 2, "Ask the human once"): add one host question for
+each detected family to that single message. The host decision ids, verbatim, are
+`codex_runtime`, `agy_runtime`, `grok_runtime`, `muse_runtime` and `vibe_runtime`; each is
+answered `enrol` or `skip`. Vibe's host key
+is `mistral`. `--answers` takes the decision ids plus `consent` and `plan_id`; any other key
+is refused. Claude Code has no decision: its leg is the plugin install of Step 1d. A
+decision the `--plan` output omits means that engine revision cannot enrol the family: record
+it as unavailable and still run the family's Step 5 leg.
+
+**Host legs, one per detected family:** run each family's Step 1d where its playbook has a
+plugin install (Claude Code, Grok), then its Step 5 leg, activation and verifier from its own
+playbook:
+
+- Claude Code: [Step 5 — Unimatrix cross-box messaging](claude-code.md#step-5--unimatrix-cross-box-messaging)
+- Codex: [Step 5 — Configure the host](codex.md#step-5--configure-the-host)
+- agy (Gemini / Antigravity): [Step 5 — Configure the host](agy.md#step-5--configure-the-host)
+- Grok: [Step 5 — Unimatrix for Grok](grok.md#step-5--unimatrix-for-grok)
+- Muse Code: [Step 5 — Configure the host](muse.md#step-5--configure-the-host)
+- Mistral Vibe: [Step 5 — Configure the Mistral Vibe profile](mistral.md#step-5--configure-the-mistral-vibe-profile)
+
+`claude-coordinator` runs the Claude Code leg, then launches through its shim.
+
+**Unsupported families:** an agent family not listed above, or a listed one whose engine
+revision lacks its host decision or `--host` leg, is unsupported by this path. Do not
+improvise a leg or hand-write its configuration: name the family and the engine revision
+under the not-done list and hand it to the engine owner.
+
 ## Step 1 — Install via the `claude plugin` CLI
 
 Wire the whole system before the restart, so the fresh session comes up coordinator-shaped.
@@ -395,6 +435,21 @@ clone over HTTPS and register the directory. Surface CLI errors verbatim. Detail
 **No sentinel, no onboarding baton, no `/pickup` staging.** Run the environment script
 before activation; do project onboarding only after installation and verification.
 
+### Prune a stale plugin cache directory
+
+When `--plan` flags a stale plugin cache directory, it names a version directory under
+`~/.claude/plugins/cache/` that is not the installed version, and no other step removes it. Prune it
+only after the update has succeeded and the installed version is confirmed. List the versions:
+
+```bash
+ls "$HOME/.claude/plugins/cache/"*/coordinator/
+```
+
+PowerShell: `Get-ChildItem "$HOME\.claude\plugins\cache\*\coordinator"`. Delete exactly the
+directories `--plan` names (`rm -r "<flagged directory>"`, or `Remove-Item -Recurse "<flagged
+directory>"`); never the directory of the installed version and never a glob. Re-run `--plan`: the
+stale-cache finding must be gone.
+
 ### 1e. Clone the engine and register it — a clone, **not** an install
 
 The engine is installed in Step 3, but its **clone must exist now, before Step 2**:
@@ -408,7 +463,7 @@ and Step 2 fails on its first command with an unset root otherwise. The order is
 ```bash
 # 1. Already registered?
 "${COORDINATOR_SETTINGS_HOME:-$HOME/.coordinator-claude-settings}/bin/machine-local" \
-    get repos.claude_klabauter 2>/dev/null
+    get repos.agent_klabauter 2>/dev/null
 # Set this to the absolute coordinator clone path selected in Step 1a.
 coordinator_clone="<absolute coordinator clone path>"
 ls -d "$(dirname "$coordinator_clone")/agent-klabauter" ~/agent-klabauter 2>/dev/null
@@ -431,7 +486,7 @@ anywhere on disk. If the registry already names that clone, keep the entry.
 ```bash
 engine_clone="<absolute path of verified engine clone>"
 registry="${COORDINATOR_SETTINGS_HOME:-$HOME/.coordinator-claude-settings}/bin/machine-local"
-"$registry" set repos.claude_klabauter "$engine_clone"
+"$registry" set repos.agent_klabauter "$engine_clone"
 ```
 
 Read the existing channel with `"$registry" get engine.target`. Preserve a configured
@@ -447,17 +502,18 @@ falls through to any sibling engine checkout it can find.
 >
 > ```toml
 > [repos]
-> claude_klabauter = "<absolute path of the agent-klabauter clone>"
+> agent_klabauter = "<absolute path of the agent-klabauter clone>"
 >
 > [engine]
 > target = "main"   # "candidate" on a makers' box
 > ```
 >
-> The session-only alternative is `export COORDINATOR_ENGINE_ROOT="<that path>"`; it dies with the
-> shell. Verify with `python3 <plugin-root>/hooks/scripts/_engine_root.py`: it prints the
+> **Do not substitute `export COORDINATOR_ENGINE_ROOT="<that path>"` for the registry entry.** It is
+> process-local and cannot register a new engine, so `--answers` fails at `engine_setup`,
+> `engine_deps`, `substrate` and `posture`. Verify with `python3 <plugin-root>/hooks/scripts/_engine_root.py`: it prints the
 > **agent-klabauter** path and exits 0. Any other path (a sibling engine working tree) means
-> `engine.target` is missing. **An exit of 2 (empty stdout, stderr names `repos.claude_klabauter`) means this
-> step is missing.** `CLAUDE_KLABAUTER_ROOT` is retired and unhonoured. Detail:
+> `engine.target` is missing. **An exit of 2 (empty stdout, stderr names `repos.agent_klabauter`) means this
+> step is missing.** Detail:
 > `docs/wiki/install-playbook-rationale.md` § Step 1e.
 
 **Do not run the engine's installer here.** Cloning and registering is all this step does.
@@ -508,19 +564,29 @@ Show the plan's orientation before posture. Before `--answers`, put **one** numb
 the answer as one string; never answer an optional extra for them, and never drop one because a
 non-interactive default would skip it. Say what each "no" leaves out:
 
-1. **Posture** (offer it, never declare it; show the current value as the default and ask on
+1. **Your name** (`operator_name`): ask what name they want to be called, only when it is
+   not already clear: a name stored in `coordinator-identity.yaml`, or one they stated in this
+   conversation, is used as is. A git or OS account handle is not a stated name: offer it at
+   most as a suggestion, never record it silently. The EM greets them by it.
+2. **Posture** (offer it, never declare it; show the current value as the default and ask on
    every guided install, never inherit it silently): `precision` (close to the work), `default`
    (the PM/EM middle ground, the engineering manager acts and pushes back), or `substrate-free`
-   (maximum altitude: "build me X"). Free text the human adds travels as `posture_text`, composed
-   into every repo's overlay render.
-2. Cross-box messaging (Unimatrix) and the Codex / agy host hooks (host CLIs first, Step 5).
-3. NotebookLM deep-research (§ NotebookLM).
-4. Context7 docs (it still needs a sign-in through `/mcp` after the install).
-5. Git Bash fast profile and the BoxCacheTrim task (each needs an elevated run, § Windows).
-6. Cloning the user's general-work repo.
-7. Persona renames.
-8. Optional tools: `jq`, `scc`, the 1Password CLI.
-9. Windows only: `forwarder_route` (§ Windows: Smart App Control).
+   (maximum altitude: "build me X"). In `--answers`, write the bare word
+   (`precision`), never the whole option line the plan prints. Free text the human adds
+   travels as `posture_text`, composed into every repo's overlay render.
+3. Cross-box messaging (Unimatrix) and the Codex / agy host hooks (host CLIs first, Step 5).
+4. NotebookLM deep-research (§ NotebookLM).
+5. Context7 docs (it still needs a sign-in through `/mcp` after the install).
+6. Git Bash fast profile and the BoxCacheTrim task (each needs an elevated run, § Windows).
+7. Cloning the user's general-work repo.
+8. Persona renames.
+9. Optional tools: `jq`, `scc`, the 1Password CLI.
+10. Windows only: `forwarder_route` (§ Windows: Smart App Control).
+11. **Take off the handbrake** (`launch_handbrake`, `no` by default): ask whether they want every
+    host family's launcher (Claude Code, Codex, Grok, agy, Mistral Vibe, Muse) to skip all
+    permission prompts (full bypass, "YOLO mode"). `no` leaves each launcher at auto-approve
+    with medium reasoning effort; `yes` launches every family in its bypass mode. Write the bare
+    word (`no` or `yes`) in `--answers`.
 
 `--answers` is one flat JSON object keyed by the plan's decision `id`s, plus a **`consent`
 object** (`{"consent":{"<step id>":true}}`, shaped by `answers_shape` in the `--plan` output). A
@@ -547,7 +613,7 @@ cold run remains required before claiming this sequence runtime-verified.
 1. **Confirm the resolver is live** by absolute path (a bare `command -v machine-local` miss is
    ambiguous):
    ```bash
-   "${COORDINATOR_SETTINGS_HOME:-$HOME/.coordinator-claude-settings}/bin/machine-local" get repos.claude_klabauter
+   "${COORDINATOR_SETTINGS_HOME:-$HOME/.coordinator-claude-settings}/bin/machine-local" get repos.agent_klabauter
    ```
    Expect the Step 1e path. **Do not use `machine-local keys` as the check** — it prints a fatal
    malformed-registry error yet exits 0. `get` exits 2 correctly.
@@ -639,16 +705,23 @@ Don't infer coordinator is live from the absence of errors:
 Cosmetic: the plugin adds ~8.2k tokens to every session baseline, and `claude plugin details`
 shows doubled skill names (skill plus same-named command wrapper).
 
+If Unimatrix is installed, verify messaging from the same launched session. Record the
+native session ID and resolve its peer name independently. Have a registered peer send a
+unique challenge and confirm its receipt in Claude and the matching reply in the sending
+session. On native Windows use the provisioned plugin with `claude`; for a shim deployment,
+use the published shim from that deployment's guide. Plugin enablement and remote peer
+visibility each have their own checks before the local reply check.
+
 
 
 
 ## Manual install (fallback only)
 
 Only if the `claude plugin` CLI cannot run. The published repo IS the plugin; the installed root
-is `~/.claude/plugins/coordinator-claude` (no suffix; verify
-`test -f ~/.claude/plugins/coordinator-claude/.claude-plugin/marketplace.json`).
+is `~/.claude/plugins/agent-coordinator` (no suffix; verify
+`test -f ~/.claude/plugins/agent-coordinator/.claude-plugin/marketplace.json`).
 
-1. `cp -r <clone> ~/.claude/plugins/coordinator-claude` (the repo root).
+1. `cp -r <clone> ~/.claude/plugins/agent-coordinator` (the repo root).
 2. Merge into `~/.claude/plugins/known_marketplaces.json` key `agent-coordinator`: `source`
    `{"source": "directory", "path": "<plugin root>"}`, `installLocation` the same path.
 3. Merge into `~/.claude/plugins/installed_plugins.json` key `coordinator@agent-coordinator`:

@@ -44,6 +44,7 @@ stages:
     output: "{{scratch_dir}}/scout-{{item}}.md"
   - id: scout-sonnet
     phase: Scouts
+    # lean-exempt: project-rag
     agent_type: general-purpose
     model: sonnet
     template: repo-scout-prompt-template.md
@@ -72,6 +73,7 @@ stages:
     output: "{{scratch_dir}}/gate.json"
   - id: rescout
     phase: Gate
+    # lean-exempt: project-rag
     agent_type: general-purpose
     model: sonnet
     template: repo-scout-prompt-template.md
@@ -133,7 +135,7 @@ stages:
     output: "{{scratch_dir}}/tool-gate.json"
   - id: atlas-sketch
     phase: Atlas sketch
-    agent_type: general-purpose
+    agent_type: coordinator:repo-scout
     model: haiku
     template: repo-atlas-sketch-prompt-template.md
     when:

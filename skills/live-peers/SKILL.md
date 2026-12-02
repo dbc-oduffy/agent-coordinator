@@ -17,8 +17,8 @@ read-only; a request to see who is online does not request messages, registratio
   `coordinator-invoke fleet.work_state` supplies registered repositories and held batons in one
   aggregate read. Keep source errors visible; an empty roster is not proof no session exists.
   Use the installed door, not an ambient interpreter module run (`-m`) pointing at an editable engine checkout.
-- **Unimatrix:** run the installed `python3 <settings-home>/unimatrix/unimatrix-send.py --list` once
-  (the installed Python interpreter). This lists advertised route names and the readiness fields
+- **Unimatrix:** run the settings-home launcher once: `<settings-home>/bin/unimatrix-send --list`
+  (PowerShell: `unimatrix-send.cmd` in the same directory). This lists advertised route names and the readiness fields
   that this installed version exposes. Preserve exact names. Do not derive a route name from a
   UUID, repository basename, hash or a neighbouring row.
 - **Native harness:** use available native discovery tools alongside the engine. In Codex,
@@ -66,6 +66,7 @@ or a useful short candidate list; name omitted scope and failed sources.
 ## When a delivery check is requested
 
 For `unimatrix-send.py --to`, copy the exact name from that client's `--list` output.
+A native SendMessage to a bare name with no local leg that matches one live Unimatrix session is forwarded once by the PostToolUse hook; an ambiguous or unknown name returns the addresses or near matches with a ready `unimatrix-send.py --to` command.
 A harness roster may render a `name [ref]` address for its native SendMessage tool.
 Keep each address with the tool that advertised it. Resolve a stale inbound socket path
 by looking up the peer in the current sending tool's roster.
@@ -74,7 +75,7 @@ For two Codex sessions on the same app server, use native `list_threads` to iden
 loaded peer by repository and thread ID. When `send_message_to_thread` is available,
 address that exact thread and include the sender's thread ID so the peer can reply.
 The native channel can carry ordinary coordination while a Unimatrix route is unavailable.
-Record which channel carried the acknowledgement. A request to verify Unimatrix itself
+Record which channel carried the acknowledgement. The hook's "delivered via Unimatrix" line is transport evidence only; its acknowledgement stays "not observed" until the peer replies. A request to verify Unimatrix itself
 requires a probe and matching reply through Unimatrix.
 
 Use the exact discovered recipient and existing supported send tool. Send one short probe carrying

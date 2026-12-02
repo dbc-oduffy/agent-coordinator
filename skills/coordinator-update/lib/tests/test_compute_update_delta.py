@@ -68,7 +68,7 @@ _NO_CONSOLE = {"creationflags": getattr(subprocess, "CREATE_NO_WINDOW", 0)}
 _HOOKS_SCRIPTS_DIR = _COORDINATOR_ROOT / "hooks" / "scripts"
 _RESOLVER_SCRIPT = _HOOKS_SCRIPTS_DIR / "_engine_root.py"
 sys.path.insert(0, str(_HOOKS_SCRIPTS_DIR))
-from _engine_root import LIVE_TREE_ENV_VARS, resolve_claude_klabauter_root  # noqa: E402
+from _engine_root import LIVE_TREE_ENV_VARS, resolve_agent_klabauter_root  # noqa: E402
 
 # The env var rung 1 consults first. Taken from the resolver rather than
 # spelled literally: this payload is injected AFTER the publish
@@ -77,11 +77,11 @@ from _engine_root import LIVE_TREE_ENV_VARS, resolve_claude_klabauter_root  # no
 # not read, and the test would silently fall through to a different rung.
 _PRIMARY_ENGINE_ROOT_ENV = LIVE_TREE_ENV_VARS[0]
 
-_ENGINE_ROOT = resolve_claude_klabauter_root()
+_ENGINE_ROOT = resolve_agent_klabauter_root()
 if _ENGINE_ROOT is None:
     raise RuntimeError(
         "the coordinator engine root could not be resolved via "
-        "_engine_root.resolve_claude_klabauter_root() — oss-repo-constants.py and "
+        "_engine_root.resolve_agent_klabauter_root() — oss-repo-constants.py and "
         "check-install-divergence.py live there and these tests need them "
         "to exist on disk; fix the resolution, don't skip around it"
     )
@@ -89,7 +89,7 @@ if _ENGINE_ROOT is None:
 # Classifier + constants live in the resolved engine checkout, not this repo.
 # compute-update-delta.py resolves the engine root at runtime by delegating
 # to the shipped resolver script's CLI entrypoint (`_resolve_engine_root`);
-# these tests resolve it via the real `resolve_claude_klabauter_root` import instead,
+# these tests resolve it via the real `resolve_agent_klabauter_root` import instead,
 # since — unlike the production trampoline, which ships standalone into the
 # OSS dist — the test suite runs in this dev repo and may import it.
 _CLASSIFIER = Path(_ENGINE_ROOT) / "coordinator" / "bin" / "check-install-divergence.py"
@@ -513,30 +513,6 @@ def test_current_when_no_incoming_delta(baseline_scenario, tmp_path):
     assert data.get("recommended_path") == "none"
 
 
-def test_version_reset_to_0_1_0_is_an_update_not_a_downgrade(baseline_scenario, tmp_path):
-    """A 4.6.38 install against a 0.1.0 publish is behind/overwrite, not a downgrade."""
-    make = baseline_scenario
-
-    clone, install_root, _baseline_sha = make(
-        source_files={
-            "coordinator/.claude-plugin/plugin.json": '{"name": "coordinator", "version": "4.6.38"}\n',
-        },
-    )
-
-    _write(
-        clone / "coordinator" / ".claude-plugin" / "plugin.json",
-        '{"name": "coordinator", "version": "0.1.0"}\n',
-    )
-    _git_commit_all(clone, "agent-coordinator 0.1.0")
-
-    exit_code, data = _run_script(tmp_path, clone, install_root)
-
-    assert exit_code == 0, f"expected exit 0, got {exit_code}. data={data}"
-    assert data.get("update_status") == "behind"
-    assert data.get("recommended_path") == "overwrite"
-    assert data["counts"]["forward_safe"] > 0
-
-
 def test_unchanged_install_at_0_1_0_stays_current(baseline_scenario, tmp_path):
     """An install already at 0.1.0 is current."""
     make = baseline_scenario
@@ -618,8 +594,8 @@ def test_no_coordinator_core_dependency_and_no_reimplemented_resolver():
     It also must never regress back to reimplementing the engine-root
     resolution ladder the shipped resolver script already owns — that is
     exactly the defect this delegation seam (`_resolve_engine_root`)
-    replaced. The old reimplemented-ladder helpers (`_locate_claude_klabauter_root`,
-    `_claude_klabauter_registry_value`) and their private-registry-key remediation
+    replaced. The old reimplemented-ladder helpers (`_locate_agent_klabauter_root`,
+    `_agent_klabauter_registry_value`) and their private-registry-key remediation
     text must not reappear; only the delegating call site is permitted.
 
     (explanatory prose in the trampoline's own PORT-SHAPE NOTE module
@@ -636,9 +612,9 @@ def test_no_coordinator_core_dependency_and_no_reimplemented_resolver():
     assert "import coordinator_core" not in code_text
     assert "from coordinator_core" not in code_text
     assert "cc_invoke(" not in code_text
-    assert "_resolve_claude_klabauter_root" not in code_text
-    assert "_locate_claude_klabauter_root" not in code_text
-    assert "_claude_klabauter_registry_value" not in code_text
+    assert "_resolve_agent_klabauter_root" not in code_text
+    assert "_locate_agent_klabauter_root" not in code_text
+    assert "_agent_klabauter_registry_value" not in code_text
     assert "def _resolve_engine_root(" in code_text, (
         "expected the delegation entrypoint _resolve_engine_root to be present"
     )

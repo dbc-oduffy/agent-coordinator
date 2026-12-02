@@ -1,5 +1,6 @@
 ---
 name: structured-synthesizer
+omitClaudeMd: true
 executes-rows: false
 description: "Structured-research synthesizer: verifier findings to schema YAML/JSON."
 model: opus

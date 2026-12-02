@@ -1,5 +1,6 @@
 ---
 name: senior-front-end
+omitClaudeMd: true
 executes-rows: false
 description: "Personas are Opus-only. The Front-End Reviewer: front-end review for design-system adherence."
 persona: the Front-End Reviewer

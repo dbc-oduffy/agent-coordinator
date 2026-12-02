@@ -1,5 +1,6 @@
 ---
 name: repo-specialist
+omitClaudeMd: true
 executes-rows: false
 description: "Repo-research specialist: deep-reads a scout inventory, writes claims.json."
 model: sonnet

@@ -272,7 +272,7 @@ def main(argv: list[str] | None = None) -> int:
     report = build_report(args, driver_argv)
     out = Path(args.report)
     out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8", newline="\n")
+    out.write_bytes((json.dumps(report, indent=2) + "\n").encode("utf-8"))
     print(json.dumps({k: report.get(k) for k in (
         "label", "wall_seconds", "agent_spawns", "total_tokens", "unmeasured_agents", "within_bar")}))
     return 3 if args.enforce and report.get("within_bar") is not True else 0

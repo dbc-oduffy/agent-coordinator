@@ -24,7 +24,7 @@ text below; registered in `coordinator/docs/wiki/coordinator-tripwires/tripwire-
 Classification -- ZERO new regex over suite commands. This hook reuses the
 exact same classifier `block-dispatch-suite-invocation.py` already reuses:
 `coordinator_core.bash_guards.check_test_suite_invocation.classify_text`,
-imported through the same `_engine_root.resolve_claude_klabauter_root()` seam. A
+imported through the same `_engine_root.resolve_agent_klabauter_root()` seam. A
 `classify_text` match with `position == "imperative"` is, by that module's
 own contract, ALWAYS a Tier-F or Tier-U (suite-shaped, i.e. NOT
 path/node-id-scoped) invocation -- `classify_text` never reports a Tier-T
@@ -256,14 +256,14 @@ def _classify(text: str) -> "list[Any]":
     every consumer re-does this same seam)."""
     try:
         from _engine_root import (  # noqa: E402
-            resolve_claude_klabauter_root,
+            resolve_agent_klabauter_root,
             place_engine_root_on_path as _place_engine_root_on_path,
         )
     except Exception:
         return []
 
     try:
-        engine_root = resolve_claude_klabauter_root()
+        engine_root = resolve_agent_klabauter_root()
     except Exception:
         engine_root = None
 

@@ -38,7 +38,7 @@ Keep a hand-written `summary:` at or under 140 characters, or pass the title thr
 
 Then mark the fork in the source session's own task tracker (or session memory) so the current EM does not absorb the work back, and surface the written path + workstream slug to the PM before returning to the prior work. A spinoff is a fork, not a context switch.
 
-After `apply`, run `python coordinator/scripts/baton_open_set.py prune --workstream <ws>`; the spinoff keeps `predecessor: none`, so the prune's displaced class closes what it displaces (`AN-OPEN-BATON-SET-IS-PRUNED-BY-A-CEREMONY-NOT-REMEMBERED`).
+After `apply`, run `python3 coordinator/scripts/baton_open_set.py prune --workstream <ws>`; the spinoff keeps `predecessor: none`, so the prune's displaced class closes what it displaces (`AN-OPEN-BATON-SET-IS-PRUNED-BY-A-CEREMONY-NOT-REMEMBERED`).
 
 ## `origin_*` vs `predecessor` vs `forked_from`
 

@@ -33,7 +33,7 @@ Whether **plugin-declared hooks** (`coordinator/hooks/hooks.json`) fire in a clo
 more in cloud than anywhere else, because cloud sessions are the unattended ones: a guard that
 silently fails to load has no operator to notice.
 
-One observation points toward firing: dbc-oduffy/coordinator-claude#42 reports the http Bash
+One observation points toward firing: plugin issue 42 reports the http Bash
 guard denying calls in a Claude Code Cloud container, which only a fired PreToolUse hook can do.
 The probes below settle it per environment.
 

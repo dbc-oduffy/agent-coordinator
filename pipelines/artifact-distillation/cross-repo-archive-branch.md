@@ -47,7 +47,7 @@ output schema, sharding rule, and out-of-scope list:
 
 **Inherits** the pipeline-wide "Out-of-scope actions for all dispatched agents" block
 (`commands/distill.md` § top-of-file) — no destructive `gh`/git actions. The specialist
-prompt adds branch-specific out-of-scope items (no direct wiki/DR writes, no memo
+prompt adds branch-specific out-of-scope items (no direct wiki writes, no memo
 deletion, no commitment-ledger mutation, no `cross-repo/inbox/` reads) on top of that
 inherited floor.
 
@@ -62,7 +62,7 @@ this op name when describing why the specialist reads only one partition.
 scratch output is consumed by Phase 3d (deletion manifest — `ROUTINE` entries become
 synthetic `deletions:` rows; `COMMITMENT_OPEN` entries are excluded) and, for any
 `BOUNDARY_RATIFICATION` draft, by Phase 3c/Phase 5 apply-agents the same way a Phase 2
-new-guide/DR output is consumed. No Phase 2.5/2.7-QG/3a participation — this branch
+new-guide output is consumed. No Phase 2.5/2.7-QG/3a participation — this branch
 does not produce nuggets or dispositions in the Phase 2 shape, so the contradiction-
 detection and coverage-gate machinery built for that shape does not apply to it.
 

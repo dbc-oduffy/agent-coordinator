@@ -245,7 +245,7 @@ def check_readme(path: Path, plugins: dict[str, dict], errors: list[str]) -> Non
     # (catches typos or renames that land in the Plugins table)
     for ln in _extract_table_rows(text):
         for candidate in re.findall(r'\*\*\[([a-z0-9_-]+)\]', ln):
-            if candidate not in all_names and candidate not in {"agent-coordinator", "coordinator-claude"}:
+            if candidate not in all_names and candidate not in {"agent-coordinator"}:
                 # Only flag if it looks like a plugin name (short, hyphenated)
                 if "-" in candidate or len(candidate) < 15:
                     errors.append(

@@ -58,6 +58,7 @@ import lessons_contract as lc  # noqa: E402
 
 LESSONS_DIR = "state/lessons"
 ARCHIVE_DIR = "archive/lessons"
+# external-constraint: engine-gap run 8b3057 shared scratch-and-build helper not shipped; swap this literal root and the apply leaf for it, no local resolver.
 SCRATCH_ROOT = "state/scratch/learn-lessons"
 INVOKE_NAME = "coordinator-invoke"
 APPLY_MECHANICAL_OP = "learn_lessons_pipeline.apply_mechanical"
@@ -320,7 +321,7 @@ def _with_paper_trail(text: str, fields: Dict[str, str]) -> str:
 
 def _archive_row(repo: Path, src: Path, fields: Dict[str, str], month: str) -> str:
     """Stamp the paper trail into the row and move it to archive/lessons/<month>/; the repo-relative dest."""
-    text = src.read_text(encoding="utf-8", newline="")
+    text = src.read_bytes().decode("utf-8")
     adir = repo / ARCHIVE_DIR / month
     adir.mkdir(parents=True, exist_ok=True)
     dest, n = adir / src.name, 2
@@ -330,7 +331,7 @@ def _archive_row(repo: Path, src: Path, fields: Dict[str, str], month: str) -> s
     stamped = _with_paper_trail(text, fields)
     if _load_yaml(stamped) is None:
         raise ValueError("stamped row no longer parses")
-    src.write_text(stamped, encoding="utf-8", newline="")
+    src.write_bytes((stamped).encode("utf-8"))
     src.replace(dest)
     return dest.relative_to(repo).as_posix()
 
@@ -933,13 +934,13 @@ def render_body(repo: Path, lid: str, doc: dict, page: Path, ctx: Optional[Write
 
 
 def _append_to_wiki(wiki: Path, title: str, body: str) -> bool:
-    text = wiki.read_text(encoding="utf-8", newline="")
+    text = wiki.read_bytes().decode("utf-8")
     heading = title.strip() or "Lesson"
     if _norm(f"## {heading} {body}") in _norm(text):
         return False
     nl = "\r\n" if "\r\n" in text else "\n"
     block = f"## {heading}{nl}{nl}{body.strip()}{nl}"
-    wiki.write_text(text + ("" if text.endswith(nl) else nl) + nl + block, encoding="utf-8", newline="")
+    wiki.write_bytes((text + ("" if text.endswith(nl) else nl) + nl + block).encode("utf-8"))
     return True
 
 
@@ -1016,9 +1017,9 @@ def _apply_wiki_new(repo: Path, src: Path, doc: dict, row: dict, target: str, dr
     reg_old: Optional[str] = None
     reg_new: Optional[str] = None
     try:
-        idx_old = index.read_text(encoding="utf-8", newline="")
+        idx_old = index.read_bytes().decode("utf-8")
         if register.is_file() and rel.startswith(REGISTER_UNIVERSE):
-            reg_old = register.read_text(encoding="utf-8", newline="")
+            reg_old = register.read_bytes().decode("utf-8")
             reg_new = _register_insert(reg_old, row_id, rel)
             if reg_new is None:
                 return False, "wiki-new-register-unwritable"
@@ -1036,17 +1037,17 @@ def _apply_wiki_new(repo: Path, src: Path, doc: dict, row: dict, target: str, dr
             for d in reversed([p for p in dest.parents if not p.exists()]):
                 d.mkdir()
                 made.append(d)
-            dest.write_text(f"# {title}{nl}{nl}{body}{nl}", encoding="utf-8", newline="")
-            index.write_text(idx_new, encoding="utf-8", newline="")
+            dest.write_bytes((f"# {title}{nl}{nl}{body}{nl}").encode("utf-8"))
+            index.write_bytes((idx_new).encode("utf-8"))
             if reg_new is not None:
-                register.write_text(reg_new, encoding="utf-8", newline="")
+                register.write_bytes((reg_new).encode("utf-8"))
             _archive_row(repo, src, {"disposition": "wiki-new", "covered_by": rel,
                                      "closed_reason": str(row.get("evidence") or "triage verdict"),
                                      "closed_by": "learn-lessons-triage"}, _month())
         except (OSError, ValueError):
-            index.write_text(idx_old, encoding="utf-8", newline="")
+            index.write_bytes((idx_old).encode("utf-8"))
             if reg_old is not None:
-                register.write_text(reg_old, encoding="utf-8", newline="")
+                register.write_bytes((reg_old).encode("utf-8"))
             dest.unlink(missing_ok=True)
             for d in reversed(made):
                 try:

@@ -1,4 +1,4 @@
-"""SessionStart hook — self-heals `repos.claude_klabauter` in the machine-local
+"""SessionStart hook — self-heals `repos.agent_klabauter` in the machine-local
 registry so a box that never ran the installer still resolves a published
 engine.
 
@@ -30,7 +30,7 @@ Contract:
             this one.
 
 **Silent when healthy, and cheap about establishing that.** The first thing
-this hook does is `resolve_claude_klabauter_root_with_provenance()` — zero-spawn, a
+this hook does is `resolve_agent_klabauter_root_with_provenance()` — zero-spawn, a
 handful of stat/read calls. A box already answering `RESOLUTION_RESOLVED_ENGINE`
 returns immediately, having written nothing and spawned nothing. So does a box
 resolving a live working tree that IS stamped: that is a co-development machine
@@ -39,7 +39,7 @@ usable. Only an UNSTAMPED resolution — the state whose downstream consequence 
 a refusal at every op dispatch — goes looking for a mirror to register.
 
 **Never overwrites a value a real install wrote.** A present, non-empty
-`repos.claude_klabauter` ends this hook, whatever it points at and whatever the
+`repos.agent_klabauter` ends this hook, whatever it points at and whatever the
 ladder did with it. If a registered mirror is not producing a resolved engine,
 that is a different defect with a different owner, and clobbering the operator's
 (or the engine installer's) value is not this hook's call to make.
@@ -59,7 +59,7 @@ so this hook can never register a root that rung would then refuse. Registering
 an unstamped clone would move the failure without fixing it.
 
 **What this hook deliberately does NOT write: `engine.target`.** With
-`repos.claude_klabauter` registered, rung 2 still needs one of its two
+`repos.agent_klabauter` registered, rung 2 still needs one of its two
 disjuncts. The legacy disjunct fires for any repo the registry can confirm is
 not an engine working repo, which covers every consumer repo on the box — and
 that is the measured case this closes. The other disjunct wants `engine.target`,
@@ -92,7 +92,7 @@ try:
         _find_plugin_root,
         _registry_value as _engine_registry_value,
         _settings_home_registry_dir,
-        resolve_claude_klabauter_root_with_provenance,
+        resolve_agent_klabauter_root_with_provenance,
     )
 except Exception:  # pragma: no cover - partial-deploy defence
     RESOLUTION_RESOLVED_ENGINE = "resolved-engine"  # type: ignore[assignment]
@@ -106,7 +106,7 @@ except Exception:  # pragma: no cover - partial-deploy defence
     def _settings_home_registry_dir() -> None:  # type: ignore[no-redef]
         return None
 
-    def resolve_claude_klabauter_root_with_provenance() -> tuple[None, str, str]:  # type: ignore[no-redef]
+    def resolve_agent_klabauter_root_with_provenance() -> tuple[None, str, str]:  # type: ignore[no-redef]
         return None, "unresolved", "none"
 
 try:
@@ -116,8 +116,8 @@ except Exception:  # pragma: no cover - partial-deploy defence
         return None
 
 
-_REGISTRY_KEY = "repos.claude_klabauter"
-_MIRROR_DIR_NAME = "claude-klabauter"
+_REGISTRY_KEY = "repos.agent_klabauter"
+_MIRROR_DIR_NAME = "agent-klabauter"
 
 
 def is_stamped_engine_root(candidate: Path) -> bool:
@@ -163,7 +163,7 @@ def discover_published_mirror() -> Path | None:
 
 def main() -> int:
     try:
-        root, resolution_class, _provenance = resolve_claude_klabauter_root_with_provenance()
+        root, resolution_class, _provenance = resolve_agent_klabauter_root_with_provenance()
     except Exception:
         return 0
 

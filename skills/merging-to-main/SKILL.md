@@ -16,7 +16,7 @@ precompute: judgment calls and steps depending on live PR/merge state.
 
 On a PowerShell host, invoke the `.exe` launcher by absolute path through the call operator
 (Shape W) — ladder and shapes: `${CLAUDE_PLUGIN_ROOT}/snippets/resolve-coordinator-bin.md`.
-Compute and apply are one verb (`brief` is removed): `merge-assemble apply [--session-id <id>] [--force] [--decisions-file <path>]`. Resolve every `judgment_points[]` entry it returns, via `--decisions-file`, before its gated directive(s) proceed. `--force` bypasses only the node ceremony hard-gate (`d0`).
+Compute and apply are one verb (`brief` is removed): `merge-assemble apply [--session-id <id>] [--force] [--decisions-file <path>] [--tag-prefix <prefix>v]` (a repo declaring `tag_prefix` passes it). Resolve every `judgment_points[]` entry it returns, via `--decisions-file`, before its gated directive(s) proceed. `--force` bypasses only the node ceremony hard-gate (`d0`).
 
 EM may refuse to merge and alert the PM on a branch with known issues.
 
@@ -28,7 +28,7 @@ merging-to-main`.
 
 `d0` (`node --test "${CLAUDE_PLUGIN_ROOT}/tests/plugin-ecosystem/run.js"` — the plugin root, never the repo root; halt-on-fail) runs first, then the project's
 **fast** tier: `fast_test_cmd` from `coordinator.local.md` (else `pnpm test`/`npm test`, `python3 -m pytest`,
-or project-specific from `CLAUDE.md`/`package.json`). Never `full_test_cmd`. **This is the most expensive step in the whole
+or project-specific from `AGENTS.md`/`package.json`). Never `full_test_cmd`. **This is the most expensive step in the whole
 ceremony** — a machine-wide event (magnitude: `python3 coordinator/tests/_spawn_budget.py`). Fail on either →
 halt: _"Test suite failed. Fix first, or use `/merging-to-main --force` to bypass for hotfixes."_
 

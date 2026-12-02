@@ -9,11 +9,18 @@ import json
 import os
 import shutil
 import socket
+import sys
 from collections.abc import Generator
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 from types import ModuleType
+
+_HOOKS_DIR = str(Path(__file__).resolve().parent)
+if _HOOKS_DIR not in sys.path:
+    sys.path.insert(0, _HOOKS_DIR)
+
+from _win_portability import no_console_spawn_kwargs  # noqa: E402
 
 SCRATCH_ROOT_KEY = "paths.scratch_root"
 OWNER_MARK = ".owner.json"
@@ -120,7 +127,7 @@ def _posix_start(pid: int) -> int | str | None:
             capture_output=True,
             text=True,
             timeout=5,
-            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            **no_console_spawn_kwargs(),
         )
         return out.stdout.strip() or None
     except Exception:

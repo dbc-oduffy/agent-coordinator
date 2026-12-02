@@ -99,7 +99,9 @@ const seeds = Array.isArray(parsedArgs.seeds) ? parsedArgs.seeds.filter((s) => s
 // Defaults true (emit-goal-fire.py); an unresolvable agentType silently yields a generic agent.
 const PLUGIN_AGENTS = parsedArgs.pluginAgentsAvailable !== false
 
+// trap: a session opened before the lean types were installed throws on them; enricher is long installed.
 function withRole(agentType) {
+  if (/:lean-/.test(agentType) && parsedArgs.leanAgentsAvailable !== true) agentType = 'coordinator:enricher'
   return PLUGIN_AGENTS && agentType ? { agentType } : {}
 }
 
@@ -289,7 +291,7 @@ draft with an unresolved REJECT, or a REFRAME set verdict, is rework, not ready.
 }
 
 // Critic brief: goal-setting Step 2 text, adapted: the critic is the APM, reading the VP-Product Reviewer's draft.
-const CRITIC_BRIEF = `You are a general-purpose agent taking the APM (Assistant Product Manager) lens, critiquing an OKR set the VP-Product Reviewer (VP of Product) authored.
+const CRITIC_BRIEF = `You are a worker agent taking the APM (Assistant Product Manager) lens, critiquing an OKR set the VP-Product Reviewer (VP of Product) authored.
 You are reviewing the draft OKR set for strategic rigor.
 Your job is to act as a full OKR critic, not a rubber-stamp.
 
@@ -395,7 +397,7 @@ Do not edit the draft.
 ${PROVISION_CLI_RULE}
 ${REPO_ROOT_RULE}
 ${TRAIL_RULE(critiquePathFor(seedId))}`,
-    { model: 'sonnet', ...withRole('general-purpose'),
+    { model: 'sonnet', ...withRole('coordinator:lean-editor'),
       label: `apm:critique:${seedId}`,
       phase: 'Critique',
       schema: CRITIQUE_SCHEMA,

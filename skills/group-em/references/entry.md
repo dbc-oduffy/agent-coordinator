@@ -4,22 +4,21 @@ class: protected
 order: 5
 situation: entry
 ---
-**A session started in the home enters on its own** (`hooks/scripts/session-start-group-em-autoenter.py`);
-**typing `/group-em` re-enters:** `hooks/scripts/group-em-autofire.py`. Either runs the entry op and
-injects standing, roster, digest and baseline. **Context absent = entry did not happen** (the hook
-fails open): run `"${COORDINATOR_SETTINGS_HOME:-$HOME/.coordinator-claude-settings}/bin/group-em-enter" --repo <root> --session-id <your sid>` (PowerShell: `& "$env:COORDINATOR_SETTINGS_HOME\bin\group-em-enter.exe"`, same arguments) and
-find out why. **`--session-id` is required** (exit 2 without it). Every `<plugin-root>/bin/` CLI is
-plugin-local: resolve per `${CLAUDE_PLUGIN_ROOT}/snippets/resolve-coordinator-bin.md`.
+A home session normally enters through `session-start-group-em-autoenter.py`. Typing `/group-em` triggers `group-em-autofire.py` on hosts with that hook. If standing is absent, a Codex session the PM started in the Group EM home runs the installed `group-em-enter --repo <home> --session-id <your sid> --home-start --json` there. The engine verifies the session's start directory. For prompt-based entry, supply the actual human prompt ID with `--prompt-id`. Exit 8 means the evidence was refused.
 
-**Exit 5: refused standing** — a live or unaccounted-for incumbent holds the role;
-`roster`/`digest`/`baseline`/`teammates` are absent. Payload shape:
-`coordinator_core/ops/group_em_enter.py`'s module docstring.
+PowerShell in the Group EM home can pass the same evidence directly to the installed engine:
 
-**Read the open memos in `<home>/state/cross-repo/inbox/` at entry.**
+```powershell
+$paramsPath = Join-Path (Get-Location) '.coordinator-local/group-em-enter.json'
+New-Item -ItemType Directory -Force (Split-Path $paramsPath) | Out-Null
+@{repo_root=(Get-Location).Path; caller_session_id=$env:CODEX_SESSION_ID; entry_evidence='home-start'} |
+    ConvertTo-Json | Set-Content -LiteralPath $paramsPath -Encoding utf8NoBOM
+coordinator-invoke groupem.enter --params-file $paramsPath
+```
 
-Never import `read_pass` / `send_pass` directly.
+Check the returned `standing.claimed` before arming the watch or sending notices. Holder re-entry refreshes standing. An authorized new holder displaces the incumbent. Read `nomination.displaced_holder` and `nomination.displaced_holder_live` for the handover.
 
-**Last writer wins:** entry never refuses over an incumbent; holder re-entry is a refresh.
+Read the open memos in `<home>/state/cross-repo/inbox/` at entry. Never import `read_pass` / `send_pass` directly.
 
 ### Owed sends, all exempt from § Send pass's gates
 

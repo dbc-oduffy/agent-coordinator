@@ -3,8 +3,8 @@ title: Receiving code review
 created: 2026-05-06
 type: doctrine
 related:
-  - plugins/coordinator-claude/coordinator/skills/review/SKILL.md (§ A.3 — Sequencing)
-  - plugins/coordinator-claude/coordinator/snippets/reviewer-calibration.md
+  - plugins/agent-coordinator/coordinator/skills/review/SKILL.md (§ A.3 — Sequencing)
+  - plugins/agent-coordinator/coordinator/snippets/reviewer-calibration.md
   - docs/wiki/reviewer-pipeline/review-integration-doctrine.md
   - docs/wiki/reviewer-pipeline/docs-checker-pre-review.md
   - docs/wiki/reviewer-pipeline/prior-art-checker.md

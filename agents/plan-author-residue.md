@@ -1,5 +1,6 @@
 ---
 name: plan-author-residue
+omitClaudeMd: true
 executes-rows: false
 description: "Amends plans in place: /mise-prep capabilities, appends; never authors one."
 model: sonnet

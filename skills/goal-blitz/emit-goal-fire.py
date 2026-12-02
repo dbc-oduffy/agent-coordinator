@@ -140,7 +140,7 @@ def write_fire_receipt(fire: Path) -> str | None:
             sys.path.insert(0, hooks)
         import _engine_root
 
-        root = _engine_root.resolve_claude_klabauter_root()
+        root = _engine_root.resolve_agent_klabauter_root()
         if root is None:
             raise RuntimeError("engine root unresolved")
         _engine_root.place_engine_root_on_path(root)

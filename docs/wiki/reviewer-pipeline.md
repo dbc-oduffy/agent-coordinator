@@ -250,7 +250,7 @@ Before dispatching expensive Opus reviewers, decide whether to run the **externa
 2. The agent locates and reads the prior-art sidecar via that derivation, identifies architecturally-loaded Silent claims, runs ≤ 2 WebSearch + ≤ 5 WebFetch, and writes a sidecar at the plan-derivable `.coordinator-local/plan-sidecars/<plan-stem>.external-pattern.md` home (D0).
 3. Sidecar verdict is `RESEARCH-RECOMMENDED`, `LIGHT-CONTEXT-AVAILABLE`, `NO-EXTERNAL-SIGNAL`, `DEGRADED`, or `SCOPE-MISMATCH`.
 4. **EM reads the sidecar before dispatching the Opus reviewer.** The verdict determines next steps:
-   - **RESEARCH-RECOMMENDED:** EM dispatches the recommended `general-purpose` web scout or `/deep-research` as a separate decision before the Opus review. Include the sidecar path in the Opus reviewer prompt.
+   - **RESEARCH-RECOMMENDED:** EM dispatches the recommended `coordinator:lean-web` web scout or `/deep-research` as a separate decision before the Opus review. Include the sidecar path in the Opus reviewer prompt.
    - **LIGHT-CONTEXT-AVAILABLE or CAUTIONARY-NOTE:** Fold the relevant `Light Context Surfaced` / `Cautionary Note` sections as a one-paragraph briefing into the Opus reviewer dispatch prompt.
    - **NO-EXTERNAL-SIGNAL:** Proceed to Phase 2.8. No fold-in needed.
    - **DEGRADED:** Treat as no signal — proceed as if the phase did not run.
@@ -343,7 +343,7 @@ These schemas are what Phase 3.5's JSON-block parser expects; the field-drift no
 **Sidecar-path note — findings ledger vs. human/audit artifact.** The JSON written to `state/review-findings/{timestamp}-{reviewer}.json` (step 2 above) is a **human/audit artifact, not the reviewer's own findings ledger**. The reviewer applies its findings and logs them in its own reviewer-scaffolded on-disk sidecar (`## Findings Ledger`, verified by `review-findings-ledger verify`) — see `reviewer-pipeline/review-integration-doctrine.md`.
 All findings-producing reviewers persist to the `state/subagent-share/<session>/<provision_key>.md` home by default — no EM pre-scaffold in the common case, no claim marker:
 
-- **Sonnet `code-reviewer`** (the one reviewer — no `-selfpersist` variant): writes to itsprovisioned sidecar — pre-provisioned by the dispatching EM in the common case, self-scaffolded into that same home via `coordinator-doc-new --type review-findings` only when no path arrived pre-provisioned — edits the `<!-- FINDINGS -->` sentinel with its findings, and returns: `DONE: <sidecar-path> | verdict: <OK|WARN|BLOCKED> | findings: <N> | executed: <yes|no>`. The EM reads the returned path.
+- **Sonnet `code-reviewer`** (the one reviewer — no `-selfpersist` variant): writes to its provisioned sidecar — pre-provisioned by the dispatching EM in the common case, self-scaffolded into that same home via `coordinator-doc-new --type review-findings` only when no path arrived pre-provisioned — edits the `<!-- FINDINGS -->` sentinel with its findings, and returns: `DONE: <sidecar-path> | verdict: <OK|WARN|BLOCKED> | findings: <N> | executed: <yes|no>`. The EM reads the returned path.
 
 - **Persona reviewers** (the Staff Engineer, the Director of Engineering, the Data Science Reviewer, the Front-End Reviewer, the UX Reviewer, the Game Dev Reviewer): are dual-use (advisory OR sidecar-review). When dispatched for a review, the invoking skill injects the provisioned `state/subagent-share/<session>/<provision_key>.md` path into the dispatch brief — the engine's `provision_report` step has already created the sidecar at spawn — and the persona applies its findings, writes the `## Findings Ledger`, runs `review-findings-ledger verify`, and returns the same pointer line. No sentinel-append self-scaffold, no EM pre-scaffold, no claim marker. `verify` fails loud (non-zero) if the returned sidecar's ledger is trivial/unfilled.
 
@@ -631,8 +631,7 @@ These rules are cross-cutting tripwires that apply regardless of which pipeline 
 their agent frontmatter. Dispatching a persona at Sonnet altitude (via `model: "sonnet"` override)
 is a **doctrine violation** — persona prompt complexity is calibrated for Opus judgment;
 Sonnet yields a "Sonnet-flavored the Staff Engineer" without the payoff. → `agents/code-reviewer.md`.
-`external-reviewer` is a lens, not a persona, and sits outside this rule
-.
+`external-reviewer` is a lens, not a persona, and sits outside this rule.
 
 **2. Sonnet-tier code review uses `code-reviewer`, not a persona at Sonnet.** The dedicated agent
 at `agents/code-reviewer.md` is the correct tool for workstream-complete review, handoff review, mid-session

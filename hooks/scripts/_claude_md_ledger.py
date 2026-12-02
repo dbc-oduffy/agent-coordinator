@@ -363,7 +363,7 @@ def admission_check(
 #: `resolve_ledger_path`).
 GOVERNED_AUTHORING_SURFACES = (
     "global-doctrine/CLAUDE.md",
-    "CLAUDE.md",
+    "AGENTS.md",
     "coordinator/snippets/em-operating-doctrine.md",
     "coordinator/snippets/agent-role-dispatched.md",
 )

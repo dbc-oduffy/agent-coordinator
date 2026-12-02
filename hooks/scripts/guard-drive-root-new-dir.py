@@ -123,9 +123,9 @@ def _creating_command(transcript_path: str, name: str) -> str | None:
 
 def _record_fire(repo_root: str, session_id: str, reason: str) -> str | None:
     try:
-        from _engine_root import place_engine_root_on_path, resolve_claude_klabauter_root
+        from _engine_root import place_engine_root_on_path, resolve_agent_klabauter_root
 
-        root = resolve_claude_klabauter_root()
+        root = resolve_agent_klabauter_root()
         if not root:
             return None
         place_engine_root_on_path(root)

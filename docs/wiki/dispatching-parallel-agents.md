@@ -252,16 +252,13 @@ dispatch safe or functional) stays resident or pasted, never solely injected.
 
 **Explore and Plan dispatches skip CLAUDE.md injection — cheap but read-only.** The `Explore` and
 `Plan` subagent types are exempt from the CLAUDE.md-injection step: this is documented Claude
-Code harness behaviour, not an inference, and makes each such dispatch roughly 60 KB cheaper than
-a dispatch that carries the injected CLAUDE.md payload (verified empirically). Weigh that saving against the
-constraint that makes it a real tradeoff rather than a free win: `Explore` is read-only, so it
-cannot write a disk deliverable — a dispatch whose job is to persist an artifact to disk cannot
-use `Explore`, and its output must instead come back inline for the EM to persist, the same
-failure-adjacent shape that § Findings-Deliverable Outputs: Self-Persist by Default, EM-Persist as
-Labeled Fallback documents for a read-only auditor. A census dispatch in the originating session
-hit this wall directly. The dispatcher's choice per-dispatch is cheap-but-read-only (`Explore`/
-`Plan`, no CLAUDE.md tax, cannot write) versus expensive-but-can-write (`general-purpose` or an
-executor, full CLAUDE.md injected, Write-capable) — not a default either way.
+Code harness behaviour, not an inference, and saves the CLAUDE.md payload (6,220 start tokens
+measured; `claude-md-surfaces/claude-md-delivery-topology.md`). `Explore` is read-only, so a
+dispatch whose job is to persist an artifact cannot use it: its output comes back inline for the
+EM to persist (§ Findings-Deliverable Outputs: Self-Persist by Default, EM-Persist as Labeled
+Fallback). A plugin agent with `omitClaudeMd: true` in its frontmatter also skips the payload
+and can write; `lean-reader` is the read-only choice where a named or plugin-typed reader is needed.
+Which agents omit: `dispatching-parallel-agents/agent-claude-md-classification.md`.
 
 **This differs from a related finding elsewhere in this doctrine** ("subagents
 see only their dispatch prompt — bare link refs are unreachable") — that finding is about a
@@ -1493,7 +1490,7 @@ directly-invoked-op probe, not the post-restart observation.
 
 **When a fan-out wave pins a shared interface via "precedent from repo X," enumerate every source file:path verbatim — never a directory glob.** A glob (`scripts/lib/*`) is an under-specified precedent: if the source tree has moved, been renamed, or contains multiple candidates, each parallel executor independently resolves to a different point in the precedent space. Only explicit file-path enumeration produces a singular anchor every chunk reads identically.
 
-**Empirical basis (coord Phase B execution).** C3's substrate row enumerated all 6 source file:paths verbatim (`plugins/coordinator-claude/deep-research/scripts/lib/dep_check.sh`, etc.) rather than `scripts/lib/*`. C2's substrate row pinned to the *actual* `_co_*`/`Test-Co*` exports POST-C3-commit, not "the precedent." Wave 2 (C1+C3+C5+C6+C4b parallel) shipped without a C2-fixup wave; C2 dispatched in Wave 3 with no rename mismatches. The prior DR Phase B plan used a glob and needed three fixup waves for function-name and argument-signature alignment.
+**Empirical basis (coord Phase B execution).** C3's substrate row enumerated all 6 source file:paths verbatim (`plugins/agent-coordinator/deep-research/scripts/lib/dep_check.sh`, etc.) rather than `scripts/lib/*`. C2's substrate row pinned to the *actual* `_co_*`/`Test-Co*` exports POST-C3-commit, not "the precedent." Wave 2 (C1+C3+C5+C6+C4b parallel) shipped without a C2-fixup wave; C2 dispatched in Wave 3 with no rename mismatches. The prior DR Phase B plan used a glob and needed three fixup waves for function-name and argument-signature alignment.
 
 **Corollary — the pinned artifact must be SINGULAR.** When three peer-repos carry the same install-surface pattern with three different sibling-naming conventions (`_pr_*` vs. `_hd_*` vs. `_dr_*`), a reference to "the peer-repo precedent" is multi-valued: each executor picks a different point. The interface-pinning row in the plan body must NAME the singular pinning artifact (file path + grep target for function names). If the precedent space is multi-valued, either (a) serialise so one chunk lands the interface first and IS itself the pinning artifact, or (b) write the pinned interface VERBATIM into the plan body so all parallel chunks reference the same authoritative source.
 

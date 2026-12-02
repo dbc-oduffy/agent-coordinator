@@ -2,7 +2,7 @@
 (today: the engine repo, which has no OSS distribution of its own; the
 names themselves come from `SIBLING_REPO_NAMES`, never from this prose)
 appearing in a file that reaches the OSS
-`coordinator-claude` mirror, in a position that COSTS an OSS reader
+`agent-coordinator` mirror, in a position that COSTS an OSS reader
 something rather than merely mentioning machinery that doesn't concern them.
 
 Companion to `_prompt_surface_citations.py` (a DIFFERENT defect class —
@@ -108,7 +108,7 @@ than merely asserted narrow:
 
 A FOURTH EXEMPTION, the WHOLE-TOKEN FRAGMENT CHECK in `iter_violations`,
 skips a name that is only part of a longer `-`/`_`/`.`-joined token (the local
-script `check-claude-klabauter-doctor-sentinel.sh`, `d-claude-klabauter-bin-sentinel`). It does
+script `check-agent-klabauter-doctor-sentinel.sh`, `d-agent-klabauter-bin-sentinel`). It does
 not skip a start-anchored prose compound (`_is_prose_compound`): the name
 opens the token, the token is letters and `-` only, and every later component
 is lowercase and two or more characters. A lowercase mid-token prefix stays
@@ -1191,7 +1191,7 @@ def iter_violations(
             ):
                 # The matched sibling-name substring is only a fragment of a
                 # longer `-`/`_`-joined LOCAL identifier (e.g. a script named
-                # `check-claude-klabauter-doctor-sentinel.sh`) rather than the whole
+                # `check-agent-klabauter-doctor-sentinel.sh`) rather than the whole
                 # surrounding token -- not a pointer at the sibling repo.
                 continue
             token = _surrounding_token(line, m.start(), m.end())
@@ -1327,9 +1327,9 @@ def _payload_index() -> dict:
             index[rel.as_posix()] = ("local", REPO_ROOT / rel)
     available, _reason = _oss_payload.engine_repo_available()
     if available:
-        from _engine_root import resolve_claude_klabauter_root
+        from _engine_root import resolve_agent_klabauter_root
 
-        engine_root = Path(resolve_claude_klabauter_root())
+        engine_root = Path(resolve_agent_klabauter_root())
         for rel in _oss_payload.engine_payload_files():
             if rel.suffix in (".py", ".md"):
                 index[f"{_ENGINE_PREFIX}{rel.as_posix()}"] = ("engine", engine_root / rel)

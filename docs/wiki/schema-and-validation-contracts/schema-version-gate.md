@@ -157,7 +157,6 @@ triggers only apply to their own record class.
 
 ### Additive-bump holding/non-holding split
 
-
 **Scoping note (read first):** the `nested-field-additive` **holding** rule below applies
 **only to the `CONTRACT_VERSION` axis** — the cockpit-emission / cockpit consumer path (row
 in the table above). On `x-schema-version` / arbitrary on-disk record schemas, consumer
@@ -479,7 +478,6 @@ benign entries at HEAD today, measured against both repos' committed `HEAD`:
 | `plan-tasks.schema.json` | 1.11.0 / 1.11.0 | SAME | SAME | Converged. Its drift window is the worked example for the section below: both copies read `1.10.0` while only the engine repo's declared `execution_mode`. **The gate covered it and was red** — `_shape_diff`'s AHEAD branch names the property and correctly says do NOT re-vendor. Nobody read it; the engine repo's own test is what surfaced it. This table is a snapshot and catches nothing on its own. |
 
 ### Push-side duty on a vendored-schema bump
-
 
 Everything above governs **pull-side** discipline: how a consumer's validator reacts once it
 reads a record against a schema it may not have re-vendored yet. It does not, by itself, tell

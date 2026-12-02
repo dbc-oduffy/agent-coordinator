@@ -1,10 +1,9 @@
 """SessionStart ensure for the http hook forwarder -- plugin-hosted lifecycle fallback.
 
-WHY THIS EXISTS. `docs/decisions/DR-http-hook-forwarder-lifecycle.md` assigns the resident
-forwarder's (`coordinator/hooks/http_hook_forwarder.py`) start/keep-alive/respawn lifecycle to the
-engine plane's warm supervisor, via an `ensure_*` seam that DR names as NOT YET PUBLISHED
-(`grep -rn "front.door\\|forwarder" coordinator_core/warm/` returns nothing as of that DR). This
-module is the documented fallback the DR authorizes taking when that seam has slipped: a plugin-hosted
+WHY THIS EXISTS. The resident forwarder's (`coordinator/hooks/http_hook_forwarder.py`)
+start/keep-alive/respawn lifecycle belongs to the engine plane's warm supervisor, via an `ensure_*`
+seam that is NOT YET PUBLISHED (`grep -rn "front.door\\|forwarder" coordinator_core/warm/` returns
+nothing). This module is the documented fallback for when that seam has slipped: a plugin-hosted
 `SessionStart` command hook that ensures the forwarder is up using nothing but the forwarder's own
 exclusive-bind arbitration, without waiting on a seam that does not exist yet on this machine.
 
@@ -30,19 +29,18 @@ stale process and spawns a successor. That is a code-identity question with a re
 a health question with a probed one -- it stays out of the "does the backend work" business the
 paragraph above refuses. This has a narrow race (the probe socket closes before the
 winner spawns and rebinds), accepted deliberately: the machine-wide binder election
-(`DR-http-hook-forwarder-fixed-port.md` Decision 4) is the portable floor this hardening layer sits
+(the forwarder's fixed-port exclusive bind) is the portable floor this hardening layer sits
 on top of, not a substitute for it -- exactly the same relationship the forwarder's own exclusivity
 bears to that same election, per its module docstring's negative-spec.
 
 NEVER WAIT. `warm.client`'s "NO CLIENT EVER WAITS FOR A SERVER TO BOOT" doctrine binds here for the
-identical reason the DR states it does: `SessionStart` sits on the session's critical path, and a
+identical reason: `SessionStart` sits on the session's critical path, and a
 spawn that blocks boot is a worse regression than the 271ms this whole plan exists to remove. The
 detached spawn below returns as soon as the child process is launched -- it does not poll, does not
 wait for the child's own bind to succeed, and does not retry.
 
 DISCLOSE LOUDLY, NEVER SILENTLY, ON FAILURE. Explicitly NOT `supervisor.ensure_listener`'s silent
-fail-open posture -- that call has a caller-side cold path to fall back to; this owner does not (DR,
-"Cold-start honesty"). Every failure path here writes BOTH a stderr line AND a NESTED
+fail-open posture -- that call has a caller-side cold path to fall back to; this owner does not. Every failure path here writes BOTH a stderr line AND a NESTED
 `hookSpecificOutput.additionalContext` string (never a top-level `additionalContext`, which the
 harness silently drops) so the operator and the session transcript both see it, every time, not
 rate-limited.
@@ -51,11 +49,10 @@ EXIT 0 ALWAYS. This hook must never block a session from starting. Every code pa
 success, probe-bind loss (already running), spawn failure, or an unexpected exception -- ends in
 `sys.exit(0)`.
 
-NOT REGISTERED HERE. `hooks.json` gains no entry from this module; the DR's own "Consequences"
-section defers that wiring to a later chunk, landed together with this script, not ahead of it.
+NOT REGISTERED HERE. `hooks.json` gains no entry from this module; that wiring is deferred to a later chunk, landed together with this script, not ahead of it.
 
 NEGATIVE SPEC. This module does not call any engine-plane `ensure_*` seam -- none is published
-yet (DR, "What this DR does not settle"). It does not import `coordinator_core` and does not resolve
+yet. It does not import `coordinator_core` and does not resolve
 an engine root: starting the forwarder body needs only the sibling file
 `coordinator/hooks/http_hook_forwarder.py` on this same checkout, not the engine. It does not
 health-check, poll, or retry the forwarder once spawned or once found already bound: the single

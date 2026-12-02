@@ -8,7 +8,7 @@ Replaces those scripts' standalone `hooks.json` PostToolUse
 registrations with ONE `python3` hook entry -- same fan-in motivation as
 `preuse-write-dispatch.py`, applied to the sibling event. Doctrine-plane-resident
 throughout: none of the three guards import the sibling engine for their own
-logic (one uses it only incidentally, via `_resolve_claude_klabauter_root`, for an
+logic (one uses it only incidentally, via `_resolve_agent_klabauter_root`, for an
 "engine leg" path classification -- see `nudge-new-file-zero-budget-
 ratchets.py`), so unlike `preuse-write-dispatch.py` this dispatcher never
 itself resolves/imports the sibling engine.

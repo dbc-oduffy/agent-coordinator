@@ -11,13 +11,13 @@ regardless of the shell's own later auto-reset (the reset-case `Shell cwd was re
 MATCH DIRECTION: a boundary crossing is `new_cwd` resolving INTO, or `old_cwd`
 resolving OUT OF, the engine sibling path -- resolved at runtime IN-PROCESS via
 `_engine_root._resolve_live_working_tree()`, whose registry rung reads
-`repos.claude_klabauter` through `_registry_value`. Never a hardcoded path, and never a
+`repos.agent_klabauter` through `_registry_value`. Never a hardcoded path, and never a
 `machine-local` CLI subprocess: this registration already pays one python3 cold start
 per fire, and the CLI form would pay a second, redundant one.
 
 UNRESOLVED SIBLING IS A NO-OP (negative spec, binding). When
 `_resolve_live_working_tree()` returns `(None, provenance)` -- the normal state on an
-install with no `repos.claude_klabauter` registry rung -- this script exits 0 having
+install with no `repos.agent_klabauter` registry rung -- this script exits 0 having
 emitted nothing. It never compares against a `None` endpoint and never falls back to a
 substring match on the engine repo's directory-name literal; a substring match would
 false-positive on an unrelated path merely containing that text.
@@ -81,7 +81,7 @@ except Exception:
 # crosses the sibling repo boundary, so naming both repos is the
 # report itself (census audit N2).
 _REMEDIATION = (
-    "[cross-repo boundary] this session just crossed into or out of the claude-klabauter "
+    "[cross-repo boundary] this session just crossed into or out of the agent-klabauter "
     "sibling repo. No standing cross-repo commit grant survives in either direction "
     "(coordinator-content-repo CLAUDE.md § Subject-matter routing) -- a cross-repo commit needs "
     "per-session PM assent obtained at execution dispatch. When held: scoped commits "

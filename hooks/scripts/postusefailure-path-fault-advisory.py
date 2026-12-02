@@ -10,7 +10,6 @@ Never blocks; always exits 0.
 
 Second duty: a failed WebSearch call appends one `failure` row to the machine-local spend ledger
 (coordinator/contract/websearch-ledger.md), independent of the advisory.
-Third duty: a failed SendMessage appends a typed `delivery_reason` line (`_sendmessage_delivery_reason`).
 """
 
 from __future__ import annotations
@@ -65,15 +64,6 @@ def main() -> int:
         except Exception:
             pass
     parts = []
-    if payload.get("tool_name") == "SendMessage":
-        try:
-            import _sendmessage_delivery_reason as delivery
-
-            result = delivery.diagnose(payload)
-            if result:
-                parts.append(delivery.advisory(result))
-        except Exception:
-            pass
     error = payload.get("error")
     if isinstance(error, str) and _ERROR_RE.search(error):
         bad = bad_path_elements(os.environ.get("PATH", ""))

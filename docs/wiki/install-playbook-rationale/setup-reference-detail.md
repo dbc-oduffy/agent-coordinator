@@ -29,7 +29,7 @@ Under interactive, ask once via `AskUserQuestion`:
 2. For each non-blank path value, write to `registry.local.toml` via `machine-local set`:
 
 ```bash
-machine-local set publish.mirrors.coordinator_claude.path "${PATH_VALUE}"
+machine-local set publish.mirrors.agent_coordinator.path "${PATH_VALUE}"
 machine-local set repos.project_rag            "${PATH_VALUE}"
 machine-local set repos.project_rag_ue_addon   "${PATH_VALUE}"
 machine-local set repos.claude_unreal_holodeck "${PATH_VALUE}"
@@ -50,8 +50,8 @@ if ! machine-local has coordinator.machine_slug 2>/dev/null; then
   _slug="$("$_cc_machine_py" -c '
 import sys
 sys.path.insert(0, "'"${CLAUDE_PLUGIN_ROOT}"'/hooks/scripts")
-from _engine_root import resolve_claude_klabauter_root
-mr = resolve_claude_klabauter_root()
+from _engine_root import resolve_agent_klabauter_root
+mr = resolve_agent_klabauter_root()
 if mr not in sys.path:
     sys.path.insert(0, mr)
 from coordinator_core.machine_resolver import compute_machine_live
@@ -76,8 +76,8 @@ if ! machine-local has coordinator.contributor_slug 2>/dev/null; then
   _slug="$("$_cc_machine_py" -c '
 import sys
 sys.path.insert(0, "'"${CLAUDE_PLUGIN_ROOT}"'/hooks/scripts")
-from _engine_root import resolve_claude_klabauter_root
-mr = resolve_claude_klabauter_root()
+from _engine_root import resolve_agent_klabauter_root
+mr = resolve_agent_klabauter_root()
 if mr not in sys.path:
     sys.path.insert(0, mr)
 from coordinator_core.machine_resolver import compute_contributor_live

@@ -1,5 +1,6 @@
 ---
 name: research-brief-author
+omitClaudeMd: true
 description: "Research-brief author: after the source survey, writes the expert brief for specialists."
 model: sonnet
 effort: medium

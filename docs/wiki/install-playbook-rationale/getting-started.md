@@ -38,7 +38,7 @@ The headline ideas, in the order they'll matter:
 
 **Start with `CLAUDE.md` — the contract every agent reads before it even speaks to you.** Before any session does anything, before the EM forms its first sentence to you, it reads `CLAUDE.md`. It is the operating contract for the whole collaboration: who has authority over what, how you like to be pushed back on, what "done" means here. Editing it is the single highest-leverage customization you can make — and the *first*, because framing changes before details.
 
-And edit it **together**, not solo. Hand-editing `CLAUDE.md` alone is fine, but co-writing it with your now-Coordinator-shaped Claude is the better move and the *opening demonstration of Coordinator-Claude improving itself*: you describe how you want to work, the EM proposes contract language, you refine it, and the very next session reads the result. The system tuning the rules it runs under, with you — that is the whole ethos in one act. Do this first.
+And edit it **together**, not solo. Hand-editing `CLAUDE.md` alone is fine, but co-writing it with your now-Coordinator-shaped Claude is the better move and the *opening demonstration of Agent-Coordinator improving itself*: you describe how you want to work, the EM proposes contract language, you refine it, and the very next session reads the result. The system tuning the rules it runs under, with you — that is the whole ethos in one act. Do this first.
 
 Once the contract reflects how you actually work, the rest is detail.
 

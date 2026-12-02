@@ -463,7 +463,7 @@ at both tiers — see § `evidence_tier`.
 
 ### Downstream consumers (cited, not re-specified here)
 
-- `example-market-data-repo:docs/06-claude-klabauter-consumer-boundary.md` — market-intel's producer-side consumer boundary doc; defines how it projects incoming neutral records into its `code_comparisons[]` array.
+- `example-market-data-repo:docs/06-agent-klabauter-consumer-boundary.md` — market-intel's producer-side consumer boundary doc; defines how it projects incoming neutral records into its `code_comparisons[]` array.
 - cockpit's `ingestEmission` — the downstream ingestion entry point that ultimately receives the producer's projected emission envelope (now carrying a `code_comparisons[]` array for this record type, not `intelligence[]`). **⚠ WIRED BUT RETIRED — do not build against this consumer.** The consuming repo retired the `code_comparisons` emission path on 2026-08-22 as one of seven dropped emission sections: zero rows, no consumer. The Zod bridge and the SQLite table still physically exist and an emission still *validates*, so this path fails silently rather than loudly — a run lands a well-formed record that nothing reads. The wiring described above is accurate; its disposition is not. What replaced it is read-not-emit: the consumer parses a GitHub-flavoured pipe table straight out of a peer repo's `docs/research/`, gated on a `docs/research/.fleet-readable` opt-in marker in that repo. Pipeline B feeds that reader through its output *naming*, not through this schema — the table itself is emitted by `repo-synthesizer-prompt-template.md` § Fleet-Readable Competitor Row, which carries the column spec.
 
 ### What is wired

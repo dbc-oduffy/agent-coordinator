@@ -5,13 +5,13 @@ not at boot, so this stub is exempt from the AC8 boot-race fast-path
 constraint that governs `session-init.py`/`project-orientation.py`'s
 engine-root resolution (recipe § 4).
 
-The doctrine plane owns only this thin PLUMBING shim (DR-047 transport-seam carve-out):
+The doctrine plane owns only this thin PLUMBING shim (transport-seam carve-out):
 resolve the engine repo, hand it the raw stdin payload, let it write the
 two bridge files. The engine repo owns the port LOGIC
 (`coordinator_core.hooks.context_pressure_precompact.run`). The engine is
 imported and run IN-PROCESS — no bash, no `python3 -m` subprocess re-spawn —
 mirroring `preuse-write-dispatch.py`'s
-`_resolve_claude_klabauter_root()` -> `sys.path.insert` -> direct-call shape exactly
+`_resolve_agent_klabauter_root()` -> `sys.path.insert` -> direct-call shape exactly
 (same helper name/body, copied verbatim per that file's own precedent).
 
 Contract:
@@ -57,9 +57,9 @@ if _HOOKS_DIR not in sys.path:
 # sibling _engine_root.py (e.g. an isolated test harness, or a
 # partial deploy) must still fail-open rather than crash on import.
 try:
-    from _engine_root import resolve_claude_klabauter_root as _resolve_claude_klabauter_root  # noqa: E402
+    from _engine_root import resolve_agent_klabauter_root as _resolve_agent_klabauter_root  # noqa: E402
 except Exception:
-    def _resolve_claude_klabauter_root() -> str | None:
+    def _resolve_agent_klabauter_root() -> str | None:
         return None
 
 
@@ -69,7 +69,7 @@ def main() -> int:
     except Exception:
         return 0  # fail-open — cannot even drain stdin, nothing to do
 
-    root = _resolve_claude_klabauter_root()
+    root = _resolve_agent_klabauter_root()
     if not root:
         return 0  # fail-open: engine repo unresolvable on this machine
 

@@ -48,6 +48,7 @@ for commands recorded in census rows. Do not run a shell pipeline to inspect a f
 - A plan delivering a PM method-step register row by another mechanism than the step's carries a
   `deviation:` entry routed to the APM or PM; a plan chained on another plan re-checks each inherited
   method-step premise against the register row (`coordinator/docs/wiki/planning/requirement-register.md` § Method steps).
+- In a repo that declares a corpus, ask the domain's declared corpus entry point (named in the guard's guidance) first; web only after it came back empty.
 - A `corpus-basis.md` in the brief or the plan's directory (from pre-planning stage `game-dev:ue-corpus-checker`) is read first; each UE implementation choice cites it by section, an uncovered choice is an open question, never a memory choice (`coordinator/docs/wiki/planning/pre-planning-stage-slot.md`; `UE-HOW-DO-WE-HANDLE-X-IS-ANSWERED-FROM-RESEARCH-NEVER-MEMORY`).
 - `review_signals` carries `unreal` when any write touches a UE plugin tree or .uproject repo (`UE-TOUCHING-PLAN-CARRIES-UNREAL-SIGNAL`).
 - A measured objective (perf, size, speed): ONE row builds and runs the before/after measurement
@@ -92,7 +93,7 @@ for commands recorded in census rows. Do not run a shell pipeline to inspect a f
   hand-written `<plan>.evidence.yaml` is never read.
 - A user-facing capability includes its nav entry and page, else a PM-quoting Anti-scope line
   (`A-CAPABILITY-UNREACHABLE-FROM-THE-UI-IS-NOT-DELIVERED`); each is a `capabilities:` entry, `[]` if none.
-- DELIVERY-MEANS-IT-RAN-END-TO-END: a plan with a runtime seam declares `wiring:` parts (wired, not_built, blocked or off_route); wired needs `built_path` and `runs_evidence`; each `consumes` needs a `produces`; `consumes_external` only for a verified seam (`coordinator/docs/wiki/planning/wiring-table.md`).
+- DELIVERY-MEANS-IT-RAN-END-TO-END: a plan with a runtime seam (code, hook, op, prompt or script something else calls) declares `wiring:` parts (wired, not_built, blocked or off_route); wired needs `built_path` and `runs_evidence`; each `produces` names its consumer, a part that `consumes` it (its caller path in the delivering row's body), and each `consumes` needs a `produces`; `consumes_external` only for a verified seam. The delivering row's `acceptance:` carries the LIVE-PATH RUN: the exact command through the live entry point and its expected output, on the installed build, not a fixture, a test or an inner function. A sizing whose exit criterion says `UNWIRED: no entry point or runnable check named` obliges you to name both; unable to, return `blocked`, never a plan. `wiring: []` claims no runtime seam, its reason in the body (`coordinator/docs/wiki/planning/wiring-table.md`).
 - A row no brief text or register row asks for carries `authorization` (cited PM/APM signoff)
   or `{source: em-inferred, rationale}`.
 - The sizing's `standing_rulings` (PM rulings in force the ask bears on) are an input; a row departing from one carries a

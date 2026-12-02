@@ -166,10 +166,10 @@ def _resolve_engine_root() -> str | None:
     if str(_HOOKS_SCRIPTS_DIR) not in sys.path:
         sys.path.insert(0, str(_HOOKS_SCRIPTS_DIR))
     try:
-        from _engine_root import resolve_claude_klabauter_root  # pyright: ignore[reportMissingImports]
+        from _engine_root import resolve_agent_klabauter_root  # pyright: ignore[reportMissingImports]
     except Exception as exc:
         raise OverlapError(f"coordinator_core unreachable: _engine_root unimportable ({exc})") from exc
-    return resolve_claude_klabauter_root()
+    return resolve_agent_klabauter_root()
 
 
 def _engine_handler() -> Callable[..., Any]:

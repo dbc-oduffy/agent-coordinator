@@ -79,7 +79,7 @@ This skill explicitly does NOT:
 Determine `INSTALL_ROOT` — the directory where the coordinator plugin lives on your machine.
 Resolution order: `--install-root <dir>` from `$ARGUMENTS`; else the path in
 `~/.claude/.coordinator-plugin-root`; else `$CLAUDE_PLUGIN_ROOT`; else
-`~/.claude/plugins/agent-coordinator/`, else the legacy `~/.claude/plugins/coordinator-claude/`.
+`~/.claude/plugins/agent-coordinator/`.
 
 Both layouts are valid: the plugin root itself (`<root>/hooks/scripts/_engine_root.py`) or a
 checkout with a `coordinator/` subdirectory (`<root>/coordinator/hooks/scripts/_engine_root.py`).
@@ -90,7 +90,7 @@ Stop.
 
 **Native-CLI install.** If `INSTALL_ROOT` is under `~/.claude/plugins/cache/`, the Claude Code
 CLI owns the plugin tree; do not diff or overwrite it. Run
-`claude plugin marketplace update` then `claude plugin update coordinator@agent-coordinator` (`coordinator@coordinator-claude` on a legacy install), report the
+`claude plugin marketplace update` then `claude plugin update coordinator@agent-coordinator`, report the
 output, and stop. (Drift is reported, never an error: exit 0.)
 
 ---

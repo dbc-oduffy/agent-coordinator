@@ -7,11 +7,11 @@ bookkeeping records) with ONE `python3` hook entry -- zero Git-Bash cold-start
 per edit on Windows (each bash.exe spawn costs 200-500ms; this is the whole
 point).
 
-The doctrine plane owns only this thin PLUMBING shim (DR-047 transport-seam carve-out): resolve
+The doctrine plane owns only this thin PLUMBING shim (the transport-seam carve-out): resolve
 the engine repo, hand it the mapped params, relay its stdout. The engine repo owns the
 bookkeeping LOGIC (coordinator_core.hooks.track_touched_files, registered under
 the JSON-RPC method "hooks.track_touched_files"). The engine is imported and run
-IN-PROCESS via coordinator_core.ipc.dispatch_from_hook (DR-175 -- the named
+IN-PROCESS via coordinator_core.ipc.dispatch_from_hook (the named
 hook-dispatch seam, above the dispatch_message telemetry wrapper) -- no bash,
 no `python3 -m` subprocess re-spawn -- so a whole edit pays exactly one Python
 interpreter start.
@@ -71,7 +71,7 @@ different failure seam (op-side key-resolution instead of a stub-side git call).
 Graceful degradation -- REQUIRED: any failure to resolve/import/run the engine
 repo, or to parse stdin, falls through to fail-open (exit 0, no stdout, no
 touched.txt mutation). A missing sibling engine must NEVER brick an edit --
-identical philosophy to preuse-write-dispatch.py._resolve_claude_klabauter_root (kept in
+identical philosophy to preuse-write-dispatch.py._resolve_agent_klabauter_root (kept in
 lockstep deliberately; see W2-stub-contract.md).
 
 NOTE (historical): during the bash->Python cutover, the retired bash hook and
@@ -119,18 +119,18 @@ _HOOKS_DIR = str(Path(__file__).resolve().parent)
 if _HOOKS_DIR not in sys.path:
     sys.path.insert(0, _HOOKS_DIR)
 try:
-    from _engine_root import resolve_claude_klabauter_root as _resolve_claude_klabauter_root  # noqa: E402
+    from _engine_root import resolve_agent_klabauter_root as _resolve_agent_klabauter_root  # noqa: E402
 except Exception:
     # Defensive fallback -- a deploy missing its sibling _engine_root.py
     # must still fail-open rather than crash on import.
-    def _resolve_claude_klabauter_root() -> str | None:
+    def _resolve_agent_klabauter_root() -> str | None:
         return None
 
 
 def main() -> int:
     raw = _read_stdin()
 
-    root = _resolve_claude_klabauter_root()
+    root = _resolve_agent_klabauter_root()
     if not root:
         return 0  # fail-open -- engine repo unresolvable on this machine
 

@@ -16,12 +16,12 @@ shell-hook-script execution loop) now runs declaratively inside the engine
 — `publish.py`'s `dispatch_percolate_pre_ci` — with no separate hook-script
 execution step; this module carries no pre-ci subcommand. Everything the
 skill still names a "thin single-CLI-invocation fence" (the
-`_cc_trusted`/`_cc_root` guard preamble, the `resolve-claude-klabauter-bin` resolver,
+`_cc_trusted`/`_cc_root` guard preamble, the `resolve-agent-klabauter-bin` resolver,
 `publish.py`/`load_targets` invocations themselves) is deliberately NOT
 ported here — those are D1/D2's concern, not this chunk's.
 
 Subcommands:
-  branch0-gate <target> --percolate-root <path> --claude-klabauter-root <path>
+  branch0-gate <target> --percolate-root <path> --agent-klabauter-root <path>
       Resolve the target row via percolate.targets.load_targets and confirm
       `<source_dir>/.percolate-ignore` exists. Prints `CONFIGURED:<source_dir>`
       and exits 0 when every check passes; on any failure prints one reason
@@ -126,7 +126,7 @@ Subcommands:
       is missing or unreadable.
 
 Negative-spec: this module does NOT invoke publish.py, does NOT resolve
-$_cc_claude_klabauter/$_cc_trusted itself (both are caller/D2 concerns), and does NOT
+$_cc_agent_klabauter/$_cc_trusted itself (both are caller/D2 concerns), and does NOT
 mutate .percolate-ignore, publish-targets.portable, or any percolated
 source/dest content — read-only gate logic only. It also does NOT execute
 pre-ci shell hooks (the former `run-pre-ci-hooks` subcommand, removed
@@ -277,7 +277,7 @@ def _missing_target_entry_guidance(target: str, all_rows: List[List[str]]) -> Li
     """Lines to print after `MISSING_TARGET_ENTRY`, resolving the operator's
     actual next move rather than leaving them to infer it.
 
-    The case this exists for: claude-klabauter registers NINE `claude-klabauter*` rows
+    The case this exists for: agent-klabauter registers NINE `agent-klabauter*` rows
     against one mirror, and no row is named for the mirror itself, so
     `/percolate klabauter` — the obvious thing to type — misses every row.
     `percolate-round` is single-target by construction, so the correct move is
@@ -291,7 +291,7 @@ def _missing_target_entry_guidance(target: str, all_rows: List[List[str]]) -> Li
     among the row's own tokens — a token-set-subset test (`wanted <= set(...)`),
     not a prefix or a sequential-infix test: order and adjacency are ignored,
     so target `a-b` also matches a row tokenizing to `a-x-b`. It is still not a
-    PREFIX test — `klabauter` matches `claude-klabauter` because the single
+    PREFIX test — `klabauter` matches `agent-klabauter` because the single
     token is present anywhere, so a prefix test would not have fired for the
     exact input this exists to answer. A genuine typo (`claude-klabautr`)
     tokenizes to nothing that matches and correctly falls through to the
@@ -451,7 +451,7 @@ _PATH_ROOT_LEN = 3
 # synthetic fixture path in both segments and names nothing on any machine.
 #
 # Negative-spec: only the stem's own placeholder shape discharges it. A real
-# stem under any extension still gates (`/x/notes.md`, `/x/claude-klabauter`),
+# stem under any extension still gates (`/x/notes.md`, `/x/agent-klabauter`),
 # and a deeper path is still read at its rooted segment, so
 # `/x/cross-repo/archive/a.md` gates on `cross-repo` -- the leaf `a.md` is
 # never what the rule looks at.
@@ -499,7 +499,7 @@ def _is_interior_placeholder_root(line: str, match: "re.Match[str]") -> bool:
     along.
 
     Negative-spec: this discharges nothing that names a machine. A path-rooted
-    `/x/claude-klabauter` (nothing path-like before the `/`) and every `X:/...`
+    `/x/agent-klabauter` (nothing path-like before the `/`) and every `X:/...`
     drive form are untouched and still gate, as does any interior segment the
     placeholder rule does not already accept.
     """
@@ -1040,7 +1040,7 @@ def _emit_inverse_drift_verdict(
     `publisher_commits_excluded` / `superseded_commits_excluded` — the
     publisher's own commits, and hand commits a later publish already
     rewrote (§ `_git_log_batched`). Neither is in `commit_lines`. Measured on
-    claude-klabauter 2026-09-11: 231 listed commits, every one a stamped
+    agent-klabauter 2026-09-11: 231 listed commits, every one a stamped
     publish. Prose-prefix matching was rejected here earlier as a guess
     (three prefixes observed); the stamp is not a prefix. One formatter
     spells it and every publishing leg emits it.
@@ -1720,7 +1720,7 @@ def _build_parser() -> argparse.ArgumentParser:
     p_branch0 = sub.add_parser("branch0-gate")
     p_branch0.add_argument("target")
     p_branch0.add_argument("--percolate-root", required=True)
-    p_branch0.add_argument("--claude-klabauter-root", required=False)
+    p_branch0.add_argument("--agent-klabauter-root", required=False)
     p_branch0.set_defaults(func=_cmd_branch0_gate)
 
     p_scan = sub.add_parser("scan-secrets")

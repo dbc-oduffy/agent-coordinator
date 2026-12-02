@@ -10,7 +10,7 @@ commit unless something installs them. The admission leg is the one porcelain
 run no git hook at all.
 
 This loads the pre-commit installer that ships inside the session's own repo
-(`install_content_root_precommit_hook.py` under the repo's plugin `bin/lib`) by
+(`install_content_root_precommit_hook.py` under the repo's `setup/doe-tools/lib`) by
 file path and calls its `main([root])`. The installer is idempotent ("already
 installed and current -- no-op"), refuses any repo other than the doctrine repo
 it targets, and appends to rather than clobbering a foreign hook, so calling it
@@ -44,7 +44,7 @@ from pathlib import Path
 
 _SENTINEL_NAME = ".coordinator-dev-repo"
 _EXPECTED_SLUG = "coordinator-content-repo"
-_INSTALLER_REL = Path("coordinator") / "bin" / "lib" / "install_content_root_precommit_hook.py"
+_INSTALLER_REL = Path("setup") / "doe-tools" / "lib" / "install_content_root_precommit_hook.py"
 _PRIVATE_MODULE_NAME = "_doe_session_precommit_installer"
 
 
@@ -86,7 +86,18 @@ def _load_installer(root: Path) -> ModuleType:
     if spec is None or spec.loader is None:
         raise ImportError(str(path))
     module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    # trap: the installer does a bare `import doe_shim_support`; without this the ModuleNotFoundError is swallowed by main()'s fail-open.
+    sys.path.insert(0, str(path.parent))
+    # trap: the installer's @dataclass reads sys.modules[__module__]; unregistered, exec_module raises AttributeError.
+    sys.modules[_PRIVATE_MODULE_NAME] = module
+    try:
+        spec.loader.exec_module(module)
+    except BaseException:
+        sys.modules.pop(_PRIVATE_MODULE_NAME, None)
+        raise
+    finally:
+        if str(path.parent) in sys.path:
+            sys.path.remove(str(path.parent))
     return module
 
 

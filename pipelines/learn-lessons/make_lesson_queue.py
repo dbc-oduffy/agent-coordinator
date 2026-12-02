@@ -90,7 +90,7 @@ def generate(repo: Path, count: int = 148, seed: int = 7) -> dict:
         nonlocal serial
         serial += 1
         stem = f"2026-11-{1 + serial % 14:02d}-{category.replace('_', '-')}-{serial:04d}"
-        (lessons / f"{stem}.yaml").write_text(render(fields), encoding="utf-8", newline="\n")
+        (lessons / f"{stem}.yaml").write_bytes((render(fields)).encode("utf-8"))
         files[category].append(stem)
 
     def base(body: str, age_days: int = 3) -> dict:
@@ -131,10 +131,9 @@ def generate(repo: Path, count: int = 148, seed: int = 7) -> dict:
     wiki = repo / WIKI_DIR
     wiki.mkdir(parents=True, exist_ok=True)
     page = "# Fixture covered rules\n\n" + "\n\n".join(covered_bodies) + "\n"
-    (wiki / "fixture-covered-rules.md").write_text(page, encoding="utf-8", newline="\n")
-    (wiki / "_index.md").write_text(
-        "# lesson-triage index\n\n- [fixture-covered-rules](fixture-covered-rules.md)\n",
-        encoding="utf-8", newline="\n")
+    (wiki / "fixture-covered-rules.md").write_bytes((page).encode("utf-8"))
+    (wiki / "_index.md").write_bytes(
+        "# lesson-triage index\n\n- [fixture-covered-rules](fixture-covered-rules.md)\n".encode("utf-8"))
     return {"count": count, "seed": seed, "categories": counts, "files": files}
 
 

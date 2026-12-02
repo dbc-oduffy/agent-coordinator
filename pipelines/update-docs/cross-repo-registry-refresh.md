@@ -2,7 +2,7 @@
 
 Invoked from `/update-docs` Phase 15 when `pwd` is `~/.claude`. EM-only — Sonnet sub-agent skips.
 
-**Purpose:** Maintain `$(python3 <claude-klabauter>/coordinator/lib/coordinator-state-root.py --central)/repo-registry.md` (held by the engine) — the cross-repo inventory powering peer-repo prior-art lookup. Schema and conventions: the `<!-- BEGIN repo-registry -->`/`<!-- BEGIN repo-registry-candidates -->` blocks and their fields, per the Steps below.
+**Purpose:** Maintain `$(python3 <agent-klabauter>/coordinator/lib/coordinator-state-root.py --central)/repo-registry.md` (held by the engine) — the cross-repo inventory powering peer-repo prior-art lookup. Schema and conventions: the `<!-- BEGIN repo-registry -->`/`<!-- BEGIN repo-registry-candidates -->` blocks and their fields, per the Steps below.
 
 ## Steps
 
@@ -14,7 +14,7 @@ Invoked from `/update-docs` Phase 15 when `pwd` is `~/.claude`. EM-only — Sonn
 
    Output is tab-separated `shortname<TAB>candidate-path<TAB>encoded-dir`. The decoder is heuristic; treat output as candidates, not authoritative paths.
 
-2. **Diff against active registry block.** Read the `<!-- BEGIN repo-registry --> ... <!-- END repo-registry -->` block in `$(python3 <claude-klabauter>/coordinator/lib/coordinator-state-root.py --central)/repo-registry.md`. For each decoded candidate:
+2. **Diff against active registry block.** Read the `<!-- BEGIN repo-registry --> ... <!-- END repo-registry -->` block in `$(python3 <agent-klabauter>/coordinator/lib/coordinator-state-root.py --central)/repo-registry.md`. For each decoded candidate:
    - **Reachability filter (enforcement step):** run `ls -d "$candidate_path" >/dev/null 2>&1`; skip the candidate silently if unreachable. Only reachable paths proceed to the append step below. This converts the prior informational "treat as candidates" note into an enforced gate that prevents stale or phantom decoder output from accumulating in the candidates block.
    - **Already in active block (by `shortname`)** → no-op.
    - **Not in active block** → append to `<!-- BEGIN repo-registry-candidates --> ... <!-- END repo-registry-candidates -->` block with `status: needs-pm-review`, `goals: []`, `stack_tags: []`, `relationships: []`, `last_verified: <today>`. Skip if already in candidates block.
@@ -31,7 +31,7 @@ Invoked from `/update-docs` Phase 15 when `pwd` is `~/.claude`. EM-only — Sonn
    - `K entries restored to active` (if any flipped back from unreachable)
    - `R entries refreshed last_verified`
 
-5. **Commit.** Include `$(python3 <claude-klabauter>/coordinator/lib/coordinator-state-root.py --central)/repo-registry.md` in the EM-side Phase 9 commit (explicit-path staging or `coordinator-safe-commit "registry refresh: N candidates, M unreachable"`).
+5. **Commit.** Include `$(python3 <agent-klabauter>/coordinator/lib/coordinator-state-root.py --central)/repo-registry.md` in the EM-side Phase 9 commit (explicit-path staging or `coordinator-safe-commit "registry refresh: N candidates, M unreachable"`).
 
 ## Failure modes
 

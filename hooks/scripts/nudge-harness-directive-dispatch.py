@@ -30,7 +30,7 @@ Executable body: shared with the sibling `nudge-unrouted-sizing.py` shim via
 zero executable statements except the imported engine module name, so that
 shared body is parameterised on the module name within the existing
 `_engine_root.py` seam rather than duplicated here or split into a new
-cross-hook module (DR-047/DR-118 declines a families-spanning shared-
+cross-hook module (the transport-seam rule declines a families-spanning shared-
 transport module; see that function's docstring for the full contract,
 including the two code-review findings (non-dict result, non-str "message")
 that the shared body still guards against).

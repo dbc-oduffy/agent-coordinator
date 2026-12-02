@@ -13,7 +13,7 @@ contract: ../wiki/agent-install-contract.md
 > engine) — a mandatory prerequisite of coordinator in every environment, including OSS-mirror
 > installs. "DAG root" below means root of the plugin chain, not zero dependencies. The
 > chain-walker resolves the engine root that backs agent-klabauter at runtime via
-> `CLAUDE_KLABAUTER_ROOT`'s four-rung ladder — see § Fail-loud claude-klabauter resolution below for that
+> `AGENT_KLABAUTER_ROOT`'s four-rung ladder — see § Fail-loud agent-klabauter resolution below for that
 > mechanism; it is an internal resolution detail, not a second dependency.
 
 > **You are an agent reading this file** either because you were asked to install this repo, or
@@ -55,7 +55,7 @@ In short: `/coordinator:setup` walks the install chain (contract); `/coordinator
 the plugin; `/coordinator:repo-setup` onboards a project. All three coexist; none replaces another.
 
 **Naming collision, not synonymous.** A settings-home `bin/coordinator-install` entry is landing
-on claude-klabauter's side (a forwarder generated from their own `bin/` listing, with no file
+on agent-klabauter's side (a forwarder generated from their own `bin/` listing, with no file
 authored in this repo). That entry means the **chain root** — walking the whole install chain,
 the scope of `/coordinator:setup` above — not the narrow OSS-plugin-install leg this section's
 `/coordinator:install` names. Same name, two scopes, across the two surfaces an installing agent
@@ -67,7 +67,7 @@ same verb.
 
 agent-coordinator is the root of the plugin-adoption chain (chain step 5 of 5). As of W0.5
 Option B+C (identity corrected 2026-08-17), it declares **one hard direct dep**:
-`agent-klabauter` (`severity: hard`, `functional_probe_kind: claude_klabauter_seam_resolvable`). The
+`agent-klabauter` (`severity: hard`, `functional_probe_kind: agent_klabauter_seam_resolvable`). The
 chain-walker visits agent-coordinator, probes that one dep, and terminates once it is
 satisfied:
 
@@ -77,28 +77,28 @@ prints "…: all deps satisfied.")
 No upstream probe is needed in the plugin-chain sense — as the root of THAT chain, there is
 nothing above agent-coordinator to walk — but the agent-klabauter probe still runs (it is
 the walker's own mandatory engine dependency, not a plugin-chain edge). The probe kind's name
-(`claude_klabauter_seam_resolvable`) is an internal-mechanism label, not a second dependency identity —
-it resolves the engine root that backs agent-klabauter via CLAUDE_KLABAUTER_ROOT's four-rung ladder, not
-sibling-colocation. If it is unresolvable, the walker fails loud — see § Fail-loud claude-klabauter
+(`agent_klabauter_seam_resolvable`) is an internal-mechanism label, not a second dependency identity —
+it resolves the engine root that backs agent-klabauter via AGENT_KLABAUTER_ROOT's four-rung ladder, not
+sibling-colocation. If it is unresolvable, the walker fails loud — see § Fail-loud agent-klabauter
 resolution below. Any downstream consumer that depends on agent-coordinator recurses into this
 same terminal state; coordinator is visited exactly once even when reached via multiple paths,
 via the disk-resident visited-set per contract § Visited-set protocol.
 
-### Fail-loud claude-klabauter resolution
+### Fail-loud agent-klabauter resolution
 
-Because claude-klabauter's `coordinator/scripts/setup.py` (the chain-walker itself) is a trampoline into
-Claude-klabauter-authored `coordinator_core.ops.setup_chain_walker`, CLAUDE_KLABAUTER_ROOT must already be
-resolvable just to IMPORT the walker — a genuine chicken-egg constraint. If CLAUDE_KLABAUTER_ROOT cannot
+Because agent-klabauter's `coordinator/scripts/setup.py` (the chain-walker itself) is a trampoline into
+Agent-klabauter-authored `coordinator_core.ops.setup_chain_walker`, AGENT_KLABAUTER_ROOT must already be
+resolvable just to IMPORT the walker — a genuine chicken-egg constraint. If AGENT_KLABAUTER_ROOT cannot
 be resolved via any of its four rungs, `setup.py` fails loud at that import step (exit 95, the
-dedicated claude-klabauter-transport-failure code) with the four-rung remediation printed to stderr:
+dedicated agent-klabauter-transport-failure code) with the four-rung remediation printed to stderr:
 
-1. `CLAUDE_KLABAUTER_ROOT` environment variable.
-2. `<settings-home>/machine-local/.claude-klabauter-root` pointer file.
-3. `machine-local get repos.claude_klabauter` registry entry (in `<settings-home>/machine-local/registry.local.toml`).
-4. If none resolve: clone `claude-klabauter` as a sibling repo
-   (`git clone https://github.com/dbc-oduffy/claude-klabauter`) and register it, or set
-   `CLAUDE_KLABAUTER_ROOT` directly, then re-run `/coordinator:setup` or `/coordinator:install`.
-   `claude-klabauter` is private until its OSS release — if the clone is denied or 404s, request
+1. `AGENT_KLABAUTER_ROOT` environment variable.
+2. `<settings-home>/machine-local/.agent-klabauter-root` pointer file.
+3. `machine-local get repos.agent_klabauter` registry entry (in `<settings-home>/machine-local/registry.local.toml`).
+4. If none resolve: clone `agent-klabauter` as a sibling repo
+   (`git clone https://github.com/dbc-oduffy/agent-klabauter`) and register it, or set
+   `AGENT_KLABAUTER_ROOT` directly, then re-run `/coordinator:setup` or `/coordinator:install`.
+   `agent-klabauter` is private until its OSS release — if the clone is denied or 404s, request
    access from the maintainer rather than treating the URL as broken.
 
 ---
@@ -109,11 +109,11 @@ dedicated claude-klabauter-transport-failure code) with the four-rung remediatio
 `bin/` (the agent-helper forwarders plus the `SETTINGS_HOME_BIN` PATH block), `machine-local/`
 (the registry substrate), and `.coordinator-venv/` (the coordinator venv). This is a required
 post-condition of installing this repo, in **both** delivery shapes — the DoE-maximalist path
-(`coordinator/scripts/install-maximalist.py`, which exists only in `claude-klabauter`, not in this
+(`coordinator/scripts/install-maximalist.py`, which exists only in `agent-klabauter`, not in this
 repo — see § Two entries, two roles below) and the plugin-layered OSS path
 (`/coordinator:install` Phase 3, `coordinator/lib/install-substrate.py` in the engine root).
 
-**The post-condition is outcome-conditional, not "running it installs."** claude-klabauter's ruling
+**The post-condition is outcome-conditional, not "running it installs."** agent-klabauter's ruling
 (their installer must provision the interpreters declared consumers resolve to — including the
 bare `python3` this repo's `hooks.json` registers hooks under — and must FAIL with named
 remediation rather than override a PEP-668 guard) makes a designed refusal a CONFORMING outcome on
@@ -122,11 +122,11 @@ section's requirement as: **either** `~/.coordinator-claude-settings` is provisi
 **or** the installer exits with the reserved designed-refusal code below, naming the supported
 interpreter — never as an unconditional "the directory gets populated."
 
-**Designed-refusal exit code: `96`** (`entry_point_contract.refusal_exit_code` in claude-klabauter's
+**Designed-refusal exit code: `96`** (`entry_point_contract.refusal_exit_code` in agent-klabauter's
 own manifest; source constant `scripts/setup.py::EXIT_INTERPRETER_UNSUPPORTED`). 96 never means a
 genuine provisioning failure — it is reserved so this post-condition names a discriminator a test
-can read rather than parsing stderr prose. Confirmed live on claude-klabauter's side
-(`cross-repo/inbox/2026-08-17-claude-klabauter-em-exit-96-reserved-and-your-programmatic-entry-point-is-dangling.md`);
+can read rather than parsing stderr prose. Confirmed live on agent-klabauter's side
+(`cross-repo/inbox/2026-08-17-agent-klabauter-em-exit-96-reserved-and-your-programmatic-entry-point-is-dangling.md`);
 as of that memo the reservation and the manifest field are landed but the raise site itself is not
 yet — it is owned by their machine-first-install-surface plan's C2, authorized and executing. If a
 reader hits this section before that emitter lands, the refusal path is contracted but not yet
@@ -138,7 +138,7 @@ Phase 3 invokes `coordinator/lib/install-substrate.py` with no flags, which impo
 `coordinator_core.install.substrate.main()` → `run(setup_only=False, check_only=...)`.
 `coordinator_core/install/maximalist.py` calls the same `substrate.run(setup_only=False, ...)`
 (directly, or via the `coordinator/scripts/install-maximalist.py` trampoline that imports it —
-that trampoline exists only in `claude-klabauter`, not in this repo). Both therefore run
+that trampoline exists only in `agent-klabauter`, not in this repo). Both therefore run
 the unconditional `bin/` + PATH-guard-block step (`substrate.py`'s step 3e-bin, which calls
 `write_path_entry_guard_blocks` unconditionally whenever `check_only` is false) and the
 `machine-local/`/venv steps identically — `setup_only=True` is the only branch that would skip
@@ -147,13 +147,13 @@ or the venv; the plugin-layered and maximalist paths are the same provisioning c
 ways.
 
 **Discharge split, by ownership.** DoE declares this post-condition (this section, and
-`docs/wiki/install-playbook-rationale/agent-install-contract.md`); **claude-klabauter owns the proof** — a test in their own
+`docs/wiki/install-playbook-rationale/agent-install-contract.md`); **agent-klabauter owns the proof** — a test in their own
 tree pinning that the plugin-layered invocation shape (no `--setup-only`) provisions the
 directory, since a DoE-side paragraph citing their `file:line`s rots on their next refactor
 (`install_health_run.py` lives at `coordinator_core/ops/install_health_run.py`, not
 `coordinator_core/install/` — a citation drift caught during this chunk's own investigation).
-Claude-klabauter has accepted owning that test half
-(`cross-repo/inbox/2026-08-17-claude-klabauter-em-coordinator-install-entry-custody-and-what-it-should-invoke.md`
+Agent-klabauter has accepted owning that test half
+(`cross-repo/inbox/2026-08-17-agent-klabauter-em-coordinator-install-entry-custody-and-what-it-should-invoke.md`
 § Unchanged: "4b is ours and unaffected — you declare the settings-home post-condition, we own the
 test"). No gap was found in this investigation that would need a new memo — the mechanism-parity
 finding above and the exit-96 answer close out what this section exists to declare; only the
@@ -164,8 +164,8 @@ raise-site landing (their C2) is still pending, tracked in the memo thread, not 
 The `/coordinator:setup` skill reads `agent-install-manifest.json` at this path:
 
 1. Reads manifest — confirms `repo_id: agent-coordinator`, `direct_deps: [agent-klabauter]`.
-2. Probes the agent-klabauter dep (`claude_klabauter_seam_resolvable` — self-confirms if this walker code
-   is running at all; see § Fail-loud claude-klabauter resolution above for the earlier chicken-egg gate).
+2. Probes the agent-klabauter dep (`agent_klabauter_seam_resolvable` — self-confirms if this walker code
+   is running at all; see § Fail-loud agent-klabauter resolution above for the earlier chicken-egg gate).
 3. Emits banner: "[setup] coordinator install-chain walker — chain step 5 of 5: complete." (`--check`: "all deps satisfied.")
 4. Exits 0.
 
@@ -200,10 +200,10 @@ For agent-coordinator the declared Point-2 entry IS `coordinator_core/install/ma
 (`--non-interactive`/`--check-only`) via `programmatic_entry_point`; `setup.py`
 (`--i-am-agent`/`--check`) is the chain-walk dispatch target, not the install entry; see
 `docs/wiki/install-playbook-rationale/agent-install-contract.md` § Two entries, two roles. Both entries now live in
-Claude-klabauter, not in this repo (migration `b644d5a9b`) — `programmatic_entry_point.posix`
+Agent-klabauter, not in this repo (migration `b644d5a9b`) — `programmatic_entry_point.posix`
 resolves to `coordinator_core/install/maximalist.py` and `standalone_setup_script.posix` to
 `scripts/setup.py`, both repo-root-relative to whichever engine root resolves. A same-purpose
-legacy trampoline, `coordinator/scripts/install-maximalist.py`, also exists in claude-klabauter but
+legacy trampoline, `coordinator/scripts/install-maximalist.py`, also exists in agent-klabauter but
 not in agent-klabauter — a distinct file that imports the canonical target above, not an alias
 for it.
 
@@ -259,4 +259,4 @@ the install docs).
 ---
 
 <!-- spec-backlink: ~/.claude/archive/specs/2026-06/2026-06-15-coordinator-install-chain-application-phase-b.md §7 C1 -->
-<!-- spec-backlink: plugins/coordinator-claude/coordinator/docs/wiki/install-playbook-rationale/agent-install-contract.md -->
+<!-- spec-backlink: plugins/agent-coordinator/coordinator/docs/wiki/install-playbook-rationale/agent-install-contract.md -->

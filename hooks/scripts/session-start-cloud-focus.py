@@ -34,10 +34,10 @@ if _HOOKS_DIR not in sys.path:
 try:
     from _engine_root import (  # noqa: E402
         place_engine_root_on_path as _place_engine_root_on_path,
-        resolve_claude_klabauter_root as _resolve_claude_klabauter_root,
+        resolve_agent_klabauter_root as _resolve_agent_klabauter_root,
     )
 except Exception:
-    def _resolve_claude_klabauter_root() -> Optional[str]:
+    def _resolve_agent_klabauter_root() -> Optional[str]:
         return None
 
     def _place_engine_root_on_path(root) -> Optional[str]:
@@ -151,7 +151,7 @@ def render_focus_line(focus: str, name: Optional[str], branch: Optional[str],
 
 
 def is_cloud_session() -> bool:
-    root = _resolve_claude_klabauter_root()
+    root = _resolve_agent_klabauter_root()
     if not root:
         return False
     _place_engine_root_on_path(root)

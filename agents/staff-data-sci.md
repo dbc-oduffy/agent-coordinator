@@ -1,5 +1,6 @@
 ---
 name: staff-data-sci
+omitClaudeMd: true
 executes-rows: false
 description: "Personas are Opus-only. The Data Science Reviewer: data science, ML, and statistics review."
 persona: the Data Science Reviewer

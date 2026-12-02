@@ -21,6 +21,7 @@ if _SCRIPTS_DIR not in sys.path:
 
 import _coordinator_temp  # noqa: E402
 from _coordinator_temp import claude_temp_base  # noqa: E402
+from _win_portability import no_console_spawn_kwargs  # noqa: E402
 
 TEMP_THRESHOLD_ENV = "COORDINATOR_DISK_BUDGET_TEMP_THRESHOLD_BYTES"
 DEFAULT_TEMP_THRESHOLD = 20 * 1024**3
@@ -211,8 +212,10 @@ def _newest_mtime(path: str, own: float, run: _Run) -> float:
                 for e in it:
                     seen += 1
                     try:
+                        if e.is_symlink():
+                            continue
                         newest = max(newest, e.stat(follow_symlinks=False).st_mtime)
-                        if e.is_dir(follow_symlinks=False) and not e.is_symlink():
+                        if e.is_dir(follow_symlinks=False):
                             stack.append(e.path)
                     except OSError:
                         continue
@@ -603,11 +606,9 @@ def child_argv(session_id: str, max_wall_s: float = DEFAULT_MAX_WALL_S) -> list:
 
 
 def _spawn_detached(argv: list) -> None:
-    kwargs: dict = {"stdin": subprocess.DEVNULL, "stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL, "close_fds": True}
+    kwargs = no_console_spawn_kwargs()
+    kwargs.update(stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, close_fds=True)
     if sys.platform == "win32":
-        from _win_portability import no_console_spawn_kwargs
-
-        kwargs.update(no_console_spawn_kwargs())
         base = kwargs["creationflags"] | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
         kwargs["creationflags"] = base | 0x01000000
         try:

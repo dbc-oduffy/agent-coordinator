@@ -18,7 +18,7 @@ Canonical reference for the percolation setup procedure — registering a publis
 
 Earlier readers of this wiki could assume `~/.claude/setup/publish.sh` already existed (the Claude-Prime-clone case). The bash engine that file named is retired — the percolate entrypoint is now `coordinator/bin/publish.py`, migrated to the engine repo wholesale rather than copied into `~/.claude/setup/`. What still arrives via the agent-coordinator install path on any consumer machine — operator-local files do too:
 
-- `setup/install.sh` (publish-repo fresh-install entry point) AND `/coordinator:install` Phase 3 (ongoing maintenance, via `install-substrate.py`) install `publish_sync.py` and `.percolate-identity.example` into `~/.claude/setup/` (single source of truth for this file list: the engine repo's `coordinator/lib/setup-templates-manifest.py`). `publish.py` itself is NOT among them — it is invoked from `$REPO_CLAUDE_KLABAUTER` (see § PERCOLATE_ROOT and CLAUDE_KLABAUTER_ROOT below), never copied. `publish-targets.example.sh` and `test-publish-allowlist-builder.sh` are absent from this list — the legacy-fallback `TARGETS=( ... )` shape is documented next to the engine repo's `coordinator/lib/percolate/targets.py`'s `_parse_legacy_targets_array`.
+- `setup/install.sh` (publish-repo fresh-install entry point) AND `/coordinator:install` Phase 3 (ongoing maintenance, via `install-substrate.py`) install `publish_sync.py` and `.percolate-identity.example` into `~/.claude/setup/` (single source of truth for this file list: the engine repo's `coordinator/lib/setup-templates-manifest.py`). `publish.py` itself is NOT among them — it is invoked from `$REPO_AGENT_KLABAUTER` (see § PERCOLATE_ROOT and AGENT_KLABAUTER_ROOT below), never copied. `publish-targets.example.sh` and `test-publish-allowlist-builder.sh` are absent from this list — the legacy-fallback `TARGETS=( ... )` shape is documented next to the engine repo's `coordinator/lib/percolate/targets.py`'s `_parse_legacy_targets_array`.
 - Operator then registers targets (see Step 1a/1b/1c below — the tracked `setup/publish-targets.portable` topology is preferred, machine-local registry is a per-machine supplement, and `publish-targets.sh` is a deprecated legacy fallback).
 - Operator authors `setup/.percolate-identity` (or `<settings-home>/.percolate-identity`) from `.percolate-identity.example` with their own identity tokens.
 - If org-slug rewrites are needed, operator copies the engine repo's `coordinator/bin/depersonalize-identity.example.yaml` to `depersonalize-identity.yaml` and edits it.
@@ -34,16 +34,16 @@ Spec backlinks:
 
 ---
 
-## PERCOLATE_ROOT and CLAUDE_KLABAUTER_ROOT — Two Roots, Not One Four-Rung Chain
+## PERCOLATE_ROOT and AGENT_KLABAUTER_ROOT — Two Roots, Not One Four-Rung Chain
 
-**Canonical env-var naming** — ratified in the `repo`/`repo-id` env-override-family decision under `docs/decisions/`:
-`REPO_CLAUDE_KLABAUTER` (registry key `repos.claude_klabauter`, in `<settings-home>/machine-local/registry.local.toml`) is the ratified canonical name for
+**Canonical env-var naming** — the `repo`/`repo-id` env-override family:
+`REPO_AGENT_KLABAUTER` (registry key `repos.agent_klabauter`, in `<settings-home>/machine-local/registry.local.toml`) is the ratified canonical name for
 the engine authoring-repo locator (never an engine selector: the engine is the published `agent-klabauter`) — new prose and invocations in this doc and elsewhere should
-teach `REPO_CLAUDE_KLABAUTER` first. `CLAUDE_KLABAUTER_ROOT` is retained forever as a readable legacy alias
+teach `REPO_AGENT_KLABAUTER` first. `AGENT_KLABAUTER_ROOT` is retained forever as a readable legacy alias
 (that decision's ruling 2 —
 documentation-only, no rename, no removal schedule) and
 this section's heading keeps its existing name because it is cited by exact heading text from
-several other wikis; the heading is a stable citation anchor, not an endorsement of `CLAUDE_KLABAUTER_ROOT`
+several other wikis; the heading is a stable citation anchor, not an endorsement of `AGENT_KLABAUTER_ROOT`
 as the primary idiom.
 
 **Percolate resolves two roots, never a single chain a caller re-derives by hand.**
@@ -64,13 +64,13 @@ in **the doctrine repo** — see `CLAUDE.md`.
   2. The cwd's git root, if it contains the marker — excluded when that root IS the shared-install
      path (rung 4), so resolution continues to rung 3 rather than colliding with it.
   3. The registry-first source-repo-root pointer (`coordinator_core.content_root_pointer.read_content_root_pointer()`
-     — registry key `repos.doe_claude`, then the durable pointer-file mirror, then the legacy
+     — registry key `repos.content_root`, then the durable pointer-file mirror, then the legacy
      pointer file), accepted only if it contains the marker.
   4. `${CLAUDE_HOME:-$HOME}/.claude`, if it contains the marker.
   On no rung resolving, the seam fails loud with the same remediation text `coordinator_percolate_runtime_root()` raises.
-- **`CLAUDE_KLABAUTER_ROOT`** (called `$_cc_claude_klabauter` in the shell idiom below) — the engine repo's clone
+- **`AGENT_KLABAUTER_ROOT`** (called `$_cc_agent_klabauter` in the shell idiom below) — the engine repo's clone
   root. `coordinator/bin/...` / `coordinator/lib/...` paths (`publish.py`, `percolate.targets`)
-  are `"$CLAUDE_KLABAUTER_ROOT/coordinator/bin|lib/..."`. Resolves from `$CLAUDE_KLABAUTER_ROOT`/`$REPO_CLAUDE_KLABAUTER`
+  are `"$AGENT_KLABAUTER_ROOT/coordinator/bin|lib/..."`. Resolves from `$AGENT_KLABAUTER_ROOT`/`$REPO_AGENT_KLABAUTER`
   env, falling back to `coordinator/hooks/scripts/_engine_root.py` (a probe over the coordinator
   settings-home registry/pointer).
 
@@ -78,15 +78,15 @@ in **the doctrine repo** — see `CLAUDE.md`.
 canonical reference implementation every `/percolate` step (and this doc's own dry-run commands
 below) calls back to.
 
-`publish.py` itself needs `PYTHONPATH="$CLAUDE_KLABAUTER_ROOT"` on invocation — its
+`publish.py` itself needs `PYTHONPATH="$AGENT_KLABAUTER_ROOT"` on invocation — its
 `from coordinator.lib.percolate.resolve_target import ...` (via `targets.py`) is an absolute
-import needing `$CLAUDE_KLABAUTER_ROOT` itself on `sys.path`, and the script only inserts `coordinator/lib`
+import needing `$AGENT_KLABAUTER_ROOT` itself on `sys.path`, and the script only inserts `coordinator/lib`
 relative to its own location, not its own root.
 
 ### The one-level-offset trap
 
-Both the live-install tree (`~/.claude/plugins/coordinator-claude/`) and this source repo's
-plugin tree are called "coordinator-claude" — same name, different depth. In the live install,
+Both the live-install tree (`~/.claude/plugins/agent-coordinator/`) and this source repo's
+plugin tree are called "agent-coordinator" — same name, different depth. In the live install,
 `~/.claude` itself is `PERCOLATE_ROOT` and `bin/machine-local` sits one level below it. In
 the doctrine repo, the plugin root is the `coordinator/` **subdirectory** of the repo, so the equivalent
 CLI is at `coordinator/bin/machine-local` — one level further down than the shared-install case.
@@ -106,11 +106,11 @@ resolution both to check for a supplemental `publish.targets` registry key and (
 SECURITY failure) to abort target resolution outright. When adding a new percolate call site that
 needs the machine-local CLI, import and call `resolve_machine_local_bin` rather than hardcoding
 either rung — the offset between the two trees is the single most common source of confusion in
-this system, precisely because both are named "coordinator-claude."
+this system, precisely because both are named "agent-coordinator."
 
 ### Verifying resolution on a fresh machine
 
-A run that resolved correctly reports, for the `coordinator-claude` allowlisted target:
+A run that resolved correctly reports, for the `agent-coordinator` allowlisted target:
 
 ```
 Allowlist enforcement: bin, lib, hooks, skills, agents, commands, docs/wiki/<name>.md (curated seed — the ratified count is whatever `coordinator/schemas/seed-wikis.json` carries, never a number quoted in prose), .claude-plugin, cockpit-contract/schema
@@ -171,7 +171,7 @@ The seed's content is:
 
 - A `CODENAME_TO_PLACEHOLDER` assoc array and a `CODENAME_ORDERED_KEYS` indexed array seeded with coordinator-author private-repo codenames → `example-*-repo` placeholders (longest-match-first, case variants enumerated as separate keys per the `Dónal O'Duffy`/`Donal O'Duffy` committed precedent in the transform).
 - Consumed by the **optional-sibling guard** (identical pattern to `depersonalize-identity.yaml`): `if [[ -f "$_SEED" ]]; then source "$_SEED"; fi`. The content-transform sweep runs via the engine repo's `coordinator_core.percolate.engine` `depersonalize` hook.
-- **Does NOT ship to the OSS mirror.** Listed in `plugins/coordinator-claude/.percolate-ignore` (same entry form as `coordinator/bin/depersonalize-identity.yaml`). An OSS consumer who sources an absent file gets a silent no-op — identical to a fresh operator with no `depersonalize-identity.yaml`.
+- **Does NOT ship to the OSS mirror.** Listed in `plugins/agent-coordinator/.percolate-ignore` (same entry form as `coordinator/bin/depersonalize-identity.yaml`). An OSS consumer who sources an absent file gets a silent no-op — identical to a fresh operator with no `depersonalize-identity.yaml`.
 
 The seed is the home for **coordinator-authored repo codenames** (names that appear in coordinator wikis/skills as provenance) — NOT for an individual operator's own private project names, which belong in the per-operator gitignored `depersonalize-identity.yaml` (Class-2 slot). See `coordinator/docs/wiki/claude-md-surfaces/depersonalize-doctrine.md` in the doctrine repo § Codename Provenance for the vocabulary-vs-attribution classification that governs which surface owns what.
 
@@ -183,7 +183,7 @@ Two distinct gates defend against codename leaks — one for the expected case (
 
 **Expected case — `--check` residual gate (mapped codenames only).** The `coordinator_core.percolate.engine` `depersonalize` hook's check mode greps the publish tree for the `PATTERN` built from `ORDERED_KEYS`. Once codenames appear in `CODENAME_ORDERED_KEYS`, any residual occurrence post-`--fix` fails loud. **Scope limit:** `--check` detects only codenames already in `ORDERED_KEYS`. A genuinely-new private repo cited in a new wiki entry passes `--check` clean — `PATTERN` is built from the existing map keys, not from the full registry. The novel-leak guard below closes this gap.
 
-**Unexpected case — registry-derived novel-leak guard.** `coordinator_core.ops.check_registry_codename_leak` is the coverage for the `coordinator-claude` target, resolved into the round through the store's guard rows (`setup/percolate-hooks/percolate-store.yaml`, engine-resident). It:
+**Unexpected case — registry-derived novel-leak guard.** `coordinator_core.ops.check_registry_codename_leak` is the coverage for the `agent-coordinator` target, resolved into the round through the store's guard rows (`setup/percolate-hooks/percolate-store.yaml`, engine-resident). It:
 
 1. Reads every `repos.*` key from the machine-local registry (`machine-local keys | grep '^repos\.'`).
 2. Subtracts the keep-set (`project-rag`, `deep-research`, `game-dev`, `web-dev`, `data-science`, `coordinator`).
@@ -303,7 +303,7 @@ Either way, stop after this step and tell the PM to add a target entry before re
 
 ## Step 2 — Walk PM Through Registering a Target
 
-**If `$ARGUMENTS` names a target** (e.g. `/percolate coordinator-claude`): check whether that target name already appears in `setup/publish-targets.portable`, the machine-local registry (`machine-local get publish.targets`), or the legacy `publish-targets.sh`. If found in any, skip to Step 3 — no need to re-register.
+**If `$ARGUMENTS` names a target** (e.g. `/percolate agent-coordinator`): check whether that target name already appears in `setup/publish-targets.portable`, the machine-local registry (`machine-local get publish.targets`), or the legacy `publish-targets.sh`. If found in any, skip to Step 3 — no need to re-register.
 
 **If no argument provided, or the named target is not yet registered:** walk the PM through the four fields.
 
@@ -313,10 +313,10 @@ Ask (one question, all four fields in a single prompt):
 
 > I'll add a new row to `setup/publish-targets.portable`. I need four values:
 >
-> 1. **Target name** — a short slug (e.g. `coordinator-claude`, `my-plugin`). Used as the argument to `/percolate`.
+> 1. **Target name** — a short slug (e.g. `agent-coordinator`, `my-plugin`). Used as the argument to `/percolate`.
 > 2. **Sync mode** — `mirror` (rsync the full source tree), `flat-mirror` (rsync into a dest subdirectory), or `manifest` (explicit list via `publish-manifest.txt`). Most plugin publishes use `mirror`.
-> 3. **Source path** — the meta-repo-relative source subdir you're publishing FROM (e.g. `plugin-source:coordinator-claude`), or an absolute path if not resolvable via a registry sigil. This is where `.percolate-ignore` will live.
-> 4. **Destination** — the `publish-mirror:<key>` or `repo:<key>` sigil for the local clone of the publish repo (e.g. `publish-mirror:coordinator_claude`, resolved via `machine-local get publish.mirrors.coordinator_claude.path`).
+> 3. **Source path** — the meta-repo-relative source subdir you're publishing FROM (e.g. `plugin-source:agent-coordinator`), or an absolute path if not resolvable via a registry sigil. This is where `.percolate-ignore` will live.
+> 4. **Destination** — the `publish-mirror:<key>` or `repo:<key>` sigil for the local clone of the publish repo (e.g. `publish-mirror:agent_coordinator`, resolved via `machine-local get publish.mirrors.agent_coordinator.path`).
 >
 > Please provide all four, or type `cancel` to abort.
 
@@ -326,12 +326,12 @@ Once values are collected, show the proposed row and ask for confirmation:
 
 ```
 Proposed row (setup/publish-targets.portable):
-  coordinator-claude|mirror|publish-mirror:coordinator_claude|plugin-source:coordinator-claude||
+  agent-coordinator|mirror|publish-mirror:agent_coordinator|plugin-source:agent-coordinator||
 
 Append this row to setup/publish-targets.portable? [y/N]
 ```
 
-On confirmation, append the row to the tracked file (and remind the PM that the `publish-mirror:`/`repo:` sigil must already resolve via `machine-local get`, per § PERCOLATE_ROOT and CLAUDE_KLABAUTER_ROOT above, before a real publish will succeed).
+On confirmation, append the row to the tracked file (and remind the PM that the `publish-mirror:`/`repo:` sigil must already resolve via `machine-local get`, per § PERCOLATE_ROOT and AGENT_KLABAUTER_ROOT above, before a real publish will succeed).
 
 Report: _"Target `<name>` registered in `setup/publish-targets.portable`."_
 
@@ -367,7 +367,7 @@ find "<source_dir>" -maxdepth 3 -type f \( -name '*.json' -o -name '*.yml' -o -n
 
 Read suspicious-looking dirs more carefully (`tasks/`, `docs/`, `setup/`, `state/`, `.local*`, anything that looks like authoring scratch, install state, machine-config, or session memory).
 
-**Dispatch a `general-purpose` Sonnet audit subagent when:** (a) the source tree has more than ~30 top-level entries, OR (b) it's a multi-plugin root (contains nested plugin directories), OR (c) the EM is uncertain about classifications after a 5-minute manual walk. The audit prompt MUST end with a `DONE: <path>` disk-verify clause and an explicit "Do NOT modify files. Read-only." block. Output goes to `~/.claude/tasks/scratch/percolate-ignore-audit-<target>-<YYYY-MM-DD>.md`.
+**Dispatch a `coordinator:lean-editor` audit subagent when:** (a) the source tree has more than ~30 top-level entries, OR (b) it's a multi-plugin root (contains nested plugin directories), OR (c) the EM is uncertain about classifications after a 5-minute manual walk. The audit prompt MUST end with a `DONE: <path>` disk-verify clause and an explicit "Do NOT modify files. Read-only." block. Output goes to `~/.claude/tasks/scratch/percolate-ignore-audit-<target>-<YYYY-MM-DD>.md`.
 
 For small single-purpose source trees (one skill bundle, ≤20 files), the EM may classify directly — but the classification step (3b) is non-optional even then.
 
@@ -545,28 +545,28 @@ If any step was skipped due to an existing artifact, note it explicitly so the P
 
 *Source: meta-repo `state/lessons/`.*
 
-**Fail-closed publish allowlist silently strips new top-level dirs.** Re-homing a package into the doctrine repo is NOT sufficient to make percolate ship it — the coordinator-claude mirror row carries a fail-closed allowlist (`bin,lib,hooks,skills,agents,commands,docs/wiki,.claude-plugin` — `docs/wiki` here is illustrative of the *shape*; it is narrowed to a curated seed, see below), and a new top-level dir absent from that allowlist is silently dropped. The re-home *looks* done but the mirror won't carry it. Detection: always run `"$_py" "$_mk/coordinator/bin/publish.py" --dry-run` and grep the write-set to confirm the new dir appears before declaring the re-home complete. Fix: add the dir to the allowlist in `~/.claude/setup/publish-targets.portable`. (This is the allowlist twin of the `.percolate-ignore` denylist hazards above — one gate ships what's listed, the other blocks what's listed; both fail silently when a path is mis-classed.)
+**Fail-closed publish allowlist silently strips new top-level dirs.** Re-homing a package into the doctrine repo is NOT sufficient to make percolate ship it — the agent-coordinator mirror row carries a fail-closed allowlist (`bin,lib,hooks,skills,agents,commands,docs/wiki,.claude-plugin` — `docs/wiki` here is illustrative of the *shape*; it is narrowed to a curated seed, see below), and a new top-level dir absent from that allowlist is silently dropped. The re-home *looks* done but the mirror won't carry it. Detection: always run `"$_py" "$_mk/coordinator/bin/publish.py" --dry-run` and grep the write-set to confirm the new dir appears before declaring the re-home complete. Fix: add the dir to the allowlist in `~/.claude/setup/publish-targets.portable`. (This is the allowlist twin of the `.percolate-ignore` denylist hazards above — one gate ships what's listed, the other blocks what's listed; both fail silently when a path is mis-classed.)
 
-**The OSS mirror ships a curated wiki SEED, not the whole `docs/wiki/` tree — a bare `docs/wiki` allowlist entry is the drift, not a fix** (PM ruling, recorded under `docs/decisions/`). Left unchecked, the public `agent-coordinator` mirror's deliberate curated seed silently drifts toward publishing every wiki, because nobody re-narrows the allowlist as new wikis are authored — the admission bar quietly goes from "curated" to "everything by default." Read this before ever widening a wiki allowlist entry back to a bare `docs/wiki`:
+**The OSS mirror ships a curated wiki SEED, not the whole `docs/wiki/` tree — a bare `docs/wiki` allowlist entry is the drift, not a fix**. Left unchecked, the public `agent-coordinator` mirror's deliberate curated seed silently drifts toward publishing every wiki, because nobody re-narrows the allowlist as new wikis are authored — the admission bar quietly goes from "curated" to "everything by default." Read this before ever widening a wiki allowlist entry back to a bare `docs/wiki`:
 
 - **Admission bar: "stable conceptual core that does not move often."** Adding a wiki to the seed is an **amendment to that ruling** — a ratified decision, never a default and never an opportunistic add during unrelated work. Every wiki looks universal to its author; that pull is exactly the counter-pressure that produced the 200-wiki drift. A soft bar is the failure mode, not an edge case of it.
-- **THE TRAP — two rows publish wikis in `~/.claude/setup/publish-targets.portable`, and both must move together.** The `coordinator-claude|mirror` row's field-7 allowlist and the `coordinator-claude-toplevel-wiki|flat-mirror` row's allowlist are independent lists over the same source tree. Narrowing only one changes nothing observable in the mirror — the other row still ships the full tree unrestricted. A fix that looks correct after editing one row and changes nothing in the published set is the primary failure mode here.
+- **THE TRAP — two rows publish wikis in `~/.claude/setup/publish-targets.portable`, and both must move together.** The `agent-coordinator|mirror` row's field-7 allowlist and the `agent-coordinator-toplevel-wiki|mirror` row's allowlist are independent lists over the same source tree. Narrowing only one changes nothing observable in the mirror — the other row still ships the full tree unrestricted. A fix that looks correct after editing one row and changes nothing in the published set is the primary failure mode here.
 - **Verify against the round's own published set, never by reading the config.** Reading the allowlist and confirming it "looks narrow" does not prove the mirror agrees — the second row is invisible unless you check the actual write-set. Diff the round's wiki entries against the seed before declaring a narrowing complete.
 - **Allowlist entries are exact-path, per-entry — not a prefix match or a glob.** File-level entries (`docs/wiki/claude-md-surfaces/rag-bait-conventions.md`) work standalone; there is no shorthand for "this directory except these files."
 - **An allowlist entry naming a file that does not exist is silently skipped** — publishing nothing for that entry, with no error. A typo'd seed filename drops a wiki from the mirror with zero signal.
-- **`task-tier-guidance.md` is publish-native, not source-tracked** — authored mirror-side, absent from this doctrine-repo source tree, restored by the post-rsync hook allowlist (`setup/percolate-hooks/coordinator-claude-toplevel-wiki/post-rsync/publish-native-allowlist.txt`), not by either publish-target allowlist. Do not add it to a publish-target allowlist as a "fix" for its apparent absence — that changes nothing; the published-wiki total is 8, the two publish-target allowlists carry 7.
-- **A second, untracked copy of the allowlist file can silently govern the real publish.** `setup/publish-targets.portable` is tracked in *this* repo, but `publish.py` actually reads whichever copy sits beside it at `$PERCOLATE_ROOT/setup/`, and per § PERCOLATE_ROOT and CLAUDE_KLABAUTER_ROOT above, rung 4 (`${CLAUDE_HOME:-$HOME}/.claude`) is the usual winner on both macOS and Windows when no repo-local clone or source-repo-root pointer resolves first — a live-install copy, not this source-repo one. Narrowing the seed here changes nothing on a typical publish run unless that live copy is narrowed too; see the residual gap noted in that decision's §Consequences.
+- **`task-tier-guidance.md` is publish-native, not source-tracked** — authored mirror-side, absent from this doctrine-repo source tree, restored by the post-rsync hook allowlist (`setup/percolate-hooks/agent-coordinator-toplevel-wiki/post-rsync/publish-native-allowlist.txt`), not by either publish-target allowlist. Do not add it to a publish-target allowlist as a "fix" for its apparent absence — that changes nothing; the published-wiki total is 8, the two publish-target allowlists carry 7.
+- **A second, untracked copy of the allowlist file can silently govern the real publish.** `setup/publish-targets.portable` is tracked in *this* repo, but `publish.py` actually reads whichever copy sits beside it at `$PERCOLATE_ROOT/setup/`, and per § PERCOLATE_ROOT and AGENT_KLABAUTER_ROOT above, rung 4 (`${CLAUDE_HOME:-$HOME}/.claude`) is the usual winner on both macOS and Windows when no repo-local clone or source-repo-root pointer resolves first — a live-install copy, not this source-repo one. Narrowing the seed here changes nothing on a typical publish run unless that live copy is narrowed too; see the residual gap noted in that decision's §Consequences.
 
 **One-way mirror percolate silently reverts direct edits in publish repo** (self). The mirror step overwrites publish-repo content from source without checking whether the publish repo has received direct edits (e.g., a hotfix applied while the source repo was out of reach). Any commit in the publish repo that post-dates the last percolate run is silently deleted by the next mirror pass. Detection step: before running the mirror, run `git log --since=<last-percolate-sha> -- <synced-paths>` in the publish repo; if non-empty, surface to PM before proceeding. Implementation: add this check to `/percolate` before the mirror/rsync step fires.
 
 **An empty-but-present restricted-source top-level dir does not trip the orphan sweep — the per-file delete loop still walks it and destroys real mirror content.** `sync_mirror`'s top-level orphan-plugin-dir sweep only fires when a dir is *absent* from the restricted source; when the dir exists but is *empty*, the sweep is silent and phase-2's per-file delete loop takes over — it walks every file already present under that dir in the mirror and deletes each one as unmatched-against-source, because the restricted source has nothing to match it against. This is a general bug class in `sync_mirror`, not specific to `bin`/`lib` — any top-level dir that goes hollow at the source while the mirror still carries content from before the migration is exposed to it.
 
-**Concrete instance, mitigated.** `coordinator/bin/` and `coordinator/lib/` hold no file authored here; any file present is a manifest-dispositioned leftover, and `.percolate-ignore` preserves nothing under either. The `coordinator-claude|mirror` row carries a `source_map` composing `bin`/`lib` from the engine repo's `coordinator/` alongside everything else from this repo's `coordinator/`, so those dirs are populated in the composed restricted source and the per-file delete loop does not treat them as empty.
+**Concrete instance, mitigated.** `coordinator/bin/` and `coordinator/lib/` hold no file authored here; any file present is a manifest-dispositioned leftover, and `.percolate-ignore` preserves nothing under either. The `agent-coordinator|mirror` row carries a `source_map` composing `bin`/`lib` from the engine repo's `coordinator/` alongside everything else from this repo's `coordinator/`, so those dirs are populated in the composed restricted source and the per-file delete loop does not treat them as empty.
 
-- **Detection — the dry-run write-set diff, not the config.** Run `"$_py" "$_mk/coordinator/bin/publish.py" --dry-run coordinator-claude` (or the skill's Step 2 `percolate-gate`/`percolate-parse-dryrun` path) and grep the write-set for `DELETE` entries under `bin/` or `lib/`. A non-empty hit list under either path now indicates a `source_map` misconfiguration or a fresh instance of this bug class on a different dir, not a normal drift signal — cross-check the composed write-set against `git ls-files coordinator/bin coordinator/lib | wc -l` in this repo (ratcheted against the disposition manifest by `coordinator/tests/test_doe_ships_no_bin_lib.py`) before trusting any dry-run read.
+- **Detection — the dry-run write-set diff, not the config.** Run `"$_py" "$_mk/coordinator/bin/publish.py" --dry-run agent-coordinator` (or the skill's Step 2 `percolate-gate`/`percolate-parse-dryrun` path) and grep the write-set for `DELETE` entries under `bin/` or `lib/`. A non-empty hit list under either path now indicates a `source_map` misconfiguration or a fresh instance of this bug class on a different dir, not a normal drift signal — cross-check the composed write-set against `git ls-files coordinator/bin coordinator/lib | wc -l` in this repo (ratcheted against the disposition manifest by `coordinator/tests/test_doe_ships_no_bin_lib.py`) before trusting any dry-run read.
 - **The general lesson still applies to any newly-hollowed top-level dir.** The natural instinct on seeing a mirror that looks behind is to re-run `/percolate` and let it catch up — for a dir that has gone hollow at the source without a compensating `source_map` entry, that is precisely the action that fires the phase-2 delete loop. A stale-looking dir in the mirror is not evidence the publish is behind; check whether the source went hollow before republishing.
 - **The naive two-row split (one source-repo-sourced row minus bin/lib, one engine-sourced row with only bin/lib, same mirror destination) is UNSAFE, not merely incomplete** — verified by tracing `sync_mirror`'s orphan-dir sweep against the actual row/allowlist arithmetic. Two mirror-mode rows sharing one destination root evaluate "orphan" per-row, with no cross-row awareness of a sibling row publishing into the same dest; whichever row's restricted source lacks a given top-level dir treats it as orphaned and `shutil.rmtree`s it, and neither ordering of the two rows escapes this (percentage math against the mass-deletion guard threshold puts a bin/lib-added-back row's own dirs safely under the 50% guard, so it fires with no protection). Do not reach for this shape as a self-service fix.
-- **Real fix's shape.** `build_allowlisted_source` (the engine repo's `coordinator/lib/percolate/allowlist.py`) is multi-source-aware: it composes per-root `.percolate-ignore` files, applies copy-time ignore filtering per contributing root, runs an entry-collision preflight before any copy, and `assert_allowlist_applied` takes a root set rather than a single root — so one publish row pulls `bin/`+`lib/` from the engine repo's `coordinator/` while pulling everything else from this repo's `coordinator/`, in a single `sync_mirror` call with one coherent orphan-sweep view. A pre-rsync staging-merge alternative is rejected as a shape: it would re-implement the fail-closed source-construction gate a second time, and break `assert_allowlist_applied`'s post-condition. The `coordinator-claude|mirror` row in `setup/publish-targets.portable` carries a `source_map` field routing `bin,lib` to `plugin-source:` the engine repo's `coordinator` (see that file's header for the field's semantics and why `plugin-source:` rather than `repo:` was chosen). The `source_map` field is live, not a fallback to `real_src`. The regression gate `coordinator/tests/test_publish_allowlist_source_populated.py` is `source_map`-aware — it resolves each allowlist entry against its actual contributing root rather than assuming everything lives under this repo's `coordinator/`. A fail-loud top-level-presence guard against the destructive delete path lives in the doctrine repo's `setup/publish_sync.py` (and its `coordinator/templates/setup/` parity copy): it fires on ANY non-empty orphan set, reuses `COORDINATOR_OVERRIDE_ORPHAN_SWEEP=1` as its override, and preserves dry-run-never-aborts. **Before any real publish under this engine: `--dry-run`, read the diff, and treat the OSS mirror commit as staged for human review before push** — a first-of-kind run against a stale mirror can delete and add hundreds of files in one shot, which is not a diff anyone should push unreviewed.
+- **Real fix's shape.** `build_allowlisted_source` (the engine repo's `coordinator/lib/percolate/allowlist.py`) is multi-source-aware: it composes per-root `.percolate-ignore` files, applies copy-time ignore filtering per contributing root, runs an entry-collision preflight before any copy, and `assert_allowlist_applied` takes a root set rather than a single root — so one publish row pulls `bin/`+`lib/` from the engine repo's `coordinator/` while pulling everything else from this repo's `coordinator/`, in a single `sync_mirror` call with one coherent orphan-sweep view. A pre-rsync staging-merge alternative is rejected as a shape: it would re-implement the fail-closed source-construction gate a second time, and break `assert_allowlist_applied`'s post-condition. The `agent-coordinator|mirror` row in `setup/publish-targets.portable` carries a `source_map` field routing `bin,lib` to `plugin-source:` the engine repo's `coordinator` (see that file's header for the field's semantics and why `plugin-source:` rather than `repo:` was chosen). The `source_map` field is live, not a fallback to `real_src`. The regression gate `coordinator/tests/test_publish_allowlist_source_populated.py` is `source_map`-aware — it resolves each allowlist entry against its actual contributing root rather than assuming everything lives under this repo's `coordinator/`. A fail-loud top-level-presence guard against the destructive delete path lives in the doctrine repo's `setup/publish_sync.py` (and its `coordinator/templates/setup/` parity copy): it fires on ANY non-empty orphan set, reuses `COORDINATOR_OVERRIDE_ORPHAN_SWEEP=1` as its override, and preserves dry-run-never-aborts. **Before any real publish under this engine: `--dry-run`, read the diff, and treat the OSS mirror commit as staged for human review before push** — a first-of-kind run against a stale mirror can delete and add hundreds of files in one shot, which is not a diff anyone should push unreviewed.
 
 **Multi-source composition — per-root `.percolate-ignore`, and a failure mode this introduces.** Once a row's `source_map` names ≥2 distinct contributing roots, single-source's tolerant "absent `.percolate-ignore` is fine" behaviour does not apply to that row. Each contributing root must carry its own `.percolate-ignore`; a root with none aborts the build rather than publishing unfiltered (this is deliberate — see `coordinator/.percolate-ignore`'s block, which points bin/lib exclusion authorship at the engine repo's `coordinator/.percolate-ignore` rather than this file). A composed ignore file is written at the restricted-source root for the destination-side orphan/delete-skip logic, built by keeping each root's rules for its own entries plus any root-agnostic basename/glob pattern; a rule from one root naming a path the other root doesn't contribute must never be allowed to shadow that path in the other root's tree. Single-source rows (no `source_map`, or every value equal) are byte-for-byte unaffected — this paragraph does not change behaviour for any row except the multi-source ones.
 
@@ -577,9 +577,9 @@ If any step was skipped due to an existing artifact, note it explicitly so the P
 
 **Occasion:** the handoff-lifecycle vocabulary overhaul renamed handoff-lifecycle vocabulary (`owner`→`repo_owner`, `consumed`→`claimed`, `abandoned`→`closed`/`continued`) and added fields to `coordinator/schemas/handoff.schema.json`. Several of those plans mutate percolation-source files under `coordinator/` without stating the OSS-mirror consequence. Verified:
 
-- **`skills/`, `commands/`, `agents/` are default-inclusive** under the `coordinator-claude|mirror` row's fail-closed allowlist (`setup/publish-targets.portable`, field 7 — those three dirs are listed wholesale, not per-file). A vocabulary rename *inside* an already-listed directory needs **no new allowlist entry** — it is a content edit within an already-published path, not the "new top-level dir silently dropped" hazard documented above (that hazard is about admitting a *new path*, not editing an existing one). It ships on the next real `/percolate` run automatically.
+- **`skills/`, `commands/`, `agents/` are default-inclusive** under the `agent-coordinator|mirror` row's fail-closed allowlist (`setup/publish-targets.portable`, field 7 — those three dirs are listed wholesale, not per-file). A vocabulary rename *inside* an already-listed directory needs **no new allowlist entry** — it is a content edit within an already-published path, not the "new top-level dir silently dropped" hazard documented above (that hazard is about admitting a *new path*, not editing an existing one). It ships on the next real `/percolate` run automatically.
 - **`coordinator/schemas/handoff.schema.json` is NOT in the allowlist at all** (no `schemas` entry exists — only the unrelated `cockpit-contract/schema` path is listed). The new/renamed schema fields do not reach the OSS mirror today, renamed or not — this is a pre-existing gate, not something the rename changes. Adding `schemas` to the allowlist would be a deliberate scope-widening call (seed-amendment-shaped), out of scope of a vocabulary rename.
-- **`docs/wiki/**` is gated by the curated `publish-targets.portable` allowlist (two rows, both must move together per's THE TRAP note above), NOT by `.percolate-ignore`.** `handoff-tracker-system.md` and `spinoff-handoffs.md` — the wikis most likely to document the new vocabulary — are absent from the current 7-wiki seed and will not publish even after editing, until explicitly added to both rows as a ratified amendment.
+- **`docs/wiki/**` is gated by the curated `publish-targets.portable` allowlist (two rows, both must move together per THE TRAP note above), NOT by `.percolate-ignore`.** `handoff-tracker-system.md` and `spinoff-handoffs.md` — the wikis most likely to document the new vocabulary — are absent from the current 7-wiki seed and will not publish even after editing, until explicitly added to both rows as a ratified amendment.
 - **`.percolate-ignore` patterns are SOURCE_DIR-relative and carry no `coordinator/` prefix** (see this file's header) — a stray `coordinator/schemas/` pattern would double-prefix and silently match nothing. Not relevant here since no `.percolate-ignore` edit is needed, but worth restating so the next author doesn't reach for this file reflexively.
 
 **Verdict: no `.percolate-ignore` or `publish-targets.portable` action required for the vocabulary rename itself.** The one open item is a separate, PM-gated decision (not urgent, not caused by the rename): whether `coordinator/schemas/` should ever join the allowlist so schema consumers get the new fields.

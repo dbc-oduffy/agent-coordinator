@@ -37,7 +37,7 @@ schema = 1
 # keeping the namespaces apart is what stops the publish tooling from ever
 # resolving a working repo as a destination and clobbering it.
 # ---------------------------------------------------------------------------
-# "publish.mirrors.coordinator_claude.path" = "X:/coordinator-claude" <!-- foreign-path-ok: illustrative sample value for this per-machine example file, not a real machine path -->
+# "publish.mirrors.agent_coordinator.path" = "X:/agent-coordinator" <!-- foreign-path-ok: illustrative sample value for this per-machine example file, not a real machine path -->
 
 # ---------------------------------------------------------------------------
 # Per-machine external workspaces. An external workspace is someone else's

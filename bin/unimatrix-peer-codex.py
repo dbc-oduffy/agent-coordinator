@@ -70,9 +70,10 @@ class WsClient:
 
     @classmethod
     async def connect(cls, sock, host="localhost", path="/") -> "WsClient":
-        if not hasattr(asyncio, "open_unix_connection"):
-            raise OSError("unix sockets are unavailable on this platform")
-        reader, writer = await asyncio.open_unix_connection(sock)
+        if sys.platform == "win32":
+            reader, writer = await _windows_unix_stream(sock)
+        else:
+            reader, writer = await asyncio.open_unix_connection(sock)
         try:
             return await cls._upgrade(reader, writer, host, path)
         except BaseException:
@@ -495,7 +496,45 @@ async def enqueue_native(endpoint, thread_id, text) -> str | None:
             ws.writer.close()
 
 
+async def _windows_unix_stream(path):
+    import ctypes
+    import select
+
+    encoded = os.fsencode(path)
+    if not encoded or len(encoded) >= 108 or b"\0" in encoded:
+        raise ValueError("invalid Windows AF_UNIX path")
+    address = struct.pack("=H", 1) + encoded + b"\0"
+    sock = socket.socket(1, socket.SOCK_STREAM, 0)
+    try:
+        winsock = ctypes.windll.ws2_32
+        sock.setblocking(False)
+        if winsock.connect(ctypes.c_size_t(sock.fileno()), address, len(address)):
+            error = winsock.WSAGetLastError()
+            if error != 10035:
+                raise ctypes.WinError(error)
+            _, writable, failed = await asyncio.to_thread(select.select, [], [sock], [sock], 0.2)
+            if not writable and not failed:
+                raise TimeoutError("Codex daemon connect timed out")
+            error = sock.getsockopt(socket.SOL_SOCKET, socket.SO_ERROR)
+            if error:
+                raise ctypes.WinError(error)
+        return await asyncio.open_connection(sock=sock)
+    except BaseException:
+        sock.close()
+        raise
+
+
 def _unix_peer_pid(ws) -> int:
+    if sys.platform == "win32":
+        import ctypes
+
+        handle = ctypes.c_size_t(ws.writer.get_extra_info("socket").fileno())
+        pid, size = ctypes.c_ulong(), ctypes.c_ulong()
+        winsock = ctypes.windll.ws2_32
+        if winsock.WSAIoctl(handle, 0x58000100, None, 0, ctypes.byref(pid), 4,
+                           ctypes.byref(size), None, None):
+            raise ctypes.WinError(winsock.WSAGetLastError())
+        return pid.value
     return ws.writer.get_extra_info("socket").getsockopt(0, 2)  # Darwin SOL_LOCAL, LOCAL_PEERPID
 
 
@@ -578,11 +617,18 @@ async def queue_turn(thread_id, text, timeout=TURN_TIMEOUT, interval=1.0, on_que
         remote = "unix://"
         if sys.platform != "win32" and Path(endpoint).is_absolute() and Path(endpoint) != codex_home() / CONTROL_SOCKET:
             remote += str(endpoint)
-        proc = await asyncio.to_thread(
-            subprocess.run, [codex_binary(), "--remote", remote, "queue", "--thread", thread_id, "--message", text],
-            capture_output=True, text=True, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        codex = codex_binary()
+        argv = [codex, "--remote", remote, "queue", "--thread", thread_id, "--message", text]
+        flags = {"capture_output": True, "text": True, "creationflags": getattr(subprocess, "CREATE_NO_WINDOW", 0)}
+        proc = await asyncio.to_thread(subprocess.run, argv, **flags)
+        reason = (proc.stderr or "").strip()
+        if (proc.returncode != 0 and remote == "unix://" and sys.platform != "win32"
+                and reason.lower().startswith("error: failed to connect to remote app server")):
+            started = await asyncio.to_thread(subprocess.run, [codex, "app-server", "daemon", "start"], **flags)
+            if started.returncode == 0:
+                proc = await asyncio.to_thread(subprocess.run, argv, **flags)
+                reason = (proc.stderr or "").strip()
         if proc.returncode != 0:
-            reason = (proc.stderr or "").strip()
             message = f"codex queue failed ({proc.returncode}): {reason}"
             if (reason == "no app-server" or reason.lower().startswith("error: failed to connect to remote app server")
                     or reason.lower().startswith("error: unrecognized subcommand")):

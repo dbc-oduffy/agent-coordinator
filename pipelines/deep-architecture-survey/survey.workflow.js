@@ -31,12 +31,12 @@
  * BOTH resumeFromRunId AND in-script backoff because the friction log shows the SAME account
  * cooldown can outlast the Workflow tool's own ~24s terminal-error retry — finding #9).
  *
- * Phase-0.5 consume-gate (C-integrate, claude-klabauter's naming, 2026-07-12; hoisted off the agent lane,
+ * Phase-0.5 consume-gate (C-integrate, agent-klabauter's naming, 2026-07-12; hoisted off the agent lane,
  * 2026-08-20 — coordinator/bin/survey-consume-gate.py). At the Phase 0->1 boundary this Workflow
  * consumes `INPUT.consumeGate`, the pre-run stdout of that EM-side, pure-stdlib Python script —
  * it evaluates the survey-side RAG-present predicate (single authority per
  * coordinator/docs/contracts/arch-engine-scripts.md § Single-authority RAG-present predicate:
- * "claude-klabauter cartography fires iff rag has NO NON-EMPTY INDEX for the repo"), and on RAG-absent
+ * "agent-klabauter cartography fires iff rag has NO NON-EMPTY INDEX for the repo"), and on RAG-absent
  * invokes the `cartography.*` ops directly in-process (a real filesystem/subprocess primitive,
  * unlike this Workflow script) and reads their JSON artifact back with a plain `json.load()` —
  * no windowed transport, because there is no agent reply to truncate. The Workflow itself does
@@ -46,16 +46,16 @@
  * the payload is absent, malformed, or declined does it fall back to the Phase-0 agentic
  * census wave below — the same disposition a declined op produced before the hoist. See
  * `coordinator/docs/wiki/coordinator-tripwires/workflow-agent-as-file-handle.md` for why this
- * work never belonged behind `agent()` in the first place. Chunk-K retirement (claude-klabauter
+ * work never belonged behind `agent()` in the first place. Chunk-K retirement (agent-klabauter
  * consume-contract, 2026-07-12): the untested inline bash at the (retired)
  * `coordinator/commands/architecture-survey.md:104-120` refresh churn/emergent-set pass is
  * replaced by `cartography.churn` for `mode === 'refresh'` runs, also run by the script and
  * consumed here as `INPUT.consumeGate.churn_result`.
  *
- * Spec backlink: docs/plans/2026-07-12-survey-rebuild-claude-klabauter-reliant.md § chunk C-integrate;
+ * Spec backlink: docs/plans/2026-07-12-survey-rebuild-agent-klabauter-reliant.md § chunk C-integrate;
  * coordinator/docs/contracts/arch-engine-scripts.md (I/O contract, budget table, fail-loud invariants).
  *
- * Spec backlink: docs/plans/2026-07-12-survey-rebuild-claude-klabauter-reliant.md chunk C3.
+ * Spec backlink: docs/plans/2026-07-12-survey-rebuild-agent-klabauter-reliant.md chunk C3.
  * Doctrine: coordinator/docs/wiki/em-operating-model/workflow-orchestration.md (vehicle-choice, chunking,
  * commit-discipline, model-selection rules — this script follows all of them).
  * Templates: coordinator/pipelines/deep-architecture-survey/agent-prompts.md (Phase 1/2/3
@@ -118,6 +118,7 @@ const SELECTION = (INPUT.selection && Array.isArray(INPUT.selection.changed_syst
 const CHANGED_BY_NAME = new Map((SELECTION ? SELECTION.changed_systems : []).map((c) => [c.name, c]))
 const STABLE_SYSTEMS = SELECTION && Array.isArray(SELECTION.stable_systems) ? SELECTION.stable_systems : []
 
+// external-constraint: engine-gap run 8b3057 shared scratch-and-build helper not shipped; read the run dir the select step reports once it ships.
 const SCRATCH_DIR = `${REPO_ROOT}/state/scratch/deep-architecture-survey/${RUN_ID}`
 
 // ---------------------------------------------------------------------------------------------
@@ -240,7 +241,7 @@ const COMMON = `Repo: ${REPO_ROOT}. Do NOT git commit (EM commits from the retur
 // coordinator/docs/wiki/coordinator-tripwires/workflow-agent-as-file-handle.md for why this work
 // never belonged behind `agent()`.
 //
-// Chunk-K retirement (claude-klabauter consume-contract, 2026-07-12): the untested inline bash at the
+// Chunk-K retirement (agent-klabauter consume-contract, 2026-07-12): the untested inline bash at the
 // (retired) coordinator/commands/architecture-survey.md:104-120 refresh churn/emergent-set pass
 // (churned-all.txt / catalogued.txt diff, with its collation / deleted-at-HEAD / source-dir-
 // prefilter footguns) is replaced by `cartography.churn` for mode === 'refresh' runs, invoked by
@@ -349,7 +350,7 @@ Directories/files to enumerate: ${JSON.stringify(bucket.dirs)}
 List every SOURCE file under your assigned directories (use \`find\` / \`ls\` — do not read file
 contents, this is enumeration only) and its line count (\`wc -l\`). Flag any file with loc > 800
 as oversized: true (feeds the Phase-1 Read-pagination guard). Do NOT analyze, summarize, or
-evaluate any file — this is mechanical enumeration, the same shape a deterministic claude-klabauter
+evaluate any file — this is mechanical enumeration, the same shape a deterministic agent-klabauter
 \`arch-census\` op will eventually replace (coordinator/docs/contracts/arch-engine-scripts.md).
 
 Return the structured object with your full file list, and also Write that same object as JSON to
@@ -609,7 +610,7 @@ function analysisBriefFor(system, symbolsArtifactPath) {
 
   const previews = (system.plans || []).map((p) => `- preview_path: ${p.preview_path} (plan ${p.path})`).join('\n')
   const previewBlock = `
-### Plan previews (DR-1649: script first, bounded previews)
+### Plan previews (script first, bounded previews)
 ${previews || '(no plan previews supplied for this system)'}
 Read at most 10000 characters of any plan, from the preview_path entries above; do not browse docs/plans, archive or docs/decisions beyond these previews.
 `

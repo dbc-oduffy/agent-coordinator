@@ -373,12 +373,13 @@ prime_exit_criterion:
 
 [One falsifiable sentence naming what is true of the tree when this plan has delivered.]
 
-## Wiring table (optional frontmatter key)
+## Wiring table (frontmatter key)
 
 DELIVERY-MEANS-IT-RAN-END-TO-END: a plan with a runtime seam declares `wiring:`, a flat list of parts: `id`, `status`
 (wired, not_built, blocked or off_route), and when wired `built_path` and `runs_evidence`
 (`{path, sha, dirty}` at the delivered commit on a clean tree). `blocked_on`, `off_route_reason` (required when off_route),
-`consumes`, `consumes_external` and `produces` are optional; every `consumes` is fed by a `produces`.
+`consumes`, `consumes_external` and `produces` are optional keys; every `produces` names its consumer and every `consumes` is fed by a `produces`.
+The delivering row's `acceptance:` carries the LIVE-PATH RUN: the command through the live entry point, on the installed build; a plan without a consumer or that command is refused.
 
 ## Non-Goals
 
@@ -898,8 +899,11 @@ the points that matter.
 
 ### New Decision Records: writes_under, Not a Projected Filename
 
-**A chunk that creates a new `docs/decisions/` record does not know its `DR-<N>` id at
-plan-authoring time.** `coordinator-doc-new --type decision` allocates it at scaffold time
+**A row creates a record only with a human user's verbatim quote and date in hand that state the
+decision outright; if unclear, ask the PM (`A-DECISION-RECORD-IS-THE-PMS`). A spec or requirement
+is a wiki page, a process rule a doctrine, guard or engine change, a gap a memo or lesson, never
+a record.** **A chunk that creates a new `docs/decisions/` record does not know its
+`DR-<N>` id at plan-authoring time.** `coordinator-doc-new --type decision` allocates it at scaffold time
 (`coordinator_core/ops/docgen/dr_allocator.py::allocate_dr_number`, the engine's own copy) — the
 one allocator that reads BOTH existing filenames and frontmatter `id:` fields. Never project a number with a hand-typed
 probe (`ls docs/decisions | grep -oE 'DR-[0-9]+' | sort | tail -1` and variants): a lexical `sort`
@@ -1187,10 +1191,10 @@ These apply to any plan that will be handed to an executor agent. Violations her
 "Restructure the cheatsheets" or "fix the auth module" is insufficient — an executor without a scope constraint will modify adjacent files, run scripts, and create unauthorized commits. Every executor-bound stub MUST include a constraint block:
 
 ```markdown
-**Scope constraint:** Only edit files matching `<pattern>`. Do NOT modify files outside that scope. Do NOT run scripts beyond `<allowed list>`. Do NOT create commits.
+**Scope constraint:** Declared writes: `<pattern>` (the ordering and disjointness record). A needed write outside it is made and named in the run report; only an edit guard's denial stops a write. Do NOT run scripts beyond `<allowed list>`. Do NOT create commits.
 ```
 
-Name the allowed paths explicitly. If the stub says "update the config files," list them by path — don't rely on the executor to infer scope.
+The scope names the paths the row is expected to write so waves can be ordered and kept disjoint; it never refuses a write. Name the allowed paths explicitly. If the stub says "update the config files," list them by path — don't rely on the executor to infer scope.
 
 ### (b) Orchestrator agents in plans must be read-only planners
 

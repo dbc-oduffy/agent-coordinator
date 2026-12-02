@@ -202,7 +202,7 @@ collision with a ratified decision record, not just a mechanical pointer fix. On
 of an `abandoned-to-closed` handoff axis surfaced that the axis, if repaired as originally
 proposed, would drive the engine repo into re-divergence from the lifecycle vocabulary. The resolution was not to force the
 original repair through — the axis was narrowed to the plan/initiative/goal axes only, and the
-narrowed scope was verified isolated from the vocabulary collision before landing.
+narrowed scope was verified isolated from the lifecycle vocabulary collision before landing.
 
 **Rule.** When a reconciliation repair collides with a ratified decision, narrow the repair's
 scope to what's provably isolated from the collision rather than overriding the decision inline.

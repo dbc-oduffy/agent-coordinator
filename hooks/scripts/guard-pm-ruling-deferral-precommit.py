@@ -13,7 +13,7 @@ Exit contract: check exit 0 -> 0; exit 1 (refusal) -> 1; any other code or a lau
 (COORDINATOR_OVERRIDE_PRECOMMIT_PM_RULING_GATE) is honored by the hook body around this wrapper,
 not here.
 
-Engine commits run no git hook; the engine route for this gate is owed by claude-klabauter.
+Engine commits run no git hook; the engine route for this gate is owed by the engine.
 """
 
 from __future__ import annotations

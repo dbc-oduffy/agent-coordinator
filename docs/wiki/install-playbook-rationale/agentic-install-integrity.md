@@ -230,8 +230,8 @@ applies to the per-file synced-content case; it does not apply here.
 ## Settings-Home Shim Content Drift
 
 A shared library copied verbatim into the settings home (e.g.
-`$COORDINATOR_SETTINGS_HOME/bin/_resolve_claude_klabauter.py`, snapshotted from the engine repo's
-`coordinator/lib/resolve-claude-klabauter/_resolve_claude_klabauter.py`) has no freshness check. Adjacent, uncovered:
+`$COORDINATOR_SETTINGS_HOME/bin/_resolve_agent_klabauter.py`, snapshotted from the engine repo's
+`coordinator/lib/resolve-agent-klabauter/_resolve_agent_klabauter.py`) has no freshness check. Adjacent, uncovered:
 `coordinator_core.plugin_health.forwarder_drift` detects name-set drift (a CLI with no installed
 forwarder), not shared-file content drift, and surfaces only inside a live Claude session at
 `/workday-start` — unreachable in the failure mode this class produces (Claude cannot start).

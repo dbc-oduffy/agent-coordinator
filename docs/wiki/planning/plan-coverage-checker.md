@@ -3,13 +3,13 @@ title: plan-coverage-checker pre-review doctrine
 created: 2026-05-18
 type: doctrine
 related:
-  - plugins/coordinator-claude/coordinator/agents/plan-coverage-checker.md
-  - plugins/coordinator-claude/coordinator/snippets/plan-coverage-check-consumption.md
-  - plugins/coordinator-claude/coordinator/docs/wiki/reviewer-pipeline.md
-  - plugins/coordinator-claude/coordinator/docs/wiki/reviewer-pipeline/docs-checker-pre-review.md
-  - plugins/coordinator-claude/coordinator/docs/wiki/reviewer-pipeline/prior-art-checker.md
-  - plugins/coordinator-claude/coordinator/docs/wiki/reviewer-pipeline/external-pattern-checker.md
-  - plugins/coordinator-claude/coordinator/docs/wiki/ceremony-calibration.md
+  - plugins/agent-coordinator/coordinator/agents/plan-coverage-checker.md
+  - plugins/agent-coordinator/coordinator/snippets/plan-coverage-check-consumption.md
+  - plugins/agent-coordinator/coordinator/docs/wiki/reviewer-pipeline.md
+  - plugins/agent-coordinator/coordinator/docs/wiki/reviewer-pipeline/docs-checker-pre-review.md
+  - plugins/agent-coordinator/coordinator/docs/wiki/reviewer-pipeline/prior-art-checker.md
+  - plugins/agent-coordinator/coordinator/docs/wiki/reviewer-pipeline/external-pattern-checker.md
+  - plugins/agent-coordinator/coordinator/docs/wiki/ceremony-calibration.md
   - state/lessons/
   - the plan-coverage-checker plan under docs/plans/
   - the full-coverage-and-deferred-harvest plan under docs/plans/

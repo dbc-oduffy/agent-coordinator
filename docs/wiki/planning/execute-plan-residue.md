@@ -147,8 +147,7 @@ now or hold for a memo: needs BOTH gates — the shared contract is genuinely un
 round-trips (GATE 1), and this is cheaper for the receiver now than later (GATE 2). Default to memo
 when either is unclear; reconcile before dispatching either way, never race. A `competing_claim[]`
 entry whose holder is live but relinquished — relinquishment evidence present, not mere liveness —
-is not a reconcile case: `take_over_claim` is the named next move, fail-loud without evidence
-. If `infra-error`,
+is not a reconcile case: `take_over_claim` is the named next move, fail-loud without evidence. If `infra-error`,
 surface the raw message and stop — do not mis-report it as a phantom peer.
 
 **Anti-scope.** `workstream-complete/SKILL.md`'s `peer-contention` residual-reason class is not a

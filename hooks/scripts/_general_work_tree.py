@@ -42,7 +42,7 @@ def _touch_keep(root: Path, rel: str) -> None:
 def _manifest_paths(root: Path, manifest_root: Path) -> list[str] | None:
     """Scaffold live and return the commit-eligible manifest paths, or None when the engine is unusable."""
     try:
-        engine = _engine_root.resolve_claude_klabauter_root()
+        engine = _engine_root.resolve_agent_klabauter_root()
         if not engine:
             return None
         _engine_root.place_engine_root_on_path(engine)

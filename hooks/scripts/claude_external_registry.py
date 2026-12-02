@@ -1,14 +1,13 @@
-#!/usr/bin/env python3
 """SessionStart/SessionEnd hook: register this Claude session in the engine's external registry.
 
 Runs as a command hook through the `_hook_boot.py` seam, not the warm SessionStart service: the
 service cannot see the Claude client ancestor, so the host-process proof (PID + birth time of the
 observed `claude` ancestor) must happen in this hook process. The engine module
 `coordinator_core.session.external_registry` does the proof and the row write; this script only
-resolves the engine through `_engine_root` (the published, stamped claude-klabauter root) and
+resolves the engine through `_engine_root` (the published, stamped agent-klabauter root) and
 dispatches on the payload's `hook_event_name`.
 
-Never imports claude-klabauter or adds its path. Fail-open: an unresolved engine, an unreadable
+Never imports the engine's authoring checkout or adds its path. Fail-open: an unresolved engine, an unreadable
 payload or an engine refusal (subagent lifecycle, no Claude ancestor) writes one stderr line and
 exits 0, so a registry fault can never cost a session its start.
 """
@@ -39,7 +38,7 @@ def run(payload: dict, directory=None) -> str:
     event = payload.get("hook_event_name")
     if event not in ("SessionStart", "SessionEnd"):
         return "skipped"
-    root = _engine_root.resolve_claude_klabauter_root()
+    root = _engine_root.resolve_agent_klabauter_root()
     if not root:
         return "unresolved"
     _engine_root.place_engine_root_on_path(root)

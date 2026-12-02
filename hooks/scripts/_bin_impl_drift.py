@@ -201,8 +201,8 @@ def exec_bit_authority() -> dict[str, bool] | None:
     negative-spec above for why a local copy would drift.
 
     `import _engine_root` (the module, not a bound name) so C4's monkeypatch
-    of `_engine_root.resolve_claude_klabauter_root` reaches this call: `from
-    _engine_root import resolve_claude_klabauter_root` would bind the name into this
+    of `_engine_root.resolve_agent_klabauter_root` reaches this call: `from
+    _engine_root import resolve_agent_klabauter_root` would bind the name into this
     module at import time, and the None-path test would then resolve the
     real root instead of the patched one. This is the same call-through form
     `test_magic_matches_the_engine_that_writes_the_images` already uses
@@ -230,7 +230,7 @@ def exec_bit_authority() -> dict[str, bool] | None:
     try:
         import _engine_root
 
-        root = _engine_root.resolve_claude_klabauter_root()
+        root = _engine_root.resolve_agent_klabauter_root()
         if not root:
             return None
 

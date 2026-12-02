@@ -31,9 +31,9 @@ _SCRIPTS_DIR = str(Path(__file__).resolve().parent)
 if _SCRIPTS_DIR not in sys.path:
     sys.path.insert(0, _SCRIPTS_DIR)
 
-from _engine_root import resolve_claude_klabauter_root  # noqa: E402
+from _engine_root import resolve_agent_klabauter_root  # noqa: E402
 
-_ENGINE = resolve_claude_klabauter_root()
+_ENGINE = resolve_agent_klabauter_root()
 if _ENGINE:
     _LIB_DIR = Path(_ENGINE) / "coordinator" / "lib"
     if str(_LIB_DIR) not in sys.path:

@@ -116,7 +116,7 @@ from typing import IO, Any, Callable, Iterator, List, Mapping, NamedTuple, Optio
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 _COORDINATOR_LIB = _REPO_ROOT / "coordinator" / "lib"
 
-GENERATES = []  # writes land only under a tempfile.TemporaryDirectory() synthetic fixture (dispatch_oss_gate_registry_fixture) or the resolved destination percolate root's lastsync marker (a foreign publish-mirror tree, not claude-klabauter's own tree)
+GENERATES = []  # writes land only under a tempfile.TemporaryDirectory() synthetic fixture (dispatch_oss_gate_registry_fixture) or the resolved destination percolate root's lastsync marker (a foreign publish-mirror tree, not agent-klabauter's own tree)
 
 #: Filename of the engine build stamp this publisher writes into the engine
 #: row's restricted tree. Duplicated rather than imported from
@@ -136,7 +136,7 @@ _ENGINE_SOURCE_HEAD_FILENAME = "_engine_source_head"
 #: `dispatch_end_of_run_plugin_payload_gate`) by `percolate.doc_path_refs.check_payload`, fail-closed: doc `lib/`/`bin/` refs exist,
 #: hook/skill/bin imports resolve into lib/, and `lib/install/coordinator_install.py --plan` is
 #: error-free. Keyed by row name because the shape check (import closure) keys by package dir.
-_PLUGIN_PAYLOAD_ROW = "coordinator-claude"
+_PLUGIN_PAYLOAD_ROW = "agent-coordinator"
 
 #: Repo-relative paths that count as "engine-touching" for the build stamp's
 #: scoping (`_scoped_engine_stamp_sha`, below) — duplicated rather than
@@ -204,7 +204,7 @@ def _pin_first(root: Path, package: str) -> None:
     """Put `root` at the front of `sys.path` and, when this file runs as a script, evict a `package`
     already imported from elsewhere, so every module of it comes from the same tree as this bin.
 
-    Trap: a claude-klabauter commit clone run under a stamped engine had `coordinator_core` pre-imported from
+    Trap: a agent-klabauter commit clone run under a stamped engine had `coordinator_core` pre-imported from
     the klabauter install; the clone's newer modules then failed to import one by one (doe-ab round 4).
     Imported as a module (a warm server, a test), nothing is evicted: shared processes keep theirs."""
     entry = str(root)
@@ -423,6 +423,8 @@ class StagedRowResult:
     #: staged rel -> [size, mtime_ns, mode guess, blob sha] taken after the sweep; the entries whose
     #: file still stats the same need no read at the report and the surviving-writes compare.
     seed_manifest: "Optional[dict[str, list]]" = None
+    #: invariant: None (a resumed row) makes `_scoped_payload_files` map nothing, so the gate scans in full.
+    rename_manifest: "Optional[list[dict]]" = None
 
 
 class PublishSwapPartial(OSError):
@@ -463,9 +465,9 @@ _EXPECTED_STORE_SCHEMA_VERSION = "1.0.0"
 
 
 @dataclass
-class ClaudeKlabauterPercolate:
+class AgentKlabauterPercolate:
     """The subset of the engine repo's `coordinator_core.percolate` surface this driver
-    calls, resolved once per run by `_import_claude_klabauter_percolate`. Threading a
+    calls, resolved once per run by `_import_agent_klabauter_percolate`. Threading a
     small resolved-callables bundle (rather than re-importing per target) keeps
     every phase-dispatch call site free of import/path-resolution concerns."""
 
@@ -506,7 +508,7 @@ class ClaudeKlabauterPercolate:
 
 
 def _describe_engine_import_failure(engine_root: "Optional[str]", exc: Exception) -> str:
-    """Failure text for `_import_claude_klabauter_percolate`'s AC15 catch-all, discriminating
+    """Failure text for `_import_agent_klabauter_percolate`'s AC15 catch-all, discriminating
     the ONE misdiagnosable shape from every other import failure.
 
     A publish MIRROR is a destination, not a publisher: `setup/publish-targets.
@@ -528,18 +530,18 @@ def _describe_engine_import_failure(engine_root: "Optional[str]", exc: Exception
     Returns the generic text unchanged when `engine_root` is None (the root was
     never resolved: the failure happened at or before `require_engine_on_path`).
 
-    Names `COORDINATOR_ENGINE_ROOT`, never `CLAUDE_KLABAUTER_ROOT`, for two independent
+    Names `COORDINATOR_ENGINE_ROOT`, never `AGENT_KLABAUTER_ROOT`, for two independent
     reasons — the first sufficient on its own (Review: code-reviewer, slice s2,
     2026-08-21, which found it):
 
-    1. `resolve_engine_root` does not consult `CLAUDE_KLABAUTER_ROOT` at all. Post-C14 the
+    1. `resolve_engine_root` does not consult `AGENT_KLABAUTER_ROOT` at all. Post-C14 the
        dual-read window closed; `_ENGINE_ROOT_OLD_VAR` survives as a constant but
        no rung reads it. So the old advice was inert in the SOURCE tree too, with
        no mirror involved — a reader who followed it would set a variable nothing
        reads and conclude the refusal was lying.
     2. The publish transform rewrites repo-token identifiers including env-var
        NAMES, so a copy of this string living in the mirror renders as
-       `CLAUDE_KLABAUTER_ROOT` — advising a reader to point the mirror's own root
+       `AGENT_KLABAUTER_ROOT` — advising a reader to point the mirror's own root
        variable at a foreign checkout.
 
     `COORDINATOR_ENGINE_ROOT` is rung 1 in both trees and carries no repo stem, so
@@ -559,16 +561,16 @@ def _describe_engine_import_failure(engine_root: "Optional[str]", exc: Exception
                 f"source repo's own copy of this driver, or point "
                 f"COORDINATOR_ENGINE_ROOT at that checkout."
             )
-    return f"claude-klabauter percolate engine import failed: {exc}"
+    return _engine_failure_text(exc)
 
 
-def _import_claude_klabauter_percolate() -> ClaudeKlabauterPercolate:
+def _import_agent_klabauter_percolate() -> AgentKlabauterPercolate:
     """Resolve the engine root via the same `cc_invoke.resolve_engine_root()` shim
     (§ module docstring), then import the engine repo's percolate-engine
     surface this driver dispatches against. `resolve_engine_root()` adds a
     self-location walk-up rung ahead of the settings-home pointer / machine-
-    local registry rungs `_resolve_claude_klabauter_root()` alone would fall through to
-    — this driver's own file lives inside the claude-klabauter checkout, so that rung
+    local registry rungs `_resolve_agent_klabauter_root()` alone would fall through to
+    — this driver's own file lives inside the agent-klabauter checkout, so that rung
     resolves it correctly even on an install whose registry was never
     populated.
 
@@ -581,9 +583,9 @@ def _import_claude_klabauter_percolate() -> ClaudeKlabauterPercolate:
     """
     cc_invoke_path = _locate_cc_invoke()
     if cc_invoke_path is None:
-        raise EngineUnavailableError(
-            "cc_invoke.py not found on any of the 3 search rungs — cannot resolve the engine root"
-        )
+        missing = FileNotFoundError("cc_invoke.py not found on any of the 3 search rungs")
+        missing.cause = "not_found"  # type: ignore[attr-defined]
+        raise EngineUnavailableError(_engine_failure_text(missing)) from missing
 
     engine_root: Optional[str] = None
     try:
@@ -646,7 +648,7 @@ def _import_claude_klabauter_percolate() -> ClaudeKlabauterPercolate:
             _describe_engine_import_failure(engine_root, exc)
         ) from exc
 
-    return ClaudeKlabauterPercolate(
+    return AgentKlabauterPercolate(
         run_percolate=_run_percolate,
         load_store=_load_store,
         resolve_target=_resolve_target,
@@ -687,12 +689,12 @@ def locate_percolate_store(setup_dir: Path) -> Path:
     return _committed_setup_file(store) or store
 
 
-def assert_percolate_store_ready(engine_claude_klabauter: ClaudeKlabauterPercolate, store_path: Path) -> dict:
+def assert_percolate_store_ready(engine_agent_klabauter: AgentKlabauterPercolate, store_path: Path) -> dict:
     """AC15 version/schema handshake — load+validate the store ONCE, before ANY
     phase call is dispatched for ANY target, and assert its declared
     `schema_version` is EXACTLY `_EXPECTED_STORE_SCHEMA_VERSION`.
 
-    `claude-klabauter.load_store` already runs the engine repo's own built-in gates (JSON-Schema
+    `agent-klabauter.load_store` already runs the engine repo's own built-in gates (JSON-Schema
     shape validation, the single-placeholder-per-codename / full-name-sibling /
     mixed-private-refusal / idempotency-self-check / basename-allowlist
     invariants, AND the `schema_validate.validate_frontmatter` Phase-0
@@ -712,7 +714,7 @@ def assert_percolate_store_ready(engine_claude_klabauter: ClaudeKlabauterPercola
         raise EngineUnavailableError(f"percolate store not found at {store_path}")
 
     try:
-        store = engine_claude_klabauter.load_store(store_path)
+        store = engine_agent_klabauter.load_store(store_path)
     except Exception as exc:  # noqa: BLE001 - store/schema validation errors, fail-closed
         raise EngineUnavailableError(f"percolate store failed to load/validate: {exc}") from exc
 
@@ -734,16 +736,16 @@ class PercolateEngineContext:
     `process_target` call. A `None` value (either field) means the engine was
     never made ready — callers must not dispatch phase calls in that case."""
 
-    engine_claude_klabauter: Optional[ClaudeKlabauterPercolate]
+    engine_agent_klabauter: Optional[AgentKlabauterPercolate]
     store: Optional[dict]
     accepts_written_paths: bool = False
 
 
-def _engine_accepts_written_paths(engine_claude_klabauter) -> bool:
-    """Does `engine_claude_klabauter.run_percolate` DECLARE `written_paths` by name?
+def _engine_accepts_written_paths(engine_agent_klabauter) -> bool:
+    """Does `engine_agent_klabauter.run_percolate` DECLARE `written_paths` by name?
     Evaluated once per run in `main()`; a lagging engine must never be passed
     the kwarg."""
-    fn = getattr(engine_claude_klabauter, "run_percolate", None)
+    fn = getattr(engine_agent_klabauter, "run_percolate", None)
     if fn is None:
         return False
     try:
@@ -786,7 +788,7 @@ _FILE_COUNT_DELTA_KIND = "file-count-delta"
 
 
 def _compute_effective_source_count(
-    engine_claude_klabauter: ClaudeKlabauterPercolate,
+    engine_agent_klabauter: AgentKlabauterPercolate,
     effective_source_dir: Path,
     section: dict,
 ) -> Optional[int]:
@@ -813,7 +815,7 @@ def _compute_effective_source_count(
          `coordinator/lib/percolate/allowlist.py::build_allowlisted_source`
          copies into the restricted staging tree unconditionally. That single
          dotfile was the standing `expected 28 (+/-0), got 27` failure on
-         `coordinator-claude-toplevel-wiki`.
+         `agent-coordinator-toplevel-wiki`.
 
     This function therefore guarantees only what it can actually guarantee: the
     two sides of the delta ask the same question of two trees. It deliberately
@@ -832,7 +834,7 @@ def _compute_effective_source_count(
         return None
     return sum(
         1
-        for _ in engine_claude_klabauter.iter_surface_files(
+        for _ in engine_agent_klabauter.iter_surface_files(
             effective_source_dir,
             include_extensions=guard_params.get("include_extensions"),
             shebang_prefixes=guard_params.get("shebang_prefixes"),
@@ -871,17 +873,17 @@ def dispatch_percolate_pre_rsync(
     `EngineUnavailableError` (AC15) on any engine failure — the caller must
     treat that as "abort this target, never publish".
     """
-    assert engine_ctx.engine_claude_klabauter is not None and engine_ctx.store is not None  # narrowed by caller
-    engine_claude_klabauter = engine_ctx.engine_claude_klabauter
+    assert engine_ctx.engine_agent_klabauter is not None and engine_ctx.store is not None  # narrowed by caller
+    engine_agent_klabauter = engine_ctx.engine_agent_klabauter
     try:
-        engine_claude_klabauter.resolve_target(engine_ctx.store, target.name)
+        engine_agent_klabauter.resolve_target(engine_ctx.store, target.name)
     except KeyError as exc:
         raise EngineUnavailableError(
             f"{target.name}: not declared in percolate-store.yaml targets — cannot dispatch"
         ) from exc
 
     try:
-        wire = engine_claude_klabauter.run_percolate(str(store_path), target.name, str(target.dest_dir), phase="pre_rsync")
+        wire = engine_agent_klabauter.run_percolate(str(store_path), target.name, str(target.dest_dir), phase="pre_rsync")
     except Exception as exc:  # noqa: BLE001 - AC15 phase-raise fail-closed path
         raise EngineUnavailableError(f"{target.name}: pre_rsync phase raised: {exc}") from exc
 
@@ -894,7 +896,7 @@ def dispatch_percolate_pre_rsync(
 # percolate.run() phase call, because a phase call would silently check either
 # the WRONG root or run at the WRONG TIME:
 #
-#   - coordinator-claude/pre-rsync/10-guard-no-game-dev.sh (recipe §2.3) — the
+#   - agent-coordinator/pre-rsync/10-guard-no-game-dev.sh (recipe §2.3) — the
 #     store's `source-dir-absent` entry for this target MUST check the SOURCE
 #     tree (the game-dev/ plugin subtree must not exist in the SOURCE checkout
 #     before publish), never target_root. Dispatching it via the normal
@@ -902,7 +904,7 @@ def dispatch_percolate_pre_rsync(
 #     the target's declared `guards:` list, § store.yaml comment) checks
 #     target_root/game-dev instead — always vacuously absent post-sync, a
 #     harmless-but-meaningless no-op, not the intended check.
-#   - coordinator-claude-publish-repo-toplevel/pre-rsync/10-prune-stale-
+#   - agent-coordinator-publish-repo-toplevel/pre-rsync/10-prune-stale-
 #     handoff-cruft.sh (recipe §2.7) — the store's `prune-stale-paths` entry IS
 #     target-root-correct even via the phase dispatch, but must run BEFORE the
 #     sync overwrites the destination tree to match the retired hook's
@@ -916,8 +918,8 @@ def dispatch_percolate_pre_rsync(
 # rather than hand-authoring params here.
 # ---------------------------------------------------------------------------
 _STANDALONE_GUARD_DISPATCH: dict = {
-    "coordinator-claude": {"kind": "source-dir-absent", "against": "source"},
-    "coordinator-claude-publish-repo-toplevel": {"kind": "prune-stale-paths", "against": "dest"},
+    "agent-coordinator": {"kind": "source-dir-absent", "against": "source"},
+    "agent-coordinator-publish-repo-toplevel": {"kind": "prune-stale-paths", "against": "dest"},
 }
 
 
@@ -941,10 +943,10 @@ def dispatch_standalone_guards(
     if spec is None:
         return
 
-    assert engine_ctx.engine_claude_klabauter is not None and engine_ctx.store is not None  # narrowed by caller
-    engine_claude_klabauter = engine_ctx.engine_claude_klabauter
+    assert engine_ctx.engine_agent_klabauter is not None and engine_ctx.store is not None  # narrowed by caller
+    engine_agent_klabauter = engine_ctx.engine_agent_klabauter
     try:
-        section = engine_claude_klabauter.resolve_target(engine_ctx.store, target.name)
+        section = engine_agent_klabauter.resolve_target(engine_ctx.store, target.name)
     except KeyError as exc:
         raise EngineUnavailableError(
             f"{target.name}: not declared in percolate-store.yaml targets — cannot dispatch"
@@ -957,7 +959,7 @@ def dispatch_standalone_guards(
     check_root = effective_source_dir if spec["against"] == "source" else target.dest_dir
 
     try:
-        results = engine_claude_klabauter.run_guards(check_root, guard_entries)
+        results = engine_agent_klabauter.run_guards(check_root, guard_entries)
     except Exception as exc:  # noqa: BLE001 - AC15 fail-closed
         raise EngineUnavailableError(
             f"{target.name}: standalone {spec['kind']!r} guard raised: {exc}"
@@ -991,7 +993,7 @@ def dispatch_percolate_post_rsync(
     post_rsync guards (§ engine.py `run_post_rsync`). Computes
     `effective_source_count` from `effective_source_dir` (§
     `_compute_effective_source_count`) so the `file-count-delta` guard entry
-    (coordinator-claude-toplevel-wiki) has what it needs without a store-
+    (agent-coordinator-toplevel-wiki) has what it needs without a store-
     declared `expected_count` fallback. A section declaring no such guard entry
     yields `None` there, forwarded unchanged as "not supplied".
 
@@ -1034,21 +1036,21 @@ def dispatch_percolate_post_rsync(
     `None` when undeterminable (§ `sync_changed_paths` above / engine.py
     `PhaseResult.changed_files`).
     """
-    assert engine_ctx.engine_claude_klabauter is not None and engine_ctx.store is not None  # narrowed by caller
-    engine_claude_klabauter = engine_ctx.engine_claude_klabauter
+    assert engine_ctx.engine_agent_klabauter is not None and engine_ctx.store is not None  # narrowed by caller
+    engine_agent_klabauter = engine_ctx.engine_agent_klabauter
     try:
-        section = engine_claude_klabauter.resolve_target(engine_ctx.store, target.name)
+        section = engine_agent_klabauter.resolve_target(engine_ctx.store, target.name)
     except KeyError as exc:
         raise EngineUnavailableError(
             f"{target.name}: not declared in percolate-store.yaml targets — cannot dispatch"
         ) from exc
 
-    effective_source_count = _compute_effective_source_count(engine_claude_klabauter, effective_source_dir, section)
+    effective_source_count = _compute_effective_source_count(engine_agent_klabauter, effective_source_dir, section)
 
     _sweep_wall_start = time.perf_counter()
     _sweep_cpu_start = time.process_time()
     try:
-        wire = engine_claude_klabauter.run_percolate(
+        wire = engine_agent_klabauter.run_percolate(
             str(store_path),
             target.name,
             str(target.dest_dir),
@@ -1083,7 +1085,7 @@ def dispatch_percolate_post_rsync(
 
 
 _COORDINATOR_CONTENT_ROOT_PLACEHOLDER = "<coordinator-content-root>"
-_CLAUDE_KLABAUTER_CONTENT_ROOT_PLACEHOLDER = "<claude-klabauter-content-root>"
+_AGENT_KLABAUTER_CONTENT_ROOT_PLACEHOLDER = "<agent-klabauter-content-root>"
 
 
 def _resolve_inject_src_placeholders(section: dict, percolate_root: Optional[Path]) -> dict:
@@ -1097,7 +1099,7 @@ def _resolve_inject_src_placeholders(section: dict, percolate_root: Optional[Pat
       machine/layout (§ `resolve_percolate_root`) and store data cannot express
       that portably as a literal.
 
-      `<claude-klabauter-content-root>` -> `_REPO_ROOT` — this repo's OWN root (this
+      `<agent-klabauter-content-root>` -> `_REPO_ROOT` — this repo's OWN root (this
       checkout, `Path(__file__).resolve().parents[2]`), for store entries naming
       content this repo itself homes (e.g. `dist/mirror-native/...`) rather than
       DoE's tree. Named to read as the direct sibling of `<coordinator-content-
@@ -1111,7 +1113,7 @@ def _resolve_inject_src_placeholders(section: dict, percolate_root: Optional[Pat
     exercising `dispatch_percolate_inject` directly) is a no-op: the section is
     returned unchanged, matching this function's prior absence (no placeholder
     resolution) for every existing caller that never threaded a root through.
-    `<claude-klabauter-content-root>` resolves to a fixed, machine-independent path
+    `<agent-klabauter-content-root>` resolves to a fixed, machine-independent path
     (`_REPO_ROOT` is derived from `__file__`, not from `percolate_root`), but
     stays behind this same gate so both tokens resolve together in one pass —
     a caller opting out of resolution opts out of all of it, not just DoE's half.
@@ -1126,7 +1128,7 @@ def _resolve_inject_src_placeholders(section: dict, percolate_root: Optional[Pat
     if not inject_entries:
         return section
     content_root = str(percolate_root / "coordinator")
-    claude_klabauter_content_root = str(_source_repo())
+    agent_klabauter_content_root = str(_source_repo())
     resolved_entries = []
     for entry in inject_entries:
         resolved_entry = dict(entry)
@@ -1139,8 +1141,8 @@ def _resolve_inject_src_placeholders(section: dict, percolate_root: Optional[Pat
         # one consistent, OS-native separator.
         if _COORDINATOR_CONTENT_ROOT_PLACEHOLDER in src:
             src = str(Path(src.replace(_COORDINATOR_CONTENT_ROOT_PLACEHOLDER, content_root)))
-        if _CLAUDE_KLABAUTER_CONTENT_ROOT_PLACEHOLDER in src:
-            src = str(Path(src.replace(_CLAUDE_KLABAUTER_CONTENT_ROOT_PLACEHOLDER, claude_klabauter_content_root)))
+        if _AGENT_KLABAUTER_CONTENT_ROOT_PLACEHOLDER in src:
+            src = str(Path(src.replace(_AGENT_KLABAUTER_CONTENT_ROOT_PLACEHOLDER, agent_klabauter_content_root)))
         resolved_entry["src"] = src
         resolved_entries.append(resolved_entry)
     return {**section, "inject": resolved_entries}
@@ -1156,9 +1158,9 @@ def _materialize_inject_srcs(
     committed-ref shadow instead of the live working tree — docs/plans/
     2026-08-04-publish-from-a-committed-ref.md C4, AC6.
 
-    `dispatch_percolate_inject` used to resolve `<claude-klabauter-content-root>` to
+    `dispatch_percolate_inject` used to resolve `<agent-klabauter-content-root>` to
     `_REPO_ROOT` and stop there, so injected payload (today: 17 CI-harness
-    files from `dist/mirror-native/claude-klabauter/.github`) bypassed
+    files from `dist/mirror-native/agent-klabauter/.github`) bypassed
     `run_pre_sync_gates`' materialization entirely — the same class of hole
     C1/C1b closed for the un-allowlisted publish row, left open here.
 
@@ -1166,7 +1168,7 @@ def _materialize_inject_srcs(
     not the row's own contributing root: a naive "must resolve inside the
     row's contributing root, else fail" predicate REFUSES today's only real
     inject entry, since `dist/mirror-native/...` is not under
-    `dist/klabauter-toplevel` (`claude-klabauter-publish-repo-toplevel`'s only
+    `dist/klabauter-toplevel` (`agent-klabauter-publish-repo-toplevel`'s only
     contributing root). Instead, every non-exempt `src` is handed straight to
     `_git_materialize_ref`, which resolves *its own* containing git toplevel
     (materializing it on demand — memoized per `(toplevel, sha)` for the
@@ -1180,15 +1182,15 @@ def _materialize_inject_srcs(
     `<coordinator-content-root>` USED to be exempt: it resolves into
     `percolate_root / "coordinator"`, DoE's own separate checkout, and entries
     inside it were passed through live-tree-sourced on the reasoning that
-    materializing a sibling's checkout means reading a tree claude-klabauter does not
+    materializing a sibling's checkout means reading a tree agent-klabauter does not
     own (the original plan's "Out of scope"). That exemption is removed — PM
     ruling, 2026-08-18. It shipped whatever bytes happened to be sitting in
     DoE's working tree, so an uncommitted local edit in a sibling checkout
     reached a published artifact with nothing recording where it came from,
     which is the exact hole AC6 exists to close and which C1/C1b closed for
     every other row. Negative spec: ownership governs WRITES, not reads —
-    materializing reads a sibling's committed ref and writes only claude-klabauter's
-    own shadow tree, so "a tree claude-klabauter does not own" was never a reason the
+    materializing reads a sibling's committed ref and writes only agent-klabauter's
+    own shadow tree, so "a tree agent-klabauter does not own" was never a reason the
     bytes could go ungated. A DoE-checkout `src` that is uncommitted, or that
     sits in no git work tree at all, now fails the publish loud rather than
     silently publishing live bytes.
@@ -1206,7 +1208,7 @@ def _materialize_inject_srcs(
     or the publish fails loud"; a bare `if src_path.is_absolute():` guard
     with no `else` left this shape neither materialized nor rejected. Not
     exercised by any store entry today (the one real inject entry resolves
-    via `<claude-klabauter-content-root>`, always absolute), but the predicate must
+    via `<agent-klabauter-content-root>`, always absolute), but the predicate must
     close this gap explicitly rather than leave it implicit.
     """
     if percolate_root is None:
@@ -1291,7 +1293,7 @@ def _inject_src_shadow(src: Path, ref: str) -> Path:
     key = (f"{toplevel}#inject:{rel}", ref)
     shadow = _MATERIALIZED_REF_CACHE.get(key)
     if shadow is None:
-        shadow = Path(tempfile.mkdtemp(prefix="claude-klabauter-publish-inject-", dir=_round_temp_root()))
+        shadow = Path(tempfile.mkdtemp(prefix="agent-klabauter-publish-inject-", dir=_round_temp_root()))
         try:
             materialize_subtree(toplevel, ref, rel, shadow)
         except RuntimeError as exc:
@@ -1326,7 +1328,7 @@ def dispatch_percolate_inject(
 
     `percolate_root`, when supplied (the production call site in `process_target`
     always supplies it), resolves the `<coordinator-content-root>` /
-    `<claude-klabauter-content-root>` placeholders in every inject entry's `src`
+    `<agent-klabauter-content-root>` placeholders in every inject entry's `src`
     (§ `_resolve_inject_src_placeholders`), then rewrites every non-DoE-checkout
     `src` to its committed-ref shadow (§ `_materialize_inject_srcs`, C4/AC6) —
     inject sources from a committed ref exactly like every other publish row,
@@ -1369,10 +1371,10 @@ def dispatch_percolate_inject(
 
     Raises `EngineUnavailableError` (AC15) on any engine failure.
     """
-    assert engine_ctx.engine_claude_klabauter is not None and engine_ctx.store is not None  # narrowed by caller
-    engine_claude_klabauter = engine_ctx.engine_claude_klabauter
+    assert engine_ctx.engine_agent_klabauter is not None and engine_ctx.store is not None  # narrowed by caller
+    engine_agent_klabauter = engine_ctx.engine_agent_klabauter
     try:
-        section = engine_claude_klabauter.resolve_target(engine_ctx.store, target.name)
+        section = engine_agent_klabauter.resolve_target(engine_ctx.store, target.name)
     except KeyError as exc:
         raise EngineUnavailableError(
             f"{target.name}: not declared in percolate-store.yaml targets — cannot dispatch"
@@ -1386,7 +1388,7 @@ def dispatch_percolate_inject(
     )
 
     try:
-        engine_claude_klabauter.run_inject_for_section(
+        engine_agent_klabauter.run_inject_for_section(
             target.dest_dir,
             section,
             stdin=io.StringIO(""),
@@ -1402,7 +1404,7 @@ def dispatch_percolate_inject(
 
 
 def _resolve_identity_checker_source_script(
-    engine_claude_klabauter: Any,
+    engine_agent_klabauter: Any,
     store: dict,
     percolate_root: Optional[Path],
     round_pinned_shas: "Optional[dict[str, str]]" = None,
@@ -1418,7 +1420,7 @@ def _resolve_identity_checker_source_script(
     repo's OWN working tree ships for delivery, discoverable the same way
     `dispatch_percolate_inject` finds it: the store's `inject` entry with
     `dst == ".github"` naming `scripts/check-persona-names.py` in
-    `required_children` (today: `claude-klabauter-publish-repo-toplevel`'s
+    `required_children` (today: `agent-klabauter-publish-repo-toplevel`'s
     entry, `percolate-store.yaml`) — walked generically across every declared
     target rather than hardcoding that target name, so a second store/target
     that ships the same checker is picked up without a code change here.
@@ -1432,7 +1434,7 @@ def _resolve_identity_checker_source_script(
     """
     for target_name in store.get("targets") or {}:
         try:
-            section = engine_claude_klabauter.resolve_target(store, target_name)
+            section = engine_agent_klabauter.resolve_target(store, target_name)
         except KeyError:
             continue
         section = _resolve_inject_src_placeholders(section, percolate_root)
@@ -1494,7 +1496,7 @@ def _refresh_identity_checker_at_dest(
     made in `_repo.py` — the exclusion set being exactly where a
     false-positive fix belongs — could never take effect: the round it must
     fix is the round that refuses to ship it. Observed 2026-08-25 on
-    `claude-klabauter`, where a `.percolate` exclusion added to `_repo.py`
+    `agent-klabauter`, where a `.percolate` exclusion added to `_repo.py`
     was live in source and inert at the destination across two consecutive
     rounds.
 
@@ -1545,6 +1547,7 @@ def dispatch_percolate_pre_ci(
     written_paths: Optional[frozenset] = None,
     scope: str = "full",
     round_pinned_shas: "Optional[dict[str, str]]" = None,
+    identity_changed_rels: "Optional[frozenset[str]]" = None,
 ) -> None:
     """pre_ci phase — final class-(b) guard/assert checks (§ engine.py
     `run_pre_ci`), run LAST, after `dispatch_percolate_inject` has landed any
@@ -1618,16 +1621,16 @@ def dispatch_percolate_pre_ci(
     being invisible — the whole failure class here was "a gate reporting
     nothing and being read as clean" (module docstring's root-cause note).
     """
-    assert engine_ctx.engine_claude_klabauter is not None and engine_ctx.store is not None  # narrowed by caller
-    engine_claude_klabauter = engine_ctx.engine_claude_klabauter
+    assert engine_ctx.engine_agent_klabauter is not None and engine_ctx.store is not None  # narrowed by caller
+    engine_agent_klabauter = engine_ctx.engine_agent_klabauter
     try:
-        section = engine_claude_klabauter.resolve_target(engine_ctx.store, target.name)
+        section = engine_agent_klabauter.resolve_target(engine_ctx.store, target.name)
     except KeyError as exc:
         raise EngineUnavailableError(
             f"{target.name}: not declared in percolate-store.yaml targets — cannot dispatch"
         ) from exc
 
-    effective_source_count = _compute_effective_source_count(engine_claude_klabauter, effective_source_dir, section)
+    effective_source_count = _compute_effective_source_count(engine_agent_klabauter, effective_source_dir, section)
 
     # Omit the kwarg entirely (never None) when the engine does not declare it.
     extra_kwargs: dict = {}
@@ -1639,7 +1642,7 @@ def dispatch_percolate_pre_ci(
     _run_percolate_start = time.perf_counter()
     _run_percolate_mark = _phase_accounting().get_account().mark()
     try:
-        wire = engine_claude_klabauter.run_percolate(
+        wire = engine_agent_klabauter.run_percolate(
             str(store_path),
             target.name,
             str(target.dest_dir),
@@ -1725,7 +1728,7 @@ def dispatch_percolate_pre_ci(
     # this round's own end-of-run leg does not already cover.
     if scan_dest == target.dest_dir and scope != "staged":
         source_checker_script = _resolve_identity_checker_source_script(
-            engine_claude_klabauter, engine_ctx.store, percolate_root, round_pinned_shas
+            engine_agent_klabauter, engine_ctx.store, percolate_root, round_pinned_shas
         )
         currency_note = _refresh_identity_checker_at_dest(scan_dest, source_checker_script)
         # Surfaced on every run, not only a failing identity check: a refresh
@@ -1736,8 +1739,20 @@ def dispatch_percolate_pre_ci(
 
         _identity_check_start = time.perf_counter()
         _identity_check_mark = _phase_accounting().get_account().mark()
+        scan_rels: "Optional[List[str]]" = None
         try:
-            identity_result = engine_claude_klabauter.run_identity_check(str(scan_dest))
+            scan_rels = _identity_scan_rels(
+                scan_dest,
+                None
+                if identity_changed_rels is None
+                else {scan_dest: {scan_dest / rel for rel in identity_changed_rels}},
+                full_sweep=False,
+                has_paths_mode=getattr(engine_agent_klabauter, "run_identity_check_paths", None) is not None,
+            )
+            if scan_rels is None:
+                identity_result = engine_agent_klabauter.run_identity_check(str(scan_dest))
+            else:
+                identity_result = engine_agent_klabauter.run_identity_check_paths(str(scan_dest), paths=scan_rels)
         except Exception as exc:  # noqa: BLE001 - AC15 fail-closed path, same as any phase raise
             raise EngineUnavailableError(f"{target.name}: identity check raised: {exc}") from exc
         finally:
@@ -1745,7 +1760,7 @@ def dispatch_percolate_pre_ci(
                 f"  [timing] {target.name}: dispatch_percolate_pre_ci: run_identity_check: "
                 f"{time.perf_counter() - _identity_check_start:.3f}s "
                 f"{_phase_accounting().get_account().cost_since(_identity_check_mark).fields()} "
-                f"(scan_dest={scan_dest})",
+                f"(scan_dest={scan_dest} mode={'full' if scan_rels is None else 'paths'})",
                 file=sys.stdout,
             )
 
@@ -1908,9 +1923,9 @@ def dispatch_end_of_run_identity_check(
     `dispatch_percolate_pre_ci` check cannot be, by construction.
 
     Why the per-row leg alone is insufficient: `setup/publish-targets
-    .portable` declares the `claude-klabauter` engine row (`dest_subdir`
+    .portable` declares the `agent-klabauter` engine row (`dest_subdir`
     non-empty, the row that ships nearly the entire tree the checker scans)
-    BEFORE `claude-klabauter-publish-repo-toplevel` (`dest_subdir` empty,
+    BEFORE `agent-klabauter-publish-repo-toplevel` (`dest_subdir` empty,
     the only row that ever publishes `.github/`). `main()` processes rows
     in declaration order, so on a full run into a wiped/virgin destination
     the engine row's own per-row check runs FIRST, finds no checker yet,
@@ -1927,7 +1942,7 @@ def dispatch_end_of_run_identity_check(
 
     Scan scope (`_identity_scan_rels`): a root whose changed set is known
     scans only those paths plus `_IDENTITY_CHECKER_SEED_RELS`, through the
-    op's paths mode (`engine_claude_klabauter.run_identity_check_paths`); unchanged
+    op's paths mode (`engine_agent_klabauter.run_identity_check_paths`); unchanged
     files are HEAD bytes the previous landed round's gate already passed. The
     whole tree is scanned instead when `full_sweep` is set (`--full-identity-
     sweep`), the root's changed set is None or absent from
@@ -1993,12 +2008,12 @@ def dispatch_end_of_run_identity_check(
     verdict (checker exit 1, or the checker missing on an unfiltered run). Only
     a fault is resumable (`_write_resume_record`); a finding never is.
     """
-    assert engine_ctx.engine_claude_klabauter is not None  # narrowed by caller (never called under dry-run)
-    engine_claude_klabauter = engine_ctx.engine_claude_klabauter
+    assert engine_ctx.engine_agent_klabauter is not None  # narrowed by caller (never called under dry-run)
+    engine_agent_klabauter = engine_ctx.engine_agent_klabauter
     ok = True
     for repo_root in repo_roots:
         source_checker_script = _resolve_identity_checker_source_script(
-            engine_claude_klabauter, engine_ctx.store, percolate_root, round_pinned_shas
+            engine_agent_klabauter, engine_ctx.store, percolate_root, round_pinned_shas
         )
         currency_note = _refresh_identity_checker_at_dest(repo_root, source_checker_script)
         print(f"  end-of-run identity check ({repo_root}): checker currency: {currency_note}", file=sys.stderr)
@@ -2006,13 +2021,13 @@ def dispatch_end_of_run_identity_check(
             repo_root,
             changed_files_by_repo_root,
             full_sweep=full_sweep,
-            has_paths_mode=getattr(engine_claude_klabauter, "run_identity_check_paths", None) is not None,
+            has_paths_mode=getattr(engine_agent_klabauter, "run_identity_check_paths", None) is not None,
         )
         try:
             if scan_rels is None:
-                identity_result = engine_claude_klabauter.run_identity_check(str(repo_root))
+                identity_result = engine_agent_klabauter.run_identity_check(str(repo_root))
             else:
-                identity_result = engine_claude_klabauter.run_identity_check_paths(str(repo_root), paths=scan_rels)
+                identity_result = engine_agent_klabauter.run_identity_check_paths(str(repo_root), paths=scan_rels)
             print(
                 f"  end-of-run identity check ({repo_root}): "
                 f"mode={identity_result.get('mode', 'full')} "
@@ -2155,9 +2170,9 @@ def _function_gate_expected_seed_rel_paths_for_rel_root(
     `coordinator_core/` top-level directory at all — can never contain any
     of the three seed `rel_path`s, however complete its own publish is.
     `target.mode == "flat-mirror"` is NOT this discriminator on its own:
-    `coordinator-claude`'s main `mode == "mirror"` row also lands flat at
+    `agent-coordinator`'s main `mode == "mirror"` row also lands flat at
     its destination root — its `source_map` (`plugin-source:project-
-    claude-klabauter/coordinator=bin,lib`) renames `coordinator/bin` and `coordinator/
+    agent-klabauter/coordinator=bin,lib`) renames `coordinator/bin` and `coordinator/
     lib` to the dest-relative top-level names `bin`/`lib`, so its own
     staged tree never contains a `coordinator/` directory either, same as
     the two genuinely `flat-mirror`-mode rows. Reconciled against the
@@ -2300,7 +2315,7 @@ def _synthetic_registry_manifest_overrides():
     function_gate`'s docstring, `hermetic_gate_env`'s own docstring)
     deliberately removed ambient `HOME`/`USERPROFILE`/`CLAUDE_HOME`
     passthrough because that let the gate evaluate the payload against the
-    PUBLISHING BOX'S OWN coordinator-claude install rather than the payload
+    PUBLISHING BOX'S OWN agent-coordinator install rather than the payload
     alone -- green on a dev box that happens to have one, silently unproven
     for an OSS user who does not. Anchoring this rung at anything ambient
     would revert BLOCKER-2 with extra steps. The fixture staged here is
@@ -2308,7 +2323,7 @@ def _synthetic_registry_manifest_overrides():
     exits.
 
     `docs/install/agent-install-manifest.json` declares `coordinator-claude`
-    as `direct_deps[0]` with `severity: "hard"` -- claude-klabauter's own published
+    as `direct_deps[0]` with `severity: "hard"` -- agent-klabauter's own published
     install contract already states a coordinator-claude install (which
     ships this manifest) is a hard prerequisite. Staging a resolvable
     manifest here asserts exactly that shipped contract: the gate proves the
@@ -2455,7 +2470,7 @@ def dispatch_end_of_run_function_gate(
     engine module — never hand-rolled here). A payload that cannot import
     its own entrypoint modules fails the publish.
 
-    ALSO runs `engine_claude_klabauter.run_parse_sweep` (§ chunk C4C) over every `.py`
+    ALSO runs `engine_agent_klabauter.run_parse_sweep` (§ chunk C4C) over every `.py`
     file in the same repo root, BEFORE the seed-module import check, and
     independently of whether the seed set has anything present to gate
     (import-reachability and total-parse coverage are orthogonal — see
@@ -2516,7 +2531,7 @@ def dispatch_end_of_run_function_gate(
     installed plugin, or coordinator-content-repo's own tree: `publish.py` BLOCKER-2
     stripped ambient `HOME`/`USERPROFILE`/`CLAUDE_HOME` passthrough
     precisely because that let this gate evaluate the payload against the
-    PUBLISHING BOX'S OWN coordinator-claude install rather than the payload
+    PUBLISHING BOX'S OWN agent-coordinator install rather than the payload
     alone -- green on a dev box that happens to have one, silently unproven
     for an OSS user who does not. Anchoring the manifest rung at anything
     ambient reverts BLOCKER-2 with extra steps; do not "simplify" this into
@@ -2525,8 +2540,8 @@ def dispatch_end_of_run_function_gate(
     requiring a resolvable manifest here asserts exactly the shipped install
     contract, not something stricter or looser than it.
     """
-    assert engine_ctx.engine_claude_klabauter is not None  # narrowed by caller (never called under dry-run)
-    engine_claude_klabauter = engine_ctx.engine_claude_klabauter
+    assert engine_ctx.engine_agent_klabauter is not None  # narrowed by caller (never called under dry-run)
+    engine_agent_klabauter = engine_ctx.engine_agent_klabauter
     ok = True
     for repo_root in repo_roots:
         if not repo_root.is_dir():
@@ -2536,7 +2551,7 @@ def dispatch_end_of_run_function_gate(
         # payload, not just import three modules"): total, shallow coverage
         # of every .py file in the payload -- catches a broken module
         # nothing imports (run_function_gate's own blind spot, § its
-        # complement docstring on engine_claude_klabauter.run_parse_sweep). Runs
+        # complement docstring on engine_agent_klabauter.run_parse_sweep). Runs
         # regardless of whether the seed-module import check below has
         # anything to gate on for this repo root.
         #
@@ -2548,9 +2563,9 @@ def dispatch_end_of_run_function_gate(
         # AC15 FATAL line instead, same as every other failure mode here.
         try:
             git_dir = (git_dirs or {}).get(repo_root, repo_root / ".git")
-            parse_result = engine_claude_klabauter.run_parse_sweep(
+            parse_result = engine_agent_klabauter.run_parse_sweep(
                 repo_root,
-                ok_cache=git_dir / "claude-klabauter-parse-sweep-ok" if git_dir.is_dir() else None,
+                ok_cache=git_dir / "agent-klabauter-parse-sweep-ok" if git_dir.is_dir() else None,
             )
         except Exception as exc:  # noqa: BLE001 - AC15 fail-closed path, same as any phase raise
             print(
@@ -2583,7 +2598,7 @@ def dispatch_end_of_run_function_gate(
             # Bare `oss_shaped_subprocess_
             # env()` carries HOME/USERPROFILE/CLAUDE_HOME through from the
             # real environment, so this gate evaluated the payload against
-            # the PUBLISHING BOX'S OWN coordinator-claude install rather
+            # the PUBLISHING BOX'S OWN agent-coordinator install rather
             # than the payload alone (A/B-verified: production env passes,
             # the same call with those three keys pointed at an empty
             # directory fails with a manifest-not-found error). `hermetic_
@@ -2603,8 +2618,8 @@ def dispatch_end_of_run_function_gate(
             # applied last, so this rung wins over the isolated-home
             # defaults without reopening ambient leakage.
             with _synthetic_registry_manifest_overrides() as manifest_overrides:
-                with engine_claude_klabauter.hermetic_gate_env(overrides=manifest_overrides) as env:
-                    result = engine_claude_klabauter.run_function_gate(
+                with engine_agent_klabauter.hermetic_gate_env(overrides=manifest_overrides) as env:
+                    result = engine_agent_klabauter.run_function_gate(
                         repo_root,
                         modules,
                         env=env,
@@ -2741,9 +2756,9 @@ def dispatch_preswap_function_gate(
 
     Preconditions the end-of-run caller gets for free via its own
     `not dry_run` narrowing, and this per-row caller must establish itself
-    (§ chunk brief item 1): `engine_ctx.engine_claude_klabauter` is asserted
+    (§ chunk brief item 1): `engine_ctx.engine_agent_klabauter` is asserted
     non-`None` directly here — `process_target` only reaches this call
-    inside its own `not dry_run and engine_ctx.engine_claude_klabauter is not None
+    inside its own `not dry_run and engine_ctx.engine_agent_klabauter is not None
     and engine_ctx.store is not None` branch (the same condition that
     creates `staging_dir` in the first place), so the assert below holds by
     construction for TODAY'S only caller. The `assert` is the actual safety
@@ -2755,8 +2770,8 @@ def dispatch_preswap_function_gate(
     imports cleanly in a hermetic, OSS-shaped subprocess; False otherwise.
     Never raises — same fail-closed reporting contract as the end-of-run
     leg (§ AC15)."""
-    assert engine_ctx.engine_claude_klabauter is not None  # safety net: holds for process_target's current not-dry-run/engine-available branch, not guaranteed for a future caller
-    engine_claude_klabauter = engine_ctx.engine_claude_klabauter
+    assert engine_ctx.engine_agent_klabauter is not None  # safety net: holds for process_target's current not-dry-run/engine-available branch, not guaranteed for a future caller
+    engine_agent_klabauter = engine_ctx.engine_agent_klabauter
 
     rel_root = _dest_prefix_for(target.dest_dir)
     modules, search_paths, resolved_rel_paths = _function_gate_modules_and_search_paths_for_repo_root(
@@ -2786,8 +2801,8 @@ def dispatch_preswap_function_gate(
 
     try:
         with _synthetic_registry_manifest_overrides() as manifest_overrides:
-            with engine_claude_klabauter.hermetic_gate_env(overrides=manifest_overrides) as env:
-                result = engine_claude_klabauter.run_function_gate(
+            with engine_agent_klabauter.hermetic_gate_env(overrides=manifest_overrides) as env:
+                result = engine_agent_klabauter.run_function_gate(
                     staging_dir,
                     modules,
                     env=env,
@@ -3158,7 +3173,7 @@ def _changed_path_is_unmodeled(rel: str) -> bool:
 
 
 def _compute_always_swept_entrypoints(
-    engine_claude_klabauter: ClaudeKlabauterPercolate,
+    engine_agent_klabauter: AgentKlabauterPercolate,
     repo_root: Path,
     entrypoints: "Sequence[str]",
 ) -> "tuple[str, ...]":
@@ -3179,7 +3194,7 @@ def _compute_always_swept_entrypoints(
     the always-swept-floor step keeps one place cited from `dispatch_end_
     of_run_entrypoint_gate`'s own docstring.
     """
-    return engine_claude_klabauter.derive_always_swept_entrypoints(repo_root, entrypoints)
+    return engine_agent_klabauter.derive_always_swept_entrypoints(repo_root, entrypoints)
 
 
 def dispatch_end_of_run_entrypoint_gate(
@@ -3209,7 +3224,7 @@ def dispatch_end_of_run_entrypoint_gate(
     the other -- both run, unconditionally (§ C3's remit-extension brief,
     "do not delete or disable `run_function_gate`... both legs run").
 
-    Dispatches under this chunk's derived worker cap (`engine_claude_klabauter.
+    Dispatches under this chunk's derived worker cap (`engine_agent_klabauter.
     derive_worker_cap()`, this repo's real two-term `min(physical_cores/2,
     usable_RAM_GB*1024/150MB)` formula, § CLAUDE.md) and aggregate wall-clock
     budget (`_ENTRYPOINT_GATE_AGGREGATE_BUDGET_SECS`) -- both threaded
@@ -3272,18 +3287,18 @@ def dispatch_end_of_run_entrypoint_gate(
     whose changed-set could not be determined this run) falls back to a
     full sweep for THAT repo root only, same fail-wide reasoning.
     """
-    assert engine_ctx.engine_claude_klabauter is not None  # narrowed by caller (never called under dry-run)
-    engine_claude_klabauter = engine_ctx.engine_claude_klabauter
+    assert engine_ctx.engine_agent_klabauter is not None  # narrowed by caller (never called under dry-run)
+    engine_agent_klabauter = engine_ctx.engine_agent_klabauter
     ok = True
     for repo_root in repo_roots:
         if not repo_root.is_dir():
             continue
 
-        entrypoints = engine_claude_klabauter.enumerate_gate_entrypoints(repo_root)
+        entrypoints = engine_agent_klabauter.enumerate_gate_entrypoints(repo_root)
         if not entrypoints:
             continue
 
-        max_workers = engine_claude_klabauter.derive_worker_cap()
+        max_workers = engine_agent_klabauter.derive_worker_cap()
 
         subset: "Optional[Sequence[str]]" = None
         if changed_only:
@@ -3318,14 +3333,14 @@ def dispatch_end_of_run_entrypoint_gate(
             # version skew, not a test-fixture concession: raising here would abort
             # a legitimate publish, and defaulting to a narrow subset would ship an
             # unswept entrypoint.
-            _derive = getattr(engine_claude_klabauter, "derive_changed_entrypoints", None)
+            _derive = getattr(engine_agent_klabauter, "derive_changed_entrypoints", None)
             if repo_root_changed is None or unmodeled_hit or _derive is None:
                 subset = None  # full sweep fallback -- see docstring
             else:
                 selected = _derive(
                     changed_paths, repo_root, entrypoints=entrypoints
                 )
-                always_swept = _compute_always_swept_entrypoints(engine_claude_klabauter, repo_root, entrypoints)
+                always_swept = _compute_always_swept_entrypoints(engine_agent_klabauter, repo_root, entrypoints)
                 subset = tuple(sorted(set(selected) | set(always_swept)))
 
         try:
@@ -3344,8 +3359,8 @@ def dispatch_end_of_run_entrypoint_gate(
             # seam `hermetic_gate_env` documents, so the synthetic manifest
             # rung wins here exactly as it does for the function gate.
             with _synthetic_registry_manifest_overrides() as manifest_overrides:
-                with engine_claude_klabauter.mktcache_gate_env(overrides=manifest_overrides) as env:
-                    result = engine_claude_klabauter.run_entrypoint_gate(
+                with engine_agent_klabauter.mktcache_gate_env(overrides=manifest_overrides) as env:
+                    result = engine_agent_klabauter.run_entrypoint_gate(
                         repo_root,
                         entrypoints,
                         env=env,
@@ -3494,15 +3509,15 @@ def dispatch_end_of_run_functional_identifier_output_drift_check(
     end-of-run legs. Never called under `--dry-run` (same reason as the
     other legs).
     """
-    assert engine_ctx.engine_claude_klabauter is not None  # narrowed by caller (never called under dry-run)
-    engine_claude_klabauter = engine_ctx.engine_claude_klabauter
-    baseline = engine_claude_klabauter.load_functional_identifier_output_drift_baseline()
+    assert engine_ctx.engine_agent_klabauter is not None  # narrowed by caller (never called under dry-run)
+    engine_agent_klabauter = engine_ctx.engine_agent_klabauter
+    baseline = engine_agent_klabauter.load_functional_identifier_output_drift_baseline()
     ok = True
     for target, section in row_sections:
         if not target.source_dir.is_dir() or not target.dest_dir.is_dir():
             continue
         try:
-            drift = engine_claude_klabauter.find_functional_identifier_output_drift_in_tree(
+            drift = engine_agent_klabauter.find_functional_identifier_output_drift_in_tree(
                 target.source_dir,
                 target.dest_dir,
                 resolved_section=section,
@@ -3537,8 +3552,12 @@ def dispatch_end_of_run_functional_identifier_output_drift_check(
 def dispatch_end_of_run_live_identifier_gate(
     engine_ctx: PercolateEngineContext,
     row_sections: "List[tuple]",
+    *,
+    row_scopes: "Optional[dict[str, tuple[Optional[Iterable[str]], Optional[list[dict]]]]]" = None,
+    changed: "Optional[Iterable[str]]" = None,
 ) -> bool:
-    """Every registry key and environment variable name the source reads by
+    """`changed` (destination rels) is the round's changed set for every row `row_scopes` does not name;
+    None scans in full. Every registry key and environment variable name the source reads by
     literal survives the row's content transform (`coordinator_core/percolate/
     live_identifiers.py`). A depersonalize rule that renames one ships a mirror
     whose code resolves nothing on any box -- the drift leg above filters
@@ -3548,7 +3567,7 @@ def dispatch_end_of_run_live_identifier_gate(
     throwaway tree and swap after these gates, so `target.dest_dir` still holds
     the previous publish here. FAIL-HARD; never raises.
     """
-    assert engine_ctx.engine_claude_klabauter is not None  # narrowed by caller (never called under dry-run)
+    assert engine_ctx.engine_agent_klabauter is not None  # narrowed by caller (never called under dry-run)
     try:
         from coordinator_core.percolate import engine as _pct_engine  # type: ignore[import-not-found]
         from coordinator_core.percolate import live_identifiers as _live  # type: ignore[import-not-found]
@@ -3566,13 +3585,28 @@ def dispatch_end_of_run_live_identifier_gate(
                 return _pct_engine._apply_content_transforms(text, _params, rel)  # noqa: SLF001
 
             cache, digest = _gate_result_cache(target, _live, "live-identifier", _pct_engine, params)
+            _rkl = _load_repo_key_literals()
+            gate_id = f"live-identifier-{target.name}"
+            rule_version = _live.identifier_lists_identity()
+            identity = _stable_transform_identity(_pct_engine, params)
+            row_changed, manifest = (row_scopes or {}).get(target.name, (changed, None))
+            scope = _gate_scope(target, row_changed, gate_id, rule_version, identity)
+            scoped = _scoped_payload_files(target, _rkl, scope, manifest) if scope is not None else None
+            files = scoped if scoped is not None else _row_payload_files(target, _rkl)
+            print(
+                f"  [gate] {target.name} live-identifier: mode={'paths' if scoped is not None else 'full'} "
+                f"files={len(files)}",
+                flush=True,
+            )
             hits = _live.scrubbed_in_tree(
                 target.source_dir, _transform, cache=cache, params_digest=digest,
-                files=_row_payload_files(target, _load_repo_key_literals()),
+                files=files,
                 progress=_gate_heartbeat(f"{target.name} live identifiers"),
             )
             if cache is not None:
                 cache.flush()
+            if not hits and scoped is None:
+                _gate_stamp_write(target, gate_id, rule_version, identity)
         except Exception as exc:  # noqa: BLE001 - AC15 fail-closed
             print(
                 f"  Error: end-of-run live-identifier gate raised for {target.name}: {exc}",
@@ -3635,7 +3669,20 @@ def _row_published_payload(target, files: "list[tuple[str, Path]]") -> "list[tup
     if getattr(target, "allowlist", ""):
         withheld = _paths_the_row_allowlist_denies(target, [rel for rel, _ in files])
         files = [f for f in files if f[0] not in withheld]
-    return files
+    return _drop_percolate_ignored(target, files)
+
+
+def _drop_percolate_ignored(target, files: "list[tuple[str, Path]]") -> "list[tuple[str, Path]]":
+    """`files` less what the row's `.percolate-ignore` keeps out of the sync; its patterns
+    are `source_dir`-relative, as the payload rels are."""
+    ignore_file = Path(target.source_dir) / ".percolate-ignore"
+    if not ignore_file.is_file():
+        return files
+    _bootstrap_engine()
+    from percolate.ignore import PercolateIgnoreMatcher
+
+    matcher = PercolateIgnoreMatcher.from_file(ignore_file)
+    return [f for f in files if not matcher.matches(f[0])]
 
 
 def _row_payload_files(target, rkl) -> "list[tuple[str, Path]]":
@@ -3658,7 +3705,7 @@ def _row_payload_files(target, rkl) -> "list[tuple[str, Path]]":
     if getattr(target, "allowlist", ""):
         withheld = _paths_the_row_allowlist_denies(target, [rel for rel, _ in files])
         files = [f for f in files if f[0] not in withheld]
-    return files
+    return _drop_percolate_ignored(target, files)
 
 
 def _gate_result_cache(target, gate_module, gate_id, pct_engine, params):
@@ -3671,7 +3718,7 @@ def _gate_result_cache(target, gate_module, gate_id, pct_engine, params):
     cache = _gate_cache_for(target, gate_module, gate_id)
     if cache is None:
         return None, ""
-    return cache, pct_engine._transform_identity(params)  # noqa: SLF001
+    return cache, _stable_transform_identity(pct_engine, params)
 
 
 def _gate_cache_for(target, gate_module, gate_id) -> "Optional[object]":
@@ -3690,14 +3737,136 @@ def _gate_cache_for(target, gate_module, gate_id) -> "Optional[object]":
 
 
 def _gate_state_dir(git_dir: Path) -> Path:
-    """`<paths.build_root>/claude-klabauter-publish-gate/<mirror key>`, surviving the ephemeral mirror; `git_dir`'s own `claude-klabauter-gate-result` when `paths.build_root` is unset or the repo has no mirror key."""
-    local = git_dir / "claude-klabauter-gate-result"
+    """`<paths.build_root>/agent-klabauter-publish-gate/<mirror key>`, surviving the ephemeral mirror; `git_dir`'s own `agent-klabauter-gate-result` when `paths.build_root` is unset or the repo has no mirror key."""
+    local = git_dir / "agent-klabauter-gate-result"
     try:
         base = _publish_temp_layout().publish_gate_state_base()
         key = _publish_mirror_key_for_repo_root(git_dir.parent) if base is not None else None
     except Exception:  # noqa: BLE001 - an unreadable registry keeps the in-repo location
         return local
     return base / re.sub(r"[^A-Za-z0-9._-]+", "_", key) if base is not None and key else local
+
+
+def _gate_stamp_path(target, gate_id: str) -> "Optional[Path]":
+    """`<_gate_state_dir>/<gate_id>.stamp` for the destination repo of `target`, or None with no destination repo."""
+    dest_dir = getattr(target, "dest_dir", None)
+    repo = _dest_repo_root(Path(dest_dir)) if dest_dir is not None else None
+    git_dir = repo / ".git" if repo is not None else None
+    if git_dir is None or not git_dir.is_dir():
+        return None
+    return _gate_state_dir(git_dir) / f"{re.sub(r'[^A-Za-z0-9._-]+', '_', gate_id)}.stamp"
+
+
+def _stable_repr(value) -> str:
+    """invariant: equal values give equal text in every process; a set's `repr` follows the per-process hash seed."""
+    return json.dumps(value, sort_keys=True, default=lambda o: sorted(o, key=repr) if isinstance(o, (set, frozenset)) else repr(o))
+
+
+def _stable_transform_identity(pct_engine, params) -> str:
+    """`pct_engine._transform_identity(params)` with each field flattened to `_stable_repr` text first.
+    trap: the engine hashes a frozenset or nested set field by `repr`, so its own digest differs per process
+    and a stamp or cache keyed on it never matches in the next round."""
+    fields = getattr(params, "__dataclass_fields__", None)
+    flat = replace(params, **{name: _stable_repr(getattr(params, name)) for name in fields}) if fields else params
+    return pct_engine._transform_identity(flat)  # noqa: SLF001
+
+
+def _gate_stamp_value(rule_version: str, identity: str) -> str:
+    import hashlib
+
+    return hashlib.sha256(f"{rule_version}\0{identity}".encode("utf-8")).hexdigest()
+
+
+def _gate_rule_version(gate_module) -> str:
+    """The gate module's fact version (`facts_version`), else its source hash, as `_gate_cache_for` keys it."""
+    facts_version = getattr(gate_module, "facts_version", None)
+    if callable(facts_version):
+        return str(facts_version())
+    from coordinator_core.percolate.gate_result_cache import gate_version_of
+    return gate_version_of(gate_module.__file__)
+
+
+def _gate_scope(
+    target, changed_rels: "Optional[Iterable[str]]", gate_id: str, rule_version: str, identity: str = ""
+) -> "Optional[set[str]]":
+    """Which of this row's files can have a new verdict since the last clean full pass: `changed_rels` when
+    `<gate_id>.stamp` equals `rule_version` + `identity` (the transform identity), else None (scan in full) --
+    also for undeterminable changes, no stamp or no destination repo.
+    invariant: sound only because the gates judge the candidate before the swap, so `target.dest_dir` holds
+    content an earlier clean pass judged under the stamped rules; a stamp is written only by `_gate_stamp_write`.
+    trap: the stamp is written at gate time, before the swap; a candidate that passes its full scan but never
+    publishes advances the stamp while `dest_dir` keeps older, unjudged-under-these-rules content."""
+    if changed_rels is None:
+        return None
+    path = _gate_stamp_path(target, gate_id)
+    try:
+        stamped = path.read_text(encoding="utf-8").strip() if path is not None else None
+    except OSError:
+        return None
+    if stamped is None or stamped != _gate_stamp_value(rule_version, identity):
+        return None
+    return set(changed_rels)
+
+
+def _gate_stamp_write(target, gate_id: str, rule_version: str, identity: str = "") -> None:
+    """Advance the stamp after a clean FULL pass; a failed or scoped round never calls this."""
+    path = _gate_stamp_path(target, gate_id)
+    if path is None:
+        return
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_name(path.name + f".{os.getpid()}.tmp")
+        tmp.write_text(_gate_stamp_value(rule_version, identity) + "\n", encoding="utf-8", newline="\n")
+        os.replace(tmp, path)
+    except OSError as exc:
+        print(f"  note: could not write the {gate_id} gate stamp ({exc}); the next round scans in full", flush=True)
+
+
+def _gate_stamps_clear(target, gate_ids: "Iterable[str]") -> None:
+    """Delete the stamps of a row published without its gates running, so the next run scans in full."""
+    for gate_id in gate_ids:
+        path = _gate_stamp_path(target, gate_id)
+        if path is not None:
+            path.unlink(missing_ok=True)
+
+
+def _gate_ids_for_row(target) -> "List[str]":
+    return [f"private-name-{target.name}", f"live-identifier-{target.name}", f"repo-key-{target.name}"]
+
+
+def _source_rel_for_dest_rel(rel: str, rename_manifest: "Optional[list[dict]]") -> str:
+    """`rel` (destination, row-relative) mapped back through `rename_manifest` (new_path -> old_path;
+    a directory entry maps its whole subtree). A rel no entry covers is its own source rel."""
+    for entry in rename_manifest or ():
+        new_path, old_path = str(entry["new_path"]).rstrip("/"), str(entry["old_path"]).rstrip("/")
+        if rel == new_path:
+            return old_path
+        if entry.get("kind") == "directory" and rel.startswith(new_path + "/"):
+            return old_path + rel[len(new_path):]
+    return rel
+
+
+def _scoped_payload_files(
+    target, rkl, changed_rels: "Iterable[str]", rename_manifest: "Optional[list[dict]]"
+) -> "Optional[list[tuple[str, Path]]]":
+    """`_row_payload_files` restricted to `changed_rels` (destination rels), as source rels sorted. None when a
+    changed rel maps to no tracked source file (full scan rather than a silently dropped file)."""
+    listing = _git_capture(target.source_dir, "ls-files", "--cached", "-z")
+    if listing is None:
+        return None
+    tracked = set(listing.split("\0"))
+    files: "list[tuple[str, Path]]" = []
+    for rel in sorted(set(changed_rels)):
+        source_rel = _source_rel_for_dest_rel(rel, rename_manifest)
+        path = target.source_dir / source_rel
+        if source_rel not in tracked or not path.is_file():
+            return None
+        files.append((source_rel, path))
+    files = sorted(set(files))
+    if getattr(target, "allowlist", ""):
+        withheld = _paths_the_row_allowlist_denies(target, [rel for rel, _ in files])
+        files = [f for f in files if f[0] not in withheld]
+    return _drop_percolate_ignored(target, files)
 
 
 _CLOSURE_BASELINE_KEEP = 3
@@ -3859,6 +4028,29 @@ def _repo_key_gate_cache(target, rkl, pct_engine, params):
     return cache, digest, files
 
 
+def _gate_published_rel(section, params) -> "Optional[Callable[[str], str]]":
+    """Source rel -> its post-basename-rename published form, or None when the row renames nothing."""
+    from coordinator_core.percolate import rewrite_basename
+
+    pairs = (section.get("basename_rename") or []) if "basename-rename" in params.active_hooks else []
+    if not pairs:
+        return None
+    file_pairs, dir_pairs = rewrite_basename._partition_rename_pairs(pairs)  # noqa: SLF001
+    file_names = {p["src"]: p["dst"] for p in file_pairs}
+    dir_names = {p["src"]: p["dst"] for p in dir_pairs}
+    return lambda rel: _published_rel_path(rel, file_names, dir_names)
+
+
+def _gate_insertion_values(params) -> "List[str]":
+    """Every literal the row's content transform can insert into a file."""
+    values = [str(e.get("value", "")) for e in params.substitute_entries]
+    values += [str(e.get("placeholder", "")) for e in params.depersonalize_entries]
+    values += [str(v) for v in params.stem_map.values()]
+    values += [str(pair.get("dst", "") if isinstance(pair, dict) else getattr(pair, "dst", ""))
+               for pair in (params.path_pairs or [])]
+    return values
+
+
 _GATE_HEARTBEAT_SECS = 30.0
 _PROGRESS_FILE_SECS = 5.0
 
@@ -3906,6 +4098,8 @@ def _gate_heartbeat(label: str, *, out: "IO[str] | None" = None, every: float = 
 def dispatch_end_of_run_repo_key_literal_gate(
     engine_ctx: PercolateEngineContext,
     row_sections: "List[tuple]",
+    *,
+    row_scopes: "Optional[dict[str, tuple[Optional[Iterable[str]], Optional[list[dict]]]]]" = None,
 ) -> bool:
     """Every `repos.<key>` / `REPO_*` registry-key string constant in the source
     survives the row's content transform byte-identically or under
@@ -3920,7 +4114,7 @@ def dispatch_end_of_run_repo_key_literal_gate(
     that one needs the swapped `dest_dir` and an unmeasured baseline; this one
     reads the row's transform over `source_dir`. FAIL-HARD; never raises.
     """
-    assert engine_ctx.engine_claude_klabauter is not None  # narrowed by caller (never called under dry-run)
+    assert engine_ctx.engine_agent_klabauter is not None  # narrowed by caller (never called under dry-run)
     try:
         from coordinator_core.percolate import engine as _pct_engine  # type: ignore[import-not-found]
         _rkl = _load_repo_key_literals()
@@ -3935,16 +4129,27 @@ def dispatch_end_of_run_repo_key_literal_gate(
         try:
             params = _pct_engine._resolve_transform_params(section)  # noqa: SLF001 - the row's real transform
 
-            def _transform(text: str, rel: str, _params=params) -> str:
+            _transform_stats = __import__("types").SimpleNamespace(transformed=0)
+
+            def _transform(text: str, rel: str, _params=params, _stats=_transform_stats) -> str:
+                _stats.transformed += 1
                 return _pct_engine._apply_content_transforms(text, _params, rel)  # noqa: SLF001
 
             cache, digest, files = _repo_key_gate_cache(target, _rkl, _pct_engine, params)
+            gate_id = f"repo-key-{target.name}"
+            rule_version = _gate_rule_version(_rkl)
+            changed, manifest = (row_scopes or {}).get(target.name, (None, None))
+            scope = _gate_scope(target, changed, gate_id, rule_version, digest)
+            scoped = _scoped_payload_files(target, _rkl, scope, manifest) if scope is not None else None
+            drift_files = scoped if scoped is not None else files
             hits = _rkl.drifted_in_tree(
-                target.source_dir, _transform, cache=cache, params_digest=digest, files=files,
+                target.source_dir, _transform, cache=cache, params_digest=digest, files=drift_files,
                 progress=_gate_heartbeat(f"{target.name} repo-key drift"),
             )
+            if not hits and scoped is None:
+                _gate_stamp_write(target, gate_id, rule_version, digest)
             # The baseline is measured on the klabauter export only; other rows (the
-            # doctrine plugin names claude-klabauter as its prereq) carry codenames by design.
+            # doctrine plugin names agent-klabauter as its prereq) carry codenames by design.
             codename_hits = _rkl.codename_hits_in_tree(
                 target.source_dir,
                 _transform,
@@ -3955,9 +4160,14 @@ def dispatch_end_of_run_repo_key_literal_gate(
                 params_digest=digest,
                 files=files,
                 progress=_gate_heartbeat(f"{target.name} codename residual"),
-            ) if target.name.startswith("claude-klabauter") else []
+            ) if target.name.startswith("agent-klabauter") else []
             if cache is not None:
                 cache.flush()
+            print(
+                f"  [gate] {target.name} repo-key: mode={'paths' if scoped is not None else 'full'} "
+                f"files={len(drift_files)} transformed={_transform_stats.transformed}",
+                flush=True,
+            )
             baseline = _rkl.CODENAME_RESIDUAL_BASELINE
             ref = _rkl.CODENAME_BASELINE_REF
         except Exception as exc:  # noqa: BLE001 - AC15 fail-closed
@@ -3968,7 +4178,7 @@ def dispatch_end_of_run_repo_key_literal_gate(
             ok = False
             continue
         n = len(codename_hits)
-        if target.name.startswith("claude-klabauter"):
+        if target.name.startswith("agent-klabauter"):
             print(f"  codename residuals for {target.name}: {n} (baseline {baseline} at {ref})")
         if n > baseline:
             print(
@@ -3993,6 +4203,222 @@ def dispatch_end_of_run_repo_key_literal_gate(
             )
             for rel_path, literal, src_n, pub_n in hits:
                 print(f"    {rel_path}: {literal!r} source x{src_n} -> published x{pub_n}", file=sys.stderr)
+            ok = False
+    return ok
+
+
+def _load_private_name_scan() -> Any:
+    """invariant: a `--commit` pin older than the scanner module must still be judged, so fall back to the in-checkout file."""
+    try:
+        from coordinator_core.percolate import private_name_scan  # type: ignore[import-not-found]
+        return private_name_scan
+    except ImportError:
+        path = _REPO_ROOT / "coordinator_core" / "percolate" / "private_name_scan.py"
+        spec = importlib.util.spec_from_file_location("_driver_private_name_scan", path)
+        assert spec is not None and spec.loader is not None
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module
+
+
+def _published_rel_path(rel: str, file_names: "Mapping[str, str]", dir_names: "Mapping[str, str]") -> str:
+    """`rel` after the row's basename renames: directory pairs on every parent component, file pairs on the last."""
+    *parents, last = rel.split("/")
+    return "/".join([*(dir_names.get(p, p) for p in parents), file_names.get(last, last)])
+
+
+def _private_name_row_hits(target, section, params, files, scan, pct_engine, rkl, label: str) -> "dict[str, int]":
+    """`{published path: hit count}` for one row's payload `files`, each read through the row's own
+    content transform (when the file is in its surface) and renamed as the publish renames it."""
+    from coordinator_core.percolate import rewrite_basename
+
+    pairs = (section.get("basename_rename") or []) if "basename-rename" in params.active_hooks else []
+    file_pairs, dir_pairs = rewrite_basename._partition_rename_pairs(pairs)  # noqa: SLF001
+    file_names = {p["src"]: p["dst"] for p in file_pairs}
+    dir_names = {p["src"]: p["dst"] for p in dir_pairs}
+    surface = params.file_surface_params
+    never = tuple(pct_engine._STRUCTURAL_NEVER_PUBLISHED_PREFIXES)  # noqa: SLF001
+
+    def in_surface(root: Path, path: Path) -> bool:
+        return pct_engine._surface.is_in_surface(  # noqa: SLF001
+            root, path,
+            include_extensions=surface.get("include_extensions"),
+            shebang_prefixes=surface.get("shebang_prefixes"),
+            exclude_prefixes=[*(surface.get("exclude_prefixes") or []), *never],
+            exclude_basenames=surface.get("exclude_basenames"),
+            exclude_globs=surface.get("exclude_globs"),
+            narrow_to_include_extensions=bool(surface.get("narrow_to_include_extensions")),
+        )
+
+    def transform(text: str, rel: str) -> str:
+        return pct_engine._apply_content_transforms(text, params, rel)  # noqa: SLF001
+
+    def count(root: Path, rel: str, path: Path) -> int:
+        n = len(scan.scan_text(_published_rel_path(rel, file_names, dir_names)))
+        if path.is_symlink():
+            return n
+        data = path.read_bytes()
+        if b"\0" in data:
+            return n
+        text = data.decode("utf-8", errors="replace")
+        if in_surface(root, path):
+            text = transform(text, rel)
+        return n + len(scan.scan_text(text, rel))
+
+    cache, digest = _gate_result_cache(target, scan, "private-name", pct_engine, params)
+    verdicts = rkl.FileVerdicts(cache, f"{digest}|{pairs!r}|{surface!r}", "private-name:")
+    hits: "dict[str, int]" = {}
+    tick = _gate_heartbeat(f"{target.name} {label}")
+    for done, (rel, path) in enumerate(files, 1):
+        tick(done, len(files))
+        key, stored = verdicts.lookup(rel, path)
+        n = stored if stored is not None else count(target.source_dir, rel, path)
+        verdicts.store(key, n)
+        if n:
+            hits[_published_rel_path(rel, file_names, dir_names)] = n
+    if cache is not None:
+        cache.flush()
+    return hits
+
+
+def _private_name_inject_hits(target, section, params, scan, pct_engine, percolate_root, round_pinned_shas) -> "dict[str, int]":
+    """The mirror-native files the row injects, read through the row's transform where the publish scrubs them."""
+    resolved = _resolve_inject_src_placeholders(section, percolate_root)
+    resolved = _materialize_inject_srcs(resolved, percolate_root, round_pinned_shas)
+    surface = params.file_surface_params
+    hits: "dict[str, int]" = {}
+    for entry in resolved.get("inject") or []:
+        src = Path(entry.get("src", ""))
+        dst = str(entry.get("dst", "")).strip("/")
+        if src.is_file():
+            base, rels = src.parent, [src.name]
+            dst_for = lambda rel: dst or rel  # noqa: E731 - a file entry's dst is its own path
+        elif src.is_dir():
+            base = src
+            rels = [p.relative_to(src).as_posix() for p in sorted(src.rglob("*")) if p.is_file()]
+            dst_for = lambda rel: f"{dst}/{rel}" if dst else rel  # noqa: E731
+        else:
+            continue
+        for rel in rels:
+            path = base / rel
+            published = dst_for(rel)
+            n = len(scan.scan_text(published))
+            if not path.is_symlink():
+                data = path.read_bytes()
+                if b"\0" not in data:
+                    text = data.decode("utf-8", errors="replace")
+                    if pct_engine._surface.is_in_surface(  # noqa: SLF001
+                        base, path,
+                        exclude_basenames=surface.get("exclude_basenames"),
+                        exclude_globs=surface.get("exclude_globs"),
+                    ):
+                        text = pct_engine._apply_content_transforms(text, params, published)  # noqa: SLF001
+                    n += len(scan.scan_text(text, published))
+            if n:
+                hits[published] = n
+    return hits
+
+
+def dispatch_end_of_run_private_name_gate(
+    engine_ctx: PercolateEngineContext,
+    row_sections: "List[tuple]",
+    union_roots: "Sequence[tuple[str, Path]]",
+    *,
+    percolate_root: "Optional[Path]" = None,
+    round_pinned_shas: "Optional[dict[str, str]]" = None,
+    row_scopes: "Optional[dict[str, tuple[Optional[Iterable[str]], Optional[list[dict]]]]]" = None,
+    union_scopes: "Optional[dict[Path, tuple[Path, Optional[Iterable[Path]], bool]]]" = None,
+    changed: "Optional[Iterable[str]]" = None,
+) -> bool:
+    """`changed` (destination rels) is the round's changed set for every row `row_scopes` does not name;
+    None scans in full. No published byte matches the private content-repo name, in a path or in text.
+    Scans every `(label, union_root)` as assembled, injected files included; a warm union holds
+    changed files only, so each row's whole payload is also read through the row's own content
+    transform and basename renames (allowlist-denied files excluded), with the mirror-native
+    files the row injects. No waiver or marker. FAIL-HARD; a load error fails closed; never raises."""
+    try:
+        from coordinator_core.percolate import engine as _pct_engine  # type: ignore[import-not-found]
+        _rkl = _load_repo_key_literals()
+        _scan = _load_private_name_scan()
+    except Exception as exc:  # noqa: BLE001 - AC15 fail-closed
+        print(f"  Error: end-of-run private-name gate could not load: {exc}", file=sys.stderr)
+        return False
+    ok = True
+
+    def report(label: str, hits: "dict[str, int]") -> bool:
+        nonlocal ok
+        for rel in sorted(hits):
+            print(f"  private-name hit ({label}): {rel}: {hits[rel]}", file=sys.stderr)
+        if hits:
+            print(
+                f"  Error: end-of-run private-name gate FAILED for {label}: {sum(hits.values())} "
+                f"line(s) in {len(hits)} file(s) match the private name",
+                file=sys.stderr,
+            )
+            ok = False
+        return not hits
+
+    import types
+
+    try:
+        rule_version = _gate_rule_version(_scan)
+    except Exception as exc:  # noqa: BLE001 - AC15 fail-closed
+        print(f"  Error: end-of-run private-name gate could not read its rule version: {exc}", file=sys.stderr)
+        return False
+    for label, union_root in union_roots:
+        try:
+            repo_root, changed_paths, cold = (union_scopes or {}).get(Path(union_root), (None, None, False))
+            union_target = types.SimpleNamespace(dest_dir=repo_root) if repo_root is not None else None
+            scope = None
+            if union_target is not None and changed_paths is not None:
+                try:
+                    changed_rels = {Path(p).relative_to(union_root).as_posix() for p in changed_paths}
+                except ValueError:
+                    changed_rels = None
+                scope = _gate_scope(union_target, changed_rels, "private-name-union", rule_version)
+            files = sorted(rel for rel in scope if (Path(union_root) / rel).is_file()) if scope is not None else None
+            print(
+                f"  [gate] {label} private-name assembled: mode={'paths' if files is not None else 'full'}",
+                flush=True,
+            )
+            if report(f"{label} assembled", _scan.scan_tree(union_root, files)) and files is None and cold and union_target is not None:
+                _gate_stamp_write(union_target, "private-name-union", rule_version)
+        except Exception as exc:  # noqa: BLE001 - AC15 fail-closed
+            print(f"  Error: end-of-run private-name gate raised scanning {label}: {exc}", file=sys.stderr)
+            ok = False
+    for target, section in row_sections:
+        if not target.source_dir.is_dir():
+            continue
+        try:
+            params = _pct_engine._resolve_transform_params(section)  # noqa: SLF001 - the row's real transform
+            gate_id = f"private-name-{target.name}"
+            identity = (
+                f"{_stable_transform_identity(_pct_engine, params)}|{_stable_repr(section.get('basename_rename') or [])}"
+                f"|{_stable_repr(params.file_surface_params)}"
+            )
+            row_changed, manifest = (row_scopes or {}).get(target.name, (changed, None))
+            scope = _gate_scope(target, row_changed, gate_id, rule_version, identity)
+            scoped = _scoped_payload_files(target, _rkl, scope, manifest) if scope is not None else None
+            files = scoped if scoped is not None else _row_payload_files(target, _rkl)
+            print(
+                f"  [gate] {target.name} private-name: mode={'paths' if scoped is not None else 'full'} "
+                f"files={len(files)}",
+                flush=True,
+            )
+            payload_clean = report(
+                f"{target.name} payload",
+                _private_name_row_hits(target, section, params, files, _scan, _pct_engine, _rkl, "private name"),
+            )
+            injected_clean = report(
+                f"{target.name} injected",
+                _private_name_inject_hits(
+                    target, section, params, _scan, _pct_engine, percolate_root, round_pinned_shas
+                ),
+            )
+            if payload_clean and injected_clean and scoped is None:
+                _gate_stamp_write(target, gate_id, rule_version, identity)
+        except Exception as exc:  # noqa: BLE001 - AC15 fail-closed
+            print(f"  Error: end-of-run private-name gate raised for {target.name}: {exc}", file=sys.stderr)
             ok = False
     return ok
 
@@ -4508,6 +4934,56 @@ def dispatch_end_of_run_argv_parity_gate(
     return ok
 
 
+def _plugin_sourced(target: "ResolvedTarget") -> bool:
+    """True when the row's source dir, or an ancestor up to its git toplevel, holds
+    `.claude-plugin/plugin.json`. Without a git toplevel only the source dir is checked."""
+    source = Path(target.source_dir)
+    top = _resolve_show_toplevel(str(source))
+    stop = Path(top) if top else None
+    for candidate in (source, *source.parents):
+        if (candidate / ".claude-plugin" / "plugin.json").is_file():
+            return True
+        if stop is None or candidate == stop:
+            return False
+    return False
+
+
+def _targets_by_dest_root(targets: "List[ResolvedTarget]") -> "dict[Path, List[ResolvedTarget]]":
+    """Destination repo root -> each distinct row feeding it; pass the unfiltered row set,
+    never the `--target` subset."""
+    acc: "dict[Path, dict[str, ResolvedTarget]]" = {}
+    for target in targets:
+        root = _dest_repo_root(target.dest_dir) or target.dest_dir
+        acc.setdefault(root, {}).setdefault(target.name, target)
+    return {root: list(by_name.values()) for root, by_name in acc.items()}
+
+
+def dispatch_end_of_run_plugin_payload_row_gate(
+    repo_roots: "List[Path]",
+    *,
+    rows_by_repo_root: "dict[Path, List[ResolvedTarget]]",
+    err: IO[str] = sys.stderr,
+    out: IO[str] = sys.stdout,
+) -> bool:
+    """END-OF-RUN leg: refuse a destination root fed by a plugin-sourced row when none of its
+    rows is named `_PLUGIN_PAYLOAD_ROW`, so a renamed row cannot make the payload gates skip.
+    An engine-only root passes."""
+    ok = True
+    for repo_root in repo_roots:
+        rows = rows_by_repo_root.get(repo_root, [])
+        sourced = [r.name for r in rows if _plugin_sourced(r)]
+        if not sourced or any(r.name == _PLUGIN_PAYLOAD_ROW for r in rows):
+            continue
+        print(
+            f"  Error: plugin-payload row gate: {repo_root} is fed by plugin-sourced row(s) "
+            f"{sorted(sourced)!r} but no row named {_PLUGIN_PAYLOAD_ROW!r}; the payload gates "
+            "would skip it. Name the plugin row in the publish table.",
+            file=err,
+        )
+        ok = False
+    return ok
+
+
 def dispatch_end_of_run_plugin_payload_gate(
     repo_roots: "List[Path]",
     *,
@@ -4540,7 +5016,7 @@ def dispatch_end_of_run_plugin_payload_gate(
             print(f"  Error: plugin-payload gate: assembled payload dir {payload_root} is absent.", file=err)
             ok = False
             continue
-        # The engine mirror's `lib/` is claude-klabauter's `coordinator/lib` (row claude-klabauter-lib).
+        # The engine mirror's `lib/` is agent-klabauter's `coordinator/lib` (row agent-klabauter-lib).
         docs, imports, plan = check_plugin_payload(
             payload_root,
             payload_root,
@@ -4741,7 +5217,7 @@ _UNSCANNED_EXCEPTIONS_PATH = Path(__file__).resolve().parent / "percolate-publis
 # subsequently RUNS Python inside the destination clone (a pytest run, a
 # stray `python -m` invocation) recreates `__pycache__/*.pyc` there on its
 # own, with no row ever having "published" it. First measured live: a real
-# `claude-klabauter-publish-repo-toplevel` run reported 499 such entries,
+# `agent-klabauter-publish-repo-toplevel` run reported 499 such entries,
 # every one `coordinator_core/**/__pycache__/*.pyc` — pure noise that drowns
 # a real finding, not a content decision, so (like `.git`) it is a
 # STRUCTURAL exclusion at the mechanism level, never a per-file ratified
@@ -4856,7 +5332,7 @@ def _load_unscanned_exceptions() -> dict:
 
 def _import_percolate_surface_module():
     """Import `coordinator_core.percolate.surface` — by the time this is
-    called, `_import_claude_klabauter_percolate()` has already resolved the engine root
+    called, `_import_agent_klabauter_percolate()` has already resolved the engine root
     onto `sys.path`, so this is a plain import, not a second
     spec_from_file_location dance. Kept as its own function (rather than a
     bare inline import at the call site) so the import failure path has one
@@ -4900,7 +5376,7 @@ class _DoorEmissionUnavailable:
         return f"door artifact: NOT emitted -- {self.detail}"
 
 
-def _emit_engine_row_published_at(target_root: Path):
+def _emit_engine_row_published_at(target_root: Path) -> Any:
     """Write the engine row's `_engine_published_at` vintage into
     `target_root` (the row's restricted temp source — the SAME tree
     `_ENGINE_STAMP_FILENAME` is written into, so it syncs as ordinary staged
@@ -4911,7 +5387,9 @@ def _emit_engine_row_published_at(target_root: Path):
     try:
         rewrite_basename_module = _import_percolate_rewrite_basename_module()
     except ImportError as exc:
-        return _DoorEmissionUnavailable(f"percolate engine not importable ({exc})")
+        return _DoorEmissionUnavailable(
+            _engine_failure_text(exc, "The door artifact was not emitted; the rest of the publish ran.", one_line=True)
+        )
     return rewrite_basename_module.emit_published_at(target_root)
 
 
@@ -4931,7 +5409,7 @@ def _door_emission_is_reportable(target) -> bool:
     return rewrite_basename_module.is_door_bin_destination(_dest_prefix_for(target.dest_dir))
 
 
-def emit_door_name_map_for_publish_row(target, sync_target, rename_manifest):
+def emit_door_name_map_for_publish_row(target, sync_target, rename_manifest) -> Any:
     """Emit the door-facing published-name map for one row on THIS route
     (`coordinator-publish`), through the same
     `rewrite_basename.emit_door_name_map_for_row` call path
@@ -4960,7 +5438,9 @@ def emit_door_name_map_for_publish_row(target, sync_target, rename_manifest):
     try:
         rewrite_basename_module = _import_percolate_rewrite_basename_module()
     except ImportError as exc:
-        return _DoorEmissionUnavailable(f"percolate engine not importable ({exc})")
+        return _DoorEmissionUnavailable(
+            _engine_failure_text(exc, "The door artifact was not emitted; the rest of the publish ran.", one_line=True)
+        )
     return rewrite_basename_module.emit_door_name_map_for_row(
         sync_target.dest_dir,
         _dest_prefix_for(target.dest_dir),
@@ -4974,10 +5454,10 @@ def _import_percolate_store_resolve_target():
     `_import_percolate_rewrite_basename_module`. `process_target`'s
     `renamed_dir_names` block (§ that block's own comment) needs the row's
     STATIC `basename_rename` section, which is a pure function of `store` +
-    `target.name` with no dependency on a live `ClaudeKlabauterPercolate` instance —
+    `target.name` with no dependency on a live `AgentKlabauterPercolate` instance —
     calling the module-level function directly (rather than
-    `engine_ctx.engine_claude_klabauter.resolve_target`) keeps that block usable even
-    when `engine_claude_klabauter` is a minimal double that only stands in for "is
+    `engine_ctx.engine_agent_klabauter.resolve_target`) keeps that block usable even
+    when `engine_agent_klabauter` is a minimal double that only stands in for "is
     not None" (§ dry-run callers that never dispatch a real engine phase)
     and has no `resolve_target` method of its own."""
     import coordinator_core.percolate.store as _store_module
@@ -5323,11 +5803,25 @@ def dispatch_end_of_run_unscanned_published_check(
 # ---------------------------------------------------------------------------
 # PERCOLATE_ROOT resolution — see module docstring.
 # ---------------------------------------------------------------------------
+def _settings_home_dir() -> str:
+    """invariant: an explicit `COORDINATOR_SETTINGS_HOME` wins unless it names the legacy dir while the renamed dir exists; otherwise the legacy dir is used only while the renamed one is absent."""
+    base =os.environ.get("CLAUDE_HOME") or str(Path.home())
+    new = os.path.join(base, ".agent-coordinator-settings")
+    legacy = os.path.join(base, ".coordinator-claude-settings")
+    override = os.environ.get("COORDINATOR_SETTINGS_HOME")
+    if override and not (
+        os.path.exists(new)
+        and os.path.normcase(os.path.normpath(override)) == os.path.normcase(os.path.normpath(legacy))
+    ):
+        return override
+    return legacy if os.path.exists(legacy) and not os.path.exists(new) else new
+
+
 def _read_content_root_pointer() -> str:
     """Cold-read the `.coordinator-content-root` pointer, durable-first (DR-071/DR-072).
 
     Read order:
-      1. `${COORDINATOR_SETTINGS_HOME:-${CLAUDE_HOME:-$HOME}/.coordinator-claude-settings}/machine-local/.coordinator-content-root`
+      1. `${COORDINATOR_SETTINGS_HOME:-${CLAUDE_HOME:-$HOME}/.agent-coordinator-settings}/machine-local/.coordinator-content-root`
       2. `${CLAUDE_HOME:-$HOME}/.claude/.coordinator-content-root`  (home fallback)
 
     Returns "" when neither is present/readable — every caller here already
@@ -5339,9 +5833,7 @@ def _read_content_root_pointer() -> str:
     A box whose only pointer is the pre-rename one is migrated by
     `content_root.migrate_legacy_config`, not read here.
     """
-    settings_home = os.environ.get("COORDINATOR_SETTINGS_HOME") or os.path.join(
-        os.environ.get("CLAUDE_HOME") or str(Path.home()), ".coordinator-claude-settings"
-    )
+    settings_home = _settings_home_dir()
     claude_home = os.environ.get("CLAUDE_HOME") or str(Path.home())
     for candidate in (
         Path(settings_home) / "machine-local" / ".coordinator-content-root",
@@ -5505,11 +5997,11 @@ def _resolve_percolate_root_and_rung(
     return _REPO_ROOT, "repo-root-guess"
 
 
-def _claude_klabauter_coordinator_bin() -> Optional[Path]:
+def _agent_klabauter_coordinator_bin() -> Optional[Path]:
     """Best-effort `<engine root>/coordinator/bin`, or None if unresolvable.
 
     Uses the same `cc_invoke.ensure_engine_on_path()` seam as
-    `_import_claude_klabauter_percolate`, so it honours the self-location / registry /
+    `_import_agent_klabauter_percolate`, so it honours the self-location / registry /
     pointer resolution chain rather than guessing a sibling-directory layout.
     `ensure_engine_on_path` is itself best-effort (returns None rather than
     raising on failure), matching this function's own degrade posture:
@@ -5531,10 +6023,10 @@ def _claude_klabauter_coordinator_bin() -> Optional[Path]:
             spec.loader.exec_module(module)
         finally:
             sys.modules.pop(spec.name, None)
-        claude_klabauter_root = module.ensure_engine_on_path(__file__)
-        if not claude_klabauter_root:
+        agent_klabauter_root = module.ensure_engine_on_path(__file__)
+        if not agent_klabauter_root:
             return None
-        return Path(claude_klabauter_root) / "coordinator" / "bin"
+        return Path(agent_klabauter_root) / "coordinator" / "bin"
     except Exception:
         return None
 
@@ -5561,9 +6053,9 @@ def coordinator_bin_default(percolate_root: Path) -> Path:
     # Resolved through the same engine-root seam the rest of this module uses, so it
     # honours the registry/pointer chain rather than assuming a sibling-directory
     # layout.
-    claude_klabauter_bin = _claude_klabauter_coordinator_bin()
-    if claude_klabauter_bin is not None and (claude_klabauter_bin / "check-version-consistency.py").is_file():
-        return claude_klabauter_bin
+    agent_klabauter_bin = _agent_klabauter_coordinator_bin()
+    if agent_klabauter_bin is not None and (agent_klabauter_bin / "check-version-consistency.py").is_file():
+        return agent_klabauter_bin
 
     return percolate_root / "bin"
 
@@ -5641,7 +6133,7 @@ def _seed_published_engine_pin(
         print("  Published-engine pin: no admitted row reads the engine toplevel; not seeded.", file=out)
         return None
 
-    # Trap: a commit clone (_fleet/claude-klabauter-commit-clone/<sha>/) carries no setup/, so reading the
+    # Trap: a commit clone (_fleet/agent-klabauter-commit-clone/<sha>/) carries no setup/, so reading the
     # topology off _REPO_ROOT alone found no engine mirror, fell open to the live working HEAD, and
     # the provenance gate then judged the live tree's branch and dirt (4.6.25 round 3). The topology
     # is tracked config: read it from the source repo when the clone lacks it.
@@ -5705,7 +6197,7 @@ def dispatch_end_of_run_plugin_provenance_gate(
 
     A root under `published_engine_pin.engine_toplevel` skips these checks: the round reads
     that root from the stamped commit, not its working tree, so its branch push/dirty state cannot
-    reach the plugin. The reproducibility anchor moves from "claude-klabauter HEAD is pushed" to "the stamped
+    reach the plugin. The reproducibility anchor moves from "agent-klabauter HEAD is pushed" to "the stamped
     sha was published in a klabauter commit". Every other root is checked as before."""
     ok = True
     pin_top = None
@@ -5777,27 +6269,39 @@ def _unimatrix_off_marker() -> "Optional[Path]":
     return mod.marker() if mod.is_off() else None
 
 
-def dispatch_end_of_run_unimatrix_inbound_gate(
+@dataclass
+class _InboundGateHandle:
+    """A started inbound gate: a settled verdict (`settled` set, no child) or a running child whose
+    stdout a daemon thread drains into `lines`."""
+
+    settled: "Optional[tuple[bool, str, str]]" = None
+    proc: "Optional[Any]" = None
+    timer: "Optional[threading.Timer]" = None
+    reader: "Optional[threading.Thread]" = None
+    killed: "threading.Event" = field(default_factory=threading.Event)
+    lines: "List[str]" = field(default_factory=list)
+    timeout_s: float = _UNIMATRIX_INBOUND_GATE_TIMEOUT_S
+
+
+def start_end_of_run_unimatrix_inbound_gate(
     *,
     gate_path: "Optional[Path]" = None,
     timeout_s: float = _UNIMATRIX_INBOUND_GATE_TIMEOUT_S,
-    err: IO[str] = sys.stderr,
-    out: IO[str] = sys.stdout,
     popen: "Callable[..., Any]" = subprocess.Popen,
-) -> bool:
-    """Release qualification: one probe from every enrolled box must reach a Machine-a session
-    (`unimatrix-inbound-gate.py`, python via `sys.executable`). Any nonzero exit, a missing gate
-    script or a run past `timeout_s` fails the round. Fail-closed, no override."""
+) -> "_InboundGateHandle":
+    """Start step of the inbound gate: the off-marker and missing-script checks, then the child and
+    its timeout timer. Prints nothing; `join_end_of_run_unimatrix_inbound_gate` reports the result."""
     gate = gate_path or _UNIMATRIX_INBOUND_GATE_PATH
     off = _unimatrix_off_marker()
     if off is not None:
-        print(f"  Advisory: unimatrix inbound gate skipped: Unimatrix is switched off on this box ({off}).",
-              file=out)
-        return True
+        return _InboundGateHandle(
+            settled=(True, f"  Advisory: unimatrix inbound gate skipped: Unimatrix is switched off on this "
+                           f"box ({off}).", "")
+        )
     if not gate.is_file():
-        print(f"  Error: unimatrix inbound gate not found at {gate}; refusing the release.", file=err)
-        return False
-    tick = _gate_heartbeat("unimatrix inbound gate lines", out=out)
+        return _InboundGateHandle(
+            settled=(False, "", f"  Error: unimatrix inbound gate not found at {gate}; refusing the release.")
+        )
     proc = popen(
         [sys.executable, str(gate)],
         stdout=subprocess.PIPE,
@@ -5808,31 +6312,91 @@ def dispatch_end_of_run_unimatrix_inbound_gate(
         env=_utf8_child_env(),
         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
     )
-    killed = threading.Event()
+    handle = _InboundGateHandle(proc=proc, timeout_s=timeout_s)
+
+    def _drain() -> None:
+        for line in proc.stdout:
+            handle.lines.append(line.rstrip())
 
     def _kill() -> None:
-        killed.set()
+        handle.killed.set()
         proc.kill()
 
-    timer = threading.Timer(timeout_s, _kill)
-    timer.daemon = True
-    timer.start()
-    seen = 0
+    handle.reader = threading.Thread(target=_drain, daemon=True)
+    handle.reader.start()
+    handle.timer = threading.Timer(timeout_s, _kill)
+    handle.timer.daemon = True
+    handle.timer.start()
+    return handle
+
+
+def abort_end_of_run_unimatrix_inbound_gate(handle: "Optional[_InboundGateHandle]") -> None:
+    """Kill and reap a started gate child; a no-op for a settled or already-joined handle."""
+    if handle is None or handle.proc is None:
+        return
+    if handle.timer is not None:
+        handle.timer.cancel()
+    with contextlib.suppress(OSError, ValueError):
+        if handle.proc.poll() is None:
+            handle.proc.kill()
+    with contextlib.suppress(OSError, ValueError, subprocess.SubprocessError):
+        handle.proc.wait(timeout=10)
+    if handle.reader is not None:
+        handle.reader.join(timeout=5)
+    handle.proc = None
+
+
+def join_end_of_run_unimatrix_inbound_gate(
+    handle: "_InboundGateHandle",
+    *,
+    err: IO[str] = sys.stderr,
+    out: IO[str] = sys.stdout,
+) -> bool:
+    """Join step of the inbound gate: wait for the child (the timer kills it past `timeout_s`),
+    print its output and return the verdict. Any nonzero exit or a kill fails the round."""
+    if handle.settled is not None:
+        ok, out_text, err_text = handle.settled
+        if out_text:
+            print(out_text, file=out)
+        if err_text:
+            print(err_text, file=err)
+        return ok
+    assert handle.proc is not None and handle.reader is not None
     try:
-        for line in proc.stdout:
-            seen += 1
-            print(f"  [inbound-gate] {line.rstrip()}", file=out)
-            tick(seen, seen)
-        rc = proc.wait()
+        rc = handle.proc.wait()
+        handle.reader.join()
     finally:
-        timer.cancel()
-    if rc != 0 or killed.is_set():
-        why = f"killed after {timeout_s:.0f}s" if killed.is_set() else f"exit {rc}"
-        print(f"  Error: unimatrix inbound gate failed ({why}): a probe from an enrolled box did "
-              f"not arrive at a Machine-a session.", file=err)
+        if handle.timer is not None:
+            handle.timer.cancel()
+    handle.proc = None
+    tick = _gate_heartbeat("unimatrix inbound gate lines", out=out)
+    for seen, line in enumerate(handle.lines, start=1):
+        print(f"  [inbound-gate] {line}", file=out)
+        tick(seen, seen)
+    killed = handle.killed.is_set()
+    if rc != 0 or killed:
+        why = f"killed after {handle.timeout_s:.0f}s" if killed else f"exit {rc}"
+        print(f"  Error: unimatrix inbound gate failed ({why}): the required probes did "
+              f"not arrive at a session on this box.", file=err)
         return False
-    print("  Unimatrix inbound gate: every enrolled box's probe arrived.", file=out)
+    print("  Unimatrix inbound gate: the required probes arrived.", file=out)
     return True
+
+
+def dispatch_end_of_run_unimatrix_inbound_gate(
+    *,
+    gate_path: "Optional[Path]" = None,
+    timeout_s: float = _UNIMATRIX_INBOUND_GATE_TIMEOUT_S,
+    err: IO[str] = sys.stderr,
+    out: IO[str] = sys.stdout,
+    popen: "Callable[..., Any]" = subprocess.Popen,
+) -> bool:
+    """Start then join the inbound gate in one call. Fail-closed, no override."""
+    handle = start_end_of_run_unimatrix_inbound_gate(gate_path=gate_path, timeout_s=timeout_s, popen=popen)
+    try:
+        return join_end_of_run_unimatrix_inbound_gate(handle, err=err, out=out)
+    finally:
+        abort_end_of_run_unimatrix_inbound_gate(handle)
 
 
 def dispatch_end_of_run_plugin_version_stamp_gate(
@@ -5990,7 +6554,7 @@ def _is_engine_forward_stub(path: Path) -> bool:
         text = path.read_text(encoding="utf-8", errors="replace")
     except OSError:
         return False
-    return "_engine_forward" in text and "Edit in claude-klabauter" in text
+    return "_engine_forward" in text and "Edit in agent-klabauter" in text
 
 
 #: Row name -> files `_source_map_shadowed_files` found dropped, recorded by `assert_authored_parity`
@@ -6126,7 +6690,7 @@ class IdentityFileMissingError(Exception):
 
     UNCONDITIONAL, WITH A NAMED DEPENDENCY: the shared-install `setup/` ships
     only `.percolate-identity.example`, never the real file, so on an
-    unmodified shared install every `coordinator-claude*`/`deep-research-
+    unmodified shared install every `agent-coordinator*`/`deep-research-
     claude*` mirror/flat-mirror row would trip this. This is adopted
     unconditionally (not graded by resolution rung) because an install-root
     audit found no currently-shipping row that reads content FROM the
@@ -6146,14 +6710,11 @@ class IdentityFileMissingError(Exception):
 def _machine_local_percolate_identity_path() -> Path:
     """The machine-local canonical `.percolate-identity` rung: settings-home
     ROOT (NOT `machine-local/`, unlike `_read_content_root_pointer`'s
-    `.coordinator-content-root` rung) — verified on disk at `~/.coordinator-claude-settings/.percolate-identity`.
+    `.coordinator-content-root` rung) — verified on disk at `~/.agent-coordinator-settings/.percolate-identity`.
     Mirrors `_read_content_root_pointer`'s env-var precedence: `COORDINATOR_SETTINGS_HOME`
     wins if set, else a path relative to `CLAUDE_HOME`, else a path relative to the
     platform home directory."""
-    settings_home = os.environ.get("COORDINATOR_SETTINGS_HOME") or os.path.join(
-        os.environ.get("CLAUDE_HOME") or str(Path.home()), ".coordinator-claude-settings"
-    )
-    return Path(settings_home) / ".percolate-identity"
+    return Path(_settings_home_dir()) / ".percolate-identity"
 
 
 # ---------------------------------------------------------------------------
@@ -6161,23 +6722,20 @@ def _machine_local_percolate_identity_path() -> Path:
 # says-what-it-was-published-from.md (C1). `_round_pin_source_sha` already
 # resolves and prints the round-pinned sha per contributing git toplevel;
 # nothing durable survives the round, so no consumer can later answer "which
-# revision of claude-klabauter is actually running in the published build?" (the
+# revision of agent-klabauter is actually running in the published build?" (the
 # DR-326 stale-dispatch incident this plan documents). This record is that
 # durable answer — machine-local, written once at round end, read-only for
 # every consumer (the C2 doctor probe).
 # ---------------------------------------------------------------------------
 def _publish_provenance_record_path() -> Path:
     """Machine-local publish-provenance record location: settings-home
-    `machine-local/publish-provenance.json`, beside `.claude-klabauter-root`
+    `machine-local/publish-provenance.json`, beside `.agent-klabauter-root`
     (Anti-scope 2 — never in the published tree; every consumer of this
     record is on this box). Mirrors `_machine_local_percolate_identity_path`'s
     env-var precedence: `COORDINATOR_SETTINGS_HOME` wins if set, else a path
     relative to `CLAUDE_HOME`, else a path relative to the platform home
     directory."""
-    settings_home = os.environ.get("COORDINATOR_SETTINGS_HOME") or os.path.join(
-        os.environ.get("CLAUDE_HOME") or str(Path.home()), ".coordinator-claude-settings"
-    )
-    return Path(settings_home) / "machine-local" / "publish-provenance.json"
+    return Path(_settings_home_dir()) / "machine-local" / "publish-provenance.json"
 
 
 def write_publish_provenance_record(
@@ -6202,8 +6760,8 @@ def write_publish_provenance_record(
     indistinguishable from a row that has never published — so a mirror
     falling arbitrarily far behind source raised nothing anywhere. Found
     2026-08-26: DoE's OSS mirror sat ~3h behind `c67e4984d` while the live
-    record listed only the nine `claude-klabauter-*` rows of the last round,
-    with no `coordinator-claude` entry at all; the lag had to be found by
+    record listed only the nine `agent-klabauter-*` rows of the last round,
+    with no `agent-coordinator` entry at all; the lag had to be found by
     hand-diffing two mirrors (coordinator-content-repo-em, same finding independently).
     Rows this round reached are overwritten; rows it did not are carried
     forward verbatim, so a stored sha always answers "published from what,
@@ -6786,7 +7344,7 @@ def warn_machine_slug_net(
     out: IO[str] = sys.stdout,
 ) -> None:
     _bootstrap_engine()
-    if not (name.startswith("coordinator-claude") or name.startswith("deep-research-claude")):
+    if not (name.startswith("agent-coordinator") or name.startswith("deep-research-claude")):
         return
     if mode not in ("mirror", "flat-mirror"):
         return
@@ -6836,7 +7394,7 @@ def _field7_declaration_check(pinned_sha: Optional[str] = None) -> "tuple[bool, 
     and return `(ok, message, generator_owned_row_names)`.
 
     WHY THIS EXISTS. `publish-allowlist-generate.py` derives field 7 of the two
-    `claude-klabauter*` rows from `setup/publish-allowlist-declarations.yaml`.
+    `agent-klabauter*` rows from `setup/publish-allowlist-declarations.yaml`.
     When it refuses — a stale (no-longer-tracked) `deny` entry, a missing AC9
     contract root, a directory-granular name denied or untracked — it writes
     nothing and field 7 keeps its last good value. Every gate downstream then reads a
@@ -6866,7 +7424,7 @@ def _field7_declaration_check(pinned_sha: Optional[str] = None) -> "tuple[bool, 
     `setup/publish-targets.portable` is `#`-commented pipe-delimited text with
     no `.json` key and no `---` frontmatter, so `compute_pair_staleness`
     short-circuits UNSTAMPED before it reaches `sources`
-    (measured by claude-klabauter-a8, 2026-09-01).
+    (measured by agent-klabauter-a8, 2026-09-01).
 
     Fail-closed on its own failure to run: if the validator cannot be loaded or
     raises, the third element is None, meaning "row scope unknown — refuse
@@ -7241,7 +7799,7 @@ def run_pre_sync_gates(
     # resolved provenance SHA per contributing root, unconditionally (real
     # run and --dry-run both) — "shipped from <sha>" is what makes a publish
     # reproducible, promised to coordinator-content-repo-em in
-    # 2026-08-04-claude-klabauter-em-ref-materialization-ratified-here-is-the-
+    # 2026-08-04-agent-klabauter-em-ref-materialization-ratified-here-is-the-
     # path.md. `shadow_toplevels` collects the distinct materialized (git
     # toplevel, sha) shadow trees this target's roots resolved to — several
     # contributing roots commonly share one toplevel+sha (AC11 dedup), so
@@ -7441,7 +7999,7 @@ def run_pre_sync_gates(
         # names that resolve from the SEPARATELY published package row, not
         # from within their own tree; running the gate over those trees
         # reports every such import as unresolved (measured 2026-08-13: 372
-        # on `claude-klabauter-coordinator-bin`, 18 on the two lib rows, 4 on
+        # on `agent-klabauter-coordinator-bin`, 18 on the two lib rows, 4 on
         # `-scripts`, all false) and fails the whole round closed. Widening
         # this to non-package rows needs a cross-row resolver that knows
         # which OTHER row carries `coordinator_core`, which this gate
@@ -7553,7 +8111,7 @@ def run_pre_sync_gates(
                 return GateResult(proceed=False, source_dir=target.source_dir, shadow_roots=tuple(shadow_toplevels))
 
         # The plugin-payload gate is NOT run here: a single row's restricted tree is a fragment
-        # of the plugin mirror (sibling rows such as `coordinator-claude-toplevel-install` ship
+        # of the plugin mirror (sibling rows such as `agent-coordinator-toplevel-install` ship
         # docs/install/agent-install-manifest.json into the same dest), so grading it row-wise
         # false-positives. It runs once per dest over the assembled tree — see
         # `dispatch_end_of_run_plugin_payload_gate`.
@@ -7752,6 +8310,29 @@ def _phase_accounting() -> Any:
         sys.modules["phase_accounting"] = mod
         spec.loader.exec_module(mod)
     return mod
+
+
+def _engine_failure() -> Any:
+    """trap: loaded by file path, never a `bin/lib` sys.path insert (see `_phase_accounting`)."""
+    mod = sys.modules.get("engine_failure")
+    if mod is None:
+        spec = importlib.util.spec_from_file_location(
+            "engine_failure", Path(__file__).resolve().parent / "lib" / "engine_failure.py"
+        )
+        mod = importlib.util.module_from_spec(spec)
+        sys.modules["engine_failure"] = mod
+        spec.loader.exec_module(mod)
+    return mod
+
+
+def _engine_failure_text(exc: BaseException, effect: "Optional[str]" = None, *, one_line: bool = False) -> str:
+    """invariant: never raises; a helper that cannot load degrades to the exception type alone."""
+    try:
+        ef = _engine_failure()
+        text = ef.message("publish", exc, effect=effect or ef.EFFECT_NOT_RUN)
+    except Exception:  # noqa: BLE001 - the report must not replace the failure it reports
+        text = f"engine route: publish could not reach the coordinator engine ({type(exc).__name__}). The work did not run."
+    return " ".join(text.split()) if one_line else text
 
 
 def _print_round_timing_summary(
@@ -8222,11 +8803,11 @@ def sync_manifest(
 # ---------------------------------------------------------------------------
 # Mirror / flat-mirror dispatch — imports whichever publish_sync.py wins the
 # seam in-process (§ AMENDED 2026-08-03, DR-079 `26450311a` — "the seam, not
-# the copy"). No `setup/publish_sync.py` copy ever lands in claude-klabauter: the
+# the copy"). No `setup/publish_sync.py` copy ever lands in agent-klabauter: the
 # generic sync engine lands ONCE as `coordinator/lib/percolate/publish_sync.py`,
 # beside the `ignore.py` it already imports, and `setup_dir`'s own
 # `publish_sync.py` — DoE's per-root override — keeps winning when present.
-# This mirrors the precedent `_claude_klabauter_coordinator_bin()` already sets in this
+# This mirrors the precedent `_agent_klabauter_coordinator_bin()` already sets in this
 # same file for the executable surface: percolate-root first, engine repo as
 # fallback — not a new abstraction, an extension of that one.
 # ---------------------------------------------------------------------------
@@ -8268,8 +8849,8 @@ def _resolve_publish_sync_module_path(setup_dir: Path) -> Path:
 
 def _import_publish_sync(setup_dir: Path):
     """Import whichever module `_resolve_publish_sync_module_path` resolves
-    to for `setup_dir` — claude-klabauter has no `setup/` directory of its own before
-    this plan's C1 lands one, so a claude-klabauter-rooted run resolves straight to the
+    to for `setup_dir` — agent-klabauter has no `setup/` directory of its own before
+    this plan's C1 lands one, so a agent-klabauter-rooted run resolves straight to the
     engine module; a content-rooted run keeps resolving `setup/publish_sync.py`
     exactly as before.
 
@@ -8807,7 +9388,7 @@ def dispatch_mirror_like(
     passing it unconditionally would raise `TypeError` mid-publish against
     every such override. The value would be `None` on every call site
     today regardless (no caller resolves a real exemption set yet — that
-    remains queued, state/handoffs/2026-09-26-inbox-blitz-claude-klabauter-fixes-doe-
+    remains queued, state/handoffs/2026-09-26-inbox-blitz-agent-klabauter-fixes-doe-
     thread-2026.md item 26), so omitting it is 100% behavior-preserving.
     (§ `test_publish_mirror_dispatch_kwargs_pinned.py`, which pins this
     kwarg as a deliberate exclusion.)"""
@@ -8911,7 +9492,7 @@ def _engine_toplevel_key() -> str:
 
 
 def _chain_export_source_repo(root: Path) -> "Optional[Path]":
-    """The repo whose commit a chain export (percolate-round's `claude-klabauter-publish-chain/<sha>`) stands
+    """The repo whose commit a chain export (percolate-round's `agent-klabauter-publish-chain/<sha>`) stands
     for: its `.git` file names `<repo>/.git`, so the key is `<repo>`.
 
     Trap: keying the export dir itself never matches `git rev-parse --show-toplevel` of the source
@@ -8941,7 +9522,7 @@ def _engine_source_root() -> Path:
 def _refresh_source_ref(source_root: Path, pinned_shas: "dict[str, str]") -> str:
     """The commit dest-refresh checks a peer publish against: the round's pin for *source_root*.
 
-    Trap: `_source_ref_override` is claude-klabauter's commit; a round sourced from another repo (DoE) checked
+    Trap: `_source_ref_override` is agent-klabauter's commit; a round sourced from another repo (DoE) checked
     against it reads every peer publish as missing and blocks the round."""
     top = _resolve_show_toplevel(str(source_root))
     key = str(Path(top)) if top is not None else ""
@@ -8952,7 +9533,7 @@ def _refresh_source_ref(source_root: Path, pinned_shas: "dict[str, str]") -> str
 
 def _source_ref_for(key: str) -> str:
     """The `--source-ref` commit for the git toplevel *key*: the target source repo's own pin, else
-    claude-klabauter's commit for the engine toplevel, else empty (the round pins HEAD)."""
+    agent-klabauter's commit for the engine toplevel, else empty (the round pins HEAD)."""
     if not key:
         return ""
     return _SOURCE_REF_PINS.get(key) or (_source_ref_override if key == _engine_toplevel_key() else "")
@@ -8961,7 +9542,7 @@ def _source_ref_for(key: str) -> str:
 def _resolve_target_source_ref(targets: "Iterable[Any]", ref: str, engine_holds: bool = False) -> "dict[str, str]":
     """`{git toplevel: full sha}` of *ref* in each target's source repo where it resolves.
     Raises RuntimeError when it resolves in none of them: `--source-ref` names a commit of the repo
-    holding `source_dir`, never of claude-klabauter unless the target is sourced from claude-klabauter. With no
+    holding `source_dir`, never of agent-klabauter unless the target is sourced from agent-klabauter. With no
     resolvable target toplevel the ref is accepted only when the engine repo holds it."""
     _bootstrap_engine()
     pins: "dict[str, str]" = {}
@@ -9100,7 +9681,7 @@ def _source_sha_suffix(round_pinned_shas: "dict[str, str] | None" = None, *, sou
     repo on the publish hot path.
     """
     if source_head:
-        # The committing root's own source pin: the engine key names claude-klabauter, never a DoE-sourced root.
+        # The committing root's own source pin: the engine key names agent-klabauter, never a DoE-sourced root.
         sha = source_head
     elif round_pinned_shas is not None:
         sha = round_pinned_shas.get(_engine_toplevel_key())
@@ -9259,7 +9840,7 @@ def _materialize_tree_paths(
     `_extract_git_archive`) and git modes come from the index, so 100755 survives on POSIX.
     `--prefix` must be a forward-slash path ending in `/`, or git writes `<dest>name` siblings.
     Raises `GitArchiveDeadlineError` past the deadlines and `GitMaterializeError` on a git failure."""
-    fd, index_str = tempfile.mkstemp(prefix=f"claude-klabauter-publish-index-{os.getpid()}-", dir=_round_temp_root())
+    fd, index_str = tempfile.mkstemp(prefix=f"agent-klabauter-publish-index-{os.getpid()}-", dir=_round_temp_root())
     os.close(fd)
     index = Path(index_str)
     index.unlink()
@@ -9543,10 +10124,10 @@ def _relative_pathspec_entry(path: Path, toplevel: Path) -> Optional[str]:
 
 def _all_inject_srcs_resolved(setup_dir: Path, percolate_root: Path) -> "List[str]":
     """Every store-declared inject `src`, with `<coordinator-content-root>`/
-    `<claude-klabauter-content-root>` placeholders resolved exactly as
+    `<agent-klabauter-content-root>` placeholders resolved exactly as
     `_resolve_inject_src_placeholders` resolves them for a live dispatch —
     read directly off `percolate-store.yaml`'s own `targets: */inject: []`
-    shape, not through `engine_claude_klabauter.resolve_target`'s inheritance pass:
+    shape, not through `engine_agent_klabauter.resolve_target`'s inheritance pass:
     every declared inject entry today (both of them — the vendored
     `cockpit-contract/LICENSE` and the `.github` CI-harness tree) is a leaf
     list with no `extends`-driven rewrite of `src` to replay. If that stops
@@ -9564,7 +10145,7 @@ def _all_inject_srcs_resolved(setup_dir: Path, percolate_root: Path) -> "List[st
     if not isinstance(targets_section, dict):
         return []
     content_root = str(percolate_root / "coordinator")
-    claude_klabauter_content_root = str(_source_repo())
+    agent_klabauter_content_root = str(_source_repo())
     srcs: "List[str]" = []
     for section in targets_section.values():
         if not isinstance(section, dict):
@@ -9577,8 +10158,8 @@ def _all_inject_srcs_resolved(setup_dir: Path, percolate_root: Path) -> "List[st
                 continue
             if _COORDINATOR_CONTENT_ROOT_PLACEHOLDER in src:
                 src = str(Path(src.replace(_COORDINATOR_CONTENT_ROOT_PLACEHOLDER, content_root)))
-            if _CLAUDE_KLABAUTER_CONTENT_ROOT_PLACEHOLDER in src:
-                src = str(Path(src.replace(_CLAUDE_KLABAUTER_CONTENT_ROOT_PLACEHOLDER, claude_klabauter_content_root)))
+            if _AGENT_KLABAUTER_CONTENT_ROOT_PLACEHOLDER in src:
+                src = str(Path(src.replace(_AGENT_KLABAUTER_CONTENT_ROOT_PLACEHOLDER, agent_klabauter_content_root)))
             srcs.append(src)
     return srcs
 
@@ -9791,7 +10372,7 @@ def _extract_git_archive(toplevel: Path, sha: str) -> Path:
     remains `build_allowlisted_source`'s job, unchanged.
 
     This repo tracks 561 files at mode `100755` (all of `coordinator/bin/` and `bin/` — the payload
-    of the `claude-klabauter-bin` publish row); `checkout-index` carries the mode from the index.
+    of the `agent-klabauter-bin` publish row); `checkout-index` carries the mode from the index.
 
     Never a `tar` subprocess — that shell-out site is not a member of the
     closed list in `docs/reference/shell-out-carve-outs.md`.
@@ -9843,7 +10424,7 @@ def _extract_git_archive(toplevel: Path, sha: str) -> Path:
             "(empty or failed `git ls-tree`) — refusing to materialize an empty shadow"
         )
     shadow_dir = Path(
-        tempfile.mkdtemp(prefix=f"claude-klabauter-publish-materialize-{os.getpid()}-", dir=_round_temp_root())
+        tempfile.mkdtemp(prefix=f"agent-klabauter-publish-materialize-{os.getpid()}-", dir=_round_temp_root())
     )
     try:
         _materialize_tree_paths(toplevel, sha, rels, shadow_dir, label="_extract_git_archive")
@@ -10016,7 +10597,7 @@ def _seed_shadow_from_store(store: Any, toplevel: Path, sha: str, pathspec: "Seq
         if len(changes) > _SHADOW_SEED_MAX_CHANGES:
             continue
         start = time.perf_counter()
-        shadow_dir = _round_temp_root() / f"claude-klabauter-publish-materialize-{os.getpid()}-{os.urandom(6).hex()}"
+        shadow_dir = _round_temp_root() / f"agent-klabauter-publish-materialize-{os.getpid()}-{os.urandom(6).hex()}"
         if not _claim_unheld_tree(prev, shadow_dir):
             continue
         try:
@@ -10044,12 +10625,12 @@ def _seed_shadow_from_store(store: Any, toplevel: Path, sha: str, pathspec: "Seq
     return None
 
 
-_PUBLISH_TEMP_RE = re.compile(r"^claude-klabauter-publish-(?:archive|materialize|index)-(?:(\d+)-)?")
+_PUBLISH_TEMP_RE = re.compile(r"^agent-klabauter-publish-(?:archive|materialize|index)-(?:(\d+)-)?")
 _LEGACY_PUBLISH_TEMP_MAX_AGE_S = 24 * 3600
 
 
 def _reap_dead_publish_temps() -> None:
-    """Remove `claude-klabauter-publish-archive-*` / `claude-klabauter-publish-materialize-*` temps no live publish owns;
+    """Remove `agent-klabauter-publish-archive-*` / `agent-klabauter-publish-materialize-*` temps no live publish owns;
     one glob of the managed tempdir, no spawn, best effort, never raises.
 
     A pid-stamped entry goes when its pid is dead; a legacy unstamped one only once older than a
@@ -10070,7 +10651,7 @@ def _reap_dead_publish_temps() -> None:
             finally:
                 with contextlib.suppress(ValueError):
                     sys.path.remove(str(_REPO_ROOT))
-        entries = list(managed_tempdir().glob("claude-klabauter-publish-*"))
+        entries = list(managed_tempdir().glob("agent-klabauter-publish-*"))
     except Exception as exc:
         print(
             f"  Advisory: publish temp reaper skipped ({type(exc).__name__}: {exc}); "
@@ -10129,8 +10710,17 @@ class _PublishRoundRefused(RuntimeError):
 #: Exit stack owning the round this process opened; `main` closes it on every exit.
 _ROUND_STACK: "Optional[contextlib.ExitStack]" = None
 
-#: A fresh single-branch partial clone of a mirror; blobs arrive on demand.
-_ROUND_CLONE_TIMEOUT_S = 900
+#: invariant: seconds of silence (no stdout/stderr byte) that kill a round clone, never total clone time.
+_ROUND_CLONE_STALL_S = 120
+
+#: Seconds allowed for the round's push in total.
+_ROUND_PUSH_TIMEOUT_S = 900
+
+#: git launcher argv prefix; tests substitute a fake git.
+_GIT_ARGV0: "Tuple[str, ...]" = ("git",)
+
+#: Seconds between progress lines the streaming runner echoes to stderr.
+_STREAM_PRINT_EVERY_S = 5.0
 
 #: Non-branch ref a round pushes its commit to so the reaped clone loses nothing; `percolate-push` consumes it.
 _STAGED_REF_PREFIX = "refs/percolate/staged/"
@@ -10196,10 +10786,95 @@ def _git_run(*args: str, cwd: "Optional[Path]" = None, timeout: int = 120) -> "s
     )
 
 
+def _kill_process_tree(proc: "subprocess.Popen[bytes]") -> None:
+    """Kill `proc` and every descendant and wait for the descendants to exit; never raises."""
+    try:
+        import psutil  # noqa: PLC0415
+
+        try:
+            victims = psutil.Process(proc.pid).children(recursive=True)
+        except psutil.Error:
+            victims = []
+        for victim in victims:
+            with contextlib.suppress(psutil.Error):
+                victim.kill()
+        with contextlib.suppress(psutil.Error):
+            psutil.wait_procs(victims, timeout=5)
+    except ImportError:
+        # trap: without psutil only the top git process dies; the bounded reader join covers a surviving index-pack.
+        pass
+    with contextlib.suppress(OSError):
+        proc.kill()
+
+
+def _run_git_streaming(
+    *args: str, cwd: "Optional[Path]" = None, stall_s: float, label: str
+) -> "subprocess.CompletedProcess[str]":
+    """Run git, echoing its latest progress line to stderr at most every few seconds.
+    Raises `subprocess.TimeoutExpired` only after `stall_s` seconds with no output byte."""
+    proc = subprocess.Popen(
+        [*_GIT_ARGV0, *(["-C", str(cwd)] if cwd is not None else []), *args],
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE, bufsize=0,
+        env={**os.environ, "GIT_TERMINAL_PROMPT": "0"},
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+    )
+    last_output = time.monotonic()
+    chunks: "dict[str, List[bytes]]" = {"out": [], "err": []}
+    last_line = ""
+
+    def _pump(pipe: "IO[bytes]", name: str) -> None:
+        nonlocal last_output, last_line
+        while True:
+            try:
+                data = pipe.read(4096)
+            except (OSError, ValueError):
+                return
+            if not data:
+                return
+            last_output = time.monotonic()
+            chunks[name].append(data)
+            if name == "err":
+                lines = [ln for ln in re.split(r"[\r\n]+", data.decode("utf-8", "replace")) if ln.strip()]
+                if lines:
+                    last_line = lines[-1].strip()
+
+    readers = [
+        threading.Thread(target=_pump, args=(proc.stdout, "out"), daemon=True),
+        threading.Thread(target=_pump, args=(proc.stderr, "err"), daemon=True),
+    ]
+    for reader in readers:
+        reader.start()
+    last_print: "Optional[float]" = None
+    printed = ""
+    while proc.poll() is None:
+        now = time.monotonic()
+        if now - last_output >= stall_s:
+            _kill_process_tree(proc)
+            with contextlib.suppress(Exception):
+                proc.wait(timeout=5)
+            # trap: a surviving index-pack holds the pipe open, so the join is bounded.
+            for reader in readers:
+                reader.join(timeout=2)
+            raise subprocess.TimeoutExpired(
+                [*_GIT_ARGV0, *args], stall_s,
+                output=b"".join(chunks["out"]), stderr=b"".join(chunks["err"]),
+            )
+        if last_line and last_line != printed and (last_print is None or now - last_print >= _STREAM_PRINT_EVERY_S):
+            printed, last_print = last_line, now
+            print(f"  {label}: {printed}", file=sys.stderr, flush=True)
+        time.sleep(0.05)
+    for reader in readers:
+        reader.join(timeout=5)
+    return subprocess.CompletedProcess(
+        proc.args, proc.returncode,
+        b"".join(chunks["out"]).decode("utf-8", "replace"), b"".join(chunks["err"]).decode("utf-8", "replace"),
+    )
+
+
 def _clone_round_mirrors(keys: "Sequence[str]", setup_dir: Optional[Path]) -> None:
-    """Partial-clone each mirror's remote at its track_ref branch into the round, once per key.
-    A key whose clone already sits in the round is kept. Raises `_PublishRoundRefused` naming
-    `publish.mirrors.<key>.remote` when unset, or the git failure."""
+    """Clone each mirror's remote at its track_ref branch into the round, once per key.
+    A key whose clone already sits in the round is kept; a clone that fails leaves no dest.
+    Raises `_PublishRoundRefused` naming `publish.mirrors.<key>.remote` when unset, or the git failure."""
     from coordinator_core.machine_resolver import registry_get  # noqa: PLC0415
 
     pr = _publish_round_module()
@@ -10220,18 +10895,33 @@ def _clone_round_mirrors(keys: "Sequence[str]", setup_dir: Optional[Path]) -> No
             branch = _ENGINE_MIRROR_RELEASE_CHANNEL
         else:
             branch = None
-        cmd = ["clone", "-c", "core.longpaths=true", "--filter=blob:none", "--single-branch"]
+        # invariant: a plain (unfiltered) clone writes the worktree from the one received pack; the rows sync into
+        # and commit from that worktree, so `--no-checkout` would read as every file deleted. `--filter` is banned:
+        # it turns the checkout into one on-demand fetch per blob.
+        cmd = ["clone", "--progress", "-c", "core.longpaths=true", "--single-branch"]
         if branch:
             cmd += ["-b", branch]
+        failure = ""
         try:
-            proc = _git_run(*cmd, str(remote), str(dest), timeout=_ROUND_CLONE_TIMEOUT_S)
-        except (OSError, subprocess.TimeoutExpired) as exc:
-            raise _PublishRoundRefused(f"clone of mirror '{key}' ({remote}) failed: {exc}") from None
-        if proc.returncode != 0:
-            raise _PublishRoundRefused(
-                f"clone of mirror '{key}' ({remote}) at {branch or 'its default branch'} failed: "
-                f"{proc.stderr.strip()[-400:]}"
+            proc = _run_git_streaming(
+                *cmd, str(remote), str(dest), stall_s=_ROUND_CLONE_STALL_S, label=f"clone {key}"
             )
+        except subprocess.TimeoutExpired:
+            failure = f"clone of mirror '{key}' ({remote}) stalled: no git output for {_ROUND_CLONE_STALL_S}s"
+        except OSError as exc:
+            failure = f"clone of mirror '{key}' ({remote}) failed: {exc}"
+        else:
+            if proc.returncode != 0:
+                failure = (
+                    f"clone of mirror '{key}' ({remote}) at {branch or 'its default branch'} failed: "
+                    f"{proc.stderr.strip()[-400:]}"
+                )
+        if failure:
+            # trap: a kept `.git` makes the next call accept a truncated clone.
+            shutil.rmtree(dest, onerror=_rmtree_clear_readonly_onerror)
+            if dest.exists():
+                failure += f"; {dest} left behind"
+            raise _PublishRoundRefused(failure)
 
 
 class _StagedRefLsRemoteFailed(RuntimeError):
@@ -10272,7 +10962,7 @@ def _push_staged_refs(roots: "Iterable[Path]") -> List[str]:
                 continue
             pushed = _git_run(
                 "push", f"--force-with-lease={ref}:{current}", "origin", f"HEAD:{ref}",
-                cwd=root, timeout=_ROUND_CLONE_TIMEOUT_S,
+                cwd=root, timeout=_ROUND_PUSH_TIMEOUT_S,
             )
         except (OSError, subprocess.TimeoutExpired) as exc:
             failures.append(f"{key}: push to {ref} failed: {exc}")
@@ -10283,7 +10973,7 @@ def _push_staged_refs(roots: "Iterable[Path]") -> List[str]:
 
 
 #: Set by `_main`: the full sha of `--commit` (default: this repo's HEAD at start), resolved once.
-#: Claude-Klabauter's commit only; empty before `_main` runs. Read where a round pins or stamps its source.
+#: Agent-Klabauter's commit only; empty before `_main` runs. Read where a round pins or stamps its source.
 _source_ref_override = ""
 
 #: Set by `_main`: True when `--commit`/`--source-ref` was given (gates the engine export and the
@@ -10291,7 +10981,7 @@ _source_ref_override = ""
 _source_ref_explicit = False
 
 #: Set by `_main` under `--source-ref`: git toplevel -> full sha of the ref in each target source
-#: repo it resolves in. `_source_ref_override` stays claude-klabauter's commit (the engine toplevel's pin).
+#: repo it resolves in. `_source_ref_override` stays agent-klabauter's commit (the engine toplevel's pin).
 _SOURCE_REF_PINS: "dict[str, str]" = {}
 
 #: Set by `_main` from `--withheld-paths-json`: path -> pre-checkpoint sha (None: absent there),
@@ -10313,6 +11003,28 @@ def _withholds_root(root: Path) -> bool:
     top = _resolve_show_toplevel(str(root))
     key = str(Path(top)) if top is not None else ""
     return bool(key) and key == (_WITHHELD_TOPLEVEL or _engine_toplevel_key())
+
+
+def _carried_head(targets: "Sequence[ResolvedTarget]", pin: str) -> str:
+    """The head a destination root's stamp names: `pin` unless a target's source dir sits in the
+    withholding toplevel, then the full sha of the withheld walk base there, `""` when it does not
+    resolve (no stamp, so the next round is cold). A pin the withholding toplevel does not hold
+    came from another source of a multi-source root and stays the stamp."""
+    if not pin or not _WITHHELD_PATHS:
+        return pin
+    from coordinator_core.git.git_state import read_commit  # noqa: PLC0415
+
+    for target in targets:
+        if not _withholds_root(target.source_dir):
+            continue
+        top = _resolve_show_toplevel(str(target.source_dir))
+        if top is None or read_commit(Path(top), pin) is None:
+            return pin
+        if not _WITHHELD_WALK_BASE:
+            return ""
+        resolved = _git_rev_parse_detailed(Path(top), f"{_WITHHELD_WALK_BASE}^{{commit}}").stdout
+        return resolved if resolved and len(resolved) == 40 else ""
+    return pin
 
 #: Set by `_main` from `--percolate-root`; `_required_pathspec_for_toplevel` scopes the archive to it.
 _PERCOLATE_ROOT_OVERRIDE: "Optional[str]" = None
@@ -11533,7 +12245,7 @@ def compute_delta_invalidation_signature(
     `coordinator_core.percolate` transform package and the module-level
     first-party import closure of the `run_percolate` entry module, resolved via
     `inspect.getfile` off an already-resolved engine callable rather than
-    re-deriving the engine root. `engine_ctx.engine_claude_klabauter is None` (engine
+    re-deriving the engine root. `engine_ctx.engine_agent_klabauter is None` (engine
     unavailable) folds in a sentinel that can never match a prior recorded
     signature — a delta skip decision must never trust a signature that
     could not actually verify engine-side transform code."""
@@ -11543,11 +12255,11 @@ def compute_delta_invalidation_signature(
     h.update(_hash_bytes_of(percolate_store_path).encode("ascii"))
     h.update(_hash_transform_closure(Path(__file__).resolve()).encode("ascii"))
     h.update(_hash_py_tree(_COORDINATOR_LIB / "percolate").encode("ascii"))
-    if engine_ctx.engine_claude_klabauter is None:
+    if engine_ctx.engine_agent_klabauter is None:
         h.update(b"<engine-unavailable>")
     else:
         try:
-            entry = Path(inspect.getfile(engine_ctx.engine_claude_klabauter.run_percolate)).resolve()
+            entry = Path(inspect.getfile(engine_ctx.engine_agent_klabauter.run_percolate)).resolve()
             engine_root = entry.parent.parent  # .../coordinator_core
             h.update(_hash_py_tree(engine_root / "percolate").encode("ascii"))
             for module_file in _top_level_import_closure(entry, engine_root):
@@ -11637,7 +12349,7 @@ def _row_payload_desc(target: "ResolvedTarget") -> str:
     `<repo root>` for a flat toplevel row whose dest IS the repo root.
 
     This is the half of a refusal a row NAME does not carry. "2 row(s)
-    fail-closed (claude-klabauter-coordinator-bin, claude-klabauter)" is true
+    fail-closed (agent-klabauter-coordinator-bin, agent-klabauter)" is true
     and tells a reader nothing about what is now missing from the mirror; the
     same fact with payloads attached is the one they can act on."""
     return _dest_prefix_for(target.dest_dir) or "<repo root>"
@@ -11647,7 +12359,7 @@ def _row_carries_engine(target: "ResolvedTarget") -> bool:
     """True iff this row is the one that publishes `coordinator_core`.
 
     Keyed on the row's OWN dest prefix and source basename, never on its name:
-    the row is called `claude-klabauter` today, which says nothing about the
+    the row is called `agent-klabauter` today, which says nothing about the
     engine, and a rename must not silently retire the engine-specific summary
     branch this predicate gates (§ `main`'s ENGINE NOT PUBLISHED line).
 
@@ -12069,7 +12781,7 @@ def _normalize_dest_exec_bits(repo_root: Path, scope_dirs: Sequence[Path]) -> "L
     blob opening `#!`) is what makes a green run here mean a green run there,
     and it needs no dest-path-to-source-path mapping. It is also correct
     where the two disagree — `coordinator/bin/percolate-mirror.py` and
-    `coordinator/bin/statusline.py` are shebanged and `100644` in claude-klabauter's own
+    `coordinator/bin/statusline.py` are shebanged and `100644` in agent-klabauter's own
     index today, so a source-mode copy would faithfully propagate the defect.
 
     BIDIRECTIONAL, and it must be. The promote-only version deadlocked the
@@ -12668,7 +13380,7 @@ def _publish_mirror_key_for_repo_root(repo_root: Path) -> Optional[str]:
     registry is unreadable) when no entry's path matches -- this assertion is
     then out of scope for the row, not a refusal; a dest outside the
     `publish.mirrors.*` namespace has no declared ref to assert against."""
-    from coordinator_core.machine_resolver import _flatten, _load_toml, registry_dir
+    from coordinator_core.machine_resolver import _flatten, _load_toml, registry_dir, registry_get
 
     round_key = _round_mirror_key(repo_root)
     if round_key is not None:
@@ -12684,6 +13396,9 @@ def _publish_mirror_key_for_repo_root(repo_root: Path) -> Optional[str]:
         if isinstance(value, list):
             value = "\n".join(str(item) for item in value)
         path_s = str(value) if value is not None else ""
+        if path_s.startswith("${"):
+            # invariant: a `${key}` reference resolves the way registry_get resolves the single key.
+            path_s = registry_get(key) or ""
         if not path_s:
             continue
         if os.path.realpath(path_s) == norm_root:
@@ -12797,8 +13512,8 @@ def _engine_declaring_mirror_keys(setup_dir: Optional[Path]) -> "frozenset[str]"
     """Which `publish.mirrors.<key>` registry keys the PRIMARY portable
     topology (`setup/publish-targets.portable`) actually writes
     `coordinator_core` into for -- i.e. which mirrors carry the engine
-    payload (the `claude-klabauter` row, klabauter shape) versus which are
-    registered but deliberately engine-free (coordinator-claude shape).
+    payload (the `agent-klabauter` row, klabauter shape) versus which are
+    registered but deliberately engine-free (agent-coordinator shape).
 
     Derived from the SAME rows that already declare klabauter's engine
     payload -- self-maintaining DATA, not a second registry key an operator
@@ -12876,7 +13591,7 @@ def assert_dest_engine_root_viable(
     every consumer, only of that mixed-machine shape. An engine-working repo
     never consumes the published engine at all, so it cannot bite either way.
     `_prepublish_projection.py` records `coordinator/percolate/` "observed
-    absent on the 2026-08-12-registered claude-klabauter mirror" and falls
+    absent on the 2026-08-12-registered agent-klabauter mirror" and falls
     through today, so the degraded state this guard closes is real, not
     theoretical.
 
@@ -12896,7 +13611,7 @@ def assert_dest_engine_root_viable(
 
     SCOPE, corrected post-review (state/subagent-share -- coordinatorcode-
     reviewer-e094bd79.md, two P1s): DoE's own evidence for this guard is a
-    REGISTERED mirror going degraded ("the 2026-08-12-registered claude-
+    REGISTERED mirror going degraded ("the 2026-08-12-registered agent-
     klabauter mirror") -- `resolve_engine_root()`'s downstream consumers only
     ever reach a dest through the `publish.mirrors.*` registry, so a dest
     this row's registry has no entry for is never on that path at all and
@@ -12920,7 +13635,7 @@ def assert_dest_engine_root_viable(
     different facts and only the second one is what this guard is FOR.
     Narrowed again to `_engine_declaring_mirror_keys()`: a registered
     mirror's key is in scope for this guard IFF the portable topology
-    itself writes `coordinator_core` into it somewhere (the `claude-
+    itself writes `coordinator_core` into it somewhere (the `agent-
     klabauter` row does; no `coordinator_claude` row does). Derived rather
     than a THIRD registry key (`declares_engine`) an operator would have to
     remember to set -- "the operator remembers" is not an artifact, and a
@@ -13619,7 +14334,7 @@ def _net_changed_paths(
     two rows' tables disagree, the root row rewrites a file and its owner
     restores it in the same run; both rows truthfully print `UPDATE:`, and the
     union of their change sets named the file as a change the round then
-    found identical to HEAD. Measured at claude-klabauter 2026-09-11: 46 of
+    found identical to HEAD. Measured at agent-klabauter 2026-09-11: 46 of
     the 104 manifest paths, every one reported by both rows, every round -- the
     chronic "N reported change(s) not carried" in that mirror's history.
 
@@ -14217,14 +14932,20 @@ def process_target(
         # Every phase below dispatches against `sync_target`, whose `dest_dir` is the empty staging
         # directory (§ `_create_publish_staging_dir`), so the engine mutates staging under both run
         # modes; the staging directory is discarded under dry-run.
-        if engine_ctx.engine_claude_klabauter is None or engine_ctx.store is None or percolate_store_path is None:
+        if engine_ctx.engine_agent_klabauter is None or engine_ctx.store is None or percolate_store_path is None:
             print(
                 f"  Error: percolate engine unavailable — refusing to publish {target.name} "
-                "(AC15 fail-closed, see startup error above).",
+                "(AC15 fail-closed). The row was refused and its destination was not written; "
+                "the cause is in the startup message above. Fix the engine route it names, then re-run.",
                 file=sys.stderr,
             )
             _print_row_refusal(target.name, err=sys.stderr)
-            _decline_row(totals, timing_sink, target.name, "percolate engine unavailable")
+            _decline_row(
+                totals,
+                timing_sink,
+                target.name,
+                "percolate engine unavailable; the row was refused and its destination was not written",
+            )
             return
         else:
             try:
@@ -14237,7 +14958,12 @@ def process_target(
             except EngineUnavailableError as exc:
                 print(f"  Error: {exc}", file=sys.stderr)
                 _print_row_refusal(target.name, err=sys.stderr)
-                _decline_row(totals, timing_sink, target.name, f"engine unavailable mid-row ({exc})")
+                _decline_row(
+                    totals,
+                    timing_sink,
+                    target.name,
+                    _engine_failure_text(exc, "The row was refused; its destination was not written.", one_line=True),
+                )
                 return
 
             staging_dir = _create_publish_staging_dir(target.dest_dir)
@@ -14269,7 +14995,12 @@ def process_target(
                             dest_prefix=_dest_prefix_for(sync_target.dest_dir),
                         )
             except (OSError, RuntimeError, ValueError, GitMaterializeError) as exc:
-                row_seed, seed_why = None, f"seed failed: {exc}"
+                if _engine_failure().is_engine_failure(exc):
+                    row_seed, seed_why = None, _engine_failure_text(
+                        exc, "The staging seed was skipped; the full pass runs.", one_line=True
+                    )
+                else:
+                    row_seed, seed_why = None, f"seed failed: {exc}"
                 _empty_dir(staging_dir)  # a half-seeded staging must not reach the full pass
             if row_seed is not None:
                 print(
@@ -14332,7 +15063,7 @@ def process_target(
             # cannot see it reports a fatal a real run will never hit (docs/
             # plans/2026-08-11-dry-run-cries-wolf-on-the-rename-exemption.md).
             # Guarded on a live engine explicitly (never assumed from an
-            # earlier return): `engine_ctx.engine_claude_klabauter is not None` is the
+            # earlier return): `engine_ctx.engine_agent_klabauter is not None` is the
             # real check -- when the engine failed to import and this driver
             # degraded to a sync-only preview (§ `main`'s own
             # EngineUnavailableError/dry-run warning path), the engine root may
@@ -14359,7 +15090,7 @@ def process_target(
             if (
                 mode_descriptor is not None
                 and mode_descriptor.accepts_renamed_dir_names
-                and engine_ctx.engine_claude_klabauter is not None
+                and engine_ctx.engine_agent_klabauter is not None
             ):
                 try:
                     rewrite_basename_module = _import_percolate_rewrite_basename_module()
@@ -14461,7 +15192,7 @@ def process_target(
             # top-level files unconditionally), so `renamed_file_names` is
             # unconditionally None for it -- which gated this banner OFF for
             # exactly the rows that most need it. Measured on
-            # `claude-klabauter-docs-install`, a flat-mirror row whose store
+            # `agent-klabauter-docs-install`, a flat-mirror row whose store
             # section declares `klabauter-agent-install-manifest.json ->
             # agent-install-manifest.json`: the preview prints `REMOVE:
             # agent-install-manifest.json (not in source)` for a file that IS in
@@ -14697,7 +15428,7 @@ def process_target(
         # order (§ dispatch_percolate_inject docstring). Runs in both run
         # modes as of P079-C1 — same engine-availability condition as the
         # pre_rsync dispatch above, `dry_run` dropped from this gate.
-        if engine_ctx.engine_claude_klabauter is not None and engine_ctx.store is not None and percolate_store_path is not None:
+        if engine_ctx.engine_agent_klabauter is not None and engine_ctx.store is not None and percolate_store_path is not None:
             # `staging_dir` is guaranteed non-None here — the same condition
             # (engine available) is what created it above.
             # `row_visited` collects staged-path entries locally; they are
@@ -14746,7 +15477,13 @@ def process_target(
                                 )
                             )
                     except (ImportError, OSError, ValueError, RuntimeError, KeyError, AttributeError, TypeError, GitMaterializeError) as exc:
-                        seed_manifest, snap_why = None, str(exc)
+                        seed_manifest = None
+                        if _engine_failure().is_engine_failure(exc):
+                            snap_why = _engine_failure_text(
+                                exc, "The staging snapshot was skipped; the full pass runs.", one_line=True
+                            )
+                        else:
+                            snap_why = str(exc)
                     if seed_manifest is None:
                         print(f"  [seed] {target.name}: staging not cached ({snap_why})", file=out)
                 # § docs/plans/2026-08-28-the-currency-signal-stops-one-hop-
@@ -14769,6 +15506,7 @@ def process_target(
                     )
                 if _door_emission_is_reportable(target):
                     print(f"  Door name map: {door_emission.render()}", file=out)
+                _visited_before_inject = frozenset(row_visited)
                 with _time_phase(timing_sink, target.name, "dispatch_percolate_inject"):
                     inject_shadow_toplevels = dispatch_percolate_inject(
                         engine_ctx,
@@ -14788,6 +15526,12 @@ def process_target(
                         percolate_root=setup_dir.parent,
                         written_paths=_staged_rel_ids(row_visited, sync_target.dest_dir),
                         round_pinned_shas=round_pinned_shas,
+                        identity_changed_rels=(
+                            None
+                            if row_changed_files is None
+                            else frozenset(row_changed_files)
+                            | _staged_rel_ids(row_visited - _visited_before_inject, sync_target.dest_dir)
+                        ),
                         **engine_scope_kwargs,
                     )
             except EngineUnavailableError as exc:
@@ -14800,7 +15544,10 @@ def process_target(
                 print(f"  Error: {exc}", file=sys.stderr)
                 _print_row_refusal(target.name, err=sys.stderr)
                 _decline_row(
-                    totals, timing_sink, target.name, f"engine unavailable in post_rsync/inject/pre_ci ({exc})"
+                    totals,
+                    timing_sink,
+                    target.name,
+                    _engine_failure_text(exc, "The row was refused; its destination was not written.", one_line=True),
                 )
                 # `staging_dir` is discarded by the `finally` block below
                 # (`staging_swapped` stays False) — the real destination was
@@ -14993,6 +15740,7 @@ def process_target(
                     deleted=report_totals.deleted,
                     removed_dest_rels=removed_dest_rels,
                     seed_manifest=seed_manifest,
+                    rename_manifest=rename_manifest,
                 )
                 # Latch staging_dir out of the discard-on-exit path below —
                 # ownership of `staging_dir` now passes to the caller via
@@ -15254,8 +16002,8 @@ def _modes_in_run_from_rows(rows: Sequence[str]) -> Optional[frozenset[str]]:
 # ---------------------------------------------------------------------------
 # Klabauter parity-group ordering invariant (2026-08-15, docs/plans/2026-08-15-
 # bind-the-klabauter-publish-rows-into-a-parity-group.md, chunk C3). The eight
-# `publish-mirror:claude_klabauter` rows in `setup/publish-targets.portable`
-# split one argv contract across independently-landing rows: `claude-klabauter`
+# `publish-mirror:agent_klabauter` rows in `setup/publish-targets.portable`
+# split one argv contract across independently-landing rows: `agent-klabauter`
 # (source `coordinator_core`) COMPOSES argv and hands it to the five
 # entrypoint-carrying rows below, which PARSE it with strict
 # `argparse.parse_args`. Each row stages then swaps independently, so a round
@@ -15275,13 +16023,13 @@ def _modes_in_run_from_rows(rows: Sequence[str]) -> Optional[frozenset[str]]:
 # below do not, and cannot, make those non-additive cases safe — they only
 # enforce the row shape that keeps the additive case benign.
 # ---------------------------------------------------------------------------
-_KLABAUTER_PARITY_EMITTER_ROW = "claude-klabauter"
+_KLABAUTER_PARITY_EMITTER_ROW = "agent-klabauter"
 _KLABAUTER_PARITY_ENTRYPOINT_ROWS = (
-    "claude-klabauter-bin",
-    "claude-klabauter-scripts",
-    "claude-klabauter-lib",
-    "claude-klabauter-coordinator-lib",
-    "claude-klabauter-coordinator-bin",
+    "agent-klabauter-bin",
+    "agent-klabauter-scripts",
+    "agent-klabauter-lib",
+    "agent-klabauter-coordinator-lib",
+    "agent-klabauter-coordinator-bin",
 )
 
 
@@ -15426,7 +16174,7 @@ def _mirror_sigil_for_alias(alias: str, sigil_map: Mapping[str, str]) -> Optiona
     """The `publish-mirror:` sigil a non-row name stands for, or None.
 
     `klabauter` is the name an operator types for the klabauter mirror, yet it
-    is neither a row name nor the mirror key (`claude_klabauter`), so it used
+    is neither a row name nor the mirror key (`agent_klabauter`), so it used
     to die on the unknown-target FATAL while `percolate-gate branch0-gate`
     routed the same word here. The match is the gate's own token-set-subset
     test (`_missing_target_entry_guidance`), with `_` also splitting so a
@@ -15609,8 +16357,8 @@ def _plan_round_for_root(
             return cold("no-stamp", f"{t.source_dir} is not inside a git work tree")
         tops.add(Path(top).resolve())
     if len(tops) != 1:
-        # A root fed by the engine plus one other source (coordinator-claude takes bin/lib from
-        # claude-klabauter) is stamped with that other source's head: its preflight checks that source.
+        # A root fed by the engine plus one other source (agent-coordinator takes bin/lib from
+        # agent-klabauter) is stamped with that other source's head: its preflight checks that source.
         foreign = [t for t in targets if str(Path(_resolve_show_toplevel(str(t.source_dir)) or "").resolve()) != str(Path(_engine_toplevel_key()).resolve())]
         foreign_tops = {Path(_resolve_show_toplevel(str(t.source_dir)) or "").resolve() for t in foreign}
         head = ""
@@ -15677,6 +16425,16 @@ def _warm_shadow_for_row(plan: _RootPlan, repo_root: Path, row_name: str) -> Pat
         plan.shadow_top = _create_publish_staging_dir(repo_root)
         union_paths = sorted(set().union(*plan.warm.changed.values()))
         materialize_paths(plan.toplevel, plan.head, union_paths, plan.shadow_top)
+        if _withholds_root(plan.toplevel):
+            in_delta = set(union_paths).union(*plan.warm.deleted.values())
+            held = {path: base for path, base in _WITHHELD_PATHS.items() if path in in_delta}
+            if held:
+                try:
+                    _overlay_withheld(plan.toplevel, plan.shadow_top, held)
+                except Exception:
+                    shutil.rmtree(plan.shadow_top, ignore_errors=True)
+                    plan.shadow_top = None
+                    raise
     prefix = plan.prefixes[row_name]
     row_shadow = plan.shadow_top / prefix if prefix else plan.shadow_top
     row_shadow.mkdir(parents=True, exist_ok=True)
@@ -16033,21 +16791,183 @@ def _path_covers(entry: str, rel: str) -> bool:
     return rel == entry or rel.startswith(entry.rstrip("/") + "/")
 
 
+_STORE_REL = "setup/percolate-hooks/percolate-store.yaml"
+_PAIR_INLINE_RE = re.compile(r"\{\s*src:\s*(.+?)\s*,\s*dst:\s*(.+?)\s*\}")
+_PAIR_KEY_RE = re.compile(r"^\s*-?\s*(src|dst):\s*(.+?)\s*$")
+
+
+def _unquote_pair_value(raw: str) -> str:
+    raw = raw.strip()
+    if raw[:1] in "\"'":
+        end = raw.find(raw[0], 1)
+        return raw[1:end] if end > 0 else raw[1:]
+    return raw.split(" #", 1)[0].strip()
+
+
+def _store_pairs_in(lines: "Iterable[str]") -> "list[tuple[str, str]]":
+    """The (src, dst) pairs one side of a diff hunk (or a whole file) spells, inline or as `src:` then
+    `dst:` on the next line; YAML comment lines are skipped."""
+    pairs: "list[tuple[str, str]]" = []
+    pending: "Optional[str]" = None
+    for line in lines:
+        if line.lstrip().startswith("#"):
+            continue
+        inline = _PAIR_INLINE_RE.search(line)
+        if inline:
+            pairs.append((_unquote_pair_value(inline.group(1)), _unquote_pair_value(inline.group(2))))
+            pending = None
+            continue
+        key = _PAIR_KEY_RE.match(line)
+        if key is None:
+            continue
+        value = _unquote_pair_value(key.group(2))
+        if key.group(1) == "src":
+            pending = value
+        elif pending is not None:
+            pairs.append((pending, value))
+            pending = None
+    return pairs
+
+
+class _PastPublishedNames:
+    """Lazily answers which source names a published name was made from, by the store file's history.
+    One `_git_capture` per instance, on first `get()`; build one per cold round and source repo.
+
+    `get()` returns (file pairs, directory pairs, current): dst -> {src} for each kind, and the set of
+    (dst, src) pairs the store file holds now. All empty when git fails."""
+
+    def __init__(self, src_root: Path) -> None:
+        self._src_root = src_root
+        self._result: "Optional[tuple[dict[str, set[str]], dict[str, set[str]], set[tuple[str, str]]]]" = None
+
+    def get(self) -> "tuple[dict[str, set[str]], dict[str, set[str]], set[tuple[str, str]]]":
+        if self._result is None:
+            self._result = self._load()
+        return self._result
+
+    def _load(self) -> "tuple[dict[str, set[str]], dict[str, set[str]], set[tuple[str, str]]]":
+        files: "dict[str, set[str]]" = {}
+        dirs: "dict[str, set[str]]" = {}
+        current: "set[tuple[str, str]]" = set()
+        out = _git_capture(
+            self._src_root, "log", "-p", "--no-color", "--format=", "-U1", "--", _STORE_REL
+        )
+        if not out:
+            return files, dirs, current
+        old: "list[str]" = []
+        new: "list[str]" = []
+        sides: "list[list[str]]" = []
+
+        def _flush() -> None:
+            sides.extend((old[:], new[:]))
+            old.clear()
+            new.clear()
+
+        in_hunk = False
+        for line in out.splitlines():
+            if line.startswith("diff --git"):
+                _flush()
+                in_hunk = False
+            elif line.startswith("@@"):
+                _flush()
+                in_hunk = True
+            elif not in_hunk or line.startswith("\\"):
+                continue
+            elif line.startswith("+"):
+                new.append(line[1:])
+            elif line.startswith("-"):
+                old.append(line[1:])
+            else:
+                old.append(line[1:])
+                new.append(line[1:])
+        _flush()
+        store = self._src_root / _STORE_REL
+        try:
+            now_lines = store.read_text(encoding="utf-8").splitlines()
+        except OSError:
+            now_lines = []
+        for side in sides:
+            for src, dst in _store_pairs_in(side):
+                _record_rename_pair(files, dirs, src, dst)
+        for src, dst in _store_pairs_in(now_lines):
+            if _record_rename_pair({}, {}, src, dst):
+                current.add((dst.rstrip("/"), src.rstrip("/")))
+        return files, dirs, current
+
+
+def _record_rename_pair(
+    files: "dict[str, set[str]]", dirs: "dict[str, set[str]]", src: str, dst: str
+) -> bool:
+    """File `src -> dst` pairs and trailing-slash directory pairs only; a `/` anywhere else (the
+    `path_rewrite` and copy tables share these keys) is ignored. Returns whether the pair was kept."""
+    if not src or not dst or src == dst:
+        return False
+    src_dir, dst_dir = src.endswith("/"), dst.endswith("/")
+    if src_dir != dst_dir or "/" in src.rstrip("/") or "/" in dst.rstrip("/"):
+        return False
+    bucket = dirs if src_dir else files
+    bucket.setdefault(dst.rstrip("/"), set()).add(src.rstrip("/"))
+    return True
+
+
+def _renamed_source_candidates(
+    r: str, names: "tuple[dict[str, set[str]], dict[str, set[str]], set[tuple[str, str]]]"
+) -> "list[tuple[str, bool]]":
+    """Destination-relative `r` read back through the store's rename history: every directory segment
+    through directory pairs, the basename through file pairs, any segment left as it is. Each candidate
+    other than `r` comes with whether it was reached through current pairs only."""
+    files, dirs, current = names
+    *segments, base = r.split("/")
+    options: "list[list[tuple[str, bool]]]" = []
+    for segment in segments:
+        options.append([(segment, True)] + [(s, (segment, s) in current) for s in sorted(dirs.get(segment, ()))])
+    options.append([(base, True)] + [(s, (base, s) in current) for s in sorted(files.get(base, ()))])
+    found: "list[tuple[str, bool]]" = [("", True)]
+    for opts in options:
+        found = [
+            (f"{prefix}/{name}" if prefix else name, all_current and is_current)
+            for prefix, all_current in found
+            for name, is_current in opts
+        ]
+    return [(cand, cur) for cand, cur in found if cand != r]
+
+
 def _removals_this_source_shipped(
-    target: "ResolvedTarget", removals: "Iterable[str]", shipped_then_deleted: "frozenset[str]"
+    target: "ResolvedTarget",
+    removals: "Iterable[str]",
+    shipped_then_deleted: "frozenset[str]",
+    past_names: "Optional[_PastPublishedNames]" = None,
 ) -> "set[str]":
     """The row's cold removals this repo once held at that path and since deleted, plus those its
-    allowlist `!`-withholds; the rest are reported, kept."""
+    allowlist `!`-withholds, plus those whose published name was renamed since: a removal still
+    foreign is read back through the store file's rename history, and kept when a source path it was
+    made from was deleted or is a live file (a pair the store still holds accepts a deleted source
+    only: another row may publish that name now). The rest are reported, kept."""
     removals = set(removals)
     kept: "set[str]" = set()
+    src_root = _source_repo()
     for r in removals:
         root = _removal_source_root(target, r)
-        src_root = _source_repo()
         if not root.is_relative_to(src_root):
             continue
         prefix = root.relative_to(src_root).as_posix()
         if (r if prefix == "." else f"{prefix}/{r}") in shipped_then_deleted:
             kept.add(r)
+    foreign_now = removals - kept
+    if foreign_now:
+        names = past_names if past_names is not None else _PastPublishedNames(src_root)
+        resolved = names.get()
+        if resolved[0] or resolved[1]:
+            for r in foreign_now:
+                for candidate, current_only in _renamed_source_candidates(r, resolved):
+                    root = _removal_source_root(target, candidate)
+                    if not root.is_relative_to(src_root):
+                        continue
+                    prefix = root.relative_to(src_root).as_posix()
+                    rel = candidate if prefix == "." else f"{prefix}/{candidate}"
+                    if rel in shipped_then_deleted or (not current_only and (root / candidate).is_file()):
+                        kept.add(r)
+                        break
     if target.allowlist:
         _bootstrap_engine()
         _entries, exclusions = split_inclusion_exclusion(parse_allowlist_csv(target.allowlist))
@@ -16176,7 +17096,14 @@ def _ignore_reaped_dest_rels(
                     reaped.add(dest_rel)
         return frozenset(reaped)
     except (RuntimeError, OSError, ValueError) as exc:
-        print(f"  {target.name}: ignore-reap derivation failed, reaping nothing: {exc!r}", file=sys.stderr)
+        if _engine_failure().is_engine_failure(exc):
+            print(
+                f"  {target.name}: ignore-reap derivation failed, reaping nothing: "
+                + _engine_failure_text(exc, "Nothing was reaped.", one_line=True),
+                file=sys.stderr,
+            )
+        else:
+            print(f"  {target.name}: ignore-reap derivation failed, reaping nothing: {exc!r}", file=sys.stderr)
         return frozenset()
 
 
@@ -16210,6 +17137,166 @@ def _paths_the_row_allowlist_denies(target: "ResolvedTarget", removals: "Iterabl
     }
 
 
+def _reconcile_stale_shipped_dest(
+    repo_root: Path,
+    union_root: Path,
+    staged_rows: "Sequence[tuple[ResolvedTarget, Any]]",
+    entries: "dict[str, Path]",
+    deletions: "set[str]",
+    declared_modes: "dict[str, int]",
+    *,
+    head_paths: "Optional[dict[str, str]]",
+    round_pinned_shas: "dict[str, str]",
+    publish_form: "Optional[Callable[[ResolvedTarget, str, bytes], Optional[bytes]]]",
+) -> None:
+    """Cold rounds: a destination path no staged row or deletion claims, that a staged row's source
+    tracks at the round's committed ref, is this source's own stale copy. It is rewritten into
+    `union_root` from that ref through `publish_form` (`None` leaves it), or, when the row's allowlist
+    withholds it, added to `deletions`. A path the source's `.percolate-ignore` covers, one the source
+    does not track (another publisher's, or a past deletion `_removals_this_source_shipped` owns), and
+    a path under a deeper row's dir that row cannot map are never touched. Adds no git spawn per file."""
+    if not head_paths:
+        return
+    _bootstrap_engine()
+    from coordinator_core.git.git_dir import resolve_git_common_dir  # noqa: PLC0415
+    from coordinator_core.git.git_objects import read_object, retry_past_stall  # noqa: PLC0415
+    from coordinator_core.git.git_state import read_commit  # noqa: PLC0415
+    from percolate import publish_sync as publish_sync_module  # type: ignore[import-not-found]  # noqa: PLC0415
+
+    lookup = _cached_tree_lookup()
+    views: "dict[Path, Optional[tuple[Path, Path, str]]]" = {}
+    ignores: "dict[Path, Any]" = {}
+
+    def view(root: Path) -> "Optional[tuple[Path, Path, str]]":
+        if root not in views:
+            views[root] = None
+            top = _resolve_show_toplevel(str(root))
+            if top is not None:
+                try:
+                    sha = _round_pin_source_sha(root, round_pinned_shas, out=io.StringIO(), late=True)
+                    common = resolve_git_common_dir(Path(top))
+                    info = retry_past_stall(common, lambda: read_commit(Path(top), sha))
+                except (GitMaterializeError, OSError, RuntimeError, ValueError):
+                    info = None
+                if info is not None:
+                    views[root] = (Path(top).resolve(), common, info.tree)
+        return views[root]
+
+    def ignored(root: Path, rel: str) -> bool:
+        if root not in ignores:
+            ignore_file = root / ".percolate-ignore"
+            ignores[root] = publish_sync_module.load_ignore(ignore_file if ignore_file.is_file() else None)
+        return ignores[root].matches(rel)
+
+    taken = set(entries) | set(deletions)
+    for target, _staged in sorted(staged_rows, key=lambda tr: -len(tr[0].dest_dir.relative_to(repo_root).parts)):
+        rel_dir = target.dest_dir.relative_to(repo_root).as_posix()
+        prefix = "" if rel_dir == "." else rel_dir + "/"
+        mine = [p for p in head_paths if p.startswith(prefix) and p not in taken]
+        taken.update(mine)
+        tracked: "dict[str, tuple[Path, int, str]]" = {}
+        for dest_rel in mine:
+            row_rel = dest_rel[len(prefix):]
+            if _is_structural_build_artifact(row_rel):
+                continue
+            root = _removal_source_root(target, row_rel)
+            found = view(root)
+            if found is None:
+                continue
+            top, common, tree = found
+            try:
+                src_rel = (root.resolve().relative_to(top) / row_rel).as_posix()
+            except ValueError:
+                continue
+            entry = lookup(common, tree, src_rel)
+            if entry is None or entry[0] not in (_GIT_FILE_MODE, _GIT_EXEC_MODE) or ignored(root, row_rel):
+                continue
+            tracked[row_rel] = (common, entry[0], entry[1])
+        if not tracked:
+            continue
+        withheld = _paths_the_row_allowlist_denies(target, tracked)
+        refreshed: "list[str]" = []
+        for row_rel, (common, mode, blob) in sorted(tracked.items()):
+            dest_rel = prefix + row_rel
+            if row_rel in withheld:
+                deletions.add(dest_rel)
+                continue
+            obj = read_object(common, blob)
+            published = None if obj is None or publish_form is None else publish_form(target, row_rel, obj[1])
+            if published is None:
+                continue
+            dst = union_root / dest_rel
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            dst.write_bytes(published)
+            entries[dest_rel] = dst
+            declared_modes[dest_rel] = mode
+            refreshed.append(dest_rel)
+        if refreshed or withheld:
+            print(
+                f"  {target.name}: reconciled {len(refreshed)} stale destination path(s) this source shipped "
+                f"(refreshed from its committed ref) and removed {len(withheld)} its allowlist withholds: "
+                f"{', '.join((refreshed + sorted(prefix + r for r in withheld))[:5])}"
+            )
+
+
+def _row_publish_form(engine_ctx: "Optional[PercolateEngineContext]") -> "Optional[Callable[[ResolvedTarget, str, bytes], Optional[bytes]]]":
+    """`(target, row-relative path, committed bytes) -> published bytes` through the row's own content
+    transform where the file is in its surface; `None` for a file it cannot read as text or a row whose
+    transform does not resolve, so the caller leaves that path as it is. `None` without an engine."""
+    if engine_ctx is None:
+        return None
+    from coordinator_core.percolate import engine as pct_engine  # type: ignore[import-not-found]  # noqa: PLC0415
+
+    resolved: "dict[str, Optional[tuple[Any, dict]]]" = {}
+
+    def form(target: "ResolvedTarget", rel: str, data: bytes) -> "Optional[bytes]":
+        if target.name not in resolved:
+            try:
+                section = _import_percolate_store_resolve_target()(engine_ctx.store, target.name)
+                params = pct_engine._resolve_transform_params(section)  # noqa: SLF001
+                resolved[target.name] = (params, params.file_surface_params)
+            except (ImportError, OSError, ValueError, RuntimeError, KeyError, AttributeError, TypeError):
+                resolved[target.name] = None
+        found = resolved[target.name]
+        if found is None:
+            return None
+        params, surface = found
+        if b"\0" in data:
+            return data
+        try:
+            text = data.decode("utf-8")
+        except UnicodeDecodeError:
+            return None
+        never = tuple(pct_engine._STRUCTURAL_NEVER_PUBLISHED_PREFIXES)  # noqa: SLF001
+        with tempfile.TemporaryDirectory(prefix="publish-form-") as tmp:
+            probe = Path(tmp) / rel
+            probe.parent.mkdir(parents=True, exist_ok=True)
+            probe.write_bytes(data)
+            in_surface = pct_engine._surface.is_in_surface(  # noqa: SLF001
+                Path(tmp), probe,
+                include_extensions=surface.get("include_extensions"),
+                shebang_prefixes=surface.get("shebang_prefixes"),
+                exclude_prefixes=[*(surface.get("exclude_prefixes") or []), *never],
+                exclude_basenames=surface.get("exclude_basenames"),
+                exclude_globs=surface.get("exclude_globs"),
+                narrow_to_include_extensions=bool(surface.get("narrow_to_include_extensions")),
+            )
+        if not in_surface:
+            return data
+        return pct_engine._apply_content_transforms(text, params, rel).encode("utf-8")  # noqa: SLF001
+
+    return form
+
+
+def _withheld_removals(plan: "_RootPlan", target: ResolvedTarget, removals: "Iterable[str]") -> "set[str]":
+    """The row-relative removals that are withheld paths: the overlay took them out of the shadow
+    on purpose, so their live source is not a stale delta."""
+    if plan.toplevel is None or not _withholds_root(plan.toplevel):
+        return set()
+    prefix = plan.prefixes.get(target.name, "")
+    return {r for r in removals if (f"{prefix}/{r}" if prefix else r) in _WITHHELD_PATHS}
+
+
 def _assemble_root_union(
     repo_root: Path,
     plan: _RootPlan,
@@ -16219,6 +17306,7 @@ def _assemble_root_union(
     succeeded_row_names: "Sequence[str]",
     rows_feeding_root: "Optional[dict[Path, frozenset[str]]]",
     round_pinned_shas: "dict[str, str]",
+    engine_ctx: "Optional[PercolateEngineContext]" = None,
 ) -> _RootUnion:
     """Overlay every staged row (subdir rows over the root row) into one union staging root, take the
     survivors against HEAD in process, and add the round-derived files only when something else survives."""
@@ -16230,6 +17318,7 @@ def _assemble_root_union(
     union_root = _create_publish_staging_dir(repo_root)
     warm = plan.cold is None
     shipped_then_deleted = None if warm else _source_deleted_paths(target for target, _staged in staged_rows)
+    past_names = _PastPublishedNames(_source_repo())
     winners: "dict[str, tuple[int, Path, ResolvedTarget, str, Optional[dict[str, list]]]]" = {}
     deletions: "set[str]" = set()
     for target, staged in staged_rows:
@@ -16247,11 +17336,12 @@ def _assemble_root_union(
                 winners[rel] = (rank, staged_path, target, row_rel, staged.seed_manifest)
         removals = staged.row_removed_files
         if shipped_then_deleted is not None:
-            removals = _removals_this_source_shipped(target, removals, shipped_then_deleted)
+            removals = _removals_this_source_shipped(target, removals, shipped_then_deleted, past_names)
         unshipped = _paths_the_row_allowlist_denies(target, removals)
         by_root: "dict[Path, list[str]]" = {}
+        withheld_away = _withheld_removals(plan, target, removals)
         for r in removals:
-            if r not in unshipped:
+            if r not in unshipped and r not in withheld_away:
                 by_root.setdefault(_removal_source_root(target, r), []).append(r)
         for root, root_removals in by_root.items():
             refuse_removals_with_live_source(root, root_removals, target.name)
@@ -16300,9 +17390,25 @@ def _assemble_root_union(
         if ignore_reaped:
             _print_ignore_reaped(target, ignore_reaped, verb="removing")
             deletions |= ignore_reaped
+    if not warm:
+        try:
+            _reconcile_stale_shipped_dest(
+                repo_root,
+                union_root,
+                staged_rows,
+                entries,
+                deletions,
+                declared_modes,
+                head_paths=head_paths,
+                round_pinned_shas=round_pinned_shas,
+                publish_form=_row_publish_form(engine_ctx),
+            )
+        except (OSError, RuntimeError, ValueError) as exc:
+            print(f"  {repo_root}: stale destination reconcile skipped: {exc}")
     deletions -= set(entries)
     for rel, path in entries.items():
-        _link_or_copy(path, union_root / rel)
+        if path != union_root / rel:
+            _link_or_copy(path, union_root / rel)
 
     unchanged: "list[Any]" = []
     survivors, dels = _surviving_writes(repo_root, entries, sorted(deletions), declared_modes, unchanged, trusted)
@@ -17009,6 +18115,7 @@ def _run_round(
     kept_dirs: "set[Path]" = set()
     kept_roots: "set[Path]" = set()
     gates_evaluated = False
+    inbound_gate_handle: "Optional[_InboundGateHandle]" = None
     try:
         try:
             for repo_root, root_targets in targets_by_root.items():
@@ -17054,12 +18161,13 @@ def _run_round(
                 plan = plans[repo_root]
                 end_of_run_check_roots.append(repo_root)
                 end_of_run_rows_by_repo_root.setdefault(repo_root, []).append(target)
-                if engine_ctx.engine_claude_klabauter is not None and engine_ctx.store is not None:
+                if engine_ctx.engine_agent_klabauter is not None and engine_ctx.store is not None:
                     try:
-                        section = engine_ctx.engine_claude_klabauter.resolve_target(engine_ctx.store, target.name)
+                        section = engine_ctx.engine_agent_klabauter.resolve_target(engine_ctx.store, target.name)
                         end_of_run_row_sections.append((target, section))
                     except KeyError:
-                        pass  # unresolvable target already surfaces via process_target's own dispatch below
+                        _gate_stamps_clear(target, _gate_ids_for_row(target))
+                        # unresolvable target already surfaces via process_target's own dispatch below
                 if repo_root in resumed:
                     continue
 
@@ -17077,7 +18185,15 @@ def _run_round(
                         succeeded_row_names.append(target.name)
                         idle_warm_roots[repo_root] = plan.warm.base.source_head
                         continue
-                    row_shadow = _warm_shadow_for_row(plan, repo_root, target.name)
+                    try:
+                        row_shadow = _warm_shadow_for_row(plan, repo_root, target.name)
+                    except GitMaterializeError as exc:
+                        print(f"  Error: cannot overlay withheld paths for {target.name} — {exc}", file=sys.stderr)
+                        if row_reasons is not None:
+                            row_reasons[target.name] = (f"withheld overlay failed: {exc}", None)
+                        failed_row_names.append(target.name)
+                        failed_dest_dirs_by_repo_root.setdefault(repo_root, set()).add(target.dest_dir)
+                        continue
                     stage_kwargs = {
                         "source_shadow": {target.source_dir: row_shadow},
                         "only_paths": only_paths,
@@ -17217,6 +18333,7 @@ def _run_round(
                 succeeded_row_names=succeeded_row_names,
                 rows_feeding_root=rows_feeding,
                 round_pinned_shas=round_pinned_shas,
+                engine_ctx=engine_ctx,
             )
             unions[repo_root] = union
             scratch_dirs.append(union.union_root)
@@ -17251,6 +18368,7 @@ def _run_round(
             print(f"  warm round: {gate} skipped ({why})")
 
         target_filtered = bool(args.target)
+        inbound_gate_handle = start_end_of_run_unimatrix_inbound_gate()
         for repo_root, u in active.items():
             _seed_union_from_head(repo_root, u.union_root, _IDENTITY_CHECKER_SEED_RELS)
         identity_verdicts: "dict[str, List[Path]]" = {}
@@ -17327,10 +18445,32 @@ def _run_round(
             )
             if warm_gate_roots:
                 _skipped("entrypoint gate", "needs the assembled tree; this repo's tests and the candidate's CI cover it")
+        gate_row_scopes = {
+            target.name: (staged.row_changed_files, staged.rename_manifest)
+            for u in active.values()
+            for target, staged in u.staged_rows
+        }
+        gate_union_scopes = {
+            u.union_root: (repo_root, gate_changed.get(u.union_root), u.cold) for repo_root, u in active.items()
+        }
         with _time_phase(round_timings, "<round>", "dispatch_end_of_run_live_identifier_gate"):
-            live_identifier_ok = dispatch_end_of_run_live_identifier_gate(engine_ctx, end_of_run_row_sections)
+            live_identifier_ok = dispatch_end_of_run_live_identifier_gate(
+                engine_ctx, end_of_run_row_sections, row_scopes=gate_row_scopes
+            )
         with _time_phase(round_timings, "<round>", "dispatch_end_of_run_repo_key_literal_gate"):
-            repo_key_literal_ok = dispatch_end_of_run_repo_key_literal_gate(engine_ctx, end_of_run_row_sections)
+            repo_key_literal_ok = dispatch_end_of_run_repo_key_literal_gate(
+                engine_ctx, end_of_run_row_sections, row_scopes=gate_row_scopes
+            )
+        with _time_phase(round_timings, "<round>", "dispatch_end_of_run_private_name_gate"):
+            private_name_ok = dispatch_end_of_run_private_name_gate(
+                engine_ctx,
+                end_of_run_row_sections,
+                [(repo_root.name, u.union_root) for repo_root, u in active.items()],
+                percolate_root=percolate_root,
+                round_pinned_shas=round_pinned_shas,
+                row_scopes=gate_row_scopes,
+                union_scopes=gate_union_scopes,
+            )
         with _time_phase(round_timings, "<round>", "dispatch_end_of_run_argv_parity_gate"):
             argv_parity_ok = dispatch_end_of_run_argv_parity_gate(cold_gate_roots, target_filtered=target_filtered)
             if warm_gate_roots:
@@ -17338,6 +18478,10 @@ def _run_round(
         with _time_phase(round_timings, "<round>", "dispatch_end_of_run_plugin_payload_gate"):
             plugin_payload_ok = dispatch_end_of_run_plugin_payload_gate(
                 cold_gate_roots, rows_by_repo_root=gate_rows_by_root
+            )
+        with _time_phase(round_timings, "<round>", "dispatch_end_of_run_plugin_payload_row_gate"):
+            plugin_payload_row_ok = dispatch_end_of_run_plugin_payload_row_gate(
+                list(active), rows_by_repo_root=_targets_by_dest_root([*all_rows, *parsed_rows.values()]),
             )
         with _time_phase(round_timings, "<round>", "dispatch_end_of_run_plugin_provenance_gates"):
             plugin_provenance_ok = dispatch_end_of_run_plugin_provenance_gate(
@@ -17351,9 +18495,10 @@ def _run_round(
                     and plugin_provenance_ok
                 )
         with _time_phase(round_timings, "<round>", "dispatch_end_of_run_unimatrix_inbound_gate"):
-            unimatrix_inbound_ok = dispatch_end_of_run_unimatrix_inbound_gate()
+            unimatrix_inbound_ok = join_end_of_run_unimatrix_inbound_gate(inbound_gate_handle)
         other_gates_ok = (
             plugin_payload_ok
+            and plugin_payload_row_ok
             and plugin_provenance_ok
             and unimatrix_inbound_ok
             and install_doc_ok
@@ -17363,6 +18508,7 @@ def _run_round(
             and door_rebuild_ok
             and live_identifier_ok
             and repo_key_literal_ok
+            and private_name_ok
             and argv_parity_ok
         )
         gates_ok = identity_ok and other_gates_ok
@@ -17453,7 +18599,12 @@ def _run_round(
                     root_ok_names = [t.name for t in targets_by_root[repo_root] if t.name in succeeded_row_names]
                     fully = _root_fully_published(repo_root, succeeded_row_names, rows_feeding)
                     head_sha = u.plan.head if len(u.plan.head) == 40 else ""
-                    stamped = fully and bool(head_sha) and bool(u.plan.signature)
+                    carried = _carried_head(targets_by_root[repo_root], head_sha)
+                    stamped = fully and bool(carried) and bool(u.plan.signature)
+                    shipped = head_sha if stamped and head_sha != carried else None
+                    subject_stamp = (
+                        _source_sha_suffix(round_pinned_shas, source_head=carried) if carried or not head_sha else ""
+                    )
                     outcome = None
                     land_exc: "Optional[Exception]" = None
                     stamp_note = ""
@@ -17473,11 +18624,12 @@ def _run_round(
                             root_ok_names,
                             sorted(u.survivors),
                             u.deletions,
-                            _source_sha_suffix(round_pinned_shas, source_head=head_sha) if fully else "",
+                            subject_stamp if fully else "",
                         ) + format_publish_trailers(
                             round_id=round_id,
-                            source_head=head_sha if stamped else None,
+                            source_head=carried if stamped else None,
                             signature=u.plan.signature if stamped else None,
+                            shipped_head=shipped,
                         )
                         try:
                             message = _slotted(message)
@@ -17515,13 +18667,16 @@ def _run_round(
                                     root_ok_names,
                                     [],
                                     [],
-                                    _source_sha_suffix(round_pinned_shas, source_head=head_sha),
+                                    subject_stamp,
                                 )
                                 + format_publish_trailers(
-                                    round_id=round_id, source_head=head_sha, signature=u.plan.signature
+                                    round_id=round_id,
+                                    source_head=carried,
+                                    signature=u.plan.signature,
+                                    shipped_head=shipped,
                                 )
                             )
-                            _stamp = land_stamp_only(repo_root, head_sha, u.plan.signature, _stamp_msg)
+                            _stamp = land_stamp_only(repo_root, carried, u.plan.signature, _stamp_msg)
                             landed_sha, stamp_note = _stamp.sha, _stamp.reason
                         except Exception as exc:  # noqa: BLE001 - root isolation, recorded not raised
                             stamp_note = f"stamp commit failed ({exc!r})"
@@ -17594,8 +18749,9 @@ def _run_round(
                                 declared_payload=declared,
                                 published_dest_dirs=frozenset(_rel_id(t.dest_dir, repo_root) for t, _s in staged_rows),
                                 source_sha=head_sha or round_pinned_shas.get(_engine_toplevel_key(), ""),
-                                stamp_source_head=head_sha if stamped else "",
+                                stamp_source_head=carried if stamped else "",
                                 stamp_signature=(u.plan.signature or "") if stamped else "",
+                                stamp_shipped_head=shipped or "",
                             ),
                             _default_manifest_path(repo_root, round_id),
                         )
@@ -17652,6 +18808,7 @@ def _run_round(
             stamp_results=stamp_results,
         )
     finally:
+        abort_end_of_run_unimatrix_inbound_gate(inbound_gate_handle)
         leftovers = [staged.staging_dir for rows_ in staged_by_repo_root.values() for _t, staged in rows_]
         leftovers += [plan.shadow_top for plan in plans.values() if plan.shadow_top is not None]
         leftovers += scratch_dirs
@@ -17901,7 +19058,7 @@ def _main(argv: Optional[List[str]] = None) -> int:
     try:
         _resolved_commit = _resolve_round_commit(_REPO_ROOT, _source_ref_arg)
     except RuntimeError:
-        # A ref claude-klabauter lacks may name a commit of the target's source repo; `_resolve_target_source_ref`
+        # A ref agent-klabauter lacks may name a commit of the target's source repo; `_resolve_target_source_ref`
         # refuses it once the rows are loaded. The engine stays at its own HEAD meanwhile.
         _explicit = False
         try:
@@ -17916,7 +19073,10 @@ def _main(argv: Optional[List[str]] = None) -> int:
             try:
                 _clone = _cc.materialise_commit_clone(_REPO_ROOT, _resolved_commit, _ensure_round())
             except (RuntimeError, _PublishRoundRefused) as exc:
-                print(f"publish: refused -- {exc}", file=sys.stderr)
+                if _engine_failure().is_engine_failure(exc):
+                    print(_engine_failure_text(exc), file=sys.stderr)
+                else:
+                    print(f"publish: refused -- {exc}", file=sys.stderr)
                 return 1
             return _cc.run_entry_from_clone(
                 _clone, "coordinator/bin/publish.py", ["publish.py", *(sys.argv[1:] if argv is None else argv)]
@@ -18002,7 +19162,7 @@ def _main(argv: Optional[List[str]] = None) -> int:
     # `setup/publish-targets.portable`; naming any ONE of those rows bare
     # (no comma) used to publish that ONE row only and report success,
     # silently leaving the rest of the mirror stale — the live defect this
-    # fixes (state/bug-backlog entries re: `claude-klabauter`). Naming more
+    # fixes (state/bug-backlog entries re: `agent-klabauter`). Naming more
     # than one target (comma-separated) is left exactly as-is — an explicit
     # multi-name request is already unambiguous and is never widened.
     # Resolution chosen deliberately: the bare name IS the whole mirror, not
@@ -18097,7 +19257,7 @@ def _main(argv: Optional[List[str]] = None) -> int:
     # printed "Done. 0 target(s) processed.", and returned 0 — cwd-
     # independent, pre-existing, and worst from the shared-install rung-4
     # path a fresh operator hits first (docs/plans/
-    # 2026-08-03-klabauter-rows-relocate-into-claude-klabauter.md, C1 AMENDED).
+    # 2026-08-03-klabauter-rows-relocate-into-agent-klabauter.md, C1 AMENDED).
     # `args.target` may name more than one row, comma-separated (§
     # `build_arg_parser`'s help text, task brief "Deliverable 1"). Every
     # requested name is validated here so a typo'd/absent name among a
@@ -18126,7 +19286,10 @@ def _main(argv: Optional[List[str]] = None) -> int:
                 engine_holds=_explicit,
             )
         except (RuntimeError, TargetsError) as exc:
-            print(f"publish: refused -- {exc}", file=sys.stderr)
+            if _engine_failure().is_engine_failure(exc):
+                print(_engine_failure_text(exc), file=sys.stderr)
+            else:
+                print(f"publish: refused -- {exc}", file=sys.stderr)
             return 1
 
     # Klabauter parity-group ordering pre-flight (C3): refuse loudly before any
@@ -18146,26 +19309,26 @@ def _main(argv: Optional[List[str]] = None) -> int:
     # unconditionally in process_target), so a preview run degrades to
     # sync-only preview with a visible warning instead of hard-aborting.
     percolate_store_path = locate_percolate_store(setup_dir)
-    engine_ctx = PercolateEngineContext(engine_claude_klabauter=None, store=None)
+    engine_ctx = PercolateEngineContext(engine_agent_klabauter=None, store=None)
     try:
-        claude_klabauter_pct = _import_claude_klabauter_percolate()
-        store = assert_percolate_store_ready(claude_klabauter_pct, percolate_store_path)
+        agent_klabauter_pct = _import_agent_klabauter_percolate()
+        store = assert_percolate_store_ready(agent_klabauter_pct, percolate_store_path)
         engine_ctx = PercolateEngineContext(
-            engine_claude_klabauter=claude_klabauter_pct,
+            engine_agent_klabauter=agent_klabauter_pct,
             store=store,
-            accepts_written_paths=_engine_accepts_written_paths(claude_klabauter_pct),
+            accepts_written_paths=_engine_accepts_written_paths(agent_klabauter_pct),
         )
     except EngineUnavailableError as exc:
         if args.dry_run:
             print(
-                f"publish.py: WARNING — percolate engine unavailable ({exc}); "
-                "dry-run will preview sync only, engine phases skipped.",
+                "publish.py: WARNING — percolate engine unavailable; "
+                f"dry-run will preview sync only, engine phases skipped.\n{exc}",
                 file=sys.stderr,
             )
         else:
             print(
                 f"publish.py: FATAL — percolate engine unavailable, refusing to publish "
-                f"any target (AC15 fail-closed, not best-effort): {exc}",
+                f"any target (AC15 fail-closed, not best-effort).\n{exc}",
                 file=sys.stderr,
             )
             return 1
@@ -18238,7 +19401,7 @@ def _main(argv: Optional[List[str]] = None) -> int:
     # Finding 6 described. The populated-PERSONAL_REVIEW_PATTERNS gate above
     # closes the gap Finding 6 didn't cover: a present-but-empty-patterns file
     # previously reached warn_machine_slug_net as a per-target WARN (and, for
-    # any `name` outside the `coordinator-claude*`/`deep-research-claude*`
+    # any `name` outside the `agent-coordinator*`/`deep-research-claude*`
     # prefix, not even that) — it aborts the whole run above instead, before
     # any target is touched.
     #
@@ -18775,7 +19938,7 @@ def _main(argv: Optional[List[str]] = None) -> int:
         # target(s) processed." reads as success to both a human skimming and
         # a log scanner, even on a run where a row fail-closed -- the row
         # detail sat 4 lines further down under "Rows FAILED". Measured cost
-        # of that shape (2026-08-30): the claude-klabauter toplevel row had
+        # of that shape (2026-08-30): the agent-klabauter toplevel row had
         # been refusing its payload parity gate since 810d64a1a1 -- the
         # creating commit of the test whose call was always-red -- while the
         # other 9 rows succeeded every round. Nothing looked broken, the
@@ -18874,12 +20037,12 @@ def _main(argv: Optional[List[str]] = None) -> int:
             # A row with no mirror sigil is its own dest and keeps its own
             # line. Observed live, 2026-08-20.
             # NEVER the mirror KEY: `publish.mirrors.<key>` keys are not
-            # registered percolate targets (`claude_klabauter` -> percolate-
+            # registered percolate targets (`agent_klabauter` -> percolate-
             # push MISSING_TARGET_ENTRY, observed live). The sigil groups
             # rows; the emitted token must be one of the grouped ROW NAMES,
             # every one of which resolves to that shared dest -- that is what
             # sharing a sigil means. Shortest-then-lexicographic picks the
-            # mirror's base row (`claude-klabauter` over its `-bin`/`-lib`
+            # mirror's base row (`agent-klabauter` over its `-bin`/`-lib`
             # siblings) deterministically.
             _sigils = raw_dest_sigil_by_name(setup_dir, portable_targets_file=committed_portable)
             _rows_by_group: "dict[str, List[str]]" = {}

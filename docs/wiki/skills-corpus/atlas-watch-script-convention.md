@@ -53,7 +53,7 @@ Aggregator-side interpretation rules (enforced in the engine repo's `coordinator
 
 ## Worked example
 
-`docs/architecture/systems/coordinator-skills.watch.sh` is the seed worked example: it counts `SKILL.md` files under `plugins/coordinator-claude/coordinator/skills/*/SKILL.md` and compares the count against the atlas-claimed value (29 at seed time). On match: `FRESH coordinator-skills skill_count=29`. On mismatch: `DRIFT coordinator-skills skill_count expected=29 got=<N>`.
+`docs/architecture/systems/coordinator-skills.watch.sh` is the seed worked example: it counts `SKILL.md` files under `plugins/agent-coordinator/coordinator/skills/*/SKILL.md` and compares the count against the atlas-claimed value (29 at seed time). On match: `FRESH coordinator-skills skill_count=29`. On mismatch: `DRIFT coordinator-skills skill_count expected=29 got=<N>`.
 
 That shape — count-or-grep a structural fact the atlas asserts, compare against an inline constant the atlas page also asserts, emit one line — is the canonical pattern. Other reasonable shapes:
 

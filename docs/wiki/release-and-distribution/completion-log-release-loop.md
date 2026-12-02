@@ -615,7 +615,7 @@ This is an oracle-was-wrong resolution, not an appetite-based deferral.
 ### Cross-repo query recipe
 
 When a Phase 3 consumer needs to query completion entries across sibling repos registered in
-`python3 <claude-klabauter>/coordinator/lib/coordinator-state-root.py --central`'s `repo-registry.md`, DO NOT use `yq` to parse the registry. The registry is markdown
+`python3 <agent-klabauter>/coordinator/lib/coordinator-state-root.py --central`'s `repo-registry.md`, DO NOT use `yq` to parse the registry. The registry is markdown
 with YAML-list blocks inside HTML comment sentinels — it is not a top-level YAML document,
 and `yq` is not in the coreutils dependency surface.
 
@@ -624,20 +624,20 @@ resolved per `shortname` via . Extract each entry's
 `shortname:` from the registry, then resolve it to a path:
 
 ```bash
-_cc_claude_klabauter="${REPO_CLAUDE_KLABAUTER:-${COORDINATOR_ENGINE_ROOT:-}}"
-if [ -z "$_cc_claude_klabauter" ]; then
-  _cc_claude_klabauter="$(python3 "${CLAUDE_PLUGIN_ROOT}/hooks/scripts/_engine_root.py" 2>/dev/null)"
+_cc_agent_klabauter="${REPO_AGENT_KLABAUTER:-${COORDINATOR_ENGINE_ROOT:-}}"
+if [ -z "$_cc_agent_klabauter" ]; then
+  _cc_agent_klabauter="$(python3 "${CLAUDE_PLUGIN_ROOT}/hooks/scripts/_engine_root.py" 2>/dev/null)"
 fi
-if [ -z "$_cc_claude_klabauter" ] || [ ! -d "$_cc_claude_klabauter" ]; then
-  # repos.claude_klabauter lives in <settings-home>/machine-local/registry.local.toml
-  echo "ERROR: claude-klabauter root unresolved (checked REPO_CLAUDE_KLABAUTER, CLAUDE_KLABAUTER_ROOT, and the coordinator settings-home registry/pointer via _engine_root.py) — set REPO_CLAUDE_KLABAUTER, or run: machine-local set repos.claude_klabauter <path>" >&2
+if [ -z "$_cc_agent_klabauter" ] || [ ! -d "$_cc_agent_klabauter" ]; then
+  # repos.agent_klabauter lives in <settings-home>/machine-local/registry.local.toml
+  echo "ERROR: agent-klabauter root unresolved (checked REPO_AGENT_KLABAUTER, AGENT_KLABAUTER_ROOT, and the coordinator settings-home registry/pointer via _engine_root.py) — set REPO_AGENT_KLABAUTER, or run: machine-local set repos.agent_klabauter <path>" >&2
   exit 1
 fi
-awk '/<!-- BEGIN repo-registry -->/,/<!-- END repo-registry -->/' "$(python3 "${_cc_claude_klabauter}/coordinator/lib/coordinator-state-root.py" --central)/repo-registry.md" \
+awk '/<!-- BEGIN repo-registry -->/,/<!-- END repo-registry -->/' "$(python3 "${_cc_agent_klabauter}/coordinator/lib/coordinator-state-root.py" --central)/repo-registry.md" \
   | grep -E '^\s*shortname:' \
   | awk '{print $2}' \
   | while read -r shortname; do
-      path="$(python3 "${_cc_claude_klabauter}/coordinator/bin/resolve-repo-path.py" "$shortname")"
+      path="$(python3 "${_cc_agent_klabauter}/coordinator/bin/resolve-repo-path.py" "$shortname")"
       [ -n "$path" ] || continue   # unregistered on this machine — skip (fail-loud-skip)
       printf '%s\n' "$path"
     done

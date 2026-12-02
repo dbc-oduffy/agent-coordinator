@@ -69,7 +69,7 @@ Concatenate block bodies for each selected type (in selection order); blank line
 ## 3. Render Helper Call
 
 ```bash
-# render-template.py migrated to claude-klabauter (coordinator bin/lib -> claude-klabauter).
+# render-template.py migrated to agent-klabauter (coordinator bin/lib -> agent-klabauter).
 # POSIX-host form (this is the cc-root-source-guard.md SSOT preamble, not a coordinator-CLI
 # invocation); a PowerShell host resolves the trusted root by its own PowerShell-native path.
 _cc_root="${CLAUDE_PLUGIN_ROOT:-$(cat "${COORDINATOR_SETTINGS_HOME:-${CLAUDE_HOME:-$HOME}/.coordinator-claude-settings}/machine-local/.content-root" 2>/dev/null || cat "${CLAUDE_HOME:-$HOME}/.claude/.content-root" 2>/dev/null)/coordinator}"
@@ -88,13 +88,13 @@ case "$_cc_root" in *"/.."*) _cc_trusted=0 ;; esac   # load-bearing traversal ch
 [ "$_cc_trusted" = 1 ] || { echo "ERROR: coordinator root '$_cc_root' outside trusted prefix — refusing to source; re-run coordinator:install (or set COORDINATOR_PLUGIN_ROOT_TRUSTED=1 for a sanctioned --plugin-dir spike)" >&2; exit 1; }
 [ -d "$_cc_root" ] || { echo "ERROR: coordinator root unresolved — ~/.claude/.content-root missing/invalid; re-run coordinator:install" >&2; exit 1; }
 
-_cc_claude_klabauter="${REPO_CLAUDE_KLABAUTER:-${COORDINATOR_ENGINE_ROOT:-}}"
-if [ -z "$_cc_claude_klabauter" ]; then
-  _cc_claude_klabauter="$(python3 "$_cc_root/hooks/scripts/_engine_root.py" 2>/dev/null)"
+_cc_agent_klabauter="${REPO_AGENT_KLABAUTER:-${COORDINATOR_ENGINE_ROOT:-}}"
+if [ -z "$_cc_agent_klabauter" ]; then
+  _cc_agent_klabauter="$(python3 "$_cc_root/hooks/scripts/_engine_root.py" 2>/dev/null)"
 fi
-if [ -z "$_cc_claude_klabauter" ] || [ ! -d "$_cc_claude_klabauter" ]; then
-  # repos.claude_klabauter lives in <settings-home>/machine-local/registry.local.toml
-  echo "ERROR: claude-klabauter root unresolved (checked REPO_CLAUDE_KLABAUTER, CLAUDE_KLABAUTER_ROOT, and the coordinator settings-home registry/pointer via _engine_root.py) — set REPO_CLAUDE_KLABAUTER, or run: machine-local set repos.claude_klabauter <path>" >&2
+if [ -z "$_cc_agent_klabauter" ] || [ ! -d "$_cc_agent_klabauter" ]; then
+  # repos.agent_klabauter lives in <settings-home>/machine-local/registry.local.toml
+  echo "ERROR: agent-klabauter root unresolved (checked REPO_AGENT_KLABAUTER, AGENT_KLABAUTER_ROOT, and the coordinator settings-home registry/pointer via _engine_root.py) — set REPO_AGENT_KLABAUTER, or run: machine-local set repos.agent_klabauter <path>" >&2
   exit 1
 fi
 
@@ -109,7 +109,7 @@ fi
   PROJECT_TYPE_BLOCK="<concatenated-blocks-or-empty>"
 ```
 
-The helper substitutes all `{{KEY}}` placeholders, exits non-zero if any remain (template/key drift guard). The render helper and template resolve from the coordinator plugin root (`$_cc_root`, settings-resolved via `CLAUDE_PLUGIN_ROOT`/`.content-root`, trust-guarded above) and the engine root (`$_cc_claude_klabauter`, settings-resolved via `REPO_CLAUDE_KLABAUTER`/`CLAUDE_KLABAUTER_ROOT`/`_engine_root.py`) — relative paths are wrong because they resolve against the project root, not the plugin directory, but the fix is these resolved variables, never a hardcoded `$HOME`-anchored literal. Leave `<!-- Fill in -->` comments as-is; they are prompts for the PM.
+The helper substitutes all `{{KEY}}` placeholders, exits non-zero if any remain (template/key drift guard). The render helper and template resolve from the coordinator plugin root (`$_cc_root`, settings-resolved via `CLAUDE_PLUGIN_ROOT`/`.content-root`, trust-guarded above) and the engine root (`$_cc_agent_klabauter`, settings-resolved via `REPO_AGENT_KLABAUTER`/`AGENT_KLABAUTER_ROOT`/`_engine_root.py`) — relative paths are wrong because they resolve against the project root, not the plugin directory, but the fix is these resolved variables, never a hardcoded `$HOME`-anchored literal. Leave `<!-- Fill in -->` comments as-is; they are prompts for the PM.
 
 ## 4. Runtime Conventions Section
 

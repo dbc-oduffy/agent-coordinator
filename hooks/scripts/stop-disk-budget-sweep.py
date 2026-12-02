@@ -24,9 +24,9 @@ def main() -> int:
         sys.stdin.read()
         if str(_HERE) not in sys.path:
             sys.path.insert(0, str(_HERE))
-        from _engine_root import resolve_claude_klabauter_root
+        from _engine_root import resolve_agent_klabauter_root
 
-        engine = resolve_claude_klabauter_root()
+        engine = resolve_agent_klabauter_root()
         if not engine:
             return 0
         _LIB_DIR = Path(engine) / "coordinator" / "lib"

@@ -9,8 +9,8 @@ provenance:
       last_verbose_sha: private-source
 type: doctrine
 related:
-  - plugins/coordinator-claude/coordinator/docs/wiki/dispatching-parallel-agents.md
-  - plugins/coordinator-claude/coordinator/skills/execute-plan/SKILL.md
+  - coordinator/docs/wiki/dispatching-parallel-agents.md
+  - coordinator/skills/execute-plan/SKILL.md
 ---
 
 <!--

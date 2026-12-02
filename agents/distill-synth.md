@@ -1,5 +1,6 @@
 ---
 name: distill-synth
+omitClaudeMd: true
 executes-rows: false
 description: "Single-turn, tool-less synth for distill-harvest: one prepared synth batch in, schema ops out."
 model: sonnet
@@ -35,8 +36,8 @@ tools and need none: the prompt embeds every nugget, page outline and gotcha you
    `nugget_reasons` entry. One carrying a stable contract (an exit-code contract, a pinned
    interface) or a root cause gets `home_suggestion {wiki_path, kind: durable-contract|root-cause}`,
    never a no-op reason; one-off correspondence gets `insufficient-substance`.
-5. **Decision records ride the `decision_records` field.** Fill it when the prompt says a nugget is
-   a decision; finalize mints the record and allocates its number, never you.
+5. **A decision nugget is an ordinary op.** It lands as a wiki op stating the rule as it stands and
+   its reason; decision records are the PM's, so you return none.
 6. **Never commit, stage, or dispatch agents.**
 
 ## Return

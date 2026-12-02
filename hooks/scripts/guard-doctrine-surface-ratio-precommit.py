@@ -89,8 +89,8 @@ it becomes durable and travels).
 
 WHY THIS RIDES *THIS* SCRIPT rather than a new, separate pre-commit gate:
 the actual `.git/hooks/pre-commit` dispatch is wired by
-`coordinator/bin/lib/install_content_root_precommit_hook.py` in this repo (see
-`coordinator/tests/test_doe_precommit_installer_registration.py`). A brand-new
+`setup/doe-tools/lib/install_content_root_precommit_hook.py` in this repo (see
+`setup/doe-tools/tests/test_setup_doe_precommit_installer_registration.py`). A brand-new
 sibling script would ship complete and tested and NEVER ACTUALLY RUN
 -- exactly the shape this script's own opening paragraph already warns
 about for a *rename* of this file ("do not rename... without a coordinated

@@ -71,17 +71,17 @@ Operating rules:
 
 ### Running ad-hoc
 
-`normalize-handoff-frontmatter.js` migrated to the engine repo's `coordinator/bin/` — resolve `$REPO_CLAUDE_KLABAUTER` per `coordinator/docs/wiki/percolate-setup.md` § PERCOLATE_ROOT and CLAUDE_KLABAUTER_ROOT.
+`normalize-handoff-frontmatter.js` migrated to the engine repo's `coordinator/bin/` — resolve `$REPO_AGENT_KLABAUTER` per `coordinator/docs/wiki/percolate-setup.md` § PERCOLATE_ROOT and AGENT_KLABAUTER_ROOT.
 
 ```sh
 # Dry-run (preview only):
-node "$REPO_CLAUDE_KLABAUTER/coordinator/bin/normalize-handoff-frontmatter.js"
+node "$REPO_AGENT_KLABAUTER/coordinator/bin/normalize-handoff-frontmatter.js"
 
 # Apply:
-node "$REPO_CLAUDE_KLABAUTER/coordinator/bin/normalize-handoff-frontmatter.js" --write
+node "$REPO_AGENT_KLABAUTER/coordinator/bin/normalize-handoff-frontmatter.js" --write
 
 # Against a specific repo root:
-node "$REPO_CLAUDE_KLABAUTER/coordinator/bin/normalize-handoff-frontmatter.js" \
+node "$REPO_AGENT_KLABAUTER/coordinator/bin/normalize-handoff-frontmatter.js" \
   --root /path/to/repo --write
 ```
 
@@ -138,7 +138,7 @@ migration sequence:
 - **C4** — tests covering both wiring points.
 - **C5** — caller audit (find and fix every caller assuming the old mtime-veto behavior).
 - **C6** — doc update.
-- **C7** — reply-to-claude-klabauter memo closing the cross-repo loop.
+- **C7** — reply-to-agent-klabauter memo closing the cross-repo loop.
 
 Treat C1–C7 as an ordered checklist, not independently schedulable items — C2/C3 depend on C1
 being gone first, and C4 validates C2/C3.

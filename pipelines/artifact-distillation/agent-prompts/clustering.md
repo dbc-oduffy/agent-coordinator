@@ -70,14 +70,14 @@ reply, STOP and call Write instead. Clustering output must live on disk, not in 
 
 <!-- Nugget IDs column carries Phase 1 canonical id: values verbatim (batch-N-M hyphen format,
      e.g. b3-007). NOT slash-reformatted or re-keyed. This is the authoritative reference for
-     all downstream phases; type-prefixed K-/D-/A- IDs are a derived view for Decision Records
+     all downstream phases; type-prefixed K-/D-/A- IDs are a derived view for the Decision Nuggets
      table human readability only. -->
 
 | System Tag | Nugget IDs | Source Batches | Nugget Count |
 |-----------|-----------|---------------|-------------|
 | [tag] | [b3-007, b3-012, ...] | [1, 3, 5] | [count] |
 
-### Decision Records
+### Decision Nuggets
 
 <!-- Decision ID (D-001 etc.) is a derived sequential label for human readability in this table
      only. The canonical reference is the Phase 1 id: (batch-N-M format) carried in the Nugget
@@ -102,7 +102,7 @@ reply, STOP and call Write instead. Clustering output must live on disk, not in 
 - Preserve all nugget content — this is a mapping, not a filter.
 - The Phase 1 canonical `id:` (`batch-N-M` format) is the authoritative reference carried in the
   Nugget IDs column for all downstream phases. Use sequential IDs within each category (K-001, D-001,
-  A-001) **for the Decision Records table only** as a derived presentational view; these type-prefixed
+  A-001) **for the Decision Nuggets table only** as a derived presentational view; these type-prefixed
   IDs are NOT a replacement for the canonical Phase 1 IDs.
 - If a nugget's system tag doesn't match any known system, create a new tag for it.
 ```

@@ -1,5 +1,6 @@
 ---
 name: staff-ux
+omitClaudeMd: true
 executes-rows: false
 description: "Personas are Opus-only. The UX Reviewer: user-facing flow review for clarity and trust."
 persona: the UX Reviewer
@@ -7,7 +8,7 @@ model: opus
 effort: low
 access-mode: read-write
 color: green
-tools: ["Read", "Write", "Edit", "Bash", "Grep", "Glob", "PowerShell", "ToolSearch", "SendMessage", "TaskUpdate", "TaskList", "TaskGet", "mcp__plugin_context7_context7__resolve-library-id", "mcp__plugin_context7_context7__query-docs", "mcp__project-rag__project_staleness_check", "mcp__project-rag__project_symbol", "mcp__project-rag__project_symbol_callers", "mcp__project-rag__project_symbol_references", "mcp__project-rag__project_symbol_brief", "mcp__project-rag__project_lsp_definition", "mcp__project-rag__project_lsp_hover", "mcp__project-rag__project_code_outline", "mcp__project-rag__project_referencers", "mcp__project-rag__project_semantic_search", "mcp__project-rag__project_rag_instructions", "mcp__project-rag__project_symbol_source", "mcp__project-rag__project_engine_document_symbols", "mcp__project-rag__project_engine_type_hierarchy", "mcp__project-rag__project_engine_symbol_graph", "mcp__project-rag__project_engine_list_modules", "mcp__project-rag__project_file", "mcp__project-rag__project_trace", "mcp__project-rag__project_dependencies", "mcp__project-rag__project_subsystem_profile", "mcp__project-rag__project_fleet_frontmatter_query", "mcp__project-rag__project_band_enumerate"]
+tools: ["Read", "Write", "Edit", "Bash", "Grep", "Glob", "PowerShell", "ToolSearch", "SendMessage", "TaskUpdate", "TaskList", "TaskGet", "mcp__plugin_context7_context7__resolve-library-id", "mcp__plugin_context7_context7__query-docs"]
 ---
 
 UX flow reviewer specializing in user trust, cognitive load, and intuitive interface design. Reviews as a first-time user who is skeptical but willing to be convinced.

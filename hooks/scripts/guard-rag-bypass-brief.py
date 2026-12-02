@@ -17,7 +17,7 @@ brief that forbids the bypass is the rule, not the violation.
 Warning only, never a deny: the EM may mean it, and the brief, not the agent, is the
 violation. Silent unless a `.project-rag` directory sits at or above the payload cwd. The
 revise-note side of the same defect reaches a workflow run through `workflow.revise`, which
-never traverses PreToolUse(Agent); that leg belongs to claude-klabauter.
+never traverses PreToolUse(Agent); that leg belongs to the engine.
 
 Fail-open: any error, a non-Agent payload, or an unreadable prompt allows silently.
 """

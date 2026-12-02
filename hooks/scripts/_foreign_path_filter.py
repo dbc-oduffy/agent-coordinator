@@ -35,10 +35,8 @@ from pathlib import Path
 #: the engine plane's two own working trees (authoring vs. published-and-
 #: shipped).
 _PLANE_REGISTRY_KEYS = (
-    "repos.content_root",
-    "repos.doe_claude",
-    "repos.claude_klabauter",
-    "repos.claude_klabauter",
+    "repos.agent_klabauter",
+    "repos.agent_klabauter",
 )
 
 
@@ -50,6 +48,7 @@ def session_repo_is_plane(cwd: str | Path) -> bool:
         _hooks_dir = str(Path(__file__).resolve().parent)
         if _hooks_dir not in sys.path:
             sys.path.insert(0, _hooks_dir)
+        from _content_root_registry import content_root_value
         from _engine_root import _registry_value, _same_repo_path, _settings_home_registry_dir
     except Exception:
         return False
@@ -60,9 +59,9 @@ def session_repo_is_plane(cwd: str | Path) -> bool:
         return False
 
     cwd_str = str(cwd)
-    for key in _PLANE_REGISTRY_KEYS:
+    for key in (None, *_PLANE_REGISTRY_KEYS):
         try:
-            root = _registry_value(reg_dir, key)
+            root = content_root_value(reg_dir) if key is None else _registry_value(reg_dir, key)
         except Exception:
             continue
         if not root:

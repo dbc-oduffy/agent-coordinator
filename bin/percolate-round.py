@@ -272,7 +272,7 @@ def _bootstrap_engine() -> None:
         globals().setdefault(_name, _value)
 
 
-GENERATES = []  # writes only round-failure markers, and pushes commits under the resolved percolate `dest` (a foreign publish-mirror repo), never a fixed claude-klabauter-tracked path. The round never promotes `main`; promotion is the PM's manual `klabauter-promote --confirm` (DR-314 as amended 2026-10-15)
+GENERATES = []  # writes only round-failure markers, and pushes commits under the resolved percolate `dest` (a foreign publish-mirror repo), never a fixed agent-klabauter-tracked path. The round never promotes `main`; promotion is the PM's manual `klabauter-promote --confirm` (DR-314 as amended 2026-10-15)
 
 _EXIT_OK = 0
 _EXIT_FAIL = 1
@@ -625,7 +625,7 @@ def _delegate_to_commit_clone(argv: List[str], source_ref: Optional[str], round_
 #:
 #: Measurement basis: process time (user+kernel across the spawned tree)
 #: via `coordinator_core.benchmarks.process_time :: batched_process_time_ms`,
-#: taken 2026-08-21 against the live `claude-klabauter` mirror (102,024
+#: taken 2026-08-21 against the live `agent-klabauter` mirror (102,024
 #: non-`.git` files).
 #: ---------------------------------------------------------------------
 
@@ -762,7 +762,7 @@ _ROUND_SCAN_LEG_TIMEOUT_SECS = 60.0
 #: The round's own scan legs: `percolate-parse-dryrun.py` (x1 per branch)
 #: over the publish leg's stdout, and `percolate-gate.py`'s `scan-secrets`
 #: and `inverse-drift` over the round's scan-file-list.
-#: Measured on the registered `claude-klabauter-bin` row (2,064-file scan
+#: Measured on the registered `agent-klabauter-bin` row (2,064-file scan
 #: list): `parse-dryrun` 96.9ms of process time over 1 spawn;
 #: `scan-secrets` 307.3ms over 1 spawn; `inverse-drift` 880.2ms over
 #: **25 spawns**, 4,569ms wall. 60.0 is 13x that worst member's wall.
@@ -799,7 +799,7 @@ _ROUND_SCAN_LEG_TIMEOUT_SECS = 60.0
 #: HELD at 3600, on a measurement rather than on the "slow, not hung, the
 #: box is busy" sentence this docstring used to carry (DR-344 § 7 retired
 #: that sentence). One `publish.py --dry-run --no-delta` of the SINGLE
-#: `claude-klabauter-bin` row measured **88,750ms of process time across
+#: `agent-klabauter-bin` row measured **88,750ms of process time across
 #: 211 spawns**, 139s wall. `percolate-mirror` publishes all nine of that
 #: mirror's rows through ONE `publish.py` invocation, so the measured
 #: single-row cost extrapolates past 1,200s — which is why the reduction
@@ -972,7 +972,7 @@ def _resolve_central_state() -> Optional[Path]:
     # machine-local registry) names a different engine root, the two disagree
     # and the guard fires. Measured on this box: spawned rc=0
     # ('<repo>/state'), in-process rc=1 (`coordinator_core` bound from
-    # claude-klabauter against a dispatch root of claude-klabauter).
+    # agent-klabauter against a dispatch root of agent-klabauter).
     #
     # `_run_step` would swallow that in its `except Exception` and this
     # best-effort caller would return None, silently dropping the
@@ -1259,7 +1259,7 @@ MEASURED before the flip, both manifests postdating `e6ca74a70` (the walk fix):
   coordinator-claude   66 candidates, 0 present on disk, all 66 verified by
                        hand as absent from DoE source (tracked or untracked),
                        so none is re-publishable payload.
-  claude-klabauter     0 candidates. declared 4673 / head 4670 / 0
+  agent-klabauter     0 candidates. declared 4673 / head 4670 / 0
                        `.fleet-env`.
 
 klabauter read 0 BEFORE the walk fix too, and that 0 was the opposite of this
@@ -1618,7 +1618,7 @@ def _refresh_rewritten_stat(repo_root: "str | Path", rewritten: "Sequence[str]")
     clear it (§ `commit.refresh_stat_in_process`). Those paths are identical
     to HEAD, so the commit pathspec never names them and nothing else ever
     re-records their stat: `percolate-push` then refuses the push on "N
-    uncommitted path(s)" that carry no content (claude-klabauter, 2026-09-11:
+    uncommitted path(s)" that carry no content (agent-klabauter, 2026-09-11:
     151 paths after round `7d60377b`).
 
     Zero spawns; a pure refresh, so a failure leaves dest exactly as the sync
@@ -1781,7 +1781,7 @@ _DECLARED_ONLY_TAG = "DECLARED"
 
 #: Drop classes that are named but never counted as a round warning. A
 #: gitignored file no row wrote is not a change this round meant to land, so
-#: dropping it loses nothing (measured at claude-klabauter 2026-09-11: 15 such
+#: dropping it loses nothing (measured at agent-klabauter 2026-09-11: 15 such
 #: paths warned every round, none of them publish payload).
 _FILTER_DROP_UNCOUNTED = frozenset({"declared_residue"})
 
@@ -1817,7 +1817,7 @@ def _partition_pathspec_for_commit(
     DEST-RELATIVE and POSIX from `_filter_commit_pathspec` (§ its `rel_paths`),
     which is exactly the key form `_dest_head_tree` emits -- so a relative
     entry is already the key and must NOT be resolved. Resolving one against
-    the process CWD (claude-klabauter's own repo, never the destination) puts every
+    the process CWD (agent-klabauter's own repo, never the destination) puts every
     entry outside `repo_root`, so the membership test misses ALL of them and
     every tracked deletion declines. A total miss reads exactly like a working
     filter, which is how it shipped: measured on the coordinator-claude mirror
@@ -2228,7 +2228,7 @@ and the check does not apply."""
 
 _DEST_WIKI_REL = Path("docs") / "wiki"
 """Under the dest repo root. Two independent rows publish here
-(`coordinator-claude|mirror` and `coordinator-claude-toplevel-wiki|flat-mirror`),
+(`agent-coordinator|mirror` and `agent-coordinator-toplevel-wiki|flat-mirror`),
 so the dest tree after the sync is the union of both — the one set that covers
 the trap of narrowing only one row."""
 
@@ -2393,22 +2393,18 @@ def _partition_carried_changes(
     return carried, dropped
 
 
-def _source_sha_suffix(pinned_sha: str = "") -> str:
-    """`git_state.source_sha_suffix(_REPO_ROOT)` -- one definition shared with
-    `publish.py`'s wrapper and, through `_round`, with `percolate-mirror.py`,
-    so all three legs of mirror history stamp byte-identically. Rationale and
-    the degrade contract live on the engine function.
-
-    `pinned_sha` (the manifest's round-start pin) wins over a fresh HEAD read:
-    the commit runs at the end of the round, and a peer commit landing
-    mid-round made the stamp name content the round never read (round 20,
-    pinned 434091831c, stamped 6df9bcca397f).
+def _source_sha_suffix(stamp_head: str = "") -> str:
+    """`" [source-head <12hex>]"` for the manifest's stamp head; `""` when it is
+    empty. No fresh-HEAD fallback: HEAD at commit time names content the round
+    never read (round 20, pinned 434091831c, stamped 6df9bcca397f), and a pin
+    names content a withholding round did not ship. Format shared with
+    `publish.py` through the engine; an argument-less call (as
+    `percolate-mirror.py` makes) yields `""`.
     """
     _bootstrap_engine()
     from coordinator_core.git.git_state import format_source_sha_suffix  # noqa: PLC0415
-    from coordinator_core.git.git_state import source_sha_suffix  # noqa: PLC0415
 
-    return format_source_sha_suffix(pinned_sha) if pinned_sha else source_sha_suffix(_live_repo_root())
+    return format_source_sha_suffix(stamp_head) if stamp_head else ""
 
 
 def _build_commit_subject(
@@ -2939,7 +2935,7 @@ def _extract_row_tally(stdout: str, stderr: str) -> Optional[str]:
     return None
 
 
-_CAUSE_LINE_RE = re.compile(r"^\s*(?:\[[^\]\n]+\]\s*)?(?:Error|FATAL)\b[:\s].*", re.IGNORECASE)
+_CAUSE_LINE_RE = re.compile(r"^\s*(?:\[[^\]\n]+\]\s*|[\w.-]+:\s+)?(?:Error|FATAL)\b[:\s].*", re.IGNORECASE)
 _REFUSED_LABEL_RE = re.compile(r"^\s*\[timing\]\s+(.+?):\s+(REFUSED:.+?):\s+[\d.]+s wall")
 # publish.py `_main`'s own refusal prefix; the line is returned whole (never truncated) because
 # it names the dirty paths and the remedy.
@@ -3081,6 +3077,15 @@ _ENGINE_IMPORT_ALWAYS: Tuple[str, ...] = ("coordinator_core.ops.dispatch_emit.te
 _ENGINE_IMPORT_PROBE = (
     "import importlib, json, sys\n"
     "sys.path.insert(0, sys.argv[1])\n"
+    # invariant: the probe sees the engine's own import path -- `-I` drops user site, so
+    # engine-site (DR-478) is prepended exactly as `coordinator_core.ipc._prepend_engine_site`
+    # does, or a third-party dep the engine resolves there reads as a missing module.
+    "try:\n"
+    "    from coordinator_core.install import engine_interpreter as _ei\n"
+    "    if _ei.stamp() == tuple(sys.version_info[:2]):\n"
+    "        sys.path.insert(1, str(_ei.engine_site_dir()))\n"
+    "except Exception:\n"
+    "    pass\n"
     "bad = {}\n"
     "for name in sys.argv[2:]:\n"
     "    try:\n"
@@ -3241,7 +3246,7 @@ def _commit_gate_cache(dest: Optional[str], gate_module: Any, gate_id: str) -> A
         )
         facts_version = getattr(gate_module, "facts_version", None)
         version = facts_version() if callable(facts_version) else gate_version_of(gate_module.__file__)
-        return GateResultCache(repo / ".git" / "claude-klabauter-gate-result", gate_id, version)
+        return GateResultCache(repo / ".git" / "agent-klabauter-gate-result", gate_id, version)
     except Exception:  # noqa: BLE001
         return None
 
@@ -3456,7 +3461,7 @@ def _advance_lastsync_marker(target: str, percolate_root: str, sha: str) -> None
     the publish. The round runs publish.py with `--no-commit` and lands its
     own commit afterwards, so that commit always fell inside the next round's
     window. Worse, the marker stopped moving at all for mirror rows: on
-    claude-klabauter it sat 257 commits behind HEAD for three weeks. Anchoring
+    agent-klabauter it sat 257 commits behind HEAD for three weeks. Anchoring
     on the round's own commit ends the window where the last Step 3 review
     ended.
 
@@ -4310,7 +4315,7 @@ def _round_default_body(
             )
             subject = _build_commit_subject(
                 target, real_changes, pathspec, deletion_paths=deletion_paths,
-                source_sha=manifest.source_sha if manifest is not None else "",
+                source_sha=manifest.stamp_source_head if manifest is not None else "",
                 dest_name=Path(repo_root).name,
                 unchanged_paths=unchanged_paths,
                 explained_paths=explained_paths,
@@ -4426,6 +4431,7 @@ def _round_default_body(
                         commit_message += format_publish_trailers(
                             round_id=manifest.round_id,
                             source_head=manifest.stamp_source_head or None,
+                            shipped_head=manifest.stamp_shipped_head or None,
                             signature=manifest.stamp_signature or None,
                         )
                     commit_message = _publish_slot.append_slot_trailers(

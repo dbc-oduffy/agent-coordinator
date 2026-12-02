@@ -1,8 +1,8 @@
-# .percolate-ignore — coordinator/bin/ contributing source root for the claude-klabauter
-# OSS mirror (row 8, `claude-klabauter-coordinator-bin`, authored sibling-side in
+# .percolate-ignore — coordinator/bin/ contributing source root for the agent-klabauter
+# OSS mirror (row 8, `agent-klabauter-coordinator-bin`, authored sibling-side in
 # coordinator-content-repo:setup/publish-targets.portable).
 #
-# SOURCE_DIR for this file is `claude-klabauter/coordinator/bin/` itself. Patterns are
+# SOURCE_DIR for this file is `agent-klabauter/coordinator/bin/` itself. Patterns are
 # SOURCE_DIR-RELATIVE — they carry NO `coordinator/bin/` prefix, or they double-prefix
 # and match nothing. Read `coordinator_core/.percolate-ignore`'s MECHANISM
 # block for the full single-source explanation; it applies here verbatim.
@@ -34,8 +34,8 @@ __pycache__/
 # --- dev-only percolate/publish-pipeline integration tests ---
 # These exercise `coordinator_core.percolate`/`coordinator_core.message_register.
 # _codename_classes` -- the private publish TOOLING, deliberately absent from the
-# `claude-klabauter` engine payload (setup/percolate-hooks/percolate-store.yaml
-# `claude-klabauter` row's coordinator_core allowlist admits neither `percolate`
+# `agent-klabauter` engine payload (setup/percolate-hooks/percolate-store.yaml
+# `agent-klabauter` row's coordinator_core allowlist admits neither `percolate`
 # nor `message_register`; several `ops/percolate_*.py` siblings are explicitly
 # `!`-excluded in setup/publish-targets.portable for the same reason). A test file
 # that imports either module cannot resolve once published and would ImportError

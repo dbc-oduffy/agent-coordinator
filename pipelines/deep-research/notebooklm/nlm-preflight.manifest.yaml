@@ -7,6 +7,7 @@ inputs:
 stages:
   - id: preflight
     phase: Preflight
+    # lean-exempt: notebooklm MCP
     agent_type: general-purpose
     model: haiku
     effort: low

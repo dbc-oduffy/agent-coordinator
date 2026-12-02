@@ -18,7 +18,7 @@ CLAUDE.md is the surface every session reads. Inlining content there is greppabl
 ## When to extract
 
 - A section grows past a one-paragraph summary → extract to wiki.
-- A decision has tradeoffs worth recording → extract to a Decision Record (DR-NNN block in the relevant wiki).
+- A decision has tradeoffs worth recording → extract to a wiki page (a record needs the PM's quote: `A-DECISION-RECORD-IS-THE-PMS`).
 - A plan has procedural detail worth keeping → extract to `docs/plans/`.
 - A subroutine of a skill has grown long enough that the SKILL.md is harder to read → extract to `pipelines/<name>-internals.md`.
 

@@ -34,7 +34,9 @@ for each specialist. A letter with no files was not run; skip it.
 and `{{stage.synthesize-2.output}}` exists, audit that second-pass file instead; it supersedes the
 first.
 
-**Tool grant:** Read, Grep, Glob, Write. No web access, no team messaging.
+**Tool grant:** Read, Grep, Glob, Write, project-rag tools, ToolSearch. No web access, no team messaging.
+
+**Project-rag.** When your working directory is in a repo with project-rag (a `.project-rag` directory at or above it; a studied clone does not count), make at least one project-rag call (`mcp__project-rag__*`; load it through ToolSearch if it is deferred) before you search or read code another way, and before you return even when your stage asks no code question. A failed call counts as an attempt: report it as a gap and continue with Grep and Read. In a repo without project-rag, use Grep (where your tools include it) and Read.
 
 ## Output
 

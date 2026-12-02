@@ -23,7 +23,7 @@ cold-starts per Bash tool call (each bash.exe spawn costs 200-500ms on
 Windows; this is the whole point, mirroring `preuse-write-dispatch.py`'s
 rationale for the Write/Edit/MultiEdit/NotebookEdit side).
 
-The doctrine plane owns only this thin PLUMBING shim (DR-047 transport-seam carve-out):
+The doctrine plane owns only this thin PLUMBING shim (transport-seam carve-out):
 resolve the engine repo, hand it the raw payload, relay its stdout. The engine
 repo owns the guard LOGIC (`coordinator_core.bash_guards.dispatch`, which reuses
 `coordinator_core.bash_guards.*` and `coordinator_core.subagent_sandbox`).
@@ -63,7 +63,7 @@ and passes it to ``evaluate_payload_json`` as an explicit ``policy_file``
 keyword -- the in-process equivalent of that other script's ``--policy
 <policy_file>`` subprocess flag -- rather than leaving resolution to the
 weak in-process fallback chain. Precedent on record:
-cross-repo/archive/2026-07-25-claude-klabauter-em-code-reviewer-sidecar-provisioning-fails-most-spawns.md
+cross-repo/archive/2026-07-25-agent-klabauter-em-code-reviewer-sidecar-provisioning-fails-most-spawns.md
 documents this exact mechanism silently fail-opening on 4 of 5 spawns in
 production.
 
@@ -75,24 +75,24 @@ to today until C6 lands, and starts flowing the explicit path automatically
 the moment it does -- no further edit to this file required.
 
 Resolution-class injection (2026-08-05): this dispatcher resolves the engine
-via ``resolve_claude_klabauter_root_with_class`` and forwards the class alongside the
+via ``resolve_agent_klabauter_root_with_class`` and forwards the class alongside the
 root, under the same feature-detect idiom as ``policy_file`` above.
 
 Why it matters here specifically, rather than as diagnostics: a consumer
 executing a half-written engine mid-edit sees a guard behaving oddly, a Bash
 call wrongly denied, or an op erroring -- none of which is distinguishable,
 from this seat, from that engine behaving correctly. That is the half of the
-defect ``_engine_root.resolve_claude_klabauter_root_with_class`` calls
+defect ``_engine_root.resolve_agent_klabauter_root_with_class`` calls
 silent-by-construction, and it cost a sibling plane two days on a wrong
-theory. Calling the class-dropping ``resolve_claude_klabauter_root`` wrapper here threw
+theory. Calling the class-dropping ``resolve_agent_klabauter_root`` wrapper here threw
 the answer away at the one seam best placed to report it.
 
 This shim resolves and forwards; the engine plane decides what to render,
-since the guard MESSAGE is engine-owned under the same DR-047 split as the
+since the guard MESSAGE is engine-owned under the same doctrine/engine split as the
 guard logic. Until ``evaluate_payload_json`` declares ``resolution_class``,
 the keyword is not passed and behavior is byte-for-byte identical to today.
 
-This dispatcher resolves via ``resolve_claude_klabauter_root_with_provenance`` (the
+This dispatcher resolves via ``resolve_agent_klabauter_root_with_provenance`` (the
 three-value seam) for ``resolution_class``; the third value, ``provenance``,
 is resolved but not forwarded -- ``evaluate_payload_json`` declares no
 ``provenance`` keyword, so there is no feature-detect arm for it here (unlike
@@ -111,7 +111,7 @@ from pathlib import Path
 try:
     from _engine_root import (  # noqa: E402
         arm_lazy_ops as _arm_lazy_ops,
-        resolve_claude_klabauter_root_with_provenance as _resolve_engine,
+        resolve_agent_klabauter_root_with_provenance as _resolve_engine,
     )
 except Exception:
     # Defensive fallback -- a hook script copied/deployed WITHOUT its

@@ -241,12 +241,12 @@ The shared publish-target topology (which targets exist, what each publishes) is
 name|mode|publish-mirror:<key>|source_subdir|dest_subdir[|native_slugs]
 ```
 
-Field 3 starts with `"publish-mirror:"` so no absolute paths appear in the tracked file. The resolver derives the DEST root from `machine-local get publish.mirrors.<key>.path` (e.g. `publish.mirrors.coordinator_claude.path`). The SOURCE root is the meta-repo (script-derived); `source_subdir` is meta-repo-relative. An empty `dest_subdir` means the publish-repo root.
+Field 3 starts with `"publish-mirror:"` so no absolute paths appear in the tracked file. The resolver derives the DEST root from `machine-local get publish.mirrors.<key>.path` (e.g. `publish.mirrors.agent_coordinator.path`). The SOURCE root is the meta-repo (script-derived); `source_subdir` is meta-repo-relative. An empty `dest_subdir` means the publish-repo root.
 
 **Provisioning a new machine** requires only one registry write — the tracked `.portable` file does the rest:
 
 ```bash
-machine-local set publish.mirrors.coordinator_claude.path /path/to/coordinator-claude
+machine-local set publish.mirrors.agent_coordinator.path /path/to/agent-coordinator
 ```
 
 After that, `publish.py` reads the topology from `setup/publish-targets.portable` and resolves all DEST roots automatically. Zero hand-authored rows needed in `setup/publish-targets.portable` or the registry.
@@ -274,7 +274,7 @@ This is distinct from checklist item 8 (installer registers enablement, not just
 
 ## Removing One Plugin From a Shared Marketplace Clone — Excise Per-Plugin, Never `rm` the Tree
 
-A Claude Code marketplace directory (e.g. `plugins/coordinator-claude/`) hosts *multiple* plugins as subdirs and is git-tracked in the meta-repo. Sibling plugins have no resolution path other than this shared clone, so "remove the plugin tree" never means `rm -rf` the marketplace — that breaks every sibling at once. The correct excision is three scoped edits:
+A Claude Code marketplace directory (e.g. `plugins/agent-coordinator/`) hosts *multiple* plugins as subdirs and is git-tracked in the meta-repo. Sibling plugins have no resolution path other than this shared clone, so "remove the plugin tree" never means `rm -rf` the marketplace — that breaks every sibling at once. The correct excision is three scoped edits:
 
 - `git rm` the ONE plugin subdir,
 - drop that plugin's entry from `marketplace.json`,
@@ -345,11 +345,11 @@ Two paired tools enforce the boundary:
 
 - **Publish-repo CI gate.** `.github/scripts/check-persona-names.py` runs as a tracked-files scan auto-discovered by `run-all-checks.py`. Hard-fails any commit/PR where canonical-layer files (`*.md`, `*.sh`, `*.py`; excludes `archive/`, `tasks/`, `experiments/`, `evals/`, `docs/{plans,research,decisions,specs}/`) contain bare persona display names. Suppression: `# noqa: persona-names` inline, or `.github/.persona-names-allowlist` file-based (`filepath:line_number` per line).
 
-- **Meta-repo registered hook.** `setup/percolate-hooks/<target>/post-rsync/10-transform.sh` is a thin wrapper around `publish-time-transform-py` (the naked-Python successor to the retired `publish-time-transform.sh`) in the engine repo's `coordinator/bin/`. The depersonalize CLI itself supports `--check` (exit 1 on hits) or `--fix` (in-place rewrite to role labels, with `.bak` backups). The hook receives the destination path as `$1` and the synced-files list via stdin (newline-delimited), then `--fix`es each `*.md`/`*.sh`/`*.py` file. Registered for `agent-coordinator` and the legacy `coordinator-claude` (the open-source publish target); deliberately NOT registered for `example-game-repo` (keeps persona names natively). Only the hook lives meta-repo-local; the CLI it calls is shipped with the coordinator plugin and percolates with it. The `--fix` mode handles the common "the X" / "The X" article cases including the "the X" double-article it would otherwise produce.
+- **Meta-repo registered hook.** `setup/percolate-hooks/<target>/post-rsync/10-transform.sh` is a thin wrapper around `publish-time-transform-py` (the naked-Python successor to the retired `publish-time-transform.sh`) in the engine repo's `coordinator/bin/`. The depersonalize CLI itself supports `--check` (exit 1 on hits) or `--fix` (in-place rewrite to role labels, with `.bak` backups). The hook receives the destination path as `$1` and the synced-files list via stdin (newline-delimited), then `--fix`es each `*.md`/`*.sh`/`*.py` file. Registered for `agent-coordinator` (the open-source publish target); deliberately NOT registered for `example-game-repo` (keeps persona names natively). Only the hook lives meta-repo-local; the CLI it calls is shipped with the coordinator plugin and percolates with it. The `--fix` mode handles the common "the X" / "The X" article cases including the "the X" double-article it would otherwise produce.
 
 **`publish.py` is the authority for percolation — manual `cp` is wrong.** Percolating to `agent-coordinator` (or any registered publish target) means running `"$_py" "$_mk/coordinator/bin/publish.py" <target>` (the engine repo's `coordinator/bin/publish.py`), not copying files by hand. Manual `cp` bypasses the depersonalize pipeline, the content-leakage scan, and the `.percolate-ignore` filter — the resulting publish repo may contain persona names, local paths, or excluded files the author didn't intend to ship. The publish-targets list at `setup/publish-targets.portable` is the authority; if a target is missing from it, register it there rather than working around it with ad-hoc copies.
 
-> **Double-prefix trap — source layout ≠ target layout; never re-append the plugin subpath.** The recurring failure behind hand-built paths is conflating the *source-side* layout with the *target-side* layout. Source side, the coordinator plugin lives at `~/.claude/plugins/coordinator-claude/coordinator/...`; publish side, it lives at `<drive-letter>:/coordinator-claude/plugins/coordinator/...` — **`plugins/coordinator/`, not `plugins/coordinator-claude/coordinator/`.** A hand-built `cp` that takes the publish-repo root `<drive-letter>:/coordinator-claude` and appends the *source* relative path produces the doubled `<drive-letter>:/coordinator-claude/plugins/coordinator-claude/coordinator/...` (stale entries of exactly this shape were found frozen in `.claude/settings.local.json` and removed). <!-- foreign-path-ok: worked example of the double-prefix bug shape, not an asserted install location --> The same trap bites runtime tooling: the `coordinator-claude` registry mirror's `live_path` (`~/.claude/plugins/coordinator-claude/coordinator`) is **already the full coordinator root** under `propagation_mode = "source_is_live"` — any consumer that treats it as `~/.claude` and re-appends `plugins/coordinator-claude/coordinator` doubles it (symptom: `Get-ChildItem ...coordinator\plugins\coordinator-claude\coordinator` cannot-find-path). Rule: `live_path` is the root, not a base to join onto; and the only correct way to reach a target path is to let `publish.py` map source→target — never hand-construct it.
+> **Double-prefix trap — source layout ≠ target layout; never re-append the plugin subpath.** The recurring failure behind hand-built paths is conflating the *source-side* layout with the *target-side* layout. Source side, the coordinator plugin lives at `~/.claude/plugins/agent-coordinator/coordinator/...`; publish side, it lives at `<drive-letter>:/agent-coordinator/plugins/coordinator/...` — **`plugins/coordinator/`, not `plugins/agent-coordinator/coordinator/`.** A hand-built `cp` that takes the publish-repo root `<drive-letter>:/agent-coordinator` and appends the *source* relative path produces the doubled `<drive-letter>:/agent-coordinator/plugins/agent-coordinator/coordinator/...` (stale entries of exactly this shape were found frozen in `.claude/settings.local.json` and removed). <!-- foreign-path-ok: worked example of the double-prefix bug shape, not an asserted install location --> The same trap bites runtime tooling: the `agent-coordinator` registry mirror's `live_path` (`~/.claude/plugins/agent-coordinator/coordinator`) is **already the full coordinator root** under `propagation_mode = "source_is_live"` — any consumer that treats it as `~/.claude` and re-appends `plugins/agent-coordinator/coordinator` doubles it (symptom: `Get-ChildItem .../coordinator/plugins/agent-coordinator/coordinator` cannot-find-path). Rule: `live_path` is the root, not a base to join onto; and the only correct way to reach a target path is to let `publish.py` map source→target — never hand-construct it.
 
 Workflow during percolation:
 
@@ -363,7 +363,7 @@ Source-side publish-content policy (`.percolate-ignore`) lives at `$SOURCE_DIR/.
 
 **`.percolate-ignore` policy details:**
 
-- **Location:** source plugin root (e.g. `~/.claude/plugins/coordinator-claude/.percolate-ignore`), one per `SOURCE_DIR` in `publish-targets.portable`, parallel to `.gitignore`. Source-keyed, not target-keyed — authoring agents must see the policy from their cwd; a target-keyed file makes the policy invisible to authoring-time scrutiny.
+- **Location:** source plugin root (e.g. `~/.claude/plugins/agent-coordinator/.percolate-ignore`), one per `SOURCE_DIR` in `publish-targets.portable`, parallel to `.gitignore`. Source-keyed, not target-keyed — authoring agents must see the policy from their cwd; a target-keyed file makes the policy invisible to authoring-time scrutiny.
 - **Format:** gitignore-shaped lines. Simplified-subset semantics — `**/` is NOT supported. Supported: plain `dir/` (prefix-anchored), `*.ext` (basename match), explicit paths. Blank lines and `#`-comments ignored.
 - **Default scaffold body:** `_archived/`, `scratch/`, `*.bak`, `*.tmp`.
 - **Integration:** `sync_mirror` reads once per source plugin at top of sync; `is_ignored()` helper applies in both copy and delete phases. The inline `_archived/` skip (ported from the retired bash `publish.sh`'s equivalent lines) is retained in `publish_sync.py` as defense-in-depth alongside `.percolate-ignore`.
@@ -384,7 +384,7 @@ The hook registry is conventional-discovery, no manifest required. Key mechanics
 - **Failure semantics:** non-zero hook exit aborts publish (`set -euo pipefail`). Post-rsync abort = destination partially mutated. Recovery: fix the hook and re-run `/percolate` — depersonalize is idempotent.
 - **Out-of-percolation guard:** `setup/percolate-hooks/` lives at meta-repo root, OUTSIDE every `SOURCE_DIR`. Runtime guard MUST assert `$hooks_dir` is not a subpath of `$SOURCE_DIR`.
 - **Hook discovery logging:** even in non-dry-run, emit one line per hook-point: `"  <hook-point> hooks: <comma-sep-names or '(none)'>"`.
-- **Depersonalize hook is a thin wrapper** calling `publish-time-transform-py` (successor to the retired `publish-time-transform.sh`). Registered as `post-rsync/10-transform.sh` for `coordinator-claude`; deliberately absent for `example-game-repo`. Only the hook lives meta-repo-local; the CLI it calls ships with the coordinator plugin and percolates with it.
+- **Depersonalize hook is a thin wrapper** calling `publish-time-transform-py` (successor to the retired `publish-time-transform.sh`). Registered as `post-rsync/10-transform.sh` for `agent-coordinator`; deliberately absent for `example-game-repo`. Only the hook lives meta-repo-local; the CLI it calls ships with the coordinator plugin and percolates with it.
 
 ### /percolate Skill — Step Sequence and Gates
 
@@ -409,7 +409,7 @@ The skill does NOT call `publish-time-transform-py` directly, does NOT modify `p
 
 ## Auxiliary Sync — Publish-Repo Top-Level `docs/wiki/`
 
-**Auxiliary sync — publish-repo top-level `docs/wiki/`.** The publish repo also carries a public-facing wiki at `<publish-repo>/docs/wiki/` (separate from the plugin tree under `<publish-repo>/plugins/coordinator/docs/wiki/`). This auxiliary surface is synced from the plugin's `docs/wiki/` via a second publish-target row (`coordinator-claude-toplevel-wiki`) with `flat-mirror` mode plus a publish-native allowlist. The allowlist lives at `setup/percolate-hooks/coordinator-claude-toplevel-wiki/post-rsync/publish-native-allowlist.txt`; files named there are backed up before rsync and restored after, so publish-native authoring on the public side (including uncommitted edits) survives meta-repo syncs. A verification gate enforces canary survival, forbidden-shape grep, and rewrite-target sanity.
+**Auxiliary sync — publish-repo top-level `docs/wiki/`.** The publish repo also carries a public-facing wiki at `<publish-repo>/docs/wiki/` (separate from the plugin tree under `<publish-repo>/plugins/coordinator/docs/wiki/`). This auxiliary surface is synced from the plugin's `docs/wiki/` via a second publish-target row (`agent-coordinator-toplevel-wiki`) with `flat-mirror` mode plus a publish-native allowlist. The allowlist lives at `setup/percolate-hooks/agent-coordinator-toplevel-wiki/post-rsync/publish-native-allowlist.txt`; files named there are backed up before rsync and restored after, so publish-native authoring on the public side (including uncommitted edits) survives meta-repo syncs. A verification gate enforces canary survival, forbidden-shape grep, and rewrite-target sanity.
 
 **Allowlist lives in `setup/percolate-hooks/<target>/post-rsync/` (hook-local) rather than in the publish repo** because (1) the consumer is the meta-repo hook — locality with the consumer beats locality with the protected data; (2) it documents the allowlist mechanism alongside the hook, making the existence of an allowlist visible to anyone reading `percolate-hooks/`; (3) future plugins with publish-native allowlists organize under one tree.
 
@@ -428,10 +428,10 @@ A further authoring source (in addition to those listed in `### Publish-Repo Con
 
 The four authoring flows:
 
-- `plugins/*` ← `~/.claude/plugins/coordinator-claude/` (existing `coordinator-claude` mirror target)
-- `docs/wiki/*` ← `…/coordinator/docs/wiki/` (existing `coordinator-claude-toplevel-wiki` flat-mirror target — the established precedent for this section)
-- `setup/*.sh` ← `…/coordinator/dist/publish-repo-setup/` (new `coordinator-claude-publish-repo-setup` flat-mirror target)
-- top-level docs (`coordinator-claude` mirror) ← `…/coordinator/dist/publish-repo-toplevel/` (`coordinator-claude-publish-repo-toplevel` flat-mirror target)
+- `plugins/*` ← `~/.claude/plugins/agent-coordinator/` (existing `agent-coordinator` mirror target)
+- `docs/wiki/*` ← `…/coordinator/docs/wiki/` (existing `agent-coordinator-toplevel-wiki` mirror target — the established precedent for this section)
+- `setup/*.sh` ← `…/coordinator/dist/publish-repo-setup/` (`agent-coordinator-publish-repo-setup` flat-mirror target)
+- top-level docs (`agent-coordinator` mirror) ← `…/coordinator/dist/publish-repo-toplevel/` (`agent-coordinator-publish-repo-toplevel` flat-mirror target)
 
 **Why this matters.** Direct publish-repo edits drift silently across sessions: they accumulate as orphan branches, rot when the next percolation run overwrites them, and compound without any doctrine trail. The 2026-05-21 audit (cross-repo memo at `archive/cross-repo/`) found three orphan setup scripts and eight orphan top-level docs that had been edited in the publish repo over multiple sessions; the back-percolation work documented in `2026-05-21-back-percolate-publish-repo-orphans.md` under `docs/plans/` is the corrective.
 
@@ -463,11 +463,11 @@ Scan-vs-substitute division of labor: the content scan (regex inventory pass) is
 
 When `publish.py` mirrors source-to-dest (via `rsync --delete` semantics reimplemented in `publish_sync.py`), add `--exclude=<pattern>` for files the dest has already shipped that the source intentionally lacks (e.g. dest's own README, CHANGELOG generated by release tooling). Without excludes, delete-mirroring strips the dest's local artifacts.
 
-**Path-rewrite enumeration.** The static floor of five plugins for path rewriting is: `coordinator`, `data-science`, `deep-research`, `game-dev`, `web-dev`. `example-game-repo-control` and `example-game-repo-docs` are NOT in the publish tree. The discovery step enumerates `$TARGET/plugins/*/` to pick up plugins added since the floor was last updated. The self-validation guard: if static path-mapping seed patterns start with `plugins/` and don't contain `coordinator-claude`, the substitution has already run — fail loud with restore-from-source instructions.
+**Path-rewrite enumeration.** The static floor of five plugins for path rewriting is: `coordinator`, `data-science`, `deep-research`, `game-dev`, `web-dev`. `example-game-repo-control` and `example-game-repo-docs` are NOT in the publish tree. The discovery step enumerates `$TARGET/plugins/*/` to pick up plugins added since the floor was last updated. The self-validation guard: if static path-mapping seed patterns start with `plugins/` and don't contain `agent-coordinator`, the substitution has already run — fail loud with restore-from-source instructions.
 
 **Path-rewrite order within depersonalize.** Path rewrite runs BEFORE persona substitution (structural normalization first, naming second).
 
-**Post-percolate verification gate.** After `--fix`, `10-transform.sh` greps for residual `plugins/coordinator-claude` in `.md` files under the publish tree (excluding `archive/`, `tasks/`, `docs/plans/`, `docs/research/`, `docs/decisions/`, `docs/specs/`). Any hit → exit non-zero.
+**Post-percolate verification gate.** After `--fix`, `10-transform.sh` greps for residual `plugins/agent-coordinator` in `.md` files under the publish tree (excluding `archive/`, `tasks/`, `docs/plans/`, `docs/research/`, `docs/decisions/`, `docs/specs/`). Any hit → exit non-zero.
 
 **The live CLI is `publish-time-transform-py`** (the engine repo's `coordinator/bin/`), carrying forward the substitution-table contract described below. Hook callers use the `N-transform.sh` naming convention. **Each hook hardcodes the consumer-script name ~10× across fallback resolution paths, error messages, and SYNC-WITH comments — it is not single-seam.** Any future rename of the consumer script requires a full grep-and-substitute per hook, not a one-line edit.
 
@@ -475,22 +475,22 @@ When `publish.py` mirrors source-to-dest (via `rsync --delete` semantics reimple
 
 The substitution pass in `publish-time-transform-py --fix` handles more than persona names — it also normalizes dev-tree plugin path references into publish-tree form. This collapse happens at `post-rsync` as part of the same hook invocation.
 
-**Dev-tree → publish-tree path form.** In the meta-repo, plugin files are authored under `plugins/coordinator-claude/<plugin>/` (one extra segment for the upstream source repo). The publish tree drops that segment: the canonical install path is `plugins/<plugin>/`. The substitution table rewrites every occurrence of the dev-tree form to the publish-tree form across all percolated `.md`, `.sh`, and `.py` files.
+**Dev-tree → publish-tree path form.** In the meta-repo, plugin files are authored under `plugins/agent-coordinator/<plugin>/` (one extra segment for the upstream source repo). The publish tree drops that segment: the canonical install path is `plugins/<plugin>/`. The substitution table rewrites every occurrence of the dev-tree form to the publish-tree form across all percolated `.md`, `.sh`, and `.py` files.
 
-**Two-segment collapse for the central plugin.** The coordinator plugin itself lives at `plugins/coordinator-claude/coordinator/` in the dev tree. At percolate time this collapses to `plugins/coordinator/` — a two-segment reduction, not one. The substitution table carries this as a separate rule from the general one-segment drop, because the intermediate `coordinator-claude/coordinator` path is the coordinator plugin's dev-side nesting and must not survive into publish artifacts.
+**Two-segment collapse for the central plugin.** The coordinator plugin itself lives at `plugins/agent-coordinator/coordinator/` in the dev tree. At percolate time this collapses to `plugins/coordinator/` — a two-segment reduction, not one. The substitution table carries this as a separate rule from the general one-segment drop, because the intermediate `agent-coordinator/coordinator` path is the coordinator plugin's dev-side nesting and must not survive into publish artifacts.
 
 **Plugin enumeration — floor plus discovery.** The substitution pass seeds its path-rewrite table from a static floor of five known plugins: `coordinator`, `data-science`, `deep-research`, `game-dev`, `web-dev`. It then discovers additional published plugins by enumerating `$TARGET/plugins/*/` in the destination tree. The static floor is a correctness guarantee for the core set; the enumeration step picks up plugins that were added since the floor was last updated without requiring a table edit.
 
 **Idempotency.** Re-running `--fix` on an already-percolated tree produces no further changes. Path references already in publish-tree form (`plugins/<plugin>/`) do not match the dev-tree patterns, so the substitution is a no-op on a clean destination.
 
-**Post-percolate verification gate.** `10-transform.sh` runs a `--check` pass after `--fix` and asserts zero residual occurrences of `plugins/coordinator-claude` in any `.md` file under the publish tree. A non-zero result aborts the publish with a clear diagnostic. This gate locks the wiki rule to the substrate: if the substitution table falls out of sync with a new dev-tree path pattern, the abort surfaces the gap immediately rather than silently shipping a malformed reference.
+**Post-percolate verification gate.** `10-transform.sh` runs a `--check` pass after `--fix` and asserts zero residual occurrences of `plugins/agent-coordinator` in any `.md` file under the publish tree. A non-zero result aborts the publish with a clear diagnostic. This gate locks the wiki rule to the substrate: if the substitution table falls out of sync with a new dev-tree path pattern, the abort surfaces the gap immediately rather than silently shipping a malformed reference.
 
 ## Authoring Discipline — No Local Paths in Percolation-Destined Content
 
 The `publish-time-transform-py` hook and the percolate Step 2c content scan are **safety nets for inherited content**, not authoring licenses. When writing any doc, skill, or agent file that will be percolated, never hardcode local working-tree paths — even as "doctrine source" citations. Use abstract repo references instead:
 
-- Wrong: `<drive-letter>:/coordinator-claude/docs/wiki/<page>.md` — the hardcoded path IS the anti-pattern being critiqued
-- Right: `docs/wiki/<page>.md` (relative to plugin root) or `plugins/coordinator-claude/coordinator/docs/wiki/<page>.md` (from meta-repo root)
+- Wrong: `<drive-letter>:/agent-coordinator/docs/wiki/<page>.md` — the hardcoded path IS the anti-pattern being critiqued
+- Right: `docs/wiki/<page>.md` (relative to plugin root) or `plugins/agent-coordinator/coordinator/docs/wiki/<page>.md` (from meta-repo root)
 
 Local path leaks survive substitution-table updates (new paths not yet in the regex) and require hand-edits at percolation time. The drift is silent until the per-publish scan catches it. Authoring discipline prevents the class entirely; the hook is the last line of defense, not the first.
 
@@ -560,7 +560,7 @@ A plugin's release manifest (or percolate `.percolate-ignore`) typically does a 
 
 ## Marketplace Source-Path Registrations
 
-When a marketplace entry's `source` field points at a local development tree (`file:///<drive-letter>:/coordinator-claude` or `git+file://...`) rather than a published URL/tag, every consumer install pulls whatever HEAD that tree happens to be at — not a versioned artifact. <!-- foreign-path-ok: illustrative example of a misconfigured source field, not an asserted install location --> The marketplace JSON looks correct, `claude plugin install` succeeds, but version-pinning is structurally impossible. Audit `~/.claude/plugins/known_marketplaces.json` and any `marketplace.json` for `file://` / source-tree `source` fields before shipping. For real distribution, the `source` must resolve to a published location (GitHub release, tagged ref, or wheel URL) consumers cannot mutate locally.
+When a marketplace entry's `source` field points at a local development tree (`file:///<drive-letter>:/agent-coordinator` or `git+file://...`) rather than a published URL/tag, every consumer install pulls whatever HEAD that tree happens to be at — not a versioned artifact. <!-- foreign-path-ok: illustrative example of a misconfigured source field, not an asserted install location --> The marketplace JSON looks correct, `claude plugin install` succeeds, but version-pinning is structurally impossible. Audit `~/.claude/plugins/known_marketplaces.json` and any `marketplace.json` for `file://` / source-tree `source` fields before shipping. For real distribution, the `source` must resolve to a published location (GitHub release, tagged ref, or wheel URL) consumers cannot mutate locally.
 
 ## LSP-Style Plugins Without `plugin.json`
 
@@ -740,8 +740,8 @@ Host-consumer dependency invariant (per b4g-049): the host plugin and the addon 
 Precedence:
 
 1. `COORDINATOR_CLONE` env var (non-empty; must point to a dir with `.git/`)
-2. `plugin.mirrors.coordinator-claude.live_path` from `~/.claude/machine-local/registry.local.toml`
-3. Flat layout `~/.claude/plugins/coordinator-claude/coordinator` — only if it has `.git/`
+2. `plugin.mirrors.agent-coordinator.live_path` from `~/.claude/machine-local/registry.local.toml`
+3. Flat layout `~/.claude/plugins/agent-coordinator/coordinator` — only if it has `.git/`
 4. **Fail-loud** — prints a remediation message and exits non-zero
 
 **`--for-content`** — returns the highest-precedence readable payload dir. Use this for loading libs, agents, snippets, templates, `query-records.js`, and any coordinator content file.
@@ -751,8 +751,8 @@ Precedence:
 1. `CLAUDE_PLUGIN_ROOT` env var (harness/install-script injection; test-sandbox wins)
 2. `COORDINATOR_ROOT` env var (explicit content-root override)
 3. Registry `live_path` — the registered clone is authoritative for content when it exists; dev-loop edits in the clone stay live
-4. Newest versioned-cache glob: `~/.claude/plugins/cache/coordinator-claude/coordinator/*/` (safe: pure-bash per-component numeric-compare loop so 2.10.0 > 2.9.0; NO `sort -rV`/`realpath`/`grep -P` — a lexicographic `sort -r` would wrongly rank 2.9.0 above 2.10.0)
-5. Flat layout: `~/.claude/plugins/coordinator-claude/coordinator`
+4. Newest versioned-cache glob: `~/.claude/plugins/cache/agent-coordinator/coordinator/*/` (safe: pure-bash per-component numeric-compare loop so 2.10.0 > 2.9.0; NO `sort -rV`/`realpath`/`grep -P` — a lexicographic `sort -r` would wrongly rank 2.9.0 above 2.10.0)
+5. Flat layout: `~/.claude/plugins/agent-coordinator/coordinator`
 6. **Fail-loud**
 
 ### CLI entrypoint (public contract)
@@ -834,7 +834,7 @@ located resolver, which still owns ALL content/git-ops precedence — the shim o
 Because it is position-independent, the live (`bin/`) and template (`templates/bin/`) copies are
 byte-identical — enforced by `verify-templates-bin-sync.py`.
 
-Marketplace-plugin installs drop the plugin tree under `~/.claude/plugins/coordinator-claude/` but
+Marketplace-plugin installs drop the plugin tree under `~/.claude/plugins/agent-coordinator/` but
 never run `install-substrate.py`, so the settings-home `bin/` surface would otherwise be absent on
 first boot. A SessionStart `startup` hook closes that gap:
 on any boot where `<settings-home>/bin/resolve-coordinator-clone` is missing it runs

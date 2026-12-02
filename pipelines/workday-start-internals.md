@@ -31,7 +31,7 @@ walks the machine-local registry and heals both hook families in every registere
 
 Same failure class, one hook family later, and worse in its consequences. `~/.claude` was found
 carrying a `.git/hooks/pre-commit` whose two gates were guarded `if [ -x "$_helper" ]` against
-`plugins/coordinator-claude/coordinator/bin/` paths that stopped existing when the engine moved to
+`plugins/agent-coordinator/coordinator/bin/` paths that stopped existing when the engine moved to
 the klabauter mirror. A missing helper under that guard is not an error — it is a skip, so the hook
 was present, looked installed, and enforced nothing.
 
@@ -197,7 +197,7 @@ above, this predates the per-commit auto-push hook (`coordinator-auto-push`, →
 on every commit; the current `commands/workday-start.md` numbering repurposes "Step 0.6" for the
 unrelated Agent Worktree Sweep. Documented here for historical rationale only — do not execute.
 
-The retired step located the engine authoring checkout (checking `REPO_CLAUDE_KLABAUTER`, then `CLAUDE_KLABAUTER_ROOT`), failing loud with remediation guidance if none resolved, and pushed the active branch computed via that root's `coordinator-current-branch.py`.
+The retired step located the engine authoring checkout (checking `REPO_AGENT_KLABAUTER`, then `AGENT_KLABAUTER_ROOT`), failing loud with remediation guidance if none resolved, and pushed the active branch computed via that root's `coordinator-current-branch.py`.
 
 Report:
 - _"On branch {active-branch}. Consolidated N open branches: {list}."_
@@ -253,7 +253,7 @@ c. **Drop confirmed-closed items.** Verified-closed items do NOT surface as toda
 
 ## Step 5.5 — Orientation Cache Content Derivation
 
-Generate `state/orientation_cache.md` — a compact, schema-conformant summary the SessionStart hook injects at every boot. **This step does not author the cache directly.** It invokes the shared regeneration routine, resolved via the settings-home forwarder (`snippets/resolve-coordinator-bin.md` Shape A — never a hand-derived `_cc_claude_klabauter` ladder):
+Generate `state/orientation_cache.md` — a compact, schema-conformant summary the SessionStart hook injects at every boot. **This step does not author the cache directly.** It invokes the shared regeneration routine, resolved via the settings-home forwarder (`snippets/resolve-coordinator-bin.md` Shape A — never a hand-derived `_cc_agent_klabauter` ladder):
 
 ```bash
 "${COORDINATOR_SETTINGS_HOME:-${CLAUDE_HOME:-$HOME}/.coordinator-claude-settings}/bin/regenerate-orientation-cache" --invoker workday-start

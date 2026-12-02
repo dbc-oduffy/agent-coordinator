@@ -50,7 +50,7 @@ Simplification vs the bash oracle (documented, non-decisional): the fire-log
 target directory uses an INLINE mirror of coordinator_state_root's Rule 5
 (meta-repo check via realpath(git_root) == realpath(<claude-home>) -> the engine repo's
 root /state, else GIT_ROOT/state) rather than shelling out to the full
-claude-home/coordinator-claude-klabauter-root resolver chain. This affects only WHERE
+claude-home/coordinator-agent-klabauter-root resolver chain. This affects only WHERE
 the best-effort calibration fire-log TSV row lands, never WHETHER/WHAT a
 nudge fires -- the advisory/deny decision surface is byte-faithful.
 resolve_subagent_identity is similarly reimplemented as a local pure
@@ -344,12 +344,12 @@ def _resolve_subagent_identity(agent_id: str, session_id: str) -> str:
 
 try:
     from _engine_root import (  # noqa: E402
-        resolve_claude_klabauter_root as _resolve_claude_klabauter_root,
+        resolve_agent_klabauter_root as _resolve_agent_klabauter_root,
         arm_lazy_ops as _arm_lazy_ops,
         warn_on_engine_import_divergence as _warn_engine_divergence,
     )
 except Exception:
-    def _resolve_claude_klabauter_root() -> str | None:
+    def _resolve_agent_klabauter_root() -> str | None:
         return None
 
     def _arm_lazy_ops() -> None:
@@ -502,11 +502,11 @@ def _configured_day_branch_cheap(git_root: str) -> str:
 
 def _unpushed_commit_count(git_root: str, session_id: str | None = None) -> int | None:
     """Count of local commits not present on the current branch's upstream,
-    RESCOPED (DR-190 § 40, 2026-09-02) to this session's own commits only —
+    RESCOPED (2026-09-02) to this session's own commits only —
     or None when that question cannot be answered — no upstream configured,
     detached HEAD, git error, timeout, unparseable output.
 
-    DR-190 § 40: the prior branch-wide count (`git rev-list --count
+    The prior branch-wide count (`git rev-list --count
     @{upstream}..HEAD`) is correct as measured but wrong as addressed — on a
     shared `work/*` branch with ~35 concurrent sessions the count is rarely
     zero, so the second-person escalation this feeds ("your crash insurance
@@ -609,7 +609,7 @@ def _push_failure_verdict(git_root: str) -> tuple[dict | None, str | None]:
     Dispatch shape mirrors `_check_zero_tool_use_surface`'s own in-process
     pattern (resolve root,
     `sys.path` insert, import the op module so it registers,
-    `dispatch_from_hook(...)` -- DR-118's named hook-dispatch seam, above the
+    `dispatch_from_hook(...)` -- the named hook-dispatch seam, above the
     `dispatch_message` telemetry wrapper) -- NOT the `python3 -m
     coordinator_core.invoke` CLI form the origin memo documents, which is the
     human-facing shape, not the right call site for a short-timeout hook. Do not
@@ -643,7 +643,7 @@ def _push_failure_verdict(git_root: str) -> tuple[dict | None, str | None]:
     reported on its first firing rather than looking like a quiet outage.
     """
     try:
-        root = _resolve_claude_klabauter_root()
+        root = _resolve_agent_klabauter_root()
         if not root:
             return None, "unreachable"
         from _engine_root import place_engine_root_on_path as _place_engine_root_on_path
@@ -1354,7 +1354,7 @@ def _check_zero_tool_use_surface(
         return None, None
 
     try:
-        root = _resolve_claude_klabauter_root()
+        root = _resolve_agent_klabauter_root()
         if not root:
             return None, None
         from _engine_root import place_engine_root_on_path as _place_engine_root_on_path
@@ -1605,7 +1605,7 @@ def _append_pm_turn(
     if _is_harness_injected_prompt(prompt):
         return baton_msg
     try:
-        root = _resolve_claude_klabauter_root()
+        root = _resolve_agent_klabauter_root()
         if not root:
             return baton_msg
         from _engine_root import place_engine_root_on_path as _place_engine_root_on_path
@@ -1778,7 +1778,7 @@ def _mint_session_baton(
             return mint_advisory, _advance
 
     try:
-        root = _resolve_claude_klabauter_root()
+        root = _resolve_agent_klabauter_root()
         if not root:
             return mint_advisory, _advance
         from _engine_root import place_engine_root_on_path as _place_engine_root_on_path

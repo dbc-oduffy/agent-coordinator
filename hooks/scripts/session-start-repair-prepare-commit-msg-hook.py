@@ -30,8 +30,8 @@ attribution, and `close-out-and-stamp`'s join — see
 `docs/plans/2026-08-07-commit-trailer-non-optional.md` (if authored) for the
 incident this hook closes.
 
-**Why this is doctrine-plane-resident, not an engine-repo change.** Per DR-127 (no
-standing cross-repo commit grant), and because the ACTUAL git-native hook
+**Why this is doctrine-plane-resident, not an engine-repo change.** Because there is no
+standing cross-repo commit grant, and because the ACTUAL git-native hook
 file lives under `.git/hooks/` of whichever repo this session is in — a
 local, untracked, per-checkout artifact — repairing it is inherently a
 same-repo, same-session action; there is no engine-plane file to edit that
@@ -44,7 +44,7 @@ and fail-open contract byte-for-byte).
 
 **Resolution reused, not reinvented.** The replacement path is found via
 the SAME rung the shim itself already tries first (a coordinator/bin path
-relative to `_repo_root()`), then via `resolve_claude_klabauter_root()` (imported
+relative to `_repo_root()`), then via `resolve_agent_klabauter_root()` (imported
 from the shared `_engine_root` seam ALL other hooks in this repo already
 use for engine-root resolution — see that module's own docstring; this
 hook adds no second resolution idiom). No new ladder is invented.
@@ -89,12 +89,12 @@ if _HOOKS_DIR not in sys.path:
     sys.path.insert(0, _HOOKS_DIR)
 from _win_portability import no_console_spawn_kwargs, noninteractive_git_env  # noqa: E402
 try:
-    from _engine_root import resolve_claude_klabauter_root as _resolve_claude_klabauter_root
+    from _engine_root import resolve_agent_klabauter_root as _resolve_agent_klabauter_root
 except Exception:
     # Defensive fallback — see session-start-register-coordinator-content-repo-root.py's
     # identical precedent for why an import failure must degrade quietly
     # rather than crash a SessionStart hook.
-    def _resolve_claude_klabauter_root() -> None:  # type: ignore[no-redef]
+    def _resolve_agent_klabauter_root() -> None:  # type: ignore[no-redef]
         return None
 
 try:
@@ -143,7 +143,7 @@ def _git_hooks_dir(cwd: str) -> str:
 
 def _candidate_script_paths(repo_root: str) -> list[str]:
     """Same-shape candidates the shim itself already tries, PLUS
-    `resolve_claude_klabauter_root()` as a new rung — the repair this hook exists to
+    `resolve_agent_klabauter_root()` as a new rung — the repair this hook exists to
     make. Order matters: the repo-local candidate is preferred (keeps a
     dev checkout self-contained when it genuinely has the file), the engine
     root is the fix for the post-migration case, and the installed-plugin
@@ -162,20 +162,20 @@ def _candidate_script_paths(repo_root: str) -> list[str]:
         if content_root:
             candidates.append(str(Path(content_root) / _SCRIPT_RELATIVE))
 
-    claude_klabauter_root = None
+    agent_klabauter_root = None
     try:
-        claude_klabauter_root = _resolve_claude_klabauter_root()
+        agent_klabauter_root = _resolve_agent_klabauter_root()
     except Exception:
-        claude_klabauter_root = None
-    if claude_klabauter_root:
-        candidates.append(str(Path(claude_klabauter_root) / _SCRIPT_RELATIVE))
+        agent_klabauter_root = None
+    if agent_klabauter_root:
+        candidates.append(str(Path(agent_klabauter_root) / _SCRIPT_RELATIVE))
 
     candidates.append(
         str(
             Path.home()
             / ".claude"
             / "plugins"
-            / "coordinator-claude"
+            / "agent-coordinator"
             / _SCRIPT_RELATIVE
         )
     )

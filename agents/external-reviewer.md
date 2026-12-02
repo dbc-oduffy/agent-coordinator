@@ -29,11 +29,13 @@ Resolve the CLI with `command -v codex` (PowerShell `Get-Command codex`). Never 
 
 ## Step 3: Run read-only
 
-Write the artifact under review (the frozen diff path in the brief; else `git diff` of the named range; else the plan, doc or research file the brief names) to the scratch dir named in your brief, under `scratch/`, never the system temp dir. Then:
+Write the artifact under review (the frozen diff path in the brief; else `git diff` of the named range; else the plan, doc or research file the brief names) to the scratch dir named in your brief, under `scratch/`, never the system temp dir. Then, with `<prompt>` and `flags` built as the paragraph below says:
 
-`codex exec --json --sandbox read-only --ephemeral --skip-git-repo-check --output-schema <schema> -o <out> - < <diff>`
+`codex exec --json -c project_doc_max_bytes=0 "${flags[@]}" --sandbox read-only --ephemeral --skip-git-repo-check --output-schema <schema> -o <out> - < <prompt>`
 
-with `<schema>` and `<out>` under the same `scratch/` dir. Never loosen the sandbox. A non-zero exit or unparseable output is BLOCKED with the exit text, not a retry loop.
+with `<schema>` and `<out>` under the same `scratch/` dir. Never loosen the sandbox.
+
+The prompt is never the raw diff: the preamble hook denies it. Build it with `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/family_stage_prompt.py" --family codex --brief <diff> --out <prompt>` (PowerShell: `python "$env:CLAUDE_PLUGIN_ROOT/scripts/family_stage_prompt.py" ...`) and read `<prompt>` on stdin. Build the lean flags the way `family-stage-runner` Step 3 does, with `--family codex --stage review`: `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/family_stage_flags.py" --family codex --stage review > <flags-file>`, read into `flags` by `while IFS= read -r line; do flags+=("$line"); done < <flags-file>` (PowerShell `$flags = @(Get-Content <flags-file>)`). A non-zero exit is BLOCKED. Flags stay after `exec`, as in the call above. On Windows run it through the engine wrapper as the runner does. A non-zero exit or unparseable output is BLOCKED with the exit text, not a retry loop.
 
 ## Step 4: Apply, ledger, verify
 

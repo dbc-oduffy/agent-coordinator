@@ -32,9 +32,7 @@ def is_unreal(payload) -> bool:
     consumer = _consumer(payload)
     if consumer is None:
         return False
-    shared = _load("codex_unreal_launch_notice", _SCRIPTS / "_unreal_launch_notice.py")
-    root = shared._repo_root(str(consumer))
-    return bool(root and shared._lib_module("ue_review_signal").declares_unreal_engine(root))
+    return _load("codex_ue_repo_kind", _SCRIPTS / "_ue_repo_kind.py").is_ue_repo(consumer)
 
 
 def _read(path) -> str:
@@ -70,6 +68,9 @@ def _em_context(payload) -> str:
             text = ""
         if text:
             chunks.append(text)
+    operator = manifest._operator_line().strip()
+    if operator:
+        chunks.append(operator)
     return "\n\n".join(chunks)
 
 

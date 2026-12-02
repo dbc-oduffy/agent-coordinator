@@ -2,7 +2,7 @@
 rule id, whether a guard enforces it.
 
 WHAT THIS IS FOR
-    `DR-an-omission-is-ratified-by-the-plane-that-enforces-the-rule` makes
+    The omission-ratification rule (the plane that enforces a rule ratifies its omission) makes
     omission authority follow enforcement, and names three exhaustive cases.
     Case 1 -- no guard enforces the rule -- is this repo's to decide alone and is
     "the large majority". Deciding it needs one fact this repo cannot produce:
@@ -71,7 +71,7 @@ _REPO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(_SCRIPTS_DIR)))
 #: so that "the join is absent" is a checkable fact about this repo and not a
 #: property of how some caller was invoked.
 DEFAULT_JOIN_PATH = os.path.join(
-    _REPO_ROOT, "state", "audits", "2026-09-07-guard-enforcement-join-from-claude-klabauter.yaml"
+    _REPO_ROOT, "state", "audits", "2026-09-07-guard-enforcement-join-from-agent-klabauter.yaml"
 )
 
 #: NO VERDICT IS TREATED AS MEANING "THIS GUARD DOES NOT FIRE HERE", and that

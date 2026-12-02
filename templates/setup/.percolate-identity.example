@@ -21,9 +21,9 @@
 # also surfaces a visible note when this file is absent or unpopulated so the EM
 # knows the identity-token net is down.
 #
-# See ~/.claude/plugins/coordinator-claude/coordinator/docs/wiki/install-playbook-rationale/percolate-setup.md
+# See ~/.claude/plugins/agent-coordinator/coordinator/docs/wiki/install-playbook-rationale/percolate-setup.md
 #
-# PARSER CAVEATS (claude-klabauter `coordinator/lib/percolate/phase4_audit.py` parses this file's
+# PARSER CAVEATS (agent-klabauter `coordinator/lib/percolate/phase4_audit.py` parses this file's
 # three arrays via regex + shlex — it never executes the file):
 #   1. The closing `)` of each array MUST be on its own line — a one-liner
 #      `FOO=(a b)` silently parses to `[]`. Keep the multi-line form below.

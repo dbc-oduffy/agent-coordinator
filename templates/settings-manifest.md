@@ -100,7 +100,7 @@ both directions.
 > row previously prescribed `"0"` everywhere as a flash suppressant, described as safe on all
 > hosts. On a Windows host whose operator works under a standing no-Bash-tool directive, `"0"` can
 > remove the *only* command-issuing tool — an outage, not a cosmetic setting. Do not restore a
-> blanket value here. → `docs/decisions/DR-143-...md` (supersedes DR-113 clause 1 on exactly this).
+> blanket value here.
 >
 > It is a **native Claude Code variable**, not a coordinator one — nothing in this repo or
 > the engine repo reads it; the harness does, from `settings.json`. That is why it lives here and

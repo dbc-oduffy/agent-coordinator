@@ -113,7 +113,7 @@ _SENTINEL_FILENAME = "environment-sentinel"
 
 
 def _resolve_settings_home() -> str:
-    """Resolve the coordinator-claude settings-home root as a plain string
+    """Resolve the agent-coordinator settings-home root as a plain string
     path, built entirely with `os.path.join` (Windows-safe, no literal
     `/`).
 

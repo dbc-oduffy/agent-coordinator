@@ -1,5 +1,5 @@
 """Single source of truth for "which tracked files actually reach the OSS
-`coordinator-claude` mirror" — derived live from the ratified allowlist
+`agent-coordinator` mirror" — derived live from the ratified allowlist
 (`setup/publish-targets.portable` field 7) and the ratified exclusion layer
 (`coordinator/.percolate-ignore`), never a hand-maintained directory tuple.
 
@@ -8,18 +8,12 @@ allowlist that actually governs publish the moment either side changes. This
 module composes the two ratified layers instead, so a later ratchet/guard
 that imports it tracks the allowlist automatically.
 
-SIX target rows in `setup/publish-targets.portable` compose the actual OSS
-`coordinator-claude` mirror; this module models exactly TWO of them —
-`coordinator-claude|mirror` (the bulk of the payload) and
-`coordinator-claude-toplevel-wiki` (a small, separately-allowlisted set of
-seed wiki pages) — because those are the only two rows a local ratchet/guard
-needs to reason about tracked source paths for. The other four rows
-(`coordinator-claude-toplevel-install`, the two `dist/`-sourced flat-mirror
-rows, and the disabled `setup`-sourcing row) publish generated/curated
-install surfaces this module has no reason to enumerate.
+This module models `agent-coordinator|mirror` (the bulk of the payload)
+and `agent-coordinator-toplevel-wiki` (the separately allowlisted seed
+wiki pages) from `setup/publish-targets.portable`.
 
 COMPOSITION, in order:
-  1. Field 7 of the `coordinator-claude|mirror` row names the admitted
+  1. Field 7 of the `agent-coordinator|mirror` row names the admitted
      top-level entries (`bin`, `lib`, `hooks`, `skills`, ..., specific
      `docs/wiki/*.md` seed pages, specific `templates/*` paths, ...).
   2. Field 8 (`source_map`) reroutes SOME of those entries (today: `bin`,
@@ -36,8 +30,8 @@ COMPOSITION, in order:
      both layers is accurate.
   4. `.percolate-ignore` ALSO carries a blanket `docs/` directory-exclude
      pattern. This is INTENTIONAL, not a defect: it exists so the
-     `coordinator-claude|mirror` row's wholesale copy never collides with
-     the dedicated `coordinator-claude-toplevel-wiki` flat-mirror row, which
+     `agent-coordinator|mirror` row's wholesale copy never collides with
+     the dedicated `agent-coordinator-toplevel-wiki` mirror row, which
      is the row that actually ships the curated `docs/wiki/*.md` seed pages
      admitted by name in field 7. Those pages are therefore individually
      admitted to field 7 (so a fail-loud allowlist-vs-tracked check never
@@ -90,7 +84,7 @@ import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 
-from _engine_root import resolve_claude_klabauter_root
+from _engine_root import resolve_agent_klabauter_root
 from _win_portability import no_console_spawn_kwargs, noninteractive_git_env
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -99,7 +93,7 @@ _PUBLISH_TARGETS_PATH = REPO_ROOT / "setup" / "publish-targets.portable"
 _PERCOLATE_IGNORE_PATH = REPO_ROOT / "coordinator" / ".percolate-ignore"
 
 #: Repo-relative root this row's LOCAL (non-source_map-routed) entries resolve
-#: against. Field 4 of the row (`plugin-source:coordinator-claude`) is a
+#: against. Field 4 of the row (`plugin-source:agent-coordinator`) is a
 #: percolate-registry token that resolves to exactly this clone's
 #: `coordinator/` tree — hardcoded here rather than re-resolved through the
 #: registry because this module always runs FROM that clone.
@@ -108,18 +102,18 @@ _LOCAL_COORDINATOR_ROOT = REPO_ROOT / "coordinator"
 #: The one sibling repo `source_map` routes to today. A token naming any
 #: other repo is an unmodeled shape (fail-loud, not fail-open — see
 #: `_engine_entries_by_subpath`).
-_ENGINE_REPO_NAME = "claude-klabauter"
+_ENGINE_REPO_NAME = "agent-klabauter"
 
 #: The dedicated seed-wiki row this module also models — see the module
 #: docstring's COMPOSITION point 4 for why this is a second row, not a bug in
 #: the mirror row's own field 7 handling. Its allowlist carries nested paths.
-_TOPLEVEL_WIKI_ROW_NAME = "coordinator-claude-toplevel-wiki"
+_TOPLEVEL_WIKI_ROW_NAME = "agent-coordinator-toplevel-wiki"
 _TOPLEVEL_WIKI_ROW_MODE = "mirror"
 
 
 @dataclass(frozen=True)
 class MirrorRow:
-    """The `coordinator-claude|mirror` row's two payload-shaping fields.
+    """The `agent-coordinator|mirror` row's two payload-shaping fields.
 
     `allowlist` — every admitted top-level entry from field 7, in file order.
     `source_map` — field 8, parsed: sibling-repo source-root TOKEN (e.g.
@@ -163,7 +157,7 @@ def _find_row_fields(name: str, mode: str) -> list:
 
 
 def parse_mirror_row() -> MirrorRow:
-    """Parse the `coordinator-claude|mirror` row's field 7 (allowlist) and
+    """Parse the `agent-coordinator|mirror` row's field 7 (allowlist) and
     field 8 (source_map) out of `setup/publish-targets.portable`.
 
     Field 7 carries two entry kinds under one comma-separated grammar: plain
@@ -182,7 +176,7 @@ def parse_mirror_row() -> MirrorRow:
     nothing to any locality budget. Honouring the sigil narrows the scope
     truthfully rather than widening what the gate tolerates.
     """
-    fields = _find_row_fields("coordinator-claude", "mirror")
+    fields = _find_row_fields("agent-coordinator", "mirror")
     raw_entries = tuple(e.strip() for e in fields[6].split(",") if e.strip())
     allowlist = tuple(e for e in raw_entries if not e.startswith("!"))
     exclusions = tuple(e[1:] for e in raw_entries if e.startswith("!"))
@@ -210,7 +204,7 @@ def parse_mirror_row() -> MirrorRow:
 
 def toplevel_wiki_allowlist() -> tuple:
     """Basenames of the seed wiki pages admitted to the dedicated
-    `coordinator-claude-toplevel-wiki` flat-mirror row's own field 7 —
+    `agent-coordinator-toplevel-wiki` mirror row's own field 7 —
     parsed from the same `setup/publish-targets.portable` file
     `parse_mirror_row` reads, never a hardcoded filename list."""
     fields = _find_row_fields(_TOPLEVEL_WIKI_ROW_NAME, _TOPLEVEL_WIKI_ROW_MODE)
@@ -381,10 +375,10 @@ def local_payload_files() -> tuple:
 
 def toplevel_wiki_payload_files() -> tuple:
     """Repo-relative (to `REPO_ROOT`) tracked paths the dedicated
-    `coordinator-claude-toplevel-wiki` flat-mirror row ships:
+    `agent-coordinator-toplevel-wiki` mirror row ships:
     `coordinator/docs/wiki/<name>.md` for every basename in
     `toplevel_wiki_allowlist()`. These pages reach the OSS mirror through
-    THIS row, not through `coordinator-claude|mirror` — see the module
+    THIS row, not through `agent-coordinator|mirror` — see the module
     docstring's COMPOSITION point 4 for why the mirror row's own blanket
     `docs/` exclusion pattern does not apply here.
 
@@ -439,11 +433,11 @@ def _resolve_engine_root() -> tuple:
     once per call, not twice.
 
     Resolution goes through the same settings-home registry seam every other
-    hook uses (`_engine_root.resolve_claude_klabauter_root` — env override, then
-    `repos.claude_klabauter`, then a last-resort sibling-directory walk).
+    hook uses (`_engine_root.resolve_agent_klabauter_root` — env override, then
+    `repos.agent_klabauter`, then a last-resort sibling-directory walk).
     Never raises: a fresh clone, an OSS install, or a machine without the
     sibling checkout must read as a clean skip, not a failure."""
-    root = resolve_claude_klabauter_root()
+    root = resolve_agent_klabauter_root()
     if root is None:
         return (
             None,
@@ -454,7 +448,7 @@ def _resolve_engine_root() -> tuple:
     if not path.is_dir():
         return (
             None,
-            f"resolved claude-klabauter path {root!r} is not a directory — "
+            f"resolved agent-klabauter path {root!r} is not a directory — "
             "engine leg skipped",
         )
     return (path, "")
@@ -514,10 +508,10 @@ def engine_payload_files() -> tuple:
 
 def payload_files() -> tuple:
     """Every tracked path that reaches the OSS mirror across the two rows
-    this module models: `coordinator-claude|mirror` local entries
+    this module models: `agent-coordinator|mirror` local entries
     (repo-relative to `REPO_ROOT`), the dedicated
-    `coordinator-claude-toplevel-wiki` seed pages (also repo-relative to
-    `REPO_ROOT`), and `coordinator-claude|mirror` engine entries
+    `agent-coordinator-toplevel-wiki` seed pages (also repo-relative to
+    `REPO_ROOT`), and `agent-coordinator|mirror` engine entries
     (repo-relative to the resolved engine-repo root, `()` when
     unresolvable). The local and engine parts are relative to DIFFERENT repo
     roots — this is a reporting aggregate, not a single filesystem

@@ -21,7 +21,7 @@ When claiming that a cross-cutting infrastructure problem is *fixed / suppressed
 A daily-changelog claimed *"Windows console-popup suppression — 4 deployment roots."* Audit found:
 
 - 240 unsuppressed `.sh` python/node spawns in the example-game-repo repo
-- 10 more in coordinator-claude
+- 10 more in agent-coordinator
 - No `spawn-hidden.sh` helper, no shell-spawn annotation doctrine
 
 The changelog framing was *true for the channel it named* — Python `CREATE_NO_WINDOW` and TS `windowsHide` were genuinely landed. But "console popup" is a *language-agnostic symptom*: it has three channels (Python subprocess, TS child_process, shell-spawn), and only two were addressed. The shell channel was unaddressed and invisible to readers who took the changelog at face value. The 230-site retro-fit shipped as Waves 2-5 of a separate workstream (`2026-06-14_115639_example_game_repo-shell-channel-console-flash-suppression.md` under `state/handoffs/`). (case: example-game-workbench-repo)

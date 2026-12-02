@@ -3,10 +3,10 @@ title: Systematic Debugging
 system: systematic-debugging
 status: distilled
 distilled_from:
-  - plugins/coordinator-claude/coordinator/skills/systematic-debugging/SKILL.md
-  - plugins/coordinator-claude/coordinator/skills/systematic-debugging/root-cause-tracing.md
-  - plugins/coordinator-claude/coordinator/skills/systematic-debugging/defense-in-depth.md
-  - plugins/coordinator-claude/coordinator/skills/systematic-debugging/condition-based-waiting.md
+  - coordinator/skills/systematic-debugging/SKILL.md
+  - coordinator/skills/systematic-debugging/root-cause-tracing.md
+  - coordinator/skills/systematic-debugging/defense-in-depth.md
+  - coordinator/skills/systematic-debugging/condition-based-waiting.md
 distilled_at: 2026-05-06
 ---
 

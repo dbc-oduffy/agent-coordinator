@@ -5,11 +5,11 @@ author: claude-central-em
 status: active
 kind: wiki
 related:
-  - plugins/coordinator-claude/coordinator/docs/wiki/cross-repo-communication.md
-  - plugins/coordinator-claude/coordinator/docs/wiki/install-playbook-rationale/live-install-drift-audit.md
-  - plugins/coordinator-claude/coordinator/docs/wiki/install-playbook-rationale/coordinator-installer-shape.md
-  - plugins/coordinator-claude/coordinator/docs/wiki/hook-best-practices/machine-local-registry.md
-  - plugins/coordinator-claude/coordinator/docs/wiki/cross-repo-communication/cross-repo-handshake-doctrine.md
+  - coordinator/docs/wiki/cross-repo-communication.md
+  - coordinator/docs/wiki/install-playbook-rationale/live-install-drift-audit.md
+  - coordinator/docs/wiki/install-playbook-rationale/coordinator-installer-shape.md
+  - coordinator/docs/wiki/hook-best-practices/machine-local-registry.md
+  - coordinator/docs/wiki/cross-repo-communication/cross-repo-handshake-doctrine.md
 keywords:
   - install surface
   - clean install
@@ -62,7 +62,7 @@ Explicit catalogue. Any write to these surfaces triggers the completeness rule:
 
 If you wrote to a file or registry that a fresh `~/.claude/` clone wouldn't have, you're on install surface. Default to "yes, this is install surface" when uncertain.
 
-**Bootstrap gap — machine-local/ creation and seeding.** `coordinator/lib/install-substrate.py:81` (`mkdir -p "$_ml_dst"`) DOES create `~/.claude/machine-local/` on the `coordinator:install` Phase 3 path. The OSS path (`plugins/coordinator-claude/coordinator/dist/publish-repo-setup/install.sh`, ~59.9 KB) uses a "minimal mirror" that calls `install-substrate.py --setup-only` (C7a/C7b), so both populations — `coordinator:install` users AND OSS `setup/install.sh` users — receive the full machine-local layer (dir creation, tracked baselines including `hardware.toml`, registry seed, bin/ resolver shims, hardware audit). The deprecated `publish-targets.sh` fallback silently activates when the registry directory is absent; it remains in place as a bootstrap backstop until all installations have been migrated to the new seeding path. Any work that depends on `machine-local/` keys must verify which install population the operator used and direct them to the appropriate re-run path (see `coordinator-doctor.md` hardware-probe remediation text for the two-population wording).
+**Bootstrap gap — machine-local/ creation and seeding.** `coordinator/lib/install-substrate.py:81` (`mkdir -p "$_ml_dst"`) DOES create `~/.claude/machine-local/` on the `coordinator:install` Phase 3 path. The OSS path (`coordinator/dist/publish-repo-setup/install.sh`, ~59.9 KB) uses a "minimal mirror" that calls `install-substrate.py --setup-only` (C7a/C7b), so both populations — `coordinator:install` users AND OSS `setup/install.sh` users — receive the full machine-local layer (dir creation, tracked baselines including `hardware.toml`, registry seed, bin/ resolver shims, hardware audit). The deprecated `publish-targets.sh` fallback silently activates when the registry directory is absent; it remains in place as a bootstrap backstop until all installations have been migrated to the new seeding path. Any work that depends on `machine-local/` keys must verify which install population the operator used and direct them to the appropriate re-run path (see `coordinator-doctor.md` hardware-probe remediation text for the two-population wording).
 
 ## The completeness test — three concrete checks
 
@@ -545,7 +545,7 @@ The `--preflight` step implements this doctrine for all env-prereq probes except
 - **Backup before every write** — every mutation creates a timestamped backup before applying; `--restore` reverts to the pre-run state. The backup/restore discipline covers Windows PATH edits and registry mutations AND the macOS `~/.bash_profile` reconstruction (the one consent-gated macOS mutation — see § macOS/Linux = offers only below).
 - **Blast-radius-last ordering** — higher-impact mutations (e.g. global PATH changes) are offered after lower-impact ones (e.g. enabling a Windows feature flag).
 - **macOS/Linux = offers only, with one named carve-out** — the script emits advisory text on non-Windows platforms and applies no mutations, EXCEPT: macOS performs ONE consent-gated mutation when an operator has a bash login shell (switched via `chsh`) and their `~/.bash_profile` is absent or minimal. In that case the script reconstructs `~/.bash_profile` from a snapshot of the prior shell's PATH (see § Worked example: brew bash on macOS). This carve-out exists because a bash login shell without a proper `~/.bash_profile` orphans PATH additions that lived in the prior shell's rc chain. Coordinator NEVER proactively suggests `chsh`; this mutation is remediation-only for operators already on a bash login shell.
-- **Contract — `scripts/lib/prereq_probe.sh` stays bash-3.2-parseable; `normalize-env` itself does not.** `normalize-env` runs as Python and calls the native `coordinator_core.install.prereq_probe` port in-process — the bash-3.2 floor does not govern `normalize-env`'s own logic. `scripts/lib/prereq_probe.sh` itself is NOT deleted: per it stays on disk as the byte-stable vendor SSOT that project-rag-ue-addon and deep-research vendor-and-source, so it must remain bash-3.2-parseable for those consumers. See `coordinator-installer-shape.md` § Step Zero and `cross-platform-shell-portability.md`.
+- **Contract — `scripts/lib/prereq_probe.sh` stays bash-3.2-parseable; `normalize-env` itself does not.** `normalize-env` runs as Python and calls the native `coordinator_core.install.prereq_probe` port in-process — the bash-3.2 floor does not govern `normalize-env`'s own logic. `scripts/lib/prereq_probe.sh` itself is NOT deleted: it stays on disk as the byte-stable vendor SSOT that project-rag-ue-addon and deep-research vendor-and-source, so it must remain bash-3.2-parseable for those consumers. See `coordinator-installer-shape.md` § Step Zero and `cross-platform-shell-portability.md`.
 
 The probe lib (`coordinator_core.install.prereq_probe`) and the fixer (`normalize-env`) are separated by design: **probe lib = read-only SSOT, fixer = sole writer, gate (`--preflight`) = reader**. This prevents the probe from mutating state mid-check (vacuous-pass anti-pattern) and keeps the fixer auditable as the only mutation surface.
 
@@ -593,7 +593,6 @@ Installers that register OS-level autostart (scheduled tasks, Windows `Startup` 
 Green helper tests mask integration-layer guards. At least one test must drive the real operator entry point (the wrapper script, the CLI surface, the skill phase-dispatch path) end-to-end, not just the inner function. Apply: for every install surface with a wrapper/CLI, add one test that calls the wrapper and verifies the guard fires — not a test of the helper the wrapper calls.
 
 ## Exec-bit policy — invocation never depends on the bit
-
 
 ### The rule
 
@@ -717,7 +716,7 @@ echo '[ -f ~/.bashrc ] && [ -r ~/.bashrc ] && . ~/.bashrc' >> ~/.bash_profile
 
 **The snapshot-not-enumerate principle.** The anti-pattern is enumerating a fixed list of expected PATH directories. Enumerations diverge per machine, miss operator-specific entries, and may include paths absent on other operators' machines. Snapshotting the prior shell's own PATH resolution is the portable form: the prior shell's `$PATH` is the ground truth, not a guess. The same principle generalises to any PATH reconstruction task where the target state is operator-specific.
 
-Cross-reference: `DR-166-require-bash4-on-macos.md § PATH vs login shell, and the login-shell posture` under `docs/decisions/` for the policy ruling; `docs/wiki/portability/cross-platform-shell-portability.md § PATH vs login shell` for the interpreter-identity summary.
+Cross-reference: `docs/wiki/portability/cross-platform-shell-portability.md § PATH vs login shell` for the policy and the interpreter-identity summary.
 
 ## De-LFS at tip is incomplete — the same workstream must run history purge + force-push + backup tags
 
@@ -774,11 +773,11 @@ How to apply: any INSTALL.md, Phase-N restart-note, or handoff-prose that conclu
 
 *This repo.*
 
-**The coordinator plugin `bin/` dirs (`machine-local` etc.) are injected onto PATH by Claude Code at plugin-load — NOT by the shell profile.** A *cold* terminal (fresh Terminal.app opened outside a coordinator session) therefore has **zero** coordinator bins on PATH. A launch shim that calls bare `machine-local get repos.doe_claude` fails there, and any downstream bootstrap (e.g. `coordinator/bin/gen-settings-hooks.py`) dies with it.
+**The coordinator plugin `bin/` dirs (`machine-local` etc.) are injected onto PATH by Claude Code at plugin-load — NOT by the shell profile.** A *cold* terminal (fresh Terminal.app opened outside a coordinator session) therefore has **zero** coordinator bins on PATH. A launch shim that calls bare `machine-local get repos.content_root` fails there, and any downstream bootstrap (e.g. `coordinator/bin/gen-settings-hooks.py`) dies with it.
 
 The trap deepens post-cutover: `machine-local` **itself lives in this repo's clone**, so it cannot be the resolver that *finds* this repo's clone — a chicken-and-egg. The registry can't bootstrap the path to the registry.
 
-**Correct design.** The installer **projects** the registry's `repos.doe_claude` into a stable, cold-readable settings-home artifact — a pointer file (`<settings-home>/machine-local/.content-root`, with a read-only legacy `~/.claude/.content-root` fallback rung) or a value baked into the shim — that the `coordinator` shell function reads via `REPO_CONTENT_ROOT`. The registry stays the single source of truth; the projection is a **bootstrap cache** the cold terminal can read before any plugin loads. Setting `repos.doe_claude`, registering coordinator, and generating the shim from the registry is a **P0 install-surface-completeness requirement** for the maximalist install (its exact inverse is the coordinator-uninstall path). Hand-baking a literal path into one machine's `~/.bashrc` to unblock is a this-machine stopgap, not the install solution. Composes with § Publish-Target Parity (`repos.*` resolution + bootstrap precondition) and § Install-surface bugs must be fixed at the emitter (the projection is emitted by the installer, never hand-edited on one box).
+**Correct design.** The installer **projects** the registry's `repos.content_root` into a stable, cold-readable settings-home artifact — a pointer file (`<settings-home>/machine-local/.content-root`, with a read-only legacy `~/.claude/.content-root` fallback rung) or a value baked into the shim — that the `coordinator` shell function reads via `REPO_CONTENT_ROOT`. The registry stays the single source of truth; the projection is a **bootstrap cache** the cold terminal can read before any plugin loads. Setting `repos.content_root`, registering coordinator, and generating the shim from the registry is a **P0 install-surface-completeness requirement** for the maximalist install (its exact inverse is the coordinator-uninstall path). Hand-baking a literal path into one machine's `~/.bashrc` to unblock is a this-machine stopgap, not the install solution. Composes with § Publish-Target Parity (`repos.*` resolution + bootstrap precondition) and § Install-surface bugs must be fixed at the emitter (the projection is emitted by the installer, never hand-edited on one box).
 
 ## Installed-tree verification must use per-file content/blob-set membership, not a whole-tree digest
 

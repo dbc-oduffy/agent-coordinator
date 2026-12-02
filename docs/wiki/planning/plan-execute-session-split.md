@@ -3,11 +3,11 @@ title: Plan/Execute Session Split — Execution Defaults to a Fresh Handoff
 created: 2026-07-09
 type: doctrine
 related:
-  - plugins/coordinator-claude/coordinator/docs/wiki/em-operating-model/workflow-orchestration.md
-  - plugins/coordinator-claude/coordinator/skills/handoff/SKILL.md
-  - plugins/coordinator-claude/coordinator/skills/execute-plan/SKILL.md
-  - plugins/coordinator-claude/coordinator/skills/review/SKILL.md
-  - plugins/coordinator-claude/coordinator/docs/wiki/reviewer-pipeline/review-integration-doctrine.md
+  - plugins/agent-coordinator/coordinator/docs/wiki/em-operating-model/workflow-orchestration.md
+  - plugins/agent-coordinator/coordinator/skills/handoff/SKILL.md
+  - plugins/agent-coordinator/coordinator/skills/execute-plan/SKILL.md
+  - plugins/agent-coordinator/coordinator/skills/review/SKILL.md
+  - plugins/agent-coordinator/coordinator/docs/wiki/reviewer-pipeline/review-integration-doctrine.md
 provenance:
   - distilled: 2026-11-13
     run_id: 2026-11-13-11h40

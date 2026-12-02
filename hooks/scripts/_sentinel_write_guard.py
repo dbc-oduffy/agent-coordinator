@@ -123,7 +123,7 @@ def _reconstruct_after_stub(tool_name: str, tool_input: dict, before: str) -> "s
 
 
 try:
-    from _engine_root import resolve_claude_klabauter_root as _resolve_engine_root
+    from _engine_root import resolve_agent_klabauter_root as _resolve_engine_root
 
     _engine_root = _resolve_engine_root()
 except Exception:

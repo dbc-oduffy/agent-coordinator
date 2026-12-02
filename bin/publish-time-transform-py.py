@@ -18,7 +18,7 @@ def main(argv: "list[str] | None" = None) -> int:
     try:
         op_main = _import_main()
     except RuntimeError as exc:
-        print(f"publish-time-transform-py: CLAUDE_KLABAUTER_ROOT resolution failed: {exc}", file=sys.stderr)
+        print(f"publish-time-transform-py: AGENT_KLABAUTER_ROOT resolution failed: {exc}", file=sys.stderr)
         return 3
     except ImportError as exc:
         print(

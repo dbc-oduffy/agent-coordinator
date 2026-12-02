@@ -23,7 +23,7 @@ Never hand-roll a precedence chain here: a second copy of the ladder is a second
 - PowerShell hosts: `& $env:COORDINATOR_PYTHON "$env:CLAUDE_PLUGIN_ROOT\hooks\scripts\_engine_root.py"`
   (`python3` when unset).
 
-It prints the resolved root on stdout (exit 2, empty stdout, stderr naming `repos.claude_klabauter` on a miss: stop and report, never guess a path; `INSTALL.md` § Step 1e) and owns the whole ladder: the live-tree env overrides
+It prints the resolved root on stdout (exit 2, empty stdout, stderr naming `repos.agent_klabauter` on a miss: stop and report, never guess a path; `INSTALL.md` § Step 1e) and owns the whole ladder: the live-tree env overrides
 first (the manual test-and-execute carve-out), then the published engine mirror — which is the
 ordinary answer on a healthy box. **The engine root is the published mirror, not an authoring
 checkout**; an authoring tree moves under concurrent sessions, so resolving against one makes the
@@ -44,14 +44,18 @@ Every leg is idempotent and fail-loud on ambiguity.
 
 This command is the mechanical half. Weighing an unexpected surface, when to stop, and the rule
 that uncertainty routes to **reported-and-untouched** (never a guessed reversal) lives in
-the engine authoring repo's wiki, not this clone. Resolve `<claude-klabauter-root>` with `machine-local get
-repos.claude_klabauter`, then read the page `uninstall-agentic-judgment.md` in:
+the plugin's own wiki page
+`<plugin-root>/docs/wiki/install-playbook-rationale/uninstall-agentic-judgment.md`
+(`<plugin-root>` is `${CLAUDE_PLUGIN_ROOT}`). Read it whenever a run turns up a surface nothing below
+covers.
 
-```
-<claude-klabauter-root>/docs/wiki/
-```
+## Per-host cleanup and residue
 
-Read it whenever a run turns up a surface nothing below covers.
+After `coordinator-uninstall.py`, run `"$_py" <plugin-root>/bin/unimatrix-install.py --uninstall`
+(`$_py` per `snippets/resolve-coordinator-bin.md`; item 37) to undo the Codex, agy, Vibe and Grok host seeding.
+Then check `statusLine` residue: any host settings file (`~/.claude/settings.json`, agy's settings,
+Grok's config) whose `statusLine` command names a script that no longer exists is dangling —
+report it, and clear it only if it is the exact value the installer wrote.
 
 ## End-states
 
@@ -85,7 +89,7 @@ set: `REVERSE`, `DELIBERATELY-NOT-REVERSED`, `CANNOT-REVERSE-SAFELY`. Rationale 
 engine-computable fact.
 
 11. **Windows Defender exclusions** — REVERSE for entries the helper recorded, CANNOT-REVERSE-SAFELY
-    for the rest. Elevated: `python coordinator/scripts/defender_exclusions.py reverse` removes only
+    for the rest. Elevated: `python3 coordinator/scripts/defender_exclusions.py reverse` removes only
     the recorded entries still present. Entries it did not record (pre-existing or hand-added) stay
     manual, per resolved path: `Remove-MpPreference -ExclusionPath "<path>"` /
     `Remove-MpPreference -ExclusionProcess "<path>"` (no-op if never excluded). Windows Search
@@ -179,7 +183,7 @@ engine-computable fact.
     a consumer of that manifest, never a producer, so it stays out of the denominator.
 
 31. **Doctrine-repo clone (`setup/doe-tools/ensure-doe-clone.py`)** — DELIBERATELY-NOT-REVERSED. The `git clone` of the doctrine-authoring repo
-    at `repos.doe_claude` is the operator's working checkout and may hold uncommitted or unpushed
+    at `repos.content_root` is the operator's working checkout and may hold uncommitted or unpushed
     work; nothing here deletes it. Remove the directory by hand once it is confirmed clean.
 32. **`.content-root` pointer (`setup/doe-tools/gen-content-root-pointer.py`)** — DELIBERATELY-NOT-REVERSED. A one-line file
     under `<settings-home>/machine-local/` that the SessionStart hook
@@ -216,8 +220,13 @@ Resolve the engine root per § Backing script, then invoke (PowerShell):
 (`python3` in place of `$env:COORDINATOR_PYTHON` when unset; POSIX hosts:
 `"${COORDINATOR_PYTHON:-python3}" "<resolved-engine-root>/coordinator/lib/check-install-singularity.py"`).
 
-- **Full-remove:** exits 0, "no coordinator tree resolved".
-- **Revert-to-marketplace:** exits 0, single canonical tree at `~/.claude/plugins/agent-coordinator`.
+Exit codes (the verifier's contract): `0` singularity confirmed, or nothing left to check; `1` accidental
+split (remediation on stderr); `2` engine internal error; `3` engine unreachable (engine-root
+resolution or import failed; the check did not run).
+
+- **Full-remove:** a clean run is exit `0` with `no coordinator tree resolved` (no tree remains); treat
+  any nonzero exit as residue to report, not as success.
+- **Revert-to-marketplace:** exit `0`, single canonical tree at `~/.claude/plugins/agent-coordinator`.
 
 Also check `python3 coordinator/lib/resolve-coordinator-clone.py --for-content` / `--for-git-ops`:
 full-remove → both fail-loud; revert-to-marketplace → both resolve to the flat tree.

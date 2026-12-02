@@ -35,12 +35,12 @@ def main() -> int:
         if not isinstance(payload, dict):
             return 0
         payload["env"] = dict(os.environ)
-        from _engine_root import place_engine_root_on_path, resolve_claude_klabauter_root
+        from _engine_root import place_engine_root_on_path, resolve_agent_klabauter_root
 
-        claude_klabauter_root = resolve_claude_klabauter_root()
-        if not claude_klabauter_root:
+        agent_klabauter_root = resolve_agent_klabauter_root()
+        if not agent_klabauter_root:
             return 0
-        place_engine_root_on_path(claude_klabauter_root)
+        place_engine_root_on_path(agent_klabauter_root)
         from coordinator_core.hooks.block_dispatch_suite_invocation import _handler
 
         envelope = _handler(payload)

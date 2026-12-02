@@ -8,7 +8,7 @@ fan-in op `coordinator_core.hooks.agent_postuse_dispatch` (published mirror
 HEAD 6bcbb8b7) that already merges both legs' `run()` calls under one
 `asyncio.gather(..., return_exceptions=True)` -- see that op's own module
 docstring for the merge contract and the isolation guarantee. This shim is
-PLUMBING ONLY (DR-047 transport-seam carve-out): parse stdin, build the UNION
+PLUMBING ONLY (transport-seam carve-out): parse stdin, build the UNION
 of both legs' flat-scalar params, relay to the engine, relay its stdout.
 
 Both existing scripts (agent-completion-log.py, track-dispatched-agents.py)
@@ -66,18 +66,18 @@ _HOOKS_DIR = str(Path(__file__).resolve().parent)
 if _HOOKS_DIR not in sys.path:
     sys.path.insert(0, _HOOKS_DIR)
 try:
-    from _engine_root import resolve_claude_klabauter_root as _resolve_claude_klabauter_root  # noqa: E402
+    from _engine_root import resolve_agent_klabauter_root as _resolve_agent_klabauter_root  # noqa: E402
 except Exception:
     # Fallback for a hook script deployed without its sibling _engine_root.py
     # (isolated test harness, partial deploy): fail-open, never crash on import.
-    def _resolve_claude_klabauter_root() -> str | None:
+    def _resolve_agent_klabauter_root() -> str | None:
         return None
 
 
 def main() -> int:
     raw = sys.stdin.read()
 
-    root = _resolve_claude_klabauter_root()
+    root = _resolve_agent_klabauter_root()
     if not root:
         return 0  # fail-open -- engine unresolvable on this machine
 

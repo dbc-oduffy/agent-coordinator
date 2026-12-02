@@ -211,7 +211,7 @@ _MSYS_DRIVE = re.compile(r"^/([A-Za-z])(?=/|$)")
 
 
 def _native_path(path: str, windows: bool = os.name == "nt") -> str:
-    """Git Bash spells `C:/x` as `/c/x`; joined as-is it names a missing dir and the hook goes silent."""
+    """Git Bash spells a drive-rooted path `<d>:/x` as `/<d>/x`; joined as-is it names a missing dir and the hook goes silent."""
     return _MSYS_DRIVE.sub(lambda m: m.group(1).upper() + ":", path) if windows else path
 
 

@@ -10,7 +10,7 @@
  * what keeps the gate automatic — a hand-dispatched span invites a pause between reviewers,
  * and a gate that waits to be told to continue is not a gate.
  *
- * Negative-spec: this is NOT a new gate, NOT a replacement for claude-klabauter
+ * Negative-spec: this is NOT a new gate, NOT a replacement for agent-klabauter
  * `coordinator_core/ops/verify_parallel_review_lens_orthogonality.py`, and NOT a
  * substitute for the skill's Snapshot/Chunking/Pre-Flight steps —
  * those still run EM-side (or caller-side) BEFORE invoking this Workflow. The Workflow starts
@@ -86,6 +86,12 @@ export const meta = {
 
 const PLUGIN_ROOT = (typeof args.pluginRoot === 'string' && args.pluginRoot.trim()) ? args.pluginRoot.trim() : '<plugin-root>'
 const pluginPath = (rel) => PLUGIN_ROOT + '/' + rel
+const PLUGIN_AGENTS = args.pluginAgentsAvailable !== false
+// trap: a session opened before the lean types were installed throws on them; enricher is long installed.
+const withRole = (agentType) => {
+  if (/:lean-/.test(agentType) && args.leanAgentsAvailable !== true) agentType = 'coordinator:enricher'
+  return PLUGIN_AGENTS ? { agentType } : {}
+}
 const OBJECTIVE_RULE = 'When state/warp/<run_id>/objective.json exists, read it first and carry its axes; never report "unknown".'
 
 // No brief here reads a sizing, plan or handoff (inputs are a frozen diff, chunk lists, findings
@@ -338,7 +344,7 @@ const familyThunks = FAMILY_BINDING && !args.skipCodeSemantics
           try {
             // the land step runs cp/cmp/wc, so it needs a shell; code-reviewer-weekly has none
             const landed = await agent(familyLandPrompt(FAMILY_EXPECTED_REPORT(args.findingsDir), args.findingsDir), {
-              agentType: 'general-purpose',
+              ...withRole('coordinator:lean-editor'),
               model: 'sonnet',
               phase: 'Review',
               label: 'chunk:' + FAMILY_LEG_ID + '-land',

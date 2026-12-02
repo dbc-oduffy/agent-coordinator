@@ -95,8 +95,8 @@ bands:
       Scans source for a named class of defect (injection, path traversal,
       secret leakage) and reports findings, not fixes. Pinned at `low`, the
       `review` band's tier; not independently measured.
-      DR-133's evidence is for code review on a planted-defect fixture and live
-      hook scripts; measure before raising.
+      The evidence for the band is code review on a planted-defect fixture and
+      live hook scripts; measure before raising.
   deep-specialist:
     effort: medium
     description: >-
@@ -129,17 +129,17 @@ bands:
       plan-surface data arrives. No plan-body measurement exists at any tier or
       model: the attempt
       (docs/research/opus-and-plan-body-effort-tier-measurement/2026-09-11-opus-and-plan-body-effort-tier-measurement/synthesis.md)
-      was killed for want of an escape oracle, and the tier is DR-135's cost
+      was killed for want of an escape oracle, and the tier is a cost
       call. Bands are named for the shape of the work, not for an artifact
       kind.
   persona:
     effort: low
     description: >-
       The Opus reviewer personas. Judgment is the entire deliverable, the
-      standing argument for a higher tier. `low` is a COST-AND-LATENCY call
-      (DR-135), not an effort-axis finding: the effort measurement
+      standing argument for a higher tier. `low` is a COST-AND-LATENCY call,
+      not an effort-axis finding: the effort measurement
       (docs/research/opus-and-plan-body-effort-tier-measurement/2026-09-11-opus-and-plan-body-effort-tier-measurement/synthesis.md)
-      was killed. DR-137 holds the band at `low`: reviewer
+      was killed. The band stays at `low`: reviewer
       misses are mostly recovered downstream (review-integrator, executors,
       workstream-complete reviewers, targeted tests), and a `medium` band
       cost +25% tokens and +81% wall-clock. Now measured
@@ -169,6 +169,9 @@ agents:
   drive-worker:          {model: sonnet, effort: low,    band: retrieval}
   queue-grind-op-runner: {model: haiku,  effort: low,    band: retrieval}
   op-relay:              {model: haiku,  effort: low,    band: retrieval}
+  lean-reader:           {model: sonnet, effort: low,    band: retrieval}
+  lean-shell:            {model: haiku,  effort: low,    band: retrieval}
+  lean-web:              {model: sonnet, effort: low,    band: retrieval}
   doc-link-checker:      {model: haiku,  effort: low,    band: retrieval}
   test-runner:           {model: haiku,  effort: low,    band: retrieval}
   research-worker:       {model: sonnet, effort: low,    band: retrieval}
@@ -206,6 +209,7 @@ agents:
   distill-synth:         {model: sonnet, effort: low,    band: execution}
   lesson-synth:          {model: sonnet, effort: low,    band: execution}
   spike-worker:          {model: sonnet, effort: low,    band: execution}
+  lean-editor:           {model: sonnet, effort: low,    band: execution}
 
   code-reviewer:         {model: sonnet, effort: low,    band: review}
   code-reviewer-weekly:  {model: sonnet, effort: low,    band: review}

@@ -27,9 +27,7 @@ plugin manager — this repo ships no code for that step. Claude Code caches the
 `~/.claude/plugins/marketplaces/agent-coordinator/` and the plugin under
 `~/.claude/plugins/cache/agent-coordinator/coordinator/<version>/`, both inside `~/.claude`.
 There is a single plugin, `coordinator`, at the repo root — deep-research is folded inside it,
-not a separate plugin, and there is no longer a multi-plugin layout
-(`web-dev`/`data-science`/`deep-research`/`game-dev` subdirectories, from an earlier version of
-this system, do not exist in this distribution).
+not a separate plugin.
 
 Source: `INSTALL.md` § 1d.
 
@@ -68,14 +66,12 @@ creates them.
 
 The plugin ships `hooks/hooks.json`, read automatically by Claude Code once the plugin is
 enabled — no separate registration step. All hook scripts are Python, invoked through a runpy
-trampoline that fails open (no-ops) if a registered script is missing. As of a 2026-07-15
-directive, boot-time guardrail/reminder/detector `SessionStart` hooks were removed to keep
-session boot fast; only an orientation-cache loader and a small set of integrity self-checks
-remain at `SessionStart`. The authoritative, current hook roster always lives in
-`coordinator/hooks/hooks.json` in this repo — read it directly rather than trusting a table here
-to stay current.
+trampoline that fails open (no-ops) if a registered script is missing. At `SessionStart`
+hooks load orientation context, register the session with the engine, and run integrity checks and
+self-repairs. The authoritative hook roster is `coordinator/hooks/hooks.json` in this repo.
 
-None of these hooks make network calls, collect credentials, or transmit data.
+No hook collects credentials or sends usage data. Some run `git` in your repositories, which can
+contact your own remotes, and some start background helper processes.
 
 Source: `coordinator/hooks/hooks.json`.
 
@@ -128,16 +124,17 @@ Specifically:
   parenthetical. Separately, install persists `coordinator.contributor_slug` (§ "Step 3 — Optional
   seed prompt (declinable, interactive only)") — an identifier derived
   from your `git user.email` — to the local machine-local registry; it is never transmitted, but
-  it is PII-derived and this document previously omitted it.
-- **Start a background daemon** — no persistent process, service, or cron job is created. Install
-  does, however, write sentinel-guarded blocks into your interactive shell rc file
+  it is PII-derived.
+- **Create a scheduled job without your consent** — the engine installer (`agent-klabauter`) offers
+  scheduled jobs (launchd on macOS, systemd user units or cron on Linux, `schtasks` on Windows) such
+  as a host sampler and a pruner; a step that needs consent and has none is skipped. Review the
+  `--plan` output before you consent. Install
+  also writes sentinel-guarded blocks into your interactive shell rc file
   (`~/.bashrc`/`~/.zshrc`): the `coordinator` shim (the shim-install leg, dev-clone install mode
   only — see row 4 above), the interactive resource-cap guard seam (§ "3.5b.1 — Install interactive-shell
   resource-cap guard (idempotent, graceful-absent)"), and the `~/.local/bin` PATH block (§ "Step
-  3e — `claude` CLI on PATH (cross-platform, idempotent)"). None of these are a daemon — nothing runs
-  unless you open a new interactive shell — but coordinator-authored code does execute at every
-  new shell start as a result, and a careful reader may reasonably count that against "nothing
-  persists."
+  3e — `claude` CLI on PATH (cross-platform, idempotent)"). Coordinator-authored code therefore runs at every
+  new interactive shell start.
 - **Send telemetry** — no usage data, session data, or diagnostic pings leave your machine from
   coordinator's own code.
 - **Modify project files without being asked** — `/coordinator:install` itself writes into the
@@ -152,7 +149,7 @@ Specifically:
   and `core.checkStat minimal` (§ "1a.1. Git-config hardening (concurrent-EM lock safety)",
   "Idempotent" but not consent-gated — `core.checkStat minimal` is also set globally and
   unconditionally: `git config --global core.checkStat minimal`). None of this is destructive and all of it is idempotent, but it is not confined
-  to `~/.claude`/settings-home as an earlier version of this document claimed. Broader project
+  to `~/.claude`/settings-home. Broader project
   scaffolding — beyond these four writes — is deferred to `/coordinator:repo-setup`, which you run
   explicitly and separately.
 

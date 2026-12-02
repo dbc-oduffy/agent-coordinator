@@ -119,7 +119,7 @@ import _message_envelope as _envelope  # noqa: E402
 import _oss_payload  # noqa: E402
 import _prompt_surface_locality as _locality  # noqa: E402
 from _engine_root import (  # noqa: E402
-    resolve_claude_klabauter_root as _resolve_claude_klabauter_root,
+    resolve_agent_klabauter_root as _resolve_agent_klabauter_root,
     place_engine_root_on_path as _place_engine_root_on_path,
 )
 
@@ -167,7 +167,7 @@ def _classify_leg(candidate: Path) -> tuple[str, Path, str] | None:
     except ValueError:
         pass
 
-    engine_root_str = _resolve_claude_klabauter_root()
+    engine_root_str = _resolve_agent_klabauter_root()
     if engine_root_str:
         try:
             engine_root = Path(engine_root_str).resolve()
@@ -239,7 +239,7 @@ def _posix_exec_findings(repo_root: Path, relpath_str: str, candidate: Path) -> 
     """`[(class_name, detail), ...]` for every zero-budget POSIX-exec-
     assumption class the new file's content trips, EXEMPTIONS-filtered.
     Fail-open (`[]`) if the engine module can't be imported."""
-    engine_root_str = _resolve_claude_klabauter_root()
+    engine_root_str = _resolve_agent_klabauter_root()
     if not engine_root_str:
         return []
     # STOP-FAMILY-RUNNER-CONTRACT clause 8 (sys.path ordering, mirroring
@@ -297,7 +297,7 @@ def _posix_exec_findings(repo_root: Path, relpath_str: str, candidate: Path) -> 
 
 
 #: Short remedy PROSE for the first locality violation kind found -- the
-#: full explanation (why, and the DR-047 rationale) relocates to
+#: full explanation (why, and the rationale) relocates to
 #: `_WIKI_ANCHOR`, per state/relocations/guard-message-cap/
 #: nudge-new-file-zero-budget-ratchets.py.md.
 #:

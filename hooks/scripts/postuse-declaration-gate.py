@@ -23,7 +23,7 @@ from typing import Optional
 GATE_PATH = Path(__file__).resolve().parents[2] / "scripts" / "declaration_gate.py"
 DOOR_LINT_PATH = Path(__file__).resolve().parents[2] / "scripts" / "hook_door_lint.py"
 MIRROR_PREFIXES = ("coordinator/bin/", "coordinator/lib/")
-MIRROR_NOTE = "claude-klabauter-authored mirror: declare the return in claude-klabauter, not here"
+MIRROR_NOTE = "agent-klabauter-authored mirror: declare the return in agent-klabauter, not here"
 TY_TIMEOUT_S = 5.0
 TY_MAX_LINES = 5
 

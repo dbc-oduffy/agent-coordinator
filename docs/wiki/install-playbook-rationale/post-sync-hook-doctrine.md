@@ -96,7 +96,7 @@ rsync-touched subset. This is safe ONLY when the mutation is a **pure function o
 — i.e., the same input always produces the same output, regardless of which delivery batch
 triggered the run.
 
-The canonical example is the `coordinator-claude` post-rsync depersonalise sweep: it rewrites
+The canonical example is the `agent-coordinator` post-rsync depersonalise sweep: it rewrites
 every `.md` and `.sh` file in the destination, because persona-name leakage from previous
 rounds accumulates in files not touched by the current delta. Touching only the current
 delta's files would let old leakage accumulate indefinitely (observed 2026-05-17:
@@ -159,7 +159,7 @@ vs. "content the mirror never touched."
 Cross-references:
 
 - `docs/wiki/install-playbook-rationale/agentic-install-integrity.md` §3 — the version.txt carve-out this section generalises
-- `plugins/coordinator-claude/.percolate-ignore` — `coordinator/dist/oss-only-skills/` exclusion
+- `plugins/agent-coordinator/.percolate-ignore` — `coordinator/dist/oss-only-skills/` exclusion
   that makes the inject the sole delivery path (prevents double-ship)
   introduced this pattern
 

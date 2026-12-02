@@ -27,12 +27,12 @@ if str(_SCRIPTS_DIR) not in sys.path:
 def main() -> int:
     try:
         payload = json.load(sys.stdin)
-        from _engine_root import place_engine_root_on_path, resolve_claude_klabauter_root
+        from _engine_root import place_engine_root_on_path, resolve_agent_klabauter_root
 
-        claude_klabauter_root = resolve_claude_klabauter_root()
-        if not claude_klabauter_root:
+        agent_klabauter_root = resolve_agent_klabauter_root()
+        if not agent_klabauter_root:
             return 0
-        place_engine_root_on_path(claude_klabauter_root)
+        place_engine_root_on_path(agent_klabauter_root)
         from coordinator_core.hooks.block_workflow_foreign_emission import evaluate
 
         envelope = evaluate(payload)

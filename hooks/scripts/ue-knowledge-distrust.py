@@ -6,7 +6,7 @@ W4b bash-to-naked-python-hook-migration cohort, recipe section 2.5
 (doctrine repo: scratch/subagent-sandbox/bash-to-python-migration/W4a-sessionstart-recipe.md):
 naked-Python DIRECT PORT.
 
-The doctrine plane owns only this thin PLUMBING stub (same DR-047 transport-seam carve-out as
+The doctrine plane owns only this thin PLUMBING stub (same transport-seam carve-out as
 `preuse-write-dispatch.py` / `coordinator-reminder.py` / `project-rag-detect.py`):
 resolve the engine repo, call its detect+gate+banner function IN-PROCESS,
 relay stdout/stderr. The engine repo owns the LOGIC
@@ -57,12 +57,12 @@ _HOOKS_DIR = str(Path(__file__).resolve().parent)
 if _HOOKS_DIR not in sys.path:
     sys.path.insert(0, _HOOKS_DIR)
 try:
-    from _engine_root import resolve_claude_klabauter_root as _resolve_claude_klabauter_root  # noqa: E402
+    from _engine_root import resolve_agent_klabauter_root as _resolve_agent_klabauter_root  # noqa: E402
 except Exception:
     # Defensive fallback -- a hook script copied/deployed without its
     # sibling _engine_root.py must still fail-open rather than crash on
     # import.
-    def _resolve_claude_klabauter_root() -> str | None:
+    def _resolve_agent_klabauter_root() -> str | None:
         return None
 
 
@@ -75,7 +75,7 @@ def main() -> int:
     except Exception:
         pass
 
-    root = _resolve_claude_klabauter_root()
+    root = _resolve_agent_klabauter_root()
     if not root:
         return 0  # fail-open silent exit -- engine repo unresolvable on this machine
 

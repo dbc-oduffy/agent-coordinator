@@ -73,15 +73,15 @@ case "$_cc_root" in *"/.."*) _cc_trusted=0 ;; esac   # load-bearing traversal ch
 [ "$_cc_trusted" = 1 ] || { echo "ERROR: coordinator root '$_cc_root' outside trusted prefix — refusing to source; re-run coordinator:install (or set COORDINATOR_PLUGIN_ROOT_TRUSTED=1 for a sanctioned --plugin-dir spike)" >&2; exit 1; }
 [ -d "$_cc_root" ] || { echo "ERROR: coordinator root unresolved — ~/.claude/.content-root missing/invalid; re-run coordinator:install" >&2; exit 1; }
 
-# 0b. Resolve the claude-klabauter root — check-rag-state.py / generate-repomap.py migrated there
-# (coordinator bin/lib -> claude-klabauter).
-_cc_claude_klabauter="${REPO_CLAUDE_KLABAUTER:-${COORDINATOR_ENGINE_ROOT:-}}"
-if [ -z "$_cc_claude_klabauter" ]; then
-  _cc_claude_klabauter="$(python3 "$_cc_root/hooks/scripts/_engine_root.py" 2>/dev/null)"
+# 0b. Resolve the agent-klabauter root — check-rag-state.py / generate-repomap.py migrated there
+# (coordinator bin/lib -> agent-klabauter).
+_cc_agent_klabauter="${REPO_AGENT_KLABAUTER:-${COORDINATOR_ENGINE_ROOT:-}}"
+if [ -z "$_cc_agent_klabauter" ]; then
+  _cc_agent_klabauter="$(python3 "$_cc_root/hooks/scripts/_engine_root.py" 2>/dev/null)"
 fi
-if [ -z "$_cc_claude_klabauter" ] || [ ! -d "$_cc_claude_klabauter" ]; then
-  # repos.claude_klabauter lives in <settings-home>/machine-local/registry.local.toml
-  echo "ERROR: claude-klabauter root unresolved (checked REPO_CLAUDE_KLABAUTER, CLAUDE_KLABAUTER_ROOT, and the coordinator settings-home registry/pointer via _engine_root.py) — set REPO_CLAUDE_KLABAUTER, or run: machine-local set repos.claude_klabauter <path>" >&2
+if [ -z "$_cc_agent_klabauter" ] || [ ! -d "$_cc_agent_klabauter" ]; then
+  # repos.agent_klabauter lives in <settings-home>/machine-local/registry.local.toml
+  echo "ERROR: agent-klabauter root unresolved (checked REPO_AGENT_KLABAUTER, AGENT_KLABAUTER_ROOT, and the coordinator settings-home registry/pointer via _engine_root.py) — set REPO_AGENT_KLABAUTER, or run: machine-local set repos.agent_klabauter <path>" >&2
   exit 1
 fi
 
@@ -130,28 +130,28 @@ block in a guard that exits 0 on any failure:
   [ "${COORDINATOR_PLUGIN_ROOT_TRUSTED:-}" = 1 ] && _cc_trusted=1
   [ "$_cc_trusted" = 1 ] || { [ -n "$_cc_root" ] && [ -d "$_cc_root" ] && echo "[coordinator] WARNING: '$_cc_root' outside trusted prefix — hook degraded" >&2; _cc_root=''; }
 
-  # Resolve the claude-klabauter root — fail-open (never hard-exit; a hook must not
+  # Resolve the agent-klabauter root — fail-open (never hard-exit; a hook must not
   # terminate the hook chain), but DO emit a diagnostic on failure rather than
   # silently swallowing it (P1 fix — the prior `2>/dev/null || true` shape gave
-  # zero signal when the gate silently no-op'd on a stale/unresolvable claude-klabauter root).
-  _cc_claude_klabauter=""
+  # zero signal when the gate silently no-op'd on a stale/unresolvable agent-klabauter root).
+  _cc_agent_klabauter=""
   if [ -n "$_cc_root" ]; then
-    _cc_claude_klabauter="${REPO_CLAUDE_KLABAUTER:-${COORDINATOR_ENGINE_ROOT:-}}"
-    if [ -z "$_cc_claude_klabauter" ]; then
-      _cc_claude_klabauter="$(python3 "$_cc_root/hooks/scripts/_engine_root.py" 2>/dev/null)"
+    _cc_agent_klabauter="${REPO_AGENT_KLABAUTER:-${COORDINATOR_ENGINE_ROOT:-}}"
+    if [ -z "$_cc_agent_klabauter" ]; then
+      _cc_agent_klabauter="$(python3 "$_cc_root/hooks/scripts/_engine_root.py" 2>/dev/null)"
     fi
-    if [ -z "$_cc_claude_klabauter" ] || [ ! -d "$_cc_claude_klabauter" ]; then
-      echo "[coordinator] WARNING: claude-klabauter root unresolved — repomap-rag-gating hook degraded (checked REPO_CLAUDE_KLABAUTER, CLAUDE_KLABAUTER_ROOT, and the coordinator settings-home registry/pointer via _engine_root.py)" >&2
-      _cc_claude_klabauter=""
+    if [ -z "$_cc_agent_klabauter" ] || [ ! -d "$_cc_agent_klabauter" ]; then
+      echo "[coordinator] WARNING: agent-klabauter root unresolved — repomap-rag-gating hook degraded (checked REPO_AGENT_KLABAUTER, AGENT_KLABAUTER_ROOT, and the coordinator settings-home registry/pointer via _engine_root.py)" >&2
+      _cc_agent_klabauter=""
     fi
   fi
 
   # PowerShell host: & "$env:COORDINATOR_SETTINGS_HOME\bin\check-rag-state.exe"
-  RAG_STATE=$([ -n "$_cc_claude_klabauter" ] && "${COORDINATOR_SETTINGS_HOME:-$HOME/.coordinator-claude-settings}/bin/check-rag-state" 2>/dev/null || echo "unknown")
+  RAG_STATE=$([ -n "$_cc_agent_klabauter" ] && "${COORDINATOR_SETTINGS_HOME:-$HOME/.coordinator-claude-settings}/bin/check-rag-state" 2>/dev/null || echo "unknown")
   case "$RAG_STATE" in
     fresh) ;;
     *)
-      if [ -n "$_cc_claude_klabauter" ]; then
+      if [ -n "$_cc_agent_klabauter" ]; then
         # PowerShell host: & "$env:COORDINATOR_SETTINGS_HOME\bin\generate-repomap.exe"
         "${COORDINATOR_SETTINGS_HOME:-$HOME/.coordinator-claude-settings}/bin/generate-repomap" 2>&1 >/dev/null | while IFS= read -r _line; do
           echo "[coordinator] WARNING: generate-repomap.py: $_line" >&2

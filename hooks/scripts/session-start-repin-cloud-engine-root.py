@@ -15,7 +15,7 @@ import the engine fresh through the repointed symlink.
 
 NOT A CHICKEN-AND-EGG PROBLEM, though it looks like one at first glance:
 this shim resolves the engine root the same way `session-start-write-bump-
-anchor.py` does (`_engine_root.resolve_claude_klabauter_root()`) in order to import
+anchor.py` does (`_engine_root.resolve_agent_klabauter_root()`) in order to import
 the op module and call it — i.e. it reaches `coordinator_core` through
 whatever the registry/symlink currently answers, which on a fresh cloud
 boot is `cloud_setup.py`'s own frozen install-time clone (the symlink
@@ -52,16 +52,16 @@ _HOOKS_DIR = str(Path(__file__).resolve().parent)
 if _HOOKS_DIR not in sys.path:
     sys.path.insert(0, _HOOKS_DIR)
 try:
-    from _engine_root import resolve_claude_klabauter_root as _resolve_claude_klabauter_root  # noqa: E402
+    from _engine_root import resolve_agent_klabauter_root as _resolve_agent_klabauter_root  # noqa: E402
 except Exception:
     # Defensive fallback -- a hook copied/deployed without its sibling
     # _engine_root.py must still fail open rather than crash on import.
-    def _resolve_claude_klabauter_root() -> str | None:
+    def _resolve_agent_klabauter_root() -> str | None:
         return None
 
 
 def main() -> int:
-    root = _resolve_claude_klabauter_root()
+    root = _resolve_agent_klabauter_root()
     if not root:
         return 0  # fail-open -- engine root unresolvable on this machine
 

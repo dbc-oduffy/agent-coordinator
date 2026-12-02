@@ -8,7 +8,7 @@ kind: wiki
 
 # Repo Registry — Schema and Conventions
 
-The repo registry (`$(python3 <claude-klabauter>/coordinator/lib/coordinator-state-root.py --central)/repo-registry.md`, which lives in engine state — see `docs/wiki/hook-best-practices/state-placement-law.md`) is a structured cross-repo inventory powering peer-repo prior-art lookup. This wiki documents the schema, the closed enums, and the procedure for extending either.
+The repo registry (`$(python3 <agent-klabauter>/coordinator/lib/coordinator-state-root.py --central)/repo-registry.md`, which lives in engine state — see `docs/wiki/hook-best-practices/state-placement-law.md`) is a structured cross-repo inventory powering peer-repo prior-art lookup. This wiki documents the schema, the closed enums, and the procedure for extending either.
 
 ## Why this exists
 
@@ -38,7 +38,7 @@ The repo registry (`$(python3 <claude-klabauter>/coordinator/lib/coordinator-sta
   last_verified: <ISO-date>        # updated by Phase 15 when path resolves
 ```
 
-**`publish_wiki` — not a tracked/consumed field.** The registry does not carry (and `prior-art-checker` does not read) a `publish_wiki` field. It is not merely undocumented — the engine may drop it from the data file entirely (alongside `path`/`working_wiki`); this schema does not name it as a consumer surface. Its two prior jobs are handled elsewhere: (1) the coordinator doctrine wiki is reached as an always-on corpus resolved by construction via `${CLAUDE_PLUGIN_ROOT}/docs/wiki` (plugin-root), not via any registry field; (2) the `claude-central`/`coordinator-claude` registry entries are not doctrine-wiki *pointers* for that purpose (plugin-root supersedes them) — the entries themselves may still exist as ordinary peers, carrying no doctrine-wiki-pointer role.
+**`publish_wiki` — not a tracked/consumed field.** The registry does not carry (and `prior-art-checker` does not read) a `publish_wiki` field. It is not merely undocumented — the engine may drop it from the data file entirely (alongside `path`/`working_wiki`); this schema does not name it as a consumer surface. Its two prior jobs are handled elsewhere: (1) the coordinator doctrine wiki is reached as an always-on corpus resolved by construction via `${CLAUDE_PLUGIN_ROOT}/docs/wiki` (plugin-root), not via any registry field; (2) the `claude-central`/`agent-coordinator` registry entries are not doctrine-wiki *pointers* for that purpose (plugin-root supersedes them) — the entries themselves may still exist as ordinary peers, carrying no doctrine-wiki-pointer role.
 
 **On-disk path is resolver-derived, not a tracked field.** The registry carries no `path:` key — a hardcoded absolute path is machine-specific and breaks cross-machine portability. Instead, obtain a repo's on-disk path at consumption time via the engine repo `& "$env:COORDINATOR_SETTINGS_HOME\bin\resolve-repo-path.exe" <shortname>`, which maps the shortname to the machine-local `[repos]` registry key (via `s/-/_/g` normalization, e.g. `project-rag-ue-addon` → `repos.project_rag_ue_addon`) and emits the resolved path on stdout. Pass `--wiki` to get `<path>/docs/wiki` directly (or `<path>/<docs_wiki>` when the entry carries a relative `docs_wiki` override — see schema above). The resolver is FAIL-LOUD-SKIP on an unregistered shortname (empty stdout, exit 0) — never a silent mis-resolution. An unregistered or unreachable repo is **skipped and reported**; there is no cross-machine path fallback (the earlier `publish_wiki`-fallback narrative is retired — see above). The coordinator doctrine wiki avoids this failure mode entirely by resolving via plugin-root rather than through this registry at all.
 
@@ -93,7 +93,7 @@ Runs only when `pwd` resolves to `~/.claude`. Skipped by the `/update-docs` doc-
 1. Decode `~/.claude/projects/` dir names via the engine repo `coordinator/bin/decode-claude-projects-dir.py` to candidate paths.
 2. Diff against the active registry block. New paths → append to `<!-- BEGIN repo-registry-candidates -->` block with `status: needs-pm-review`.
 3. For each existing entry: `ls <path>` to verify on-disk. Update `last_verified` if reachable; flip to `status: unreachable` otherwise (don't auto-delete).
-4. End-of-phase output: "Registry has N new candidates. Edit `$(python3 <claude-klabauter>/coordinator/lib/coordinator-state-root.py --central)/repo-registry.md` (engine state — see `docs/wiki/hook-best-practices/state-placement-law.md`) to promote."
+4. End-of-phase output: "Registry has N new candidates. Edit `$(python3 <agent-klabauter>/coordinator/lib/coordinator-state-root.py --central)/repo-registry.md` (engine state — see `docs/wiki/hook-best-practices/state-placement-law.md`) to promote."
 5. Edits commit in the same Phase 9 commit cycle.
 
 ## EM dispatch heuristic (peer_repos)
@@ -114,7 +114,7 @@ Auto-generated sentinel blocks in the registry (and in any cross-repo doc that c
 
 ```markdown
 <!-- BEGIN repo-registry-candidates
-     Generator: claude-klabauter `coordinator/bin/decode-claude-projects-dir.py`
+     Generator: agent-klabauter `coordinator/bin/decode-claude-projects-dir.py`
      Source: ~/.claude/projects/
      Refresh: /update-docs Phase 15 (cwd-gated, ~/.claude only)
      Last refreshed: <ISO-date>
@@ -154,17 +154,17 @@ At workday-start in any registered repo, the EM can enumerate sibling repos and 
 ### Invocation pattern
 
 ```bash
-_cc_claude_klabauter="${REPO_CLAUDE_KLABAUTER:-${COORDINATOR_ENGINE_ROOT:-}}"
-if [ -z "$_cc_claude_klabauter" ]; then
-  _cc_claude_klabauter="$(python3 "${CLAUDE_PLUGIN_ROOT}/hooks/scripts/_engine_root.py" 2>/dev/null)"
+_cc_agent_klabauter="${REPO_AGENT_KLABAUTER:-${COORDINATOR_ENGINE_ROOT:-}}"
+if [ -z "$_cc_agent_klabauter" ]; then
+  _cc_agent_klabauter="$(python3 "${CLAUDE_PLUGIN_ROOT}/hooks/scripts/_engine_root.py" 2>/dev/null)"
 fi
-if [ -z "$_cc_claude_klabauter" ] || [ ! -d "$_cc_claude_klabauter" ]; then
-  # repos.claude_klabauter lives in <settings-home>/machine-local/registry.local.toml
-  echo "ERROR: claude-klabauter root unresolved (checked REPO_CLAUDE_KLABAUTER, CLAUDE_KLABAUTER_ROOT, and the coordinator settings-home registry/pointer via _engine_root.py) — set REPO_CLAUDE_KLABAUTER, or run: machine-local set repos.claude_klabauter <path>" >&2
+if [ -z "$_cc_agent_klabauter" ] || [ ! -d "$_cc_agent_klabauter" ]; then
+  # repos.agent_klabauter lives in <settings-home>/machine-local/registry.local.toml
+  echo "ERROR: agent-klabauter root unresolved (checked REPO_AGENT_KLABAUTER, AGENT_KLABAUTER_ROOT, and the coordinator settings-home registry/pointer via _engine_root.py) — set REPO_AGENT_KLABAUTER, or run: machine-local set repos.agent_klabauter <path>" >&2
   exit 1
 fi
 for shortname in $(awk '/<!-- BEGIN repo-registry -->/,/<!-- END repo-registry -->/' \
-    "$(python3 "${_cc_claude_klabauter}/coordinator/lib/coordinator-state-root.py" --central)/repo-registry.md" \
+    "$(python3 "${_cc_agent_klabauter}/coordinator/lib/coordinator-state-root.py" --central)/repo-registry.md" \
     | grep -E '^\s*- shortname:' | awk '{print $3}'); do
   # PowerShell host (rung 0): & "$env:COORDINATOR_SETTINGS_HOME\bin\resolve-repo-path.exe" $shortname
   repo="$("${COORDINATOR_SETTINGS_HOME:-${CLAUDE_HOME:-$HOME}/.coordinator-claude-settings}/bin/resolve-repo-path" "$shortname")"
@@ -189,7 +189,7 @@ The sentinel-bounded `awk` pattern above is the canonical extraction method. It 
 
 ## Related
 
-- `$(python3 <claude-klabauter>/coordinator/lib/coordinator-state-root.py --central)/repo-registry.md` (engine state — see `docs/wiki/hook-best-practices/state-placement-law.md`) — the registry file itself
+- `$(python3 <agent-klabauter>/coordinator/lib/coordinator-state-root.py --central)/repo-registry.md` (engine state — see `docs/wiki/hook-best-practices/state-placement-law.md`) — the registry file itself
 - the engine repo `coordinator/bin/decode-claude-projects-dir.py` — projects-dir decoder used by Phase 15 (bundled with the coordinator plugin)
 - `~/.claude/plugins/agent-coordinator/coordinator/agents/prior-art-checker.md` — peer_repos consumer
 - `~/.claude/plugins/agent-coordinator/coordinator/commands/update-docs.md` — Phase 15 host

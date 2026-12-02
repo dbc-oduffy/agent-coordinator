@@ -43,10 +43,15 @@ def _repo_root(cwd: str) -> Optional[Path]:
 
 
 def _run_check(repo: Path, *extra: str) -> List[str]:
+    scripts_dir = str(Path(__file__).resolve().parent)
+    if scripts_dir not in sys.path:
+        sys.path.insert(0, scripts_dir)
+    from _win_portability import no_console_spawn_kwargs
+
     proc = subprocess.run(
         [sys.executable, str(CHECK), "--repo", str(repo), "--rulings", *extra],
         capture_output=True, text=True, encoding="utf-8", timeout=_TIMEOUT_S,
-        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        **no_console_spawn_kwargs(),
     )
     if proc.returncode != 0:
         return []

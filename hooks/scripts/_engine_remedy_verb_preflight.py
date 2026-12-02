@@ -68,9 +68,9 @@ def find_absent_verbs(engine_root: Path, verbs: set[str]) -> list[tuple[Path, in
 
 def _resolve_engine_root() -> Path:
     sys.path.insert(0, str(_HERE.parent))
-    from _prepublish_projection import _resolve_claude_klabauter_root
+    from _prepublish_projection import _resolve_agent_klabauter_root
 
-    return _resolve_claude_klabauter_root()
+    return _resolve_agent_klabauter_root()
 
 
 def main(argv: list[str] | None = None) -> int:

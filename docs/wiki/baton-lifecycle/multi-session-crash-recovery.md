@@ -64,7 +64,7 @@ live cluster above.
 
 ## Step 2 — Fan out one forensic investigator per repo (+ one crash-cause agent)
 
-Fan-out is the default shape. One `general-purpose` (Sonnet) investigator per affected repo, **backgrounded**,
+Fan-out is the default shape. One `coordinator:lean-editor` investigator per affected repo, **backgrounded**,
 each writing to `state/recovery/<date>-crash/<repo>-findings.md`. Plus one crash-cause agent in parallel.
 
 ### Transcript forensics technique (put verbatim in every investigator brief)
@@ -150,8 +150,8 @@ see `concurrent-em-hazards.md`.
   `state/handoffs/<file>`, never `git add -A`, never a peer's dirty hunks, never a sweep of the
   crash-dirty tree. Nothing else in their tree is touched — not a fix the forensics noticed, not a
   test, not a config.
-  See `RECOVERY_BATON_LANDS_IN_THE_AFFECTED_REPO`
-  : bounded to a crash occasion, a
+  See `RECOVERY_BATON_LANDS_IN_THE_AFFECTED_REPO`:
+  bounded to a crash occasion, a
   recovery handoff, and that pathspec. Every other cross-repo commit still needs per-session PM
   assent.
   **A memo is not the delivery.** It cannot be `/pickup`'d, carries no `deployment_state`, surfaces

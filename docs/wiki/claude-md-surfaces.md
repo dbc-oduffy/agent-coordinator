@@ -130,13 +130,13 @@ open, unratified engineering question with real tradeoffs on every candidate sha
 
 ## Trap B — OSS publication is gated by the publish-targets ALLOWLIST, not `.percolate-ignore`
 
-Percolation (`coordinator/` → the OSS `agent-coordinator` mirror, and its legacy `coordinator-claude` twin) is governed by **two
+Percolation (`coordinator/` → the OSS `agent-coordinator` mirror) is governed by **two
 independent layers**, and only one of them decides wiki/file *admission*:
 
 - **`coordinator/.percolate-ignore`** — structural leak-denial. It says explicitly, in its own
   header (per the curated-OSS-seed ruling), that it is NOT the boundary deciding which `docs/wiki/*.md` files reach the
   mirror.
-- **The per-file ALLOWLIST**, field 7 of the `agent-coordinator|mirror` row (identical in its legacy `coordinator-claude|mirror` twin) in
+- **The per-file ALLOWLIST**, field 7 of the `agent-coordinator|mirror` row in
   `~/.claude/setup/publish-targets.portable`. Verified 2026-07-22, that field is exactly:
   `bin,lib,hooks,skills,agents,commands,docs/wiki/concurrent-em-git-operations/daily-branch-discipline.md,docs/wiki/reviewer-pipeline/docs-checker-pre-review.md,docs/wiki/reviewer-pipeline/prior-art-checker.md,docs/wiki/claude-md-surfaces/rag-bait-conventions.md,docs/wiki/concurrent-em-git-operations/scoped-safety-commits.md,docs/wiki/skills-corpus/tiered-context-loading.md,docs/wiki/ceremony-calibration/workday-workweek-cadence.md,.claude-plugin,cockpit-contract/schema`.
 
@@ -194,8 +194,9 @@ dispatched subagent also reads.
 - An existing operator file is preserved in place because it has no seed sentinel.
 - On a fresh machine, § Communication Style is restored from the mirrored global doctrine.
 - § Owner has no mirror, so a fresh machine gets the template stub.
-- No install path renders operator identity from `coordinator-identity.yaml`. This is a decision,
-  not an oversight.
+- Install records the user's name as `operator_name` in `coordinator-identity.yaml`, asking only when
+  no stored or stated name exists; the SessionStart hook reads it and tells the EM "The user's name:
+  <name>". Workers get no name.
 
 ## Quick answer
 
@@ -270,10 +271,10 @@ case; `coordinator/tests/test_prompt_surfaces_cite_resolvably.py`'s ratchet is w
 enforces it.
 
 **Placement is load-bearing: repo ROOT, never under `coordinator/`.** `coordinator/` is the
-percolation SOURCE directory for the OSS `agent-coordinator` publish mirror (and its legacy `coordinator-claude` twin); the operator's
+percolation SOURCE directory for the OSS `agent-coordinator` publish mirror; the operator's
 global doctrine carries personal identity content (§ Owner: name, background, personal framing)
 that must never reach that publish target. Verified 2026-07-22 against
-`~/.claude/setup/publish-targets.portable`: the `agent-coordinator|mirror` row's (and the legacy `coordinator-claude|mirror` row's) per-file
+`~/.claude/setup/publish-targets.portable`: the `agent-coordinator|mirror` row's per-file
 ALLOWLIST (field 7) enumerates only paths relative to `coordinator/` (the declared SOURCE_DIR) —
 `bin,lib,hooks,skills,agents,commands,docs/wiki/<enumerated-list>,.claude-plugin,
 Cockpit-contract/schema`. A repo-root `global-doctrine/` directory sits structurally outside that

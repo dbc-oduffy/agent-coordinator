@@ -43,7 +43,7 @@ entries:
       with it.
 
       ---
-      Schema: `state/cross-repo/inbox/[0-9]*.md` is validated by claude-klabauter's
+      Schema: `state/cross-repo/inbox/[0-9]*.md` is validated by agent-klabauter's
       `coordinator_core/write_guards/` engine at write time.
       Full doctrine: `coordinator-content-repo coordinator/docs/wiki/cross-repo-communication.md`.
       For the full send-verb reference (draft → compose → send), see `bin/cross-repo-memo.md`.
@@ -69,11 +69,11 @@ entries:
     template: templates/cross-repo-memo-breadcrumb.md
 
   
-  - path: CLAUDE.md
+  - path: AGENTS.md
     creation: eager
     schema: null
     readme: null
-    produced_by: /coordinator:repo-setup rendering and scaffolding (CLAUDE.md from templates/CLAUDE.md.template)
+    produced_by: /coordinator:repo-setup rendering and scaffolding (AGENTS.md from templates/CLAUDE.md.template)
 
   
   - path: docs/README.md

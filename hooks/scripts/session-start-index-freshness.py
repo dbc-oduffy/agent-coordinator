@@ -5,8 +5,8 @@ Folded into `sessionstart-async-dispatch.py` (sources startup|resume). Calls the
 project-rag CLI and parses its JSON only (contract: schema_version 1; project_rag_core is never
 imported): `freshness-verdict --repo <slug>` (local files and git, no network). On a `stale` or `absent`
 verdict, or when no verdict was obtained, it then fires `refresh-from-release --stale-only --repo
-<slug>` once: the harness fires it, never an agent, under the ruling in
-`docs/decisions/DR-freshness-leg-refresh-from-release.md`. The verb enforces its own admission, so
+<slug>` once: the harness fires it, never an agent
+(`coordinator/docs/wiki/coordinator-tripwires/a-reindex-is-a-staleness-flag-never-an-agent-trigger.md`). The verb enforces its own admission, so
 there is no hook-side throttle and any outcome, including `skipped:min_gap`, is accepted. It pulls a published bundle and rolls forward incrementally;
 it never embeds and never builds from scratch. `current` and `unknown` start nothing.
 

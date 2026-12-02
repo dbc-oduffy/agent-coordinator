@@ -221,45 +221,38 @@ test('synth results: cites derive dispositions mechanically; finalize\'s splice 
     { topicKey: 'topic-2', wikiPath: 'docs/wiki/topic-2.md', nuggets: [{ id: 'e', type: 'RULE' }] },
   ];
   const returns = [{ topics: [
-    { topic_key: 'Topic_0', ops: [{ section_heading: 'H', action: 'append', markdown: 'x', cites: ['a', 'zzz'] }],
-      decision_records: [{ nugget_id: 'b', title: 't', decision: 'd', cites: ['b'] }] },
+    { topic_key: 'Topic_0', ops: [{ section_heading: 'H', action: 'append', markdown: 'x', cites: ['a', 'b', 'zzz'] }] },
     { topic_key: 'topic-1', ops: [] },
   ] }];
   const wikiPathFor = (c) => c.wikiPath;
   const out = deriveSynthResults(clusters, returns, [mkPayload(0), mkPayload(1)], 'run1', wikiPathFor, null);
   assert.deepEqual(out.map((r) => [r.topic_key, r.op]), [['topic-0', 'updated'], ['topic-1', 'skipped']], 'topic-2 has no entry, so no result');
-  assert.deepEqual(out[0].dispositions, [{ nugget_id: 'a', op: 'ADD_SECTION' }, { nugget_id: 'b', op: 'CREATE_DR' }],
-    'an unknown cite and an uncited nugget carry no disposition');
+  assert.deepEqual(out[0].dispositions, [{ nugget_id: 'a', op: 'ADD_SECTION' }, { nugget_id: 'b', op: 'ADD_SECTION' }],
+    'a DECISION nugget is an ordinary op; an unknown cite and an uncited nugget carry no disposition');
   assert.equal(out[0].provenance.run_id, 'run1');
   assert.equal(out[0].wiki_path, 'docs/wiki/topic-0.md');
 
   const spliced = deriveSynthResults(clusters, returns, [], 'run1', wikiPathFor, {
     spliced: ['topic-0'],
-    dispositions: [{ topic_key: 'topic-0', nugget_id: 'a', disposition: 'uncovered' }, { topic_key: 'topic-0', nugget_id: 'b', disposition: 'CREATE_DR' }],
-    decision_records: [{ nugget_id: 'b', path: 'docs/decisions/DR-9-t.md' }],
+    dispositions: [{ topic_key: 'topic-0', nugget_id: 'a', disposition: 'uncovered' }, { topic_key: 'topic-0', nugget_id: 'b', disposition: 'ADD_SECTION' }],
   });
-  assert.deepEqual(spliced[0].dispositions, [{ nugget_id: 'b', op: 'CREATE_DR', target: 'docs/decisions/DR-9-t.md' }],
-    'a rejected cite stays uncovered and a minted record names its path');
+  assert.deepEqual(spliced[0].dispositions, [{ nugget_id: 'b', op: 'ADD_SECTION' }],
+    'a rejected cite stays uncovered');
   assert.equal(spliced[1].op, 'skipped', 'a topic finalize did not splice has no page');
   const created = deriveSynthResults(clusters.slice(1), [{ topics: [{ topic_key: 'topic-1', ops: [{ cites: ['d'] }] }] }], [mkPayload(1)], 'r', wikiPathFor, null);
   assert.equal(created[0].op, 'created', 'a new_page payload topic reads as created');
 });
 
-test('synth results: a nugget two records cite keeps its own record path, so dr_minting and the minted file name one DR', () => {
+test('synth results: a decision_records field on a return is ignored, never read as coverage', () => {
   const { deriveSynthResults } = synthHelpers;
   const clusters = [{ topicKey: 'topic-0', wikiPath: 'docs/wiki/topic-0.md',
     nuggets: [{ id: 'x', type: 'DECISION' }, { id: 'y', type: 'DECISION' }] }];
-  const returns = [{ topics: [{ topic_key: 'topic-0', ops: [], decision_records: [
-    { nugget_id: 'x', title: 'tx', decision: 'd', cites: ['x'] },
-    { nugget_id: 'y', title: 'ty', decision: 'd', cites: ['y', 'x'] },
+  const returns = [{ topics: [{ topic_key: 'topic-0', ops: [{ cites: ['x'] }], decision_records: [
+    { nugget_id: 'y', title: 'ty', decision: 'd', cites: ['y'] },
   ] }] }];
-  const splice = { spliced: [], dispositions: [{ nugget_id: 'x', disposition: 'CREATE_DR' }, { nugget_id: 'y', disposition: 'CREATE_DR' }],
-    decision_records: [{ nugget_id: 'x', path: 'docs/decisions/DR-4701-x.md' }, { nugget_id: 'y', path: 'docs/decisions/DR-4702-y.md' }] };
-  const out = deriveSynthResults(clusters, returns, [], 'r', (c) => c.wikiPath, splice);
-  const target = Object.fromEntries(out[0].dispositions.map((d) => [d.nugget_id, d.target]));
-  assert.deepEqual(target, { x: 'docs/decisions/DR-4701-x.md', y: 'docs/decisions/DR-4702-y.md' });
-  const cite = deriveSynthResults(clusters, returns, [], 'r', (c) => c.wikiPath, null);
-  assert.deepEqual(cite[0].dispositions.map((d) => d.op), ['CREATE_DR', 'CREATE_DR']);
+  const out = deriveSynthResults(clusters, returns, [], 'r', (c) => c.wikiPath, null);
+  assert.deepEqual(out[0].dispositions, [{ nugget_id: 'x', op: 'ADD_SECTION' }]);
+  assert.ok(!/decision_records|CREATE_DR|phase3b|drMinting|findFoldedDecisions/.test(SOURCE), 'no record minting or reporting survives in the workflow');
 });
 
 test('synth outcome: topics that returned nothing to land are counted and named, deferred ones are not', () => {
@@ -279,9 +272,8 @@ test('synth outcome: topics that returned nothing to land are counted and named,
   const recordReturns = [{ topics: [{ topic_key: 'topic-0', ops: [],
     decision_records: [{ nugget_id: 'n0', cites: ['n0'] }] }] }];
   const record = deriveSynthResults(clusters.slice(0, 1), recordReturns, payloads.slice(0, 1), 'r', (c) => c.wikiPath, null);
-  // Landing is read off the raw returns, so the record-only return must be passed for it to count.
-  assert.equal(synthOutcomeOf(clusters.slice(0, 1), record, payloads.slice(0, 1), recordReturns).no_ops_topics, 0,
-    'a record-only topic landed something');
+  assert.equal(synthOutcomeOf(clusters.slice(0, 1), record, payloads.slice(0, 1), recordReturns).no_ops_topics, 1,
+    'a record-only return lands nothing');
   assert.ok(/synth_outcome: synthOutcome/.test(SOURCE.slice(SOURCE.indexOf("phase_reached: 'promote-ready'"), SOURCE.indexOf('resume_hint', SOURCE.indexOf("phase_reached: 'promote-ready'")))));
   assert.ok(/clusters_synthesized: synthResults\.length,\s*synth_outcome: synthOutcome/.test(SOURCE), 'the final result reports it too');
 });
@@ -318,12 +310,10 @@ test('3d: a file prepare classified is scanned, whatever its batch or its nugget
   assert.ok(/const touched = classified \|\|/.test(loop));
 });
 
-test('phase-3b: no dr-dedup agent is dispatched; the dedup is finalize\'s drIndex match', () => {
+test('phase-3b: the phase, its dedup agent and its result keys are gone', () => {
   assert.ok(!/label: 'dr-dedup'/.test(SOURCE));
   assert.ok(!/drDedupBrief|DR_DEDUP_SCHEMA/.test(SOURCE));
-  const phase3b = SOURCE.slice(SOURCE.indexOf("phase('phase-3b')"), SOURCE.indexOf("phase('phase-3d')"));
-  assert.ok(!/\bagent\(/.test(phase3b), 'phase-3b dispatches no agent');
-  assert.ok(/status: 'script'/.test(phase3b));
+  assert.ok(!/phase-3b'|phase_3b_dr_dedup|dr_minting/.test(SOURCE));
 });
 
 test('synth: a deferred or uncovered nugget keeps its artifact SKIP, never EPHEMERAL', () => {

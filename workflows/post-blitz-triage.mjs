@@ -133,6 +133,12 @@ const OBJECTIVE_RULE = `When state/warp/<run_id>/objective.json exists, read it 
 
 const JUDGMENT_BATCH = 5
 
+// trap: an unresolvable agentType silently yields an all-tools agent, so a run without plugin agents omits it.
+const PLUGIN_AGENTS = args.pluginAgentsAvailable !== false
+// trap: a session opened before the lean types were installed throws on them; enricher is long installed.
+const loaded = (t) => (/:lean-/.test(t) && args.leanAgentsAvailable !== true ? 'coordinator:enricher' : t)
+const withRole = (t) => { const agentType = loaded(t); return (PLUGIN_AGENTS && agentType ? { agentType } : {}) }
+
 const itemList = (items, fmt) => items.map((it, i) => `${i + 1}. ${fmt(it)}`).join('\n')
 
 // One agent per batch of PM-surfaced items; each item's recommendation still lands in its own file.
@@ -160,7 +166,7 @@ Write each baton's findings to its output file (create the directory if needed):
 one-paragraph summary, the PM-tier-vs-EM-tier call stated first, then (if genuinely PM-tier) your
 recommendation stated plainly, then the alternatives considered and your reasoning.
 Your returned path is an index file listing each baton id with its output file; counts carries pmTier, emTier, resolved.`),
-    { label: `vp-product:${n}`, phase: 'VP-Product', model: TIER.SONNET, effort: 'low', schema: PATH_SUMMARY_SCHEMA },
+    { label: `vp-product:${n}`, phase: 'VP-Product', ...withRole('coordinator:lean-editor'), model: TIER.SONNET, effort: 'low', schema: PATH_SUMMARY_SCHEMA },
   )
 }
 
@@ -185,7 +191,7 @@ Read the plan and each baton's current state first. A concurrent plan-blitz run 
 superseded or re-planned a baton since the defect was found.
 Your returned path is an index file listing each baton id with its findings file and verdict (a/b/c);
 counts carries needsFix (verdict a), resolved, neverReal.`),
-    { label: `staff-eng-investigate:${n}`, phase: 'Staff-Eng Investigate', model: TIER.SONNET, effort: 'low', schema: PATH_SUMMARY_SCHEMA },
+    { label: `staff-eng-investigate:${n}`, phase: 'Staff-Eng Investigate', ...withRole('coordinator:enricher'), model: TIER.SONNET, effort: 'low', schema: PATH_SUMMARY_SCHEMA },
   )
 }
 
@@ -204,7 +210,7 @@ ${itemList(batch, (item) => `Baton: ${item.id} — "${item.title}"
    Staff-eng findings: state/pm-recommendations/${item.slug}.staff-eng-findings.md`)}
 
 Your returned path is an index of what you applied; counts carries applied, skipped.`),
-    { label: `apply-fix:${n}`, phase: 'Apply Fix', model: TIER.SONNET, effort: 'low', schema: PATH_SUMMARY_SCHEMA },
+    { label: `apply-fix:${n}`, phase: 'Apply Fix', ...withRole('coordinator:enricher'), model: TIER.SONNET, effort: 'low', schema: PATH_SUMMARY_SCHEMA },
   )
 }
 
@@ -231,7 +237,7 @@ If it's genuinely still open: do exactly what the baton asks, nothing more. Reco
 (or, for a confirm-and-close baton, what you verified). Do NOT commit or stage anything — the EM
 commits after you're done.
 Your returned path is a report file with one section per baton; counts carries done, confirmedClosed, skipped.`),
-    { label: `executor:${n}`, phase: 'Executor', model: TIER.SONNET, effort: 'low', schema: PATH_SUMMARY_SCHEMA },
+    { label: `executor:${n}`, phase: 'Executor', ...withRole('coordinator:executor'), model: TIER.SONNET, effort: 'low', schema: PATH_SUMMARY_SCHEMA },
   )
 }
 

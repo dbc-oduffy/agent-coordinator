@@ -1,6 +1,6 @@
 """Research-rules layer reader: which installed plugins' `research-rules.json` apply to a target repo,
 and the tools they require. Stdlib-only; imported by research-rules-gate.py and by the project-rag-first
-nudge. DoE names no plugin's rules: every rule, tool name and section heading comes from the declaration.
+nudge. This layer names no plugin's rules: every rule, tool name and section heading comes from the declaration.
 
 An absent, unreadable or non-applying declaration yields no layer. A declaration whose `applies_when`
 fires but whose body is invalid yields a layer-less `issues` entry so the gate can refuse loudly.
@@ -19,6 +19,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "lib"))
 from plugin_review_signals import installed_plugin_roots, plugin_name, trigger_fires  # noqa: E402
 
 DECLARATION = "research-rules.json"
+EOR_DECLARATION = "end-of-run-research-check.json"
 SCHEMA_NAME = "plugin-research-rules"
 STAGE_ROLES = ("scope", "prior-art", "scout", "specialist", "synthesizer")
 STAGE_ALIASES = {
@@ -209,6 +210,60 @@ def read_layers(repo_root, plugin_roots=None, resolve_key: "KeyResolver | None" 
             continue
         layers.append(_build_layer(plugin, root, doc))
     return {"layers": layers, "issues": issues}
+
+
+def _eor_fires(triggers, repo: Path) -> bool:
+    """invariant: a research run has no plan writes, so only ue-territory and repo-holds can fire."""
+    for trigger in triggers if isinstance(triggers, list) else []:
+        if not isinstance(trigger, dict):
+            continue
+        try:
+            if trigger_fires(trigger, [], repo):
+                return True
+        except (TypeError, ValueError, OSError):
+            continue
+    return False
+
+
+def eor_brief_rubrics(repo_root, plugin_roots=None, resolve_key: "KeyResolver | None" = None) -> dict:
+    """`{rubrics, issues, refusals}` for the end-of-run declarations that feed a research brief.
+
+    Each root's `end-of-run-research-check.json` that declares `brief_rubric` and whose write triggers fire
+    for `repo_root` yields `{plugin, rubric_path, sha_key, sha}`; `sha` is None without an
+    `engine_sha_settings_key`. `issues` names unreadable declarations (advisory); `refusals` names a firing
+    declaration whose rubric path or key is invalid or whose key resolves to nothing. Never raises.
+    """
+    repo = Path(repo_root)
+    resolve = resolve_key or resolve_settings_key
+    roots = installed_plugin_roots() if plugin_roots is None else [Path(r) for r in plugin_roots]
+    rubrics, issues, refusals = [], [], []
+    for root in roots:
+        decl = root / EOR_DECLARATION
+        if not decl.is_file():
+            continue
+        plugin = plugin_name(root)
+        try:
+            doc = json.loads(decl.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            issues.append(f"{plugin}: {EOR_DECLARATION} unreadable: {exc}")
+            continue
+        if not isinstance(doc, dict) or "brief_rubric" not in doc:
+            continue
+        if not _eor_fires(doc.get("write_triggers"), repo):
+            continue
+        rel, key = doc["brief_rubric"], doc.get("engine_sha_settings_key")
+        if not (isinstance(rel, str) and _RULES_PATH.match(rel)):
+            refusals.append(f"{plugin}: {EOR_DECLARATION} brief_rubric must be a plugin-relative .md path")
+            continue
+        if key is not None and not (isinstance(key, str) and _KEY.match(key)):
+            refusals.append(f"{plugin}: {EOR_DECLARATION} engine_sha_settings_key must be a dotted settings key")
+            continue
+        sha = resolve(key) if key else None
+        if key and not sha:
+            refusals.append(f"engine sha settings key {key} unresolved")
+            continue
+        rubrics.append({"plugin": plugin, "rubric_path": str(root / rel), "sha_key": key, "sha": sha})
+    return {"rubrics": rubrics, "issues": issues, "refusals": refusals}
 
 
 def applicable_layers(repo_root, plugin_roots=None, resolve_key: "KeyResolver | None" = None) -> list[dict]:

@@ -2,7 +2,7 @@
 
 Purpose: every hook that needs to import `coordinator_core` resolves the
 engine root through this ONE seam — one place to fix, one place to test. Only
-a stamped engine root answers (the registered claude-klabauter mirror, or a
+a stamped engine root answers (the registered agent-klabauter mirror, or a
 stamped directory named by the rung-0 env var); no rung selects an
 engine-source working tree. The importable resolvers return
 `(None, "unresolved")` on a miss and never raise; the CLI entrypoint exits 2
@@ -92,8 +92,8 @@ def _settings_home() -> Path:
 
 
 # Resolution classes returned alongside the root by
-# `resolve_claude_klabauter_root_with_class`. RESOLVED_ENGINE means a stamped engine
-# root (the registered claude-klabauter mirror, or a stamped directory named
+# `resolve_agent_klabauter_root_with_class`. RESOLVED_ENGINE means a stamped engine
+# root (the registered agent-klabauter mirror, or a stamped directory named
 # by the rung-0 env var); UNRESOLVED means no engine answered. No rung returns
 # LIVE_WORKING_TREE: an engine-source working tree is never the engine. The
 # constant stays exported for consumers that still compare against it.
@@ -153,7 +153,7 @@ def _warn_floor_notice(root: str, verdict) -> None:
         repo = Path(root).name or root
         if verdict.state == "behind":
             line = (
-                f"[_engine_root] engine {root}: {repo} stamp {verdict.stamp} behind claude-klabauter "
+                f"[_engine_root] engine {root}: {repo} stamp {verdict.stamp} behind agent-klabauter "
                 f"floor {verdict.floor} (coordinator/engine-floor.json); "
                 f"remedy: refresh the published engine ({repo})\n"
             )
@@ -212,7 +212,7 @@ def _flatten_registry(data: dict, _prefix: str = "") -> dict:
 
     Mirrors `_machine_local.py::_flatten_nested` (the canonical registry
     reader) so this hot-path reader accepts the same natural
-    `[repos]\\nclaude_klabauter = "..."` table form as the flat dotted-key
+    `[repos]\\nagent_klabauter = "..."` table form as the flat dotted-key
     form. Dependency-free (no import), cheap — the registry files this
     reads are small, so a full-dict recursive flatten is fine on the
     zero-spawn hook hot path.
@@ -234,7 +234,7 @@ def _registry_value(reg_dir: Path, key: str) -> str | None:
     and returns the first hit — per-machine values live in the gitignored
     `.local.toml` layer and override the tracked baseline's empty-string key
     DECLARATIONS (see `docs/wiki/hook-best-practices/machine-local-registry.md`). Accepts both
-    the flat dotted-key form (`"repos.claude_klabauter" = "..."`) and a nested
+    the flat dotted-key form (`"repos.agent_klabauter" = "..."`) and a nested
     `[repos]` table — nested tables are flattened to dotted keys
     (`_flatten_registry`) before the lookup, so a hand-edited registry using
     natural TOML table syntax resolves the same as the flat form. An
@@ -441,7 +441,7 @@ def _engine_working_repo_roots(reg_dir: Path) -> list[str]:
 def resolve_publish_mirror_roster() -> list[tuple[str, str, str]]:
     """Every registered `publish.mirrors.*` entry, as `(path, owner, key)` triples.
 
-    2026-08-30 (DR-188 Option D, chunk C3): the `key` element (the
+    2026-08-30 (Option D, chunk C3): the `key` element (the
     `publish.mirrors.<key>` registry segment) was added so callers can test a
     row against `resolve_own_publish_target_keys()` -- the per-mirror gate
     that replaces the old unconditional roster leg in
@@ -460,14 +460,14 @@ def resolve_publish_mirror_roster() -> list[tuple[str, str, str]]:
     so `engine_resolution_banner()` (project-orientation.py) can announce it
     unprompted on the boot path.
 
-    Negative-spec — why `publish.mirrors.*` and not `repos.claude_klabauter`:
-    `repos.claude_klabauter` resolves to the SAME directory as a publish
+    Negative-spec — why `publish.mirrors.*` and not `repos.agent_klabauter`:
+    `repos.agent_klabauter` resolves to the SAME directory as a publish
     mirror on some machines, which makes the two look interchangeable. They
-    are not. `repos.claude_klabauter` is the *engine-resolution* rung —
+    are not. `repos.agent_klabauter` is the *engine-resolution* rung —
     already covered by the existing class line in `engine_resolution_banner`,
     and it exists in `repos.*` for `_resolve_published_engine`'s reason, not
     this one. Reading it here would conflate the engine seam with the publish
-    seam, and would miss `publish.mirrors.coordinator_claude` (and any other
+    seam, and would miss `publish.mirrors.agent_coordinator` (and any other
     registered mirror with no engine-resolution role) entirely.
 
     Negative-spec — no `coordinator_core/` existence check: that guard is
@@ -666,7 +666,7 @@ def resolve_own_publish_target_keys(repo_root: str | Path | None = None) -> set[
     per-machine registered mirror set.
 
     Spec: 2026-08-30 foreign-repo-identity-suppression plan, chunk C3
-    (DR-188 Option D). A registered publish-mirror roster row is foreign
+    (Option D). A registered publish-mirror roster row is foreign
     identity to a session UNLESS it is either that session's own resolved
     engine root, or one of its OWN declared publish targets -- this function
     answers the second half. Reads the portable, TRACKED file (never the
@@ -760,7 +760,7 @@ def _is_engine_working_repo() -> bool | None:
     working-repo set) — a genuinely different thing from `False`; a
     consumer MUST NOT treat `None` as `False`.
 
-    Not a ladder input: `resolve_claude_klabauter_root_with_provenance` never consults
+    Not a ladder input: `resolve_agent_klabauter_root_with_provenance` never consults
     it, so it cannot select or refuse a root. No memoization: this module is consumed by short-lived,
     per-invocation hook processes (see module docstring's zero-spawn/
     hot-path framing), where a module-level cache buys nothing — the values
@@ -812,11 +812,11 @@ def _resolve_published_engine() -> str | None:
     """The published-engine seam — resolves the published engine mirror
     (the coordinator-engine distribution consumer repos should resolve to).
 
-    Reads `repos.claude_klabauter` from the machine-local registry (via
+    Reads `repos.agent_klabauter` from the machine-local registry (via
     `_registry_value`) — the key the engine plane's own installer,
-    `scripts/setup.py::register_claude_klabauter_root()` (commit `5080edc48d3f`),
+    `scripts/setup.py::register_agent_klabauter_root()` (commit `5080edc48d3f`),
     writes at install time when it determines the current checkout is a
-    published claude-klabauter mirror rather than the engine-source working
+    published agent-klabauter mirror rather than the engine-source working
     tree (`resolve_repo_identity()` makes that call). An engine-source
     install writes neither this key nor a ref/sha alongside it.
 
@@ -848,18 +848,18 @@ def _resolve_published_engine() -> str | None:
     `isfile` their own bootstrap hot-path (`engine_bootstrap.py` rung 1.5)
     accepts for its own, differently-costed reason. This is the ONLY rung
     in this module that resolves `RESOLUTION_RESOLVED_ENGINE` — see
-    `resolve_claude_klabauter_root_with_provenance`'s ladder, every one of whose
+    `resolve_agent_klabauter_root_with_provenance`'s ladder, every one of whose
     published-engine returns flows through this function's `root` — so
     gating here alone makes "no unstamped tree is ever the resolved engine"
     true on this ladder too, matching the reciprocal heads-up this
-    responds to (`cross-repo/inbox/2026-08-19-claude-klabauter-em-engine-
+    responds to (`cross-repo/inbox/2026-08-19-agent-klabauter-em-engine-
     root-ladder-coupling-heads-up.md`).
 
     Per-call cost: one additional `Path.read_bytes()` on a single-line file
     (the stamp is `sha:<sha>\n`, a few dozen bytes) — one more syscall on
     top of the two `is_dir()` checks this rung already pays, on the hot
     path this rung reaches only when a published engine is registered at
-    all (most machines never reach this rung — see `resolve_claude_klabauter_root_
+    all (most machines never reach this rung — see `resolve_agent_klabauter_root_
     with_provenance`'s own cost framing for the rungs ahead of this one).
 
     Zero-spawn, fail-open, never raises — any registry-read or filesystem
@@ -868,10 +868,9 @@ def _resolve_published_engine() -> str | None:
     """
     try:
         reg_dir = _settings_home_registry_dir()
-        for key in ("repos.agent_klabauter", "repos.claude_klabauter"):
-            root = _registry_value(reg_dir, key)
-            if root and _is_stamped_engine_root(root):
-                return root
+        root = _registry_value(reg_dir, "repos.agent_klabauter")
+        if root and _is_stamped_engine_root(root):
+            return root
         return None
     except Exception:
         return None
@@ -951,14 +950,14 @@ def _resolve_engine_target() -> str | None:
     return value
 
 
-def resolve_claude_klabauter_root_with_provenance() -> tuple[str | None, str, str]:
+def resolve_agent_klabauter_root_with_provenance() -> tuple[str | None, str, str]:
     """Resolve the engine root, its resolution class, AND which rung answered.
 
     Returns `(root, resolution_class, provenance)`. `resolution_class` is one
     of `RESOLUTION_RESOLVED_ENGINE` (a published engine mirror), or
     `RESOLUTION_LIVE_WORKING_TREE` (a checkout, contents whatever a concurrent
     session has in it right now), or `RESOLUTION_UNRESOLVED` (root is None) —
-    unchanged in meaning from `resolve_claude_klabauter_root_with_class`, which now
+    unchanged in meaning from `resolve_agent_klabauter_root_with_class`, which now
     delegates here (see that function's own docstring for a short pointer).
     `provenance` is a purely additive third value naming the RUNG that
     answered; no fourth resolution class is introduced, and no existing
@@ -1005,9 +1004,9 @@ def resolve_claude_klabauter_root_with_provenance() -> tuple[str | None, str, st
 
     **Resolution order — FAIL-OPEN is the load-bearing property here, not an
     incidental one.** `_resolve_published_engine` fires once
-    `repos.claude_klabauter` is registered on the current machine (written
+    `repos.agent_klabauter` is registered on the current machine (written
     at install time by the engine plane's own installer,
-    `scripts/setup.py::register_claude_klabauter_root()`). On a machine with no such
+    `scripts/setup.py::register_agent_klabauter_root()`). On a machine with no such
     registration, and no stamped env override, the ladder degrades to
     unresolved and the caller fails loud:
 
@@ -1033,7 +1032,7 @@ def resolve_claude_klabauter_root_with_provenance() -> tuple[str | None, str, st
       tuple is unchanged.
 
     Zero-spawn, fail-open, never raises — same contract as
-    `resolve_claude_klabauter_root_with_class` and `resolve_claude_klabauter_root`, both of which
+    `resolve_agent_klabauter_root_with_class` and `resolve_agent_klabauter_root`, both of which
     delegate here. That promise is ENFORCED, not merely stated: the whole
     rung ladder runs inside one `try`, and anything escaping a rung degrades
     to `(None, RESOLUTION_UNRESOLVED, "none")` plus a single `_warn_fail_open`
@@ -1066,7 +1065,7 @@ def resolve_claude_klabauter_root_with_provenance() -> tuple[str | None, str, st
                 "unknown-env-var",
             )
             _warn_fail_open(
-                "resolve_claude_klabauter_root_with_provenance (rung 0 override unstamped)",
+                "resolve_agent_klabauter_root_with_provenance (rung 0 override unstamped)",
                 RuntimeError(
                     f"{override_var}={env_override} is not a stamped engine root — "
                     "falling through to the rest of the ladder"
@@ -1082,30 +1081,30 @@ def resolve_claude_klabauter_root_with_provenance() -> tuple[str | None, str, st
 
         return None, RESOLUTION_UNRESOLVED, "none"
     except Exception as exc:
-        _warn_fail_open("resolve_claude_klabauter_root_with_provenance", exc)
+        _warn_fail_open("resolve_agent_klabauter_root_with_provenance", exc)
         return None, RESOLUTION_UNRESOLVED, "none"
 
 
-def resolve_claude_klabauter_root_with_class() -> tuple[str | None, str]:
+def resolve_agent_klabauter_root_with_class() -> tuple[str | None, str]:
     """Resolve the engine root AND say which class of thing answered.
 
-    Two-value wrapper over `resolve_claude_klabauter_root_with_provenance`, dropping
+    Two-value wrapper over `resolve_agent_klabauter_root_with_provenance`, dropping
     the provenance rung — see that function's docstring for the full rung
     ladder, the fail-open contract, and the provenance vocabulary. Kept as
     its own function (rather than folded away) because most existing callers
-    only need the class; `resolve_claude_klabauter_root_with_provenance` is preferred
+    only need the class; `resolve_agent_klabauter_root_with_provenance` is preferred
     for any caller that can also surface WHICH rung answered.
     """
-    root, klass, _provenance = resolve_claude_klabauter_root_with_provenance()
+    root, klass, _provenance = resolve_agent_klabauter_root_with_provenance()
     return root, klass
 
 
-def resolve_claude_klabauter_root() -> str | None:
+def resolve_agent_klabauter_root() -> str | None:
     """Resolve the engine root, fail-open (never raise).
 
-    Thin wrapper over `resolve_claude_klabauter_root_with_class`, dropping the class —
+    Thin wrapper over `resolve_agent_klabauter_root_with_class`, dropping the class —
     kept because callers predating the resolved-engine rung depend on this
-    exact signature. See `resolve_claude_klabauter_root_with_provenance` for the
+    exact signature. See `resolve_agent_klabauter_root_with_provenance` for the
     canonical rung-by-rung ladder (this wrapper's own rung list previously
     drifted from that canonical one into a stale, differently-numbered
     breakdown — reconciled here by pointing at the one true ladder rather
@@ -1113,11 +1112,11 @@ def resolve_claude_klabauter_root() -> str | None:
     they executed, or WHICH rung answered, should prefer the `_with_class`
     or `_with_provenance` forms respectively.
     """
-    return resolve_claude_klabauter_root_with_class()[0]
+    return resolve_agent_klabauter_root_with_class()[0]
 
 
 def _resolve_live_tree_env_override() -> str | None:
-    """Rung 0 of `resolve_claude_klabauter_root_with_class` — an EXPLICIT env var (see
+    """Rung 0 of `resolve_agent_klabauter_root_with_class` — an EXPLICIT env var (see
     `LIVE_TREE_ENV_VARS`) naming an existing directory, checked ahead of the
     published-engine rung. Existence only: the ladder applies the stamp test
     (`_is_stamped_engine_root`) before it answers.
@@ -1136,7 +1135,7 @@ def _resolve_live_working_tree() -> tuple[str | None, str]:
 
     NEGATIVE-SPEC — an engine-source working tree is never inferred, from a
     registry key, a sibling-checkout walk, a pointer file or an env var, and
-    the ladder does not consult this function. `repos.claude_klabauter` is the
+    the ladder does not consult this function. `repos.agent_klabauter` is the
     sole carrier of published-engine LOCATION; a settings-home pointer file of
     a similar name belongs to the engine's perf cache and must not be read here.
     Callers that import this name degrade to "no live tree".
@@ -1182,7 +1181,7 @@ def _find_plugin_root(start: Path) -> Path | None:
 def run_stop_hook_pointer_shim(module_name: str) -> int:
     """Shared Stop-hook transport body for the Family-A pointer-shim pair
     (`nudge-unrouted-sizing.py`, `nudge-harness-directive-dispatch.py`,
-    DR-047/DR-118 transport-seam carve-out).
+    transport-seam carve-out).
 
     Both shims' `main()` bodies were IDENTICAL except for the imported engine
     module name (`coordinator_core.hooks.<module_name>`) — this function is
@@ -1228,14 +1227,14 @@ def run_stop_hook_pointer_shim(module_name: str) -> int:
         return 0
 
     try:
-        root = resolve_claude_klabauter_root()
+        root = resolve_agent_klabauter_root()
     except Exception as exc:
         # The resolver promises never to raise and now enforces it, but this
         # transport's own contract names engine-root resolution as a
         # fail-open surface — it must hold even if that promise is broken
         # again upstream, which is exactly how two Stop hooks died with
         # tracebacks on 2026-08-08.
-        _warn_fail_open("run_stop_hook_pointer_shim/resolve_claude_klabauter_root", exc)
+        _warn_fail_open("run_stop_hook_pointer_shim/resolve_agent_klabauter_root", exc)
         return 0
     if not root:
         return 0  # engine unresolvable on this machine
@@ -1428,7 +1427,7 @@ def engine_import_provenance() -> tuple[str, str | None, str | None]:
         if not imported_file:
             return (PROVENANCE_UNRESOLVED, None, None)
 
-        root = resolve_claude_klabauter_root()
+        root = resolve_agent_klabauter_root()
         if not root:
             return (PROVENANCE_UNRESOLVED, str(imported_file), None)
 
@@ -1477,7 +1476,7 @@ def resolve_engine_bin_script(name: str) -> Path | None:
     `coordinator/bin/<name>` in this repo is a forwarder for every engine-owned script, so an
     in-process load by path must target this copy, never the forwarder. Zero-spawn.
     """
-    root = resolve_claude_klabauter_root()
+    root = resolve_agent_klabauter_root()
     if not root:
         return None
     target = Path(root) / "coordinator" / "bin" / name
@@ -1488,7 +1487,7 @@ if __name__ == "__main__":
     # CLI entrypoint so a `.md` command/skill fence (which cannot `import`
     # this module) resolves the engine root by shelling out to this SAME
     # seam instead of hand-rolling a second, bash-native TOML reader — one
-    # implementation, three consumers (Python import, `_claude_klabauter-root.js`
+    # implementation, three consumers (Python import, `_agent_klabauter-root.js`
     # mirror, this CLI). A hit prints the path and exits 0; a miss prints
     # nothing to stdout, names the fix on stderr, and exits 2. A fence tests
     # the exit code; a non-empty stdout is still the path. The importable
@@ -1496,12 +1495,12 @@ if __name__ == "__main__":
     # a `.md` fence already pays a `python3` invocation for its main body.
     import sys
 
-    _root = resolve_claude_klabauter_root()
+    _root = resolve_agent_klabauter_root()
     if _root:
         print(_root)
         sys.exit(0)
     print(
-        "engine root unresolved: no stamped agent-klabauter (or claude-klabauter) engine is registered. "
+        "engine root unresolved: no stamped agent-klabauter engine is registered. "
         "Fetch it (git clone https://github.com/dbc-oduffy/agent-klabauter), then set "
         "registry key repos.agent_klabauter in "
         f"{_settings_home_registry_dir() / 'registry.local.toml'} "

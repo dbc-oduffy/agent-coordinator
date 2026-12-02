@@ -132,7 +132,7 @@ widen done.
 
 ## CRLF from subprocess stdout in `while read` loops
 
-Python on Windows opens stdout in **text mode** by default, emitting `\r\n` line endings. Command substitution `$(...)` strips one trailing `\n` but does NOT strip embedded or trailing `\r`. `IFS= read -r` does NOT strip `\r` either. Result: every captured value carries a trailing carriage return — `"$parent/coordinator-claude\r/docs/..."` → file-not-found, silently.
+Python on Windows opens stdout in **text mode** by default, emitting `\r\n` line endings. Command substitution `$(...)` strips one trailing `\n` but does NOT strip embedded or trailing `\r`. `IFS= read -r` does NOT strip `\r` either. Result: every captured value carries a trailing carriage return — `"$parent/agent-coordinator\r/docs/..."` → file-not-found, silently.
 
 **Severity-inverting shape.** The last item in a list often appears to succeed (its `\n` was eaten by `$()`, leaving a clean value), while all earlier items fail with a `\r`-corrupted path. This makes the failure look partial or benign — hard dependencies drop while a trailing leaf survives.
 
@@ -304,6 +304,7 @@ Get-Item "$env:LOCALAPPDATA\Microsoft\WindowsApps\python3.exe" -Force -ErrorActi
 Length 0 + LinkType ReparsePoint + no Target ⇒ orphan stub. `Remove-Item -Force`. If Store Python reinstalls, the stub regenerates; re-clean.
 
 ## Hook registration exec form — bare `python3` is safe there
+
 Hooks register in **exec form** — `type: "command"` plus an `args` array — naming a bare,
 platform-neutral `python3`. There is **no** "venv must come first on PATH" rule — do not write
 one, and do not flag a registration's `command` field as a portability hazard on that basis.
@@ -363,7 +364,7 @@ A mechanical portability-grep over the meta-repo (a representative audit found ~
 Two valid responses to a bash-4-only construct, picked per-script not by edict:
 
 - **Refactor to the bash-3.2 subset** when the construct is one or two associative arrays used as immutable lookup tables. Pattern: `mktemp` a temp file, `printf 'key=val\n'`, `_lookup() { grep -qxF "key=val" "$tmpfile"; }`. See `verify-dist-publish-repo-sync.py` for the canonical refactor (assoc array → tempfile set + `grep -qxF` helper, bash-4 guard removed). Refactor cost: ~5-20 LOC; risk: low (covered by the script's own tests).
-- **Add a fail-loud bash-4 guard** when the construct is structural — 5+ assoc arrays, 2+ namerefs, `-v` membership tests scattered through helpers. Pattern: the bash-4 guard with `brew install bash` remediation at the top, exit code chosen per the "Bash-guard exit-code principle" table. See `coordinator/bin/coordinator-safe-commit` for the canonical guard placement. Refactor cost would be ~80-150 LOC of risky churn on the most load-bearing commit helper; guard cost: ~10 LOC + an executor-side prereq.
+- **Add a fail-loud bash-4 guard** when the construct is structural — 5+ assoc arrays, 2+ namerefs, `-v` membership tests scattered through helpers. Pattern: the bash-4 guard with `brew install bash` remediation at the top, exit code chosen per the bash-guard exit-code principle. See `coordinator/bin/coordinator-safe-commit` for the canonical guard placement. Refactor cost would be ~80-150 LOC of risky churn on the most load-bearing commit helper; guard cost: ~10 LOC + an executor-side prereq.
 
 The decision principle: **emulate when emulation is small and local; gate when the script's whole shape is bash-4.** A script that lives at coordinator's critical path (commit helpers, boot-path hooks) prefers the gate so its main path stays clean; a script with one peripheral assoc array prefers the refactor so a Mac without brew bash still gets useful work done.
 
@@ -411,7 +412,7 @@ or, when `env` is present but `bash` is not:
 # <purpose description>
 # POSIX-sh + bash guard — GitHub Desktop's MinGit lacks bash; skip cleanly there.
 command -v bash >/dev/null 2>&1 || exit 0
-exec bash "$HOME/.claude/plugins/coordinator-claude/coordinator/bin/<helper>" "$@"
+exec bash "$HOME/.claude/plugins/agent-coordinator/coordinator/bin/<helper>" "$@"
 ```
 
 Two key properties:
@@ -419,7 +420,7 @@ Two key properties:
 1. `#!/bin/sh` — resolves to a POSIX shell that every git distribution ships (MinGit, full Git-for-Windows, macOS `/bin/sh`, Linux `/bin/sh`).
 2. `command -v bash >/dev/null 2>&1 || exit 0` — graceful skip when bash is absent. This is correct for coordinator hooks: a GUI commit from GitHub Desktop carries no coordinator session id and needs no auto-push, so the skip is behaviour-preserving, not a loss.
 
-**Generators** (`coordinator-ensure-prepare-commit-msg-hook`, `coordinator-ensure-hooks-fleet`) are native Python (logic in `coordinator/bin/lib/git_hook_install.py`). They emit the **bash-free python-probe** shim (see the De-bash update above) on fresh install, and self-heal ANY stale routed body — old `#!/usr/bin/env bash` bare-exec, `nohup bash`/`exec bash`, or a stale baked path — to the current bash-free form, conservatively (marker must appear on a non-comment line; a marker only in a comment is treated as not-routed and appended, never clobbered).
+**Generators** (`coordinator-ensure-prepare-commit-msg-hook`, `coordinator-ensure-hooks-fleet`) are native Python (de-bash; logic in `coordinator/bin/lib/git_hook_install.py`). They emit the **bash-free python-probe** shim (see the De-bash update above) on fresh install, and self-heal ANY stale routed body — old `#!/usr/bin/env bash` bare-exec, `nohup bash`/`exec bash`, or a stale baked path — to the current bash-free form, conservatively (marker must appear on a non-comment line; a marker only in a comment is treated as not-routed and appended, never clobbered).
 
 **Append paths** (foreign hooks that the generator amends rather than replaces) wrap helper calls in a `command -v bash` guard: `{ command -v bash >/dev/null 2>&1 && bash "$HOME/.../<helper>"; } || true` (or `&` variant for backgrounded post-commit), so a MinGit pre-commit that reaches the appended block also exits cleanly.
 
@@ -694,7 +695,7 @@ A helper script meant to be `source`d must NOT resolve its own directory from `B
 
 On Windows, a console-subsystem child (`python.exe` incl. `.venv/Scripts/python.exe`, `powershell.exe`, `netstat.exe`, `cmd.exe`, `git.exe`) spawned from the **headless Claude Code Bash-tool parent** calls `AllocConsole()` and pops a focus-stealing window per invocation. This is **specifically** a Claude-Code-headless-parent condition — outside Claude Code (a real terminal, CI, a normal shell) the terminal IS the console and the same child does not pop. `git.exe` is **not** exempt: measured at ~50ms to a visible window, and stream redirection does not suppress it.
 
-**Canonical fix (DR-054): `creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)` at the `subprocess.run`/`Popen` spawn site** (plus `stdin=DEVNULL` where appropriate). This is genuine suppression — the Win32 `CREATE_NO_WINDOW` bit is settable ONLY at the spawning parent's `CreateProcess`, i.e. inside the Python that spawns the child — output preserved, zero bash. **Do NOT wrap Python in a bash launcher (`python-quiet.sh`) as the primary answer:** a pure-bash wrapper cannot set `CREATE_NO_WINDOW`; it can only swap to `pythonw.exe`, which loses stdout and breaks live-stdin / pytest-xdist. The wrapper / `pythonw` / `spawn-hidden.sh` remain legitimate ONLY where a *shell* script must spawn Python and `creationflags` (a Python-source concept) is unavailable. Canonical spawn pattern: `docs/wiki/portability/windows-process-spawn-and-console.md §2`.
+**Canonical fix: `creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)` at the `subprocess.run`/`Popen` spawn site** (plus `stdin=DEVNULL` where appropriate). This is genuine suppression — the Win32 `CREATE_NO_WINDOW` bit is settable ONLY at the spawning parent's `CreateProcess`, i.e. inside the Python that spawns the child — output preserved, zero bash. **Do NOT wrap Python in a bash launcher (`python-quiet.sh`) as the primary answer:** a pure-bash wrapper cannot set `CREATE_NO_WINDOW`; it can only swap to `pythonw.exe`, which loses stdout and breaks live-stdin / pytest-xdist. The wrapper / `pythonw` / `spawn-hidden.sh` remain legitimate ONLY where a *shell* script must spawn Python and `creationflags` (a Python-source concept) is unavailable. Canonical spawn pattern: `docs/wiki/portability/windows-process-spawn-and-console.md §2`.
 
 **`pythonw.exe` is additionally UNSAFE for any spawn where the caller pipes structured input on stdin** — not just "loses stdout." `pythonw.exe` is a `/SUBSYSTEM:WINDOWS` binary; when its console-less parent (the Claude Code harness invoking a PreToolUse hook, which pipes hook-event JSON on stdin) hands it a NULL/invalid stdin handle, `json.load(sys.stdin)` fails silently and the process **exits 0** — a false-success, not a crash. `pythonw` is therefore safe ONLY for spawns where the caller controls (or does not need) stdin; it must never be substituted for a hook interpreter that reads its invocation payload from stdin.
 
@@ -770,7 +771,7 @@ A guard that protects against a platform-specific failure mode must pick its sta
 
      Both forms are behaviorally identical on Windows. Off-Windows the helper spreads nothing — every call site reads platform-naive (no spurious `creationflags=0` kwarg) and there is no reliance on POSIX `Popen` accepting `creationflags` at all (defensive, not merely conventional). When the helper is vendored into multiple packages, lock the copies with a SHA-parity test (example-game-repo: `tests/install/test_vendored_primitives_parity.py`) so they cannot drift. `getattr`-0 pasted at 40 sites is the outcome to steer away from. (Origin: example-game-repo-em consult, after their own tree swept nil on the parent taxonomy ask.)
 
-     **The helper is one leg of three — offer the triple, not the function.** A sibling that vendors only `no_console_creationflags()` has bought code nobody is obliged to call. The correct path becomes the *default* only when the helper ships with (i) the authoring guard that names it (`write_guards/nudge_windows_subprocess_popup.py`) and (ii) a hot-path regrowth gate (`coordinator_core/tests/test_no_bare_hot_path_spawn.py`). The three legs do **not** share a vendoring axis, and grading them together as "harder to vendor" hides the boundary that matters: the helper vendors as a file with SHA-parity across copies; the **gate** likewise has a vendorable vehicle (§ Layer 1 template); the **guard** does not vendor at all — it is a `~/.claude` PreToolUse hook, i.e. an *install-coordinator-claude* plane boundary. A fleet repo with no `coordinator_core` dependency therefore has no Python-spawn coverage from the guard leg, and none from the Layer-1 tripwire either while that template stays `.sh`-only (see (c)). (Origin: . Adopted here as taxonomy, not asserted as pre-existing canon.)
+     **The helper is one leg of three — offer the triple, not the function.** A sibling that vendors only `no_console_creationflags()` has bought code nobody is obliged to call. The correct path becomes the *default* only when the helper ships with (i) the authoring guard that names it (`write_guards/nudge_windows_subprocess_popup.py`) and (ii) a hot-path regrowth gate (`coordinator_core/tests/test_no_bare_hot_path_spawn.py`). The three legs do **not** share a vendoring axis, and grading them together as "harder to vendor" hides the boundary that matters: the helper vendors as a file with SHA-parity across copies; the **gate** likewise has a vendorable vehicle (§ Layer 1 template); the **guard** does not vendor at all — it is a `~/.claude` PreToolUse hook, i.e. an *install-agent-coordinator* plane boundary. A fleet repo with no `coordinator_core` dependency therefore has no Python-spawn coverage from the guard leg, and none from the Layer-1 tripwire either while that template stays `.sh`-only (see (c)). (Origin: . Adopted here as taxonomy, not asserted as pre-existing canon.)
 
      **Two measured gaps the helper does not close — carry them with it:**
      - **`shell=True` is not covered.** Python spawns `cmd.exe` as an intermediary and `CREATE_NO_WINDOW` on the outer call does not suppress *that* process's window. Such sites need the STARTUPINFO route (`STARTF_USESHOWWINDOW` + `wShowWindow=SW_HIDE`).

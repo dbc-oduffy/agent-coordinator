@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from _project_rag_nudge import _BRIEF, _GIT, _GREP, _OUTLINE, _SYM, nudge_text, rag_present, select_string
+from _ue_repo_kind import is_ue_repo
 
 CODE_QUESTION_AGENTS = frozenset({
     "sizing-scout", "prior-art-checker", "premise-checker", "plan-author", "enricher",
@@ -40,8 +41,7 @@ def deny_text(symbol: str, cwd: Any = None) -> str:
 def degraded_text() -> str:
     """The loud warning carried by a Grep allowed because the recorded project-rag outcome is a failure."""
     return (
-        "DEGRADED: project-rag is down; Grep is allowed as the fallback. "
-        "Say in your report that this answer rests on grep, not the index."
+        "DEGRADED: project-rag is down; Grep is allowed. Say in your report the answer rests on grep."
     )
 
 
@@ -124,26 +124,26 @@ def _contract() -> dict:
 
 
 def _provider(cwd: Any = None) -> dict | None:
-    """The first contract provider entry whose `detect` names match an installed MCP server or plugin."""
+    """The contract's `ue`-tier provider entry: the first whose `detect` names match an install, else the first."""
     providers = _contract().get("providers")
     if not isinstance(providers, list):
         return None
+    ue = [p for p in providers if isinstance(p, dict) and p.get("tier") == "ue"]
     names = [n.lower() for n in _install_names(cwd)]
-    for p in providers:
-        detect = p.get("detect") if isinstance(p, dict) else None
+    for p in ue:
+        detect = p.get("detect")
         if isinstance(detect, list) and any(
             isinstance(d, str) and d.lower() in n for d in detect for n in names
         ):
             return p
-    return None
+    return ue[0] if ue else None
 
 
 def tier(cwd: Any = None) -> str:
-    """"none" without project-rag, "ue" when a registered provider is installed beside it, else "rag"."""
+    """"none" without project-rag, "ue" when the repo is an Unreal Engine repo, else "rag"."""
     if not rag_present(cwd):
         return "none"
-    p = _provider(cwd)
-    return "ue" if p and p.get("tier") == "ue" else "rag"
+    return "ue" if is_ue_repo(cwd) else "rag"
 
 
 def nag_every(cwd: Any = None) -> int:
@@ -154,9 +154,7 @@ def nag_every(cwd: Any = None) -> int:
 
 
 _RAG_DUTY = (
-    "THE ENGINE ABORTS THE RUN IF YOU MAKE ZERO PROJECT-RAG CALL ATTEMPTS. A FAILED CALL STILL COUNTS AS AN "
-    "ATTEMPT AND IS NEVER A REASON TO ABORT; REPORT IT AS A GAP AND CONTINUE. CALLING IT ONCE AND NO MORE "
-    "DRAWS NAGS, NEVER AN ABORT."
+    "ZERO PROJECT-RAG CALL ATTEMPTS ABORTS THE RUN; A FAILED CALL STILL COUNTS, SO REPORT IT AS A GAP AND CONTINUE."
 )
 
 
@@ -175,7 +173,7 @@ def _provider_duty(p: dict) -> str:
 def duty_text(cwd: Any = None) -> str:
     """The ALL-CAPS tier duty block stating the run's abort rule up front; "" at tier none.
 
-    Tier rag is generic; tier ue is the installed provider's registered text, numbers read from the contract.
+    Tier rag is generic; tier ue is the contract's ue provider text, numbers read from the contract.
     """
     t = tier(cwd)
     if t == "none":
@@ -197,8 +195,7 @@ def push_text(cwd: Any, agent_type: Any = None) -> str:
         if not code_agent:
             return nudge_text(cwd)
         return (
-            "CODE INTELLIGENCE FIRST: PROJECT-RAG IS INSTALLED. YOU MUST CALL ITS TOOLS BEFORE ANY GREP, GLOB "
-            "OR FILE-BY-FILE READ FOR A CODE QUESTION, AND KEEP CALLING THEM. "
+            "CODE INTELLIGENCE FIRST: YOU MUST CALL PROJECT-RAG BEFORE ANY GREP, GLOB OR FILE READ FOR A CODE QUESTION. "
             + duty_text(cwd) + " " + nudge_text(cwd)
         )
     if not code_agent:
@@ -207,8 +204,8 @@ def push_text(cwd: Any, agent_type: Any = None) -> str:
     if not tools:
         return ""
     return (
-        "CODE INTELLIGENCE FIRST: BEFORE ANY GREP, GLOB OR FILE-BY-FILE READ FOR A CODE QUESTION, YOU MUST "
-        f"USE THE CODE-INTELLIGENCE TOOLS THIS INSTALL PROVIDES: {', '.join(tools)}. "
+        "CODE INTELLIGENCE FIRST: YOU MUST USE THESE TOOLS BEFORE ANY GREP, GLOB OR FILE READ FOR CODE: "
+        f"{', '.join(tools)}. "
         "GREP IS FOR LITERAL TEXT ONLY."
     )
 
@@ -216,8 +213,8 @@ def push_text(cwd: Any, agent_type: Any = None) -> str:
 def nag_text(symbol: str) -> str:
     """The periodic reminder carried by a Grep|Glob from an agent that already called project-rag."""
     return (
-        f"CODE INTELLIGENCE FIRST: `{str(symbol)[:60]}` IS A CODE SYMBOL; KEEP USING PROJECT-RAG "
-        f"({_BRIEF}, {_SYM}, {_OUTLINE}) INSTEAD OF GREP. {_GREP}"
+        f"CODE INTELLIGENCE FIRST: `{str(symbol)[:60]}` IS A CODE SYMBOL; USE PROJECT-RAG "
+        f"({_BRIEF}, {_SYM}, {_OUTLINE}), NOT GREP. {_GREP}"
     )
 
 

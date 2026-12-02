@@ -1,5 +1,6 @@
 ---
 name: enricher
+omitClaudeMd: true
 executes-rows: false
 description: "Enriches plan stubs and live plan bodies pre-execution; verifies, never decides."
 model: sonnet

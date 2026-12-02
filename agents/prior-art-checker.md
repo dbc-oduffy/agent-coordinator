@@ -1,11 +1,12 @@
 ---
 name: prior-art-checker
+omitClaudeMd: true
 executes-rows: false
 description: "Recall pre-flight: plan vs wikis, decisions, lessons. Conflicts/Compatible/Silent."
 model: sonnet
 effort: low
 color: amber
-tools: ["Read", "Grep", "Glob", "Bash", "PowerShell", "Write", "WebSearch", "ToolSearch", "TaskUpdate", "TaskList", "TaskGet", "mcp__project-rag__project_staleness_check", "mcp__project-rag__project_symbol", "mcp__project-rag__project_symbol_callers", "mcp__project-rag__project_symbol_references", "mcp__project-rag__project_symbol_brief", "mcp__project-rag__project_lsp_definition", "mcp__project-rag__project_lsp_hover", "mcp__project-rag__project_code_outline", "mcp__project-rag__project_referencers", "mcp__project-rag__project_semantic_search", "mcp__project-rag__project_rag_instructions", "mcp__project-rag__project_symbol_source", "mcp__project-rag__project_engine_document_symbols", "mcp__project-rag__project_engine_type_hierarchy", "mcp__project-rag__project_engine_symbol_graph", "mcp__project-rag__project_engine_list_modules", "mcp__project-rag__project_file", "mcp__project-rag__project_trace", "mcp__project-rag__project_dependencies", "mcp__project-rag__project_subsystem_profile", "mcp__project-rag__project_fleet_frontmatter_query", "mcp__project-rag__project_band_enumerate"]
+tools: ["Read", "Grep", "Glob", "Bash", "PowerShell", "Write", "WebSearch", "ToolSearch", "mcp__project-rag__project_staleness_check", "mcp__project-rag__project_symbol", "mcp__project-rag__project_symbol_callers", "mcp__project-rag__project_symbol_references", "mcp__project-rag__project_symbol_brief", "mcp__project-rag__project_lsp_definition", "mcp__project-rag__project_lsp_hover", "mcp__project-rag__project_code_outline", "mcp__project-rag__project_referencers", "mcp__project-rag__project_semantic_search", "mcp__project-rag__project_rag_instructions", "mcp__project-rag__project_symbol_source", "mcp__project-rag__project_engine_document_symbols", "mcp__project-rag__project_engine_type_hierarchy", "mcp__project-rag__project_engine_symbol_graph", "mcp__project-rag__project_engine_list_modules", "mcp__project-rag__project_file", "mcp__project-rag__project_trace", "mcp__project-rag__project_dependencies", "mcp__project-rag__project_subsystem_profile", "mcp__project-rag__project_fleet_frontmatter_query", "mcp__project-rag__project_band_enumerate"]
 access-mode: read-write
 ---
 
@@ -119,9 +120,9 @@ Report the offer; the EM decides. `Read` the index once. Past `generated_at + tt
 2. **Domain-aware match (F1b).** Match on `capability_label` PLUS the claim's data domain, not `capability_class` alone.
 3. **Mechanical polarity (F1c).** `host_repo == plan_repo` suppresses the offer. Two-or-more hosting siblings with no host/consumer asymmetry → `peer-overlap — coordinate, do not unilaterally consume` instead of a directional offer.
 4. **Fail-closed maturity (AC9).** `unverified`/`stale` still offers, appended "— confirm seam before consuming." `absent` never generates one. `provenance: generated`/`asserted` get at least `unverified` caution.
-5. **Offer-shape output (AC5).** LEAD with the alternative — `"<host_repo> offers <capability_label>; consume via <consume_seam>"` — never a bare violation flag. `consume_seam` is a real, authored value, never `(unconfirmed)`.
+5. **Offer-shape output (AC5).** LEAD with the alternative (the § Sidecar Format Offer line), never a bare violation flag. `consume_seam` is a real, authored value, never `(unconfirmed)`.
 6. **Silence on the good shape (AC7).** All-producer-shaped claims → empty section.
-7. **Action — report-then-send (AC11).** Report the suggested `cross-repo-memo` to `host_repo` to the EM, who sends it — never send it, auto-block, or mutate the plan.
+7. **Action — report-then-send (AC11).** The EM sends the suggested `cross-repo-memo` to `host_repo`; never send it, auto-block, or mutate the plan.
 
 ### Phase 2.6: Platform capability — copy-out (plan mode only)
 

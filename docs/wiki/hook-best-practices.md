@@ -3,8 +3,8 @@ title: Hook best practices
 created: 2026-05-17
 type: doctrine
 related:
-  - plugins/coordinator-claude/coordinator/docs/wiki/concurrent-em-git-operations/daily-branch-discipline.md
-  - plugins/coordinator-claude/coordinator/docs/wiki/claude-md-surfaces/claude-code-platform-gotchas.md
+  - coordinator/docs/wiki/concurrent-em-git-operations/daily-branch-discipline.md
+  - coordinator/docs/wiki/claude-md-surfaces/claude-code-platform-gotchas.md
 ---
 
 # Hook Best Practices

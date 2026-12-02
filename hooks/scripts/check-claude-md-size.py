@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""PreToolUse hook: gate Write/Edit/MultiEdit on a GOVERNED CLAUDE.md by
+"""PreToolUse hook: gate Write/Edit/MultiEdit on a GOVERNED CLAUDE.md or AGENTS.md by
 the C7 admission predicate AND a soft post-edit size warning.
 
 Claude Code emits a load-time performance warning at 40KB on auto-loaded
-CLAUDE.md files. This hook simulates the pending edit, then applies the
+CLAUDE.md and AGENTS.md files. This hook simulates the pending edit, then applies the
 engine-repo-owned SSOT thresholds (`coordinator_core.claude_md_budget`):
   - > SOFT_LIMIT_BYTES → exit 1 (advisory, stderr shown to user)
   - otherwise          → exit 0
@@ -18,7 +18,8 @@ doctrine-plane-resident-permanently predicate — see that section's own docstri
 why it does not fold into the engine.
 
 Fires only when the target path is a GOVERNED (fleet-loaded) CLAUDE.md-class
-surface per `coordinator_core.claude_md_budget.is_governed_claude_md` —
+surface per `coordinator_core.claude_md_budget.is_governed_claude_md` (the
+basename fallback also accepts AGENTS.md) —
 `~/.claude/CLAUDE.md` or `<dev-repo>/coordinator/CLAUDE.md` — NOT a bare
 basename match. A repo-scoped `CLAUDE.md` (this doctrine-plane repo's own repo-root file,
 any sibling repo's) is a project file, not fleet-loaded, and must not share
@@ -94,11 +95,11 @@ if _HOOKS_DIR not in sys.path:
 try:
     from _engine_root import (  # noqa: E402
         arm_lazy_ops as _arm_lazy_ops,
-        resolve_claude_klabauter_root as _resolve_claude_klabauter_root,
+        resolve_agent_klabauter_root as _resolve_agent_klabauter_root,
         place_engine_root_on_path as _place_engine_root_on_path,
     )
 except Exception:
-    def _resolve_claude_klabauter_root() -> None:
+    def _resolve_agent_klabauter_root() -> None:
         return None
 
 
@@ -143,16 +144,16 @@ def _fallback_is_governed(file_path: str) -> bool:
     """Basename-only approximation used only when the engine-repo SSOT is
     unresolvable. Deliberately narrower than a bare basename match where
     cheaply possible: still excludes anything not literally named
-    CLAUDE.md, but — unlike the engine-repo-owned discriminant — cannot
+    CLAUDE.md or AGENTS.md, but — unlike the engine-repo-owned discriminant — cannot
     distinguish a repo-scoped CLAUDE.md from a governed one without the
     dev-repo-sentinel logic that lives in `coordinator_core.claude_md_budget`.
     """
-    return os.path.basename(file_path) == "CLAUDE.md"
+    return os.path.basename(file_path) in ("CLAUDE.md", "AGENTS.md")
 
 
 def _load_budget() -> Any:
     """Resolve the engine-repo-owned SSOT module, or None on any failure."""
-    root = _resolve_claude_klabauter_root()
+    root = _resolve_agent_klabauter_root()
     if not root:
         return None
     # Index-1 placement via the shared primitive: hooks dir stays at 0, engine root
@@ -175,7 +176,7 @@ def _estimate_tokens(text) -> Optional[int]:
     (AC1) rather than bytes only -- see that module's docstring for why the
     estimate is a ~4-chars/token heuristic, not an exact tokenizer count.
     """
-    root = _resolve_claude_klabauter_root()
+    root = _resolve_agent_klabauter_root()
     if not root:
         return None
     # Index-1 placement via the shared primitive: hooks dir stays at 0, engine root

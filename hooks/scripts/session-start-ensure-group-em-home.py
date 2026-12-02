@@ -7,7 +7,7 @@ a session, whatever installed it. `ensure_home` also runs the guarded migration 
 home into place, so this leg moves it on the first boot with no live session in it.
 
 Idempotent: a healthy home costs a registry read and three stats; `git init` spawns only when
-`.git` is absent, and an existing `CLAUDE.md` is never overwritten.
+`.git` is absent, and an existing `AGENTS.md` is never overwritten. A home `CLAUDE.md` is migrated into `AGENTS.md`.
 
 It also records `coordinator.repo_home` (the folder holding most `repos.*` checkouts) when unset.
 

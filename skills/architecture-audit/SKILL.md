@@ -23,7 +23,7 @@ No `state/health-ledger.md` and no `docs/architecture/systems-index.md` → stop
 select the highest-priority system in the ledger — selection signals and worked calibration: wiki
 (no engine scorer exists yet). Report: _"Rotation target: [system]. Rationale: [why]."_
 
-<!-- engine-gap: field=rotation.target producer=unknown memo=2026-08-27-claude-klabauter-em-doe-unmarked-obligations-and-four-lost-markers.md -->
+<!-- engine-gap: field=rotation.target producer=unknown memo=2026-08-27-agent-klabauter-em-doe-unmarked-obligations-and-four-lost-markers.md -->
 
 ---
 
@@ -58,7 +58,7 @@ wiki.
 > **Do not ask whether to dispatch** — invoking this skill IS the request for it; it dissolves no
 > gate this skill's body names.
 
-<!-- engine-gap: field=dispatch.review_tier producer=unknown memo=2026-08-27-claude-klabauter-em-doe-unmarked-obligations-and-four-lost-markers.md -->
+<!-- engine-gap: field=dispatch.review_tier producer=unknown memo=2026-08-27-agent-klabauter-em-doe-unmarked-obligations-and-four-lost-markers.md -->
 
 <!-- Pre-digestion uses the shared templates in `${CLAUDE_PLUGIN_ROOT}/pipelines/deep-architecture-survey/agent-prompts.md`; the Phase-2 (Audit) H2 anchors (`## System Narrative`, `## Information Flow Diagram`, `## Boundary Catalog`, `## Health Grade`, `## Summary`) must stay verbatim there. Engine extraction and Workflow dispatch deliberately do not apply (wiki). -->
 
@@ -83,9 +83,9 @@ Disposition is EM judgment down a ladder:
   A finding touching a module boundary, interface, or cross-system surface is never eligible —
   always a spinoff candidate.
 - **Mid-size cluster** → one bundled spinoff candidate, not N singles or one bloated plan.
-- **Large/structural** → standalone spinoff candidate, or escalate to `/plan`; scaffold a DR first
-  for an architectural decision: `coordinator-doc-new --type decision --title "<title>" --out
-  docs/decisions/DR-<NNN>-<slug>.md`.
+- **Large/structural** → standalone spinoff candidate, or escalate to `/plan`; an architectural
+  finding goes to a wiki page, or a PM ask when it needs a decision; no agent authors a
+  decision record (`A-DECISION-RECORD-IS-THE-PMS`).
 
 The PM-gate applies only to the grouped/standalone path: surface `Candidate spinoff: <slug> —
 <topic>. Authorize?` and block. No debt-backlog auto-write.
@@ -98,7 +98,7 @@ Update the system's row (grade, status, audit date, open-issue counts), the **`L
 audit`** date only (never `Last full audit`), and `Next rotation target` if present. **Stage, do
 not commit** (`git add state/health-ledger.md`) until the Step 6.5 gate PASSes.
 
-<!-- engine-gap: field=rotation.next_target producer=unknown memo=2026-08-27-claude-klabauter-em-doe-unmarked-obligations-and-four-lost-markers.md -->
+<!-- engine-gap: field=rotation.next_target producer=unknown memo=2026-08-27-agent-klabauter-em-doe-unmarked-obligations-and-four-lost-markers.md -->
 
 ---
 

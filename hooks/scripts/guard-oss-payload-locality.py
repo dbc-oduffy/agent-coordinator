@@ -6,7 +6,7 @@
 # literally in hooks.json text -- that IS the mechanism, not an omission.
 """PreToolUse hook (matcher: Write|Edit|MultiEdit): denies a write that
 introduces a NEW OSS-payload locality defect into a file that ships to the
-OSS `coordinator-claude` mirror.
+OSS `agent-coordinator` mirror.
 
 Why this exists
 ----------------

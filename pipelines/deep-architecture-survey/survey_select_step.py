@@ -18,7 +18,7 @@ from typing import Callable, Sequence
 
 import yaml
 
-# DR-1649 rule 2: a model reads a bounded preview of a plan, never the whole backlog.
+# Script first: a model reads a bounded preview of a plan, never the whole backlog.
 PREVIEW_CAP_CHARS = 10000
 MAX_PLANS_PER_SYSTEM = 5
 EMPTY_TREE_SHA = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
@@ -37,6 +37,7 @@ def _no_console() -> int:
 
 def run_dir(repo_root: Path, run_id: str) -> Path:
     """The run dir survey.workflow.js reads back across step processes; deliberately in-repo, not under paths.scratch_root."""
+    # external-constraint: engine-gap run 8b3057 shared scratch-and-build helper not shipped; swap this in-repo root for it, no local resolver.
     return repo_root / "state" / "scratch" / "deep-architecture-survey" / run_id
 
 

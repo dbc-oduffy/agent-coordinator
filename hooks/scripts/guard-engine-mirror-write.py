@@ -44,7 +44,7 @@ def mirror_roots() -> list:
     import _engine_root as er
 
     roots = []
-    root, resolution_class, _prov = er.resolve_claude_klabauter_root_with_provenance()
+    root, resolution_class, _prov = er.resolve_agent_klabauter_root_with_provenance()
     if root and resolution_class == er.RESOLUTION_RESOLVED_ENGINE:
         roots.append(root)
     roots.extend(path for path, _owner, _key in er.resolve_publish_mirror_roster())

@@ -48,19 +48,17 @@ hand-written registry entry in `<settings-home>/machine-local/registry.local.tom
 
 ```toml
 [repos]
-Claude_klabauter = "<absolute path of the agent-klabauter clone>"
+Agent_klabauter = "<absolute path of the agent-klabauter clone>"
 ```
 
-`_engine_root.py` reads that key (nested tables are flattened to `repos.claude_klabauter`), so the
+`_engine_root.py` reads that key (nested tables are flattened to `repos.agent_klabauter`), so the
 entry survives new shells and is what the engine installer later takes over. The session-only
 alternative is `export COORDINATOR_ENGINE_ROOT="$(dirname <coordinator-clone>)/agent-klabauter"`,
 the top rung of the ladder. Run as a CLI, `_engine_root.py` prints the path and exits 0 on a hit;
-on a miss it prints nothing to stdout, names `repos.claude_klabauter` on stderr, and exits 2 — so
+on a miss it prints nothing to stdout, names `repos.agent_klabauter` on stderr, and exits 2 — so
 an exit of 2 means this step is missing. Inside `$(...)` the exit is swallowed, so a fence that
-substitutes the path must test the printed value is non-empty. `CLAUDE_KLABAUTER_ROOT` is retired and unhonoured —
-setting it produces an error naming `COORDINATOR_ENGINE_ROOT` as the replacement.
-
-A pointer file `<settings-home>/machine-local/.claude-klabauter-root` (never `-live-root`) is also
+substitutes the path must test the printed value is non-empty.
+A pointer file `<settings-home>/machine-local/.agent-klabauter-root` is also
 a published-mirror rung (`cloud-preboot-install-contract.md`), read by `engine_bootstrap.py`, not by
 `_engine_root.py`. The engine root is the published mirror on every box; the live tree is reachable
 only via an explicit `COORDINATOR_ENGINE_ROOT`.
@@ -102,7 +100,7 @@ names are private) that only the operator has. The settings-home copy is the sec
 ladder in `coordinator/docs/wiki/install-playbook-rationale/percolate-setup.md`; a `~/.coordinator-claude-settings/setup/` tree is a retired orphan.
 
 **Verifying the surface is complete:** run
-`python3 "$(python3 coordinator/hooks/scripts/_engine_root.py)/coordinator/bin/publish.py" --dry-run coordinator-claude`
+`python3 "$(python3 coordinator/hooks/scripts/_engine_root.py)/coordinator/bin/publish.py" --dry-run agent-coordinator`
 from the repo root and confirm the output includes both an `Allowlist enforcement:` line and a
 `Restricted source:` line, and does **not** print a `machine-slug detection net is DOWN` warning.
 The warning firing means `.percolate-identity` is either absent or has an empty

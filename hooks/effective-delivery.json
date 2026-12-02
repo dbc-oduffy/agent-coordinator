@@ -153,6 +153,15 @@
             ]
           },
           {
+            "id": "guard_decision_record_authority",
+            "script": "scripts/guard-decision-record-authority.py",
+            "tool_names": [
+              "Write",
+              "Edit",
+              "MultiEdit"
+            ]
+          },
+          {
             "id": "guard_abs_path_literal_on_write",
             "script": "scripts/guard-abs-path-literal-on-write.py",
             "tool_names": [
@@ -1489,6 +1498,11 @@
             "tool_names": []
           },
           {
+            "id": "session_start_stale_skill_snapshot",
+            "script": "scripts/session-start-stale-skill-snapshot.py",
+            "tool_names": []
+          },
+          {
             "id": "engine_guards_importable",
             "script": "scripts/session-start-engine-guards-importable.py",
             "tool_names": []
@@ -1657,6 +1671,11 @@
             "tool_names": []
           },
           {
+            "id": "guard_corpus_first",
+            "script": "scripts/guard-corpus-first.py",
+            "tool_names": []
+          },
+          {
             "id": "enforce_agent_dispatch_mode",
             "script": "scripts/enforce-agent-dispatch-mode.py",
             "tool_names": []
@@ -1809,6 +1828,17 @@
         "tool_names": []
       },
       {
+        "id": "guard-corpus-first.py",
+        "script": "scripts/guard-corpus-first.py",
+        "tool_names": [
+          "WebFetch",
+          "WebSearch",
+          "Workflow",
+          "mcp__project-rag__.*",
+          "mcp__project_rag__.*"
+        ]
+      },
+      {
         "id": "guard-family-stage-prompt-preamble.py",
         "script": "scripts/guard-family-stage-prompt-preamble.py",
         "tool_names": [
@@ -1909,6 +1939,13 @@
           "Edit",
           "MultiEdit",
           "Write"
+        ]
+      },
+      {
+        "id": "postuse-sendmessage-unimatrix-route.py",
+        "script": "scripts/postuse-sendmessage-unimatrix-route.py",
+        "tool_names": [
+          "SendMessage"
         ]
       },
       {
@@ -2038,7 +2075,7 @@
       {
         "id": "sessionend-auto-commit.py",
         "script": "scripts/sessionend-auto-commit.py",
-        "reason": "SessionEnd registration retired 2026-08-27 per PM ruling: commits are EM-initiated. See cross-repo/inbox/2026-08-27-claude-klabauter-em-retire-sessionend-auto-commit.md. Script kept, unregistered."
+        "reason": "SessionEnd registration retired 2026-08-27 per PM ruling: commits are EM-initiated. See cross-repo/inbox/2026-08-27-agent-klabauter-em-retire-sessionend-auto-commit.md. Script kept, unregistered."
       }
     ]
   }

@@ -170,7 +170,7 @@ def _abs_dir(value: str) -> Path:
     return p
 
 
-# external-constraint: engine-gap run 8b3057 shared scratch/build helper not shipped; accept paths.scratch_root and delete the trail at run end through it, no local resolver.
+# external-constraint: engine-gap run 8b3057 shared scratch-and-build helper not shipped; accept paths.scratch_root and delete the trail at run end through it, no local resolver.
 def require_scratch_trail(repo_root: Path, trail_dir: Path) -> None:
     """Refuse a trail dir that is not strictly inside `<repo-root>/scratch/` (resolved-part comparison)."""
     scratch = repo_root.resolve().parts + ("scratch",)
@@ -223,7 +223,7 @@ def _write_receipt(fire: Path, reemit: list[str]) -> None:
     sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "hooks" / "scripts"))
     import _engine_root
 
-    root = _engine_root.resolve_claude_klabauter_root()
+    root = _engine_root.resolve_agent_klabauter_root()
     if root is None:
         raise RuntimeError("engine root unresolved; cannot write the emission receipt")
     _engine_root.place_engine_root_on_path(root)

@@ -16,13 +16,14 @@ _HOOKS_DIR = str(Path(__file__).resolve().parent)
 if _HOOKS_DIR not in sys.path:
     sys.path.insert(0, _HOOKS_DIR)
 
+from _author_root_paths import content_root_name  # noqa: E402
 from _win_portability import no_console_spawn_kwargs, noninteractive_git_env  # noqa: E402
 
 _ROOT_NAME = "coordinator"
 _FLEET_SLUG = "_fleet"
 TEMP_ROOT_KEY = "paths.temp_root"
 ALLOWLIST_KEY = "paths.c_drive_allowlist"
-DEFAULT_ALLOWLIST = ("coordinator-content-repo", "claude-klabauter", "group-em", "general-work", "project-rag")
+DEFAULT_ALLOWLIST = ("agent-klabauter", "group-em", "general-work", "project-rag")
 _KEY_CACHE: dict[str, str | None] = {}
 
 
@@ -80,9 +81,9 @@ def _normalise_slug(slug: str) -> str:
 
 
 def placement_allowlist() -> frozenset[str]:
-    """Normalised slugs that stay on the system drive: `paths.c_drive_allowlist` (comma-separated) else the default."""
+    """Normalised slugs that stay on the system drive: `paths.c_drive_allowlist` (comma-separated) else the default plus the content root."""
     value = _cached_key(ALLOWLIST_KEY)
-    names = [part.strip() for part in value.split(",")] if value else list(DEFAULT_ALLOWLIST)
+    names = [part.strip() for part in value.split(",")] if value else [*DEFAULT_ALLOWLIST, content_root_name() or ""]
     return frozenset(_normalise_slug(name) for name in names if name)
 
 

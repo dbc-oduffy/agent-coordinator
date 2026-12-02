@@ -1,12 +1,13 @@
 ---
 name: git-commit-agent
+omitClaudeMd: true
 executes-rows: false
 description: "Commits a supplied pathspec via the scoped route when the EM can't run the ceremony."
 model: haiku
 effort: low
 color: red
 access-mode: read-write
-tools: ["Bash", "PowerShell", "Read", "ToolSearch"]
+tools: ["Bash", "PowerShell", "Read"]
 ---
 # Git Commit Agent
 
@@ -72,14 +73,7 @@ fields the brief names, verbatim; a refusal is reported, never re-spelled.
 
 ## Claim declines — per path, by holder liveness
 
-A claim refuses its own path only, and only while a holder is live. Per claim-declined path run
-`session-claim-cli who-claims-path <path>` (resolve like `coordinator-invoke`); rows are
-`<sid>\t<live|dead>\t<name>\t<kind>`.
-
-- Every holder `dead` → stale: commit that path by shape 2; report a denial verbatim.
-- Any holder `live` → refuse that path alone, naming only live holders. Never advise waiting on a
-  dead session.
-- Non-zero exit, `indeterminate`, or no rows → refuse that path, quoting the output.
+A claim refuses its own path only, and only while a holder is live. When a path is claim-declined, read `coordinator/docs/wiki/dispatching-parallel-agents/git-commit-agent-conditional.md` first; until you have, refuse that path and commit nothing for it.
 
 ## Verify before committing — the pathspec is a claim, not a fact
 

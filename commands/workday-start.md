@@ -92,7 +92,7 @@ loudly in the briefing. It never starts embedding work; a re-embed is a human as
 
 If the copies banner reads `engine-mirror currency=behind origin by N`, this box's agent-klabauter
 trails origin/candidate (the cached probe; run no new one). Adopt it now: `git pull --ff-only` in
-`repos.claude_klabauter`, then `python scripts/setup.py`. Live sessions are no reason to wait; drain
+`repos.agent_klabauter`, then `python scripts/setup.py`. Live sessions are no reason to wait; drain
 only in-flight legs. Never drive another box (`coordinator/docs/wiki/coordinator-tripwires/a-box-adopts-an-engine-push-on-its-own-terms.md`).
 
 ## What This Does NOT Do

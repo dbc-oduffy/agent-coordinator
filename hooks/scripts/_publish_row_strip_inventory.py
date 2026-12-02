@@ -17,7 +17,7 @@ WHY THIS EXISTS
     a row someone remembered to name; the second leak was found only because a test
     written for the first happened to sweep wider than its author intended.
 
-    Cross-repo source: `cross-repo/inbox/2026-09-01-claude-klabauter-em-publish-row-strip-
+    Cross-repo source: `cross-repo/inbox/2026-09-01-agent-klabauter-em-publish-row-strip-
     enumeration-doe-half.md` (the engine plane's half of the same bug, closed on their
     side; the five-state shape is theirs, the leak state and the contested-dest report
     are this tree's, because path-keyed eligibility makes both reachable here).
@@ -89,7 +89,7 @@ KNOWN SIMPLIFICATIONS (report, don't hide)
     - `_is_coordinator_plugin_src` is a suffix test on the resolved source dir. The
       projection resolves that row to `<repo>/coordinator`, which satisfies it; the real
       publish resolves the same row through `machine-local get
-      plugin.mirrors.coordinator-claude.source_path`, which on a differently-laid-out box
+      plugin.mirrors.agent-coordinator.source_path`, which on a differently-laid-out box
       could resolve to a directory NOT ending in `/coordinator` and silently disable
       every mirror-leg strip. This inventory reports what the projection resolves, and
       names that divergence here rather than asserting the registry agrees.
@@ -153,8 +153,8 @@ _DECLARABLE_PLANES = frozenset({GATED_BY_PUBLISH_SYNC, GATED_BY_STORE, GATED_BY_
 # ---------------------------------------------------------------------------
 #
 # `_prepublish_projection.iter_publish_rows` filters to rows sourced from the
-# `plugin-source:coordinator-claude` sigil, which drops
-# `coordinator-claude-repo-root-install-md` — the meta-repo-root row, and the ONLY row
+# `plugin-source:agent-coordinator` sigil, which drops
+# `agent-coordinator-repo-root-install-md` — the meta-repo-root row, and the ONLY row
 # that reaches the flat-mirror `INSTALL.md` gate at all. An inventory of "which rows
 # strip" that cannot see the one row that strips is worse than no inventory, so the
 # roster is parsed here over every row landing in the mirror, and the dropped row's file
@@ -175,7 +175,7 @@ def iter_all_mirror_rows(
     rows: "list[PublishRow]" = []
     if not path.is_file():
         return rows
-    sigil = projection_mod._SOURCE_SIGIL_COORDINATOR_CLAUDE  # noqa: SLF001
+    sigil = projection_mod._SOURCE_SIGIL_AGENT_COORDINATOR  # noqa: SLF001
     for line in path.read_text(encoding="utf-8").split("\n"):
         stripped = line.strip()
         if not stripped or stripped.startswith("#"):
@@ -339,7 +339,7 @@ def build_inventory() -> Inventory:
     publish_sync = projection_mod._import_publish_sync()  # noqa: SLF001
     allowlist_module = projection_mod._import_percolate_allowlist()  # noqa: SLF001
     store_module = projection_mod._import_percolate_store()  # noqa: SLF001
-    claude_klabauter_root = projection_mod._resolve_claude_klabauter_root()  # noqa: SLF001
+    agent_klabauter_root = projection_mod._resolve_agent_klabauter_root()  # noqa: SLF001
     rename_map = projection_mod._load_basename_rename_map(store_module)  # noqa: SLF001
     store = store_module.load_store(projection_mod.STORE_PATH)
     begin_marker = publish_sync._INSTALL_DOE_ONLY_BEGIN  # noqa: SLF001
@@ -352,7 +352,7 @@ def build_inventory() -> Inventory:
     for row in iter_all_mirror_rows():
         real_src = row_source_root(row)
         entry_roots, unresolved = projection_mod._parse_source_map(  # noqa: SLF001
-            row.source_map_csv, claude_klabauter_root=claude_klabauter_root
+            row.source_map_csv, agent_klabauter_root=agent_klabauter_root
         )
         for sigil in unresolved:
             inventory.issues.append(

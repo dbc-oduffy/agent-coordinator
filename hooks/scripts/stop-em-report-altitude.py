@@ -1,6 +1,6 @@
 """Stop-dispatch REGISTRY member #6 -- relays engine op `hooks.em_report_altitude`.
 
-This doctrine-plane repo owns only this thin PLUMBING shim (DR-047
+This doctrine-plane repo owns only this thin PLUMBING shim (the
 transport-seam carve-out), following the shape `subagent-zero-tool-use-
 detect.py` and the other `dispatch_ops_from_hook`-era call sites already
 ship: parse the Stop payload, resolve the engine root, relay to the
@@ -57,11 +57,11 @@ _HOOKS_DIR = str(Path(__file__).resolve().parent)
 if _HOOKS_DIR not in sys.path:
     sys.path.insert(0, _HOOKS_DIR)
 try:
-    from _engine_root import resolve_claude_klabauter_root as _resolve_claude_klabauter_root  # noqa: E402
+    from _engine_root import resolve_agent_klabauter_root as _resolve_agent_klabauter_root  # noqa: E402
 except Exception:
     # Defensive fallback -- a hook script deployed without its sibling _engine_root.py
     # must still fail-open rather than crash on import.
-    def _resolve_claude_klabauter_root() -> str | None:
+    def _resolve_agent_klabauter_root() -> str | None:
         return None
 
 
@@ -79,7 +79,7 @@ def main() -> int:
         payload = {}
 
     try:
-        root = _resolve_claude_klabauter_root()
+        root = _resolve_agent_klabauter_root()
     except Exception:
         return 0  # fail-open -- resolver contract is never-raise, belt+braces
     if not root:

@@ -22,7 +22,7 @@ product version.** It is the number a user receives when they install the
 | **plugin.json** | `coordinator/.claude-plugin/plugin.json` `.version` | SSOT — the installed plugin version | — (it *is* the SSOT) |
 | **marketplace.json** | `.claude-plugin/marketplace.json` `.metadata.version` | Catalog manifest version | **Yes** (PM decision: tracks the plugin version — one number to reason about) |
 | **CHANGELOG** | `CHANGELOG.md` latest `## [X.Y.Z]` released section | Human release record | **Yes** (latest *released* section; `[Unreleased]` is excluded) |
-| **git tag** | latest `v*` | Immutable release marker (OSS publish repo only) | **Advisory** — `~/.claude` is `source_is_live` and never tagged; the OSS repo IS tagged at `/merging-to-main` |
+| **git tag** | latest `agent-coordinator-v*` in the source repo | Immutable release marker | **Advisory** — `~/.claude` is `source_is_live` and never tagged; the source repo is tagged at `/merging-to-main` |
 
 **Invariant (steady-state — it holds *between* releases, not only at cut):**
 
@@ -41,7 +41,11 @@ A release cut is a single atomic version move. In one commit:
 1. CHANGELOG: `## [Unreleased]` → `## [X.Y.Z] — <date>` (and open a fresh empty `[Unreleased]`).
 2. `coordinator/.claude-plugin/plugin.json` `.version` → `X.Y.Z`.
 3. `.claude-plugin/marketplace.json` `.metadata.version` → `X.Y.Z`.
-4. (At `/merging-to-main`, OSS repo only) tag `vX.Y.Z` + GitHub release.
+4. At `/merging-to-main`: tag `agent-coordinator-vX.Y.Z` at the merge commit. Pass `merge-assemble
+   apply --tag-prefix agent-coordinator-v`; it does not read the config key.
+
+`coordinator.local.md` declares the series as `tag_prefix: agent-coordinator-`. Bare `v*` tags are the
+retired line before the 0.1.0 reset: never compared, extended, retargeted or deleted.
 
 Never move one surface without the others. The cut ceremony (`workweek-complete.md`
 Step 10) stamps all of 1–3 and then runs the gate before proceeding to merge.

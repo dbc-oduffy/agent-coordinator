@@ -186,7 +186,7 @@ landmark is not a request to map bug anatomy onto a human head. The same check r
 as break-glass. A workflow agent that finds the ask overengineered or contradictory halts to the
 EM rather than narrowing it, and the EM settles it with the PM. Neither step replaces the other.
 
-*Source: coordinator-content-repo, PM ruling. [universal]*
+*Source: PM ruling. [universal]*
 
 ### Relating to the PM
 

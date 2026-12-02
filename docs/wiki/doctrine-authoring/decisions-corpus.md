@@ -11,29 +11,25 @@ provenance:
 
 Conventions for authoring and maintaining `DR-*` decision records — read this before writing a
 new one or editing an existing one. This is the durable home for these conventions, on a
-surface a decision author hits while authoring, not buried inside one record among 200+.
+surface a decision author hits while authoring.
 
-## The two-directory split is intentional
+## Who may author a record (`A-DECISION-RECORD-IS-THE-PMS`)
 
-- `docs/decisions/` — **repo-plane.** Decisions about this repo's own working data, doctrine
-  working-data, and cross-repo boundary arbitration. Not shipped anywhere.
-- `coordinator/docs/decisions/` — **plugin-plane.** Decisions about the coordinator plugin
-  itself, and these ship to the OSS `agent-coordinator` mirror alongside the rest of
-  `coordinator/`.
+A record holds a human user's own quoted words, their speaker and date; a PM decider or authority
+line or a paraphrase is not a quote. Record only what the quoted words state outright, with no
+extrapolation; if anything is ambiguous, ask the PM before writing. The write-time check enforces
+quote, speaker and date and cannot judge backing; no automated step decides that. Route by kind:
+spec or requirement to a wiki page, process rule to a doctrine, guard or engine change, gap to a
+memo or a lesson; if unclear, ask the PM.
 
-The split is not an accident of history to be flattened — it tracks which plane a decision
-governs, the same discriminator that governs every other file placement in this repo (see
-project `CLAUDE.md` § Place in the fleet).
+## Edit in place, or delete — a record never narrates a change
 
-## Edit in place, or mint a new DR — the rule is reversal, not change
+**A change rewrites the whole record** (title, Decision, Consequences, and the file name when the
+title states the old rule), stamped with `edited:` in its frontmatter. Withdrawn text is deleted;
+only human quotes grounding the current rule stay. No `## Amendment`, `## Supersession`, or
+`## Correction` sections: the record states the ruling as it stands.
 
-**A non-reversing change rewrites the whole record** (title, Decision, Consequences, and the file
-name when the title states the old rule), stamped with `edited:` in its frontmatter. Withdrawn
-text is deleted; only PM verbatims grounding the current rule stay. No `## Amendment`,
-`## Supersession`, or `## Correction` sections: the record states the ruling as it stands.
-
-**A full reversal mints a new DR**, and the old record is deleted via
-`fleet.delete_superseded_decisions`. `status: superseded` is a transient pre-delete state, never a
+**A record that no longer holds is deleted**; git history keeps it. `status: superseded` is never a
 resting state; every record in the corpus is live. The rule itself lives in
 `coordinator/docs/wiki/dr-supersession-rule.md`.
 

@@ -114,7 +114,7 @@ def _advisory_reason(target: str, violations: list) -> str:
         return (
             f"{target} adds {len(high)} changelog-shaped passage(s){extra} "
             f"({kinds_text}). State the rule in present tense; put history "
-            "in the commit message or a decision record."
+            "in the commit message."
         )
 
     kinds = sorted({v.kind for v in ambiguous})

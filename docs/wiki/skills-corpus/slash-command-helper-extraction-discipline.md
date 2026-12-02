@@ -3,8 +3,8 @@ title: Slash-command helper extraction discipline
 created: 2026-05-27
 type: doctrine
 related:
-  - plugins/coordinator-claude/coordinator/agents/code-reviewer.md
-  - plugins/coordinator-claude/coordinator/docs/wiki/install-playbook-rationale/install-surface-completeness.md
+  - plugins/agent-coordinator/coordinator/agents/code-reviewer.md
+  - plugins/agent-coordinator/coordinator/docs/wiki/install-playbook-rationale/install-surface-completeness.md
 ---
 
 
@@ -49,7 +49,7 @@ extraction is **P2** in the code reviewer's severity scale.
 
 The coordinator plugin runs in two environments:
 
-- **Dev-tree:** the plugin source lives at `~/.claude/plugins/coordinator-claude/` and
+- **Dev-tree:** the plugin source lives at `~/.claude/plugins/agent-coordinator/` and
   `${CLAUDE_PLUGIN_ROOT}` resolves to that directory.
 - **Marketplace install:** the plugin is installed at
   `~/.claude/plugins/<marketplace-slug>/<plugin-slug>/` — a different path depth.
@@ -78,7 +78,7 @@ find commands/lib/ lib/ -name '*.sh' -newer <reference-file> | xargs bash -n
 
 # Install-layout path check: resolve each ${CLAUDE_PLUGIN_ROOT}-relative path
 # from a simulated install root (substitute your plugin's install path)
-SIMULATED_ROOT="$HOME/.claude/plugins/coordinator/coordinator-claude"
+SIMULATED_ROOT="$HOME/.claude/plugins/agent-coordinator"
 grep -rh 'CLAUDE_PLUGIN_ROOT' commands/lib/ lib/ | \
   sed 's/.*CLAUDE_PLUGIN_ROOT\///' | \
   sed 's/[^a-zA-Z0-9_./\-].*//' | \

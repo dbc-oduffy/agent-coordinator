@@ -97,7 +97,7 @@ Fact-finding is not one class of work, and the economics split cleanly on breadt
 
 The sections above cost dispatch in wall-clock, which remains the primary axis. This section is about the other axis, and it settles a question this wiki previously got wrong by treating `Explore` and `general-purpose` as interchangeable Sonnet scouts.
 
-**`Explore` and `Plan` skip the always-on doctrine corpus. Nothing else does.** They receive neither repo nor global `CLAUDE.md`, neither the memory index nor the git-status block. The harness documents that there is no frontmatter field and no per-agent setting to change which agents skip them — so this is a choice made at dispatch, once, and never afterwards.
+**`Explore` and `Plan` skip the always-on doctrine corpus. Nothing else does.** They receive neither repo nor global `CLAUDE.md`, neither the memory index nor the git-status block. A plugin agent can skip the `CLAUDE.md` files and memory index too, by setting `omitClaudeMd: true` in its frontmatter (probe: 11,382 → 5,162 start tokens, Haiku, Claude Code 2.1.333; `docs/research/agent-context-tax/2026-11-30-omitclaudemd-probe/synthesis.md`). No field removes the git-status block, and a plugin agent cannot shadow a built-in type, so an unnamed dispatch still gets only the built-ins. The table below predates the field: its `coordinator:executor` row ran without it.
 
 Measured first-request input, before the lazy roster/MCP delta that every tier pays equally on its first tool call:
 
@@ -109,10 +109,10 @@ Measured first-request input, before the lazy roster/MCP delta that every tier p
 
 Two consequences that invert the standing intuition:
 
-1. **A coordinator persona agent is the *most* expensive tier, not the leanest.** It carries the full doctrine corpus *plus* its own long agent body. Reaching for `coordinator:executor` because it is "purpose-built" costs ~9.6k tokens more than `general-purpose` for the privilege.
+1. **A persona agent without `omitClaudeMd: true` is the *most* expensive tier.** It carries the full doctrine corpus *plus* its own long agent body: `coordinator:executor` measured ~9.6k tokens above `general-purpose`. That figure holds for an agent that loads the corpus; the omit field removes 6,220 of those tokens, and a measured persona with it set is not in this table. Lean types (`lean-reader`, `lean-shell`, `lean-editor`, `lean-web`) are built to start small, but workflow stages run `coordinator:enricher` and manifest stages `general-purpose` until the engine sends `leanAgentsAvailable`, so no lean saving is delivered today. Which agents omit: `agent-claude-md-classification.md` in this directory.
 2. **At wave scale the agent-type choice dominates anything you can recover by shortening prompts.** Twelve `general-purpose` subagents cost ~543k tokens at boot and ~730k once each has made its first tool call; twelve unnamed `Explore` scouts cost ~211k and ~397k. That ~332k difference exceeds what a full pass of trimming every agent, skill, and command description recovers — dispatch shape is the bigger lever, by a wide margin.
 
-**The default that follows:** read-only investigation dispatches as an unnamed `Explore`. **The boundary that limits it:** the cheap tier is read-only by construction — `Explore` and `Plan` carry no `Edit`/`Write`, and there is no cheap tier that writes. Work that edits files pays the full tier, and that is the *only* reason to leave the cheap tier.
+**The default that follows:** read-only investigation dispatches as an unnamed `Explore`; `lean-reader` is the choice where a named or plugin-typed reader is needed. **The boundary that limits it:** the cheap tier is read-only by construction — `Explore` and `Plan` carry no `Edit`/`Write`, and there is no cheap tier that writes. Work that edits files pays the full tier, and that is the *only* reason to leave the cheap tier.
 
 **A replay against real dispatch prompts bounds how often a read-only-tier offer would even apply.** Checking 516 real `general-purpose` dispatch prompts for a read-only-shaped predicate — a find/locate/search/survey signal present, with no write-shaped instruction anywhere in the prompt — found it fired on 32 of them, about 6.2%. Ground truth for which of those dispatches actually went on to write could not be reconstructed from the same batch, so the number bounds how *often* such an offer would surface, not how often it would be *wrong*. That is the reason a read-only-tier nudge belongs at the offer register rather than a block: when a detector's error rate cannot itself be measured, the right response is to lower the consequence of the detector being wrong, not to harden the signal into something that blocks on it.
 
@@ -149,10 +149,10 @@ It also explains why two honest probes can contradict each other about whether t
 
 The harness auto-memory index (`MEMORY.md`, the one-line-per-fact file the model maintains across conversations) is not delivered as its own attachment — it is loaded as a CLAUDE.md-family entry and rendered into the same `claudeMd` string as the repo and global doctrine. Two consequences:
 
-- **Every doctrine-carrying subagent pays it**, not just the main session — one more reason the index deserves the same byte discipline as a prompt surface. `Explore` and `Plan` escape it for the same reason they escape CLAUDE.md, and by the same single flag.
-- **It cannot be suppressed for subagents alone.** The only predicate that strips it from a dispatched agent is the built-in corpus-skipping flag, which is not settable from agent frontmatter, agent JSON, or the dispatch call — the loaders build their agent records from closed field lists and silently drop unknown keys. Every other control (`autoMemoryEnabled: false`, `CLAUDE_CODE_DISABLE_AUTO_MEMORY`, blanking the index content via env) is session-wide and takes the main session's memory down with it.
+- **Every doctrine-carrying subagent pays it**, not just the main session. `Explore` and `Plan` escape it by the same flag that skips CLAUDE.md.
+- **A plugin agent drops it per agent with `omitClaudeMd: true`** in its frontmatter (the probe's omit arm had no memory-index attachment). Every other control (`autoMemoryEnabled: false`, `CLAUDE_CODE_DISABLE_AUTO_MEMORY`, blanking the index content via env) is session-wide and takes the main session's memory down with it.
 
-So the lever that exists is **curation, not configuration**: keep the index to genuinely non-derivable operating memory. Anything restating always-on doctrine, or already enforced by a hook, guard, schema, or test, is paid once per agent per wave to tell the reader something it was going to be told anyway.
+An agent that keeps the files still pays the index, so keep it to genuinely non-derivable operating memory.
 
 ## Heuristic
 

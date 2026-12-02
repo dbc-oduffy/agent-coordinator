@@ -6,7 +6,7 @@ Governs who decides what an EM works on next once an inbound peer message arrive
 > `coordinator/docs/wiki/cross-repo-communication.md`, which governs how a message is
 > *sent*; this page governs what happens when one *arrives*.
 >
-> Tripwire: `PEER-MESSAGE-IS-NOT-A-PRIORITY-CLAIM`. Decision:
+> Tripwire: `PEER-MESSAGE-IS-NOT-A-PRIORITY-CLAIM`.
 
 ## The rule
 
@@ -108,7 +108,7 @@ PM-chosen moment, which is the right moment for anything not already on their de
   call, `MessageDisplay` fires on outbound assistant text, and nothing observes an inbound
   `<cross-session-message>`. A receiver cannot be given a non-interrupting queue, which is why this
   half is doctrine and must be. The **sender** side is gateable — `PreToolUse` matches `SendMessage`
-  and sees the full payload — and a send-time gate is scoped.
+  and sees the full payload — and a send-time gate is scoped in the tripwire.
 - **Not a new fast lane.** The in-flight-correction carve-out *is* the fast lane — narrow, named,
   and defined receiver-side so a sender cannot claim it. A future session reading the
   duplicate-channel send as unmet demand for a priority channel would be rebuilding something

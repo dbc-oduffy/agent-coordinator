@@ -15,14 +15,14 @@ surface added to install gets a matching removal step there in the same change.
 
 ## Step Zero — preflight
 
-`repos.claude_klabauter` (in `<settings-home>/machine-local/registry.local.toml`) is a hard precondition `setup.py --preflight` cannot
-work around — it calls `_resolve_claude_klabauter_root()` before anything else runs.
+`repos.agent_klabauter` (in `<settings-home>/machine-local/registry.local.toml`) is a hard precondition `setup.py --preflight` cannot
+work around — it calls `_resolve_agent_klabauter_root()` before anything else runs.
 (An engine-source-only spelling: the publish transform rewrites every engine-repo name
 identifier on the way out, so this name exists in no published mirror. The
 rename-stable name is `_resolve_engine_root`, which resolves in both trees.)
 This is a prerequisite the coordinator install path itself does not write;
 its authoritative writer is the engine repo's own installer
-(`register_claude_klabauter_root()`), never chained from here. `first-run` can seed it
+(`register_agent_klabauter_root()`), never chained from here. `first-run` can seed it
 opportunistically but is interactive/opt-out — don't rely on it.
 
 `--preflight` is a superset of `--check`: manifest-dependency probes AND
@@ -245,7 +245,7 @@ folded into global doctrine at `~/.claude/CLAUDE.md`. Doctrine reaches the main 
 session via a SessionStart hook when the plugin is enabled, not an `@`
 import — see `coordinator/templates/CLAUDE.md.tmpl` § Coordinator Operating
 Doctrine ("Do NOT re-add an `@import`"). A stale
-`@~/.claude/plugins/coordinator-claude/coordinator/CLAUDE.md` import should
+`@~/.claude/plugins/agent-coordinator/coordinator/CLAUDE.md` import should
 be flagged for removal — the target doesn't exist.
 
 ## Phase 2 — operator identity, full detail
@@ -386,7 +386,7 @@ rails) with baked registry-absolute paths into the doctrine-plane clone.
 Idempotent — re-running over an already-seeded `settings.json` produces a
 no-op diff. Exit codes (preserved from the retired trampoline, never
 conflated): `0` success (incl. kill-switch no-op), `1` generator business
-error, `3` CLAUDE_KLABAUTER_ROOT/import transport failure — an outage must never be
+error, `3` AGENT_KLABAUTER_ROOT/import transport failure — an outage must never be
 misread as success or a business error. **Boot semantics:** `settings.json`
 hook definitions hot-reload mid-session, but a SessionStart hook fires only
 at boot — an already-running session won't fire a newly-seeded one. Do NOT
@@ -406,7 +406,7 @@ autostarts.
 **3.5d thin `~/.claude/plugins/` shape.** Under the maximalist shape,
 `~/.claude/plugins/` holds pointer/config entries and harness-native `bin/`
 artifacts — it does NOT hold plugin source bytes. Byte-copying plugin source
-to `~/.claude/plugins/coordinator-claude/` is the failed
+to `~/.claude/plugins/agent-coordinator/` is the failed
 directory-marketplace shape (runtime-proven FAIL) — don't do this.
 `settings.local.json` hooks do NOT fire (runtime-proven).
 
@@ -420,12 +420,12 @@ EM or PM must launch interactively to complete it.
 
 ## Step 7.5 — install singularity gate
 
-Two recognized canonical shapes: pre-cutover (`~/.claude/plugins/coordinator-claude`)
+Two recognized canonical shapes: pre-cutover (`~/.claude/plugins/agent-coordinator`)
 and maximalist post-W4.2 (doctrine-plane clone via
-`plugin.mirrors.coordinator-claude.live_path`, with
-`~/.claude/plugins/coordinator-claude` absent — the live_path is the sole
+`plugin.mirrors.agent-coordinator.live_path`, with
+`~/.claude/plugins/agent-coordinator` absent — the live_path is the sole
 reachable tree). In both cases exactly one distinct canonical tree is
-expected; a stray second tree (a rogue second `coordinator-claude` clone in the home directory, a stale
+expected; a stray second tree (a rogue second `agent-coordinator` clone in the home directory, a stale
 worktree) is always an accidental split. Also catches a doubled
 `.claude/.claude` venv pin and a `.claude`-suffixed `CLAUDE_HOME`. A single
 explicitly-exported `COORDINATOR_CLONE`/`COORDINATOR_ROOT` dev-loop override
@@ -541,7 +541,7 @@ registrations apply from the next session; nothing else waits on it.
 
 > Your `~/.claude` is the surface you evolve — git-track it and back it up;
 > the coordinator plugin source lives in the doctrine-plane clone
-> (`repos.doe_claude`), resolved live via `claude-author`. Bare `claude` works
+> (`repos.content_root`), resolved live via `claude-author`. Bare `claude` works
 > via the installed `coordinator` function — it reads the `.content-root` pointer and
 > delegates to `claude-author` automatically; bare `claude` stays the plain binary. If not yet active in your current
 > shell, run `claude-author` directly or open a new terminal. Never copy plugin

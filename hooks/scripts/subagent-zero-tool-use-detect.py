@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """SubagentStop Stage-1 detect+record shim -- zero-tool-use subagent detection.
 
-This doctrine-plane repo owns only this thin PLUMBING shim (DR-047 transport-seam carve-out): parse
+This doctrine-plane repo owns only this thin PLUMBING shim (the transport-seam carve-out): parse
 the raw SubagentStop payload, gate on agent_type and this-session ownership,
 map the payload to the pinned IPC params, and relay to the engine-repo op
 `hooks.subagent_zero_tool_use` (module `coordinator_core.hooks.
@@ -10,7 +10,7 @@ opening `agent_transcript_path`, counting `tool_use` blocks, and resolving
 zero-vs-unknown (a missing/unreadable transcript resolves to UNKNOWN, never
 zero -- AC1). This script never opens a transcript and never counts anything;
 grep of this file for transcript-open/count logic must return nothing (AC7,
-DR-047 boundary).
+transport-seam boundary).
 
 REVIEW-MARK FOLD: this shim ALSO relays `hooks.subagent_review_mark`
 (engine module `coordinator_core.hooks.subagent_review_mark`), which derives
@@ -27,7 +27,7 @@ single shared `origin_worktree` stamped across the batch keys both correctly.
 The mark op is NOT gated shim-side on the finishing agent being a reviewer.
 It gates itself, against the closed reviewer vocabulary the engine already
 owns (`review_trail_write._DELEGATE_REVIEWERS`). Re-stating that vocabulary
-here would fork it across the DR-047 seam and drift silently the first time
+here would fork it across the transport seam and drift silently the first time
 the engine edits its own list; the wasted call for a non-reviewer is one
 in-process op dispatch, no spawn.
 
@@ -47,7 +47,7 @@ ledger (`_rag_call_ledger.state_for`) is blocked with a `decision: block` reason
 the engine halt reason `project_rag_unused`; the engine alone aborts the run, and the reason
 text carries no stop/abort directive. A repo where a research-rules layer applies, or any
 `.project-rag` repo, is gated. The ledger is fed by real PostToolUse events,
-so it never reads a transcript (DR-047 boundary holds) and a tool name in a prompt never
+so it never reads a transcript (the transport-seam boundary holds) and a tool name in a prompt never
 counts. A recorded `down` row counts as having used project-rag: only zero attempted calls
 aborts. `stop_hook_active` skips the check, so the block fires once per stop, never loops.
 This is the ONE stdout emission on any path; on a block the engine ops are not relayed (the
@@ -167,10 +167,10 @@ _HOOKS_DIR = str(Path(__file__).resolve().parent)
 if _HOOKS_DIR not in sys.path:
     sys.path.insert(0, _HOOKS_DIR)
 try:
-    from _engine_root import resolve_claude_klabauter_root as _resolve_claude_klabauter_root  # noqa: E402
+    from _engine_root import resolve_agent_klabauter_root as _resolve_agent_klabauter_root  # noqa: E402
 except Exception:
     # A deploy missing its sibling _engine_root.py must fail-open rather than crash on import.
-    def _resolve_claude_klabauter_root() -> str | None:
+    def _resolve_agent_klabauter_root() -> str | None:
         return None
 try:
     from _git_common_dir import resolve_git_common_dir as _resolve_git_common_dir  # noqa: E402
@@ -444,6 +444,11 @@ def main() -> int:
 
     abort = _rag_abort_reason(payload, agent_type, session_id, agent_id, cwd, git_root)
     if abort:
+        from _protected_act import advise_and_record, protected_act_for
+
+        if protected_act_for("subagent-zero-tool-use-detect") is None:
+            advise_and_record("subagent-zero-tool-use-detect", abort, "SubagentStop")
+            return 0
         sys.stdout.write(json.dumps({"decision": "block", "reason": abort}))
         return 0
 
@@ -458,7 +463,7 @@ def main() -> int:
         hook_event_name = ""
 
     try:
-        root = _resolve_claude_klabauter_root()
+        root = _resolve_agent_klabauter_root()
     except Exception:
         root = None
     if not root:

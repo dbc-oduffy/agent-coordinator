@@ -31,12 +31,12 @@
 #   1 — usage/validation error: odd ROLE/NAME arg count, zero pairs provided,
 #       or an unrecognized role label.
 #
-# DELIBERATELY SELF-CONTAINED — not a claude-klabauter direct-import trampoline (unlike
+# DELIBERATELY SELF-CONTAINED — not a agent-klabauter direct-import trampoline (unlike
 # most other bash-to-Python ports in this migration). This file percolates
 # verbatim into the standalone OSS `agent-coordinator` publish repo
 # (`setup/name-personas.py` there — see dist/publish-repo-setup/README.md),
-# which ships to third-party plugin developers with NO `claude-klabauter`
-# sibling clone, no `coordinator_core`, and no `.claude-klabauter-root` machine-local
+# which ships to third-party plugin developers with NO `agent-klabauter`
+# sibling clone, no `coordinator_core`, and no `.agent-klabauter-root` machine-local
 # pointer. A `from coordinator_core.ops.name_personas import main` trampoline
 # would resolve the live-working-tree engine root — COORDINATOR_ENGINE_ROOT —
 # successfully on a Claude-Central/DoE developer machine but raise/exit-1 for
@@ -46,7 +46,7 @@
 # imports beyond the stdlib (no `perl`, no `bash >= 4.0` required either —
 # those were the retired oracle's own preflight guards for ITS external
 # dependencies, which this port has none of). A behavior-equivalent copy also
-# lives claude-klabauter-side at coordinator_core/ops/name_personas.py (co-located
+# lives agent-klabauter-side at coordinator_core/ops/name_personas.py (co-located
 # pytest suite) for engine-tree test coverage / potential future reuse from
 # Claude-Central tooling — that module is NOT imported by this file and the
 # two must be kept in sync by hand if either changes. Mirrors the precedent

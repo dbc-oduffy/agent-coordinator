@@ -26,7 +26,7 @@ Before invoking `parallel-code-review`, the EM computes the narrowed **code-sema
 
 ### Trail helper contract
 
-`"$PYTHON_BIN" "${PYTHON_ARGS[@]}" "$_cc_claude_klabauter/coordinator/lib/workweek-trail-scope.py"` (naked-Python trampoline over `coordinator_core.ops.workweek_trail_scope`, renamed to its native `.py` extension in the 2026-07-21/22 bash-clean-slate residual migration, now engine-repo resident trusted-root resolve; see CLAUDE-PLUGIN-ROOT-SOURCE-GUARD, `coordinator/docs/wiki/coordinator-tripwires/draft-plan-aging.md`) — fail-loud; reads `HEADER.md` under `state/week-changelog/`, globs `state/review-trail/*.json`, writes a session-keyed `state/review-trail/.weekly-reviewer-scopes-<TIMESTAMP>-<SID_SHORT>.json` shard.
+`"$PYTHON_BIN" "${PYTHON_ARGS[@]}" "$_cc_agent_klabauter/coordinator/lib/workweek-trail-scope.py"` (naked-Python trampoline over `coordinator_core.ops.workweek_trail_scope`, renamed to its native `.py` extension in the 2026-07-21/22 bash-clean-slate residual migration, now engine-repo resident trusted-root resolve; see CLAUDE-PLUGIN-ROOT-SOURCE-GUARD, `coordinator/docs/wiki/coordinator-tripwires/draft-plan-aging.md`) — fail-loud; reads `HEADER.md` under `state/week-changelog/`, globs `state/review-trail/*.json`, writes a session-keyed `state/review-trail/.weekly-reviewer-scopes-<TIMESTAMP>-<SID_SHORT>.json` shard.
 
 The helper parses `Week starting:` from HEADER.md, filters trail records to the current week by filename date-prefix, then computes:
 

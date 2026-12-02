@@ -120,7 +120,7 @@ def _regression_refusal(argv: list[str], source_root: Path) -> str | None:
             "coordinator_core.percolate.source_preflight"
         ).check_publish_source_regression
 
-        mirror = registry_get("repos.claude_klabauter")
+        mirror = registry_get("repos.agent_klabauter")
         if not mirror:
             return None
         try:

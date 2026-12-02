@@ -5,7 +5,7 @@ last_calibrated: 2026-05-03
 calibrated_against: Claude Opus 4.7 (1M context)
 type: doctrine
 related:
-  - plugins/coordinator-claude/coordinator/agents/docs-checker.md
+  - plugins/agent-coordinator/coordinator/agents/docs-checker.md
 ---
 
 # docs-checker Pre-Review Doctrine

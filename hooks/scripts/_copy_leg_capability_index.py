@@ -68,7 +68,7 @@ def parse_timestamp(raw: object) -> datetime | None:
     return dt.replace(tzinfo=timezone.utc) if dt.tzinfo is None else dt.astimezone(timezone.utc)
 
 
-def _default_claude_klabauter_root() -> str | None:
+def _default_agent_klabauter_root() -> str | None:
     import _engine_root
 
     return _engine_root._resolve_live_working_tree()[0]
@@ -95,7 +95,7 @@ def resolve_remedy(
                 return f"{launcher} {REMEDY_OP} '{{}}'"
     except Exception:  # noqa: BLE001 -- an unresolvable remedy is the literal, not an error
         pass
-    return cc.no_local_remedy("claude-klabauter")
+    return cc.no_local_remedy("agent-klabauter")
 
 
 def _humanize_overdue(delta: timedelta) -> str:
@@ -106,14 +106,14 @@ def _humanize_overdue(delta: timedelta) -> str:
 
 
 def check_capability_index(
-    claude_klabauter_root: Callable[[], str | None] | str | Path | None = None,
+    agent_klabauter_root: Callable[[], str | None] | str | Path | None = None,
     now: datetime | None = None,
     remedy: Callable[[], str] = resolve_remedy,
 ) -> cc.CopyVerdict:
-    """Verdict for the capability-index copy. `claude_klabauter_root` may be a path or provider."""
-    root = claude_klabauter_root() if callable(claude_klabauter_root) else claude_klabauter_root
-    if claude_klabauter_root is None:
-        root = _default_claude_klabauter_root()
+    """Verdict for the capability-index copy. `agent_klabauter_root` may be a path or provider."""
+    root = agent_klabauter_root() if callable(agent_klabauter_root) else agent_klabauter_root
+    if agent_klabauter_root is None:
+        root = _default_agent_klabauter_root()
     if not root:
         return cc.could_not_check(COPY, cc.CURRENCY, _NO_CLONE)
     path = Path(root) / INDEX_RELPATH
@@ -155,11 +155,11 @@ def check_capability_index(
 
 
 def leg(
-    claude_klabauter_root: Callable[[], str | None] | str | Path | None = None,
+    agent_klabauter_root: Callable[[], str | None] | str | Path | None = None,
     now: datetime | None = None,
     remedy: Callable[[], str] = resolve_remedy,
 ) -> cc.CopyVerdict:
     """The leg as the banner calls it: wrapped so it can never raise or render current unrun."""
     return cc.run_leg(
-        COPY, cc.CURRENCY, lambda: check_capability_index(claude_klabauter_root, now, remedy)
+        COPY, cc.CURRENCY, lambda: check_capability_index(agent_klabauter_root, now, remedy)
     )

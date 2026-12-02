@@ -11,7 +11,7 @@ is this file. Its absence -- not any property of the sensor, and nothing the
 engine plane owed us -- is the whole reason `receiver-state.json` existed in 0 of 43
 session dirs here.
 
-This is PLUMBING ONLY (DR-047 transport-seam carve-out), the same split
+This is PLUMBING ONLY (transport-seam carve-out), the same split
 `session-heartbeat.py` implements: the doctrine plane resolves the engine,
 maps the payload to the pinned IPC params, and relays. The engine owns the entire
 detection ladder -- `PAUSED:asking-human`, `PAUSED:tool-unanswered`,
@@ -94,7 +94,7 @@ if _HOOKS_DIR not in sys.path:
     sys.path.insert(0, _HOOKS_DIR)
 from _win_portability import no_console_spawn_kwargs, noninteractive_git_env  # noqa: E402
 try:
-    from _engine_root import resolve_claude_klabauter_root as _resolve_engine_root  # noqa: E402
+    from _engine_root import resolve_agent_klabauter_root as _resolve_engine_root  # noqa: E402
 except Exception:
     # Fail-open rather than crash on import if deployed without its sibling _engine_root.py.
     def _resolve_engine_root() -> None:  # type: ignore[misc]

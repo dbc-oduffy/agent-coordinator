@@ -271,11 +271,11 @@ Before staging any executor output:
 
 1. Run `git --no-optional-locks diff --stat` to enumerate all changed paths.
 2. Confirm each changed path is within the dispatch's declared scope.
-3. Stash or revert any out-of-scope edits — common out-of-scope mutations include test file deletions, unrelated refactors, and autonomous commits the executor made despite instructions.
+3. Reconcile any out-of-scope edits: keep one the report names and that is sound; revert one that lands on a peer's declared path. Common out-of-scope mutations include test file deletions, unrelated refactors, and autonomous commits the executor made despite instructions.
 
 **Dispatch-prompt enforcement clause** — include this verbatim in every executor prompt:
 
-> Modify ONLY the files listed in scope. Do not commit. Do not delete or modify tests unless explicitly listed.
+> The listed scope is the declared writes record, not a refusal: a needed write outside it is made and named in your report; only an edit guard's denial stops a write. Never write a file a peer's declared writes own. Do not commit. Do not delete or modify tests unless explicitly listed.
 
 See `docs/wiki/em-operating-model/verification-before-completion.md` (or the active equivalent) → "Scope-Conformance Check After Executor Returns" for the coordinator-side mechanical check.
 

@@ -30,9 +30,9 @@ schema = 1
 # that box's coordinator.machine_slug, identical on every box. Unset = refused.
 "fleet.embed_box"              = ""
 
-# NOTE: there is deliberately no "repos.coordinator_claude" declaration here.
+# NOTE: there is deliberately no "repos.agent_coordinator" declaration here.
 # The OSS publish mirror is not a working tree, so it is not a repos.* entry —
-# its path lives at "publish.mirrors.coordinator_claude.path" below. Declaring
+# its path lives at "publish.mirrors.agent_coordinator.path" below. Declaring
 # it under repos.* makes every repos.* enumerator (cross-repo memo routing
 # included) offer the publish mirror as a memo destination.
 "repos.dronesim"               = ""
@@ -75,7 +75,7 @@ schema = 1
 # The published coordinator-engine mirror (agent-klabauter), NOT the
 # engine-source working tree — see `engine.working_repos.*` below for that.
 # Written at install time by that mirror's OWN installer
-# (`scripts/setup.py::register_claude_klabauter_root()` in the engine-source repo,
+# (`scripts/setup.py::register_agent_klabauter_root()` in the engine-source repo,
 # commit 5080edc48d3f) when it identifies the current checkout as a
 # published mirror rather than the engine-source tree — after that
 # installer has run at least once. On a cold box, before it has ever run,
@@ -87,14 +87,14 @@ schema = 1
 # Deliberately no accompanying ref/sha key — see that function's docstring
 # for why a stored value nothing compares against is a liability, not a
 # convenience; the sha is read live via `git rev-parse` when one is needed.
-"repos.claude_klabauter"           = ""
+"repos.agent_klabauter"            = ""
 
 # ---------------------------------------------------------------------------
 # Engine working-repo discriminant — NOT the same thing as `repos.*` above.
 #
 # `engine.working_repos.*` answers a narrower question than sibling-repo
 # discovery: "does THIS repo work ON the coordinator engine (klabauter),
-# such that it must execute the live claude-klabauter checkout instead of the
+# such that it must execute the live agent-klabauter checkout instead of the
 # published engine artifact?" A repo whose root matches one of these paths
 # is engine-working; every other repo (including every entry under `repos.*`
 # above) is an engine CONSUMER and resolves the published engine normally.
@@ -103,7 +103,7 @@ schema = 1
 # repos exist on this machine that scripts/agents may need to find" — and it
 # is deliberately broad (19 keys on the reference machine, most of them
 # consumer repos the published engine exists to serve). Only 2 of those are
-# engine-working (claude_klabauter, content_root). Treating `repos.*` membership
+# engine-working (agent_klabauter, content_root). Treating `repos.*` membership
 # as the engine-working discriminant conflates "known sibling" with "works on
 # the engine itself" — see docs/wiki/coordinator-tripwires.md for the
 # concrete incident this caused.
@@ -111,7 +111,7 @@ schema = 1
 # Each key is written by that repo's OWN installer at install time (it knows
 # its own root) — never hand-set here. Declarations only below.
 # ---------------------------------------------------------------------------
-"engine.working_repos.claude_klabauter" = ""
+"engine.working_repos.agent_klabauter" = ""
 "engine.working_repos.content_root"     = ""
 
 # ---------------------------------------------------------------------------
@@ -164,7 +164,7 @@ schema = 1
 # yield a silent path with no targets.
 # "publish.targets" = []
 # "publish.targets" = [
-#   "coordinator-claude|mirror|publish-mirror:coordinator_claude|plugin-source:coordinator-claude|",
+#   "agent-coordinator|mirror|publish-mirror:agent_coordinator|plugin-source:agent-coordinator|",
 #   "example-wiki|flat-mirror|publish-mirror:example_mirror|plugin-source:example-plugin/docs/wiki|docs/wiki",
 #   "example-sibling|mirror|repo:example_sibling|plugins/example-plugin|plugins|your-marketplace-slug",
 # ]
@@ -173,8 +173,8 @@ schema = 1
 # "publish-mirror:<key>" in field 3 and resolve through these keys, which is why
 # no absolute publish path appears in a tracked row. Per-machine value goes in
 # registry.local.toml:
-#   machine-local set publish.mirrors.coordinator_claude.path /abs/path/to/coordinator-claude
-"publish.mirrors.coordinator_claude.path" = ""
+#   machine-local set publish.mirrors.agent_coordinator.path /abs/path/to/agent-coordinator
+"publish.mirrors.agent_coordinator.path" = ""
 
 # ---------------------------------------------------------------------------
 # Concern files.
@@ -211,7 +211,7 @@ concerns = ["project_rag", "unreal"]
 #                                      cannot be recovered from code alone. Loss = manual re-entry.
 #                                      All repos.* keys are in this class, EXCEPT a key written
 #                                      by that repo's own installer at its own install time
-#                                      (currently repos.claude_klabauter; see the
+#                                      (currently repos.agent_klabauter; see the
 #                                      [regeneratability] table below for the live list).
 #   ephemeral                        — Transient; safe to lose on restart.
 #
@@ -234,7 +234,7 @@ concerns = ["project_rag", "unreal"]
 "coordinator.general_work_home" = "session-accumulated-must-survive-crash"
 "plugin.mirrors"               = "idempotent-regeneratable"
 "publish.targets"              = "idempotent-regeneratable"
-"publish.mirrors.coordinator_claude.path" = "session-accumulated-must-survive-crash"
+"publish.mirrors.agent_coordinator.path" = "session-accumulated-must-survive-crash"
 "external_workspaces"          = "session-accumulated-must-survive-crash"
 "stores"                       = "session-accumulated-must-survive-crash"
 "repos.dronesim"               = "session-accumulated-must-survive-crash"
@@ -257,7 +257,7 @@ concerns = ["project_rag", "unreal"]
 # enumerated list (see matching declaration-block comment above). Same class
 # as every other repos.* key by definition (§13),
 # except a key written by that repo's own installer at its own install time
-# (see repos.claude_klabauter below).
+# (see repos.agent_klabauter below).
 "repos.delphi_store"               = "session-accumulated-must-survive-crash"
 "repos.market_intelligence"        = "session-accumulated-must-survive-crash"
 # Operator-set: session-start-register-coordinator-content-repo-root.py only seeds it when
@@ -268,25 +268,24 @@ concerns = ["project_rag", "unreal"]
 # layout and cannot be re-derived from code; an engine.working_repos.* value
 # self-heals because the writer is that repo's OWN root-resolution, re-run with
 # no human input and no state loss. Both members have such a writer:
-# claude_klabauter: register_claude_klabauter_root() at install time (scripts/setup.py).
+# agent_klabauter: register_agent_klabauter_root() at install time (scripts/setup.py).
 # content_root: coordinator/hooks/scripts/session-start-register-coordinator-content-repo-root.py,
 # SessionStart-time (async, idempotent, guarded by the repo-root
 # .coordinator-dev-repo sentinel).
-# Evidence: DR-132 § Consequences and its SUPERSEDED-IN-PART note.
-"engine.working_repos.claude_klabauter" = "idempotent-regeneratable"
+"engine.working_repos.agent_klabauter" = "idempotent-regeneratable"
 "engine.working_repos.content_root"     = "idempotent-regeneratable"
 # engine.working_repos — FAMILY/prefix entry, not a per-slug key (distinct
 # from the two dotted keys above). The exact-string matcher this table backs
 # has only a plugin.mirrors prefix exception today; a prefix-family match arm
-# for engine.working_repos on the CONSUMER side is claude-klabauter's plane
+# for engine.working_repos on the CONSUMER side is agent-klabauter's plane
 # (per their own memo) and is deliberately not implemented here.
-# forward-declared, INERT until claude-klabauter's consumer-side prefix arm
+# forward-declared, INERT until agent-klabauter's consumer-side prefix arm
 # ships — nothing reaches this row today, since no canonical key is the bare
 # string "engine.working_repos".
 "engine.working_repos" = "idempotent-regeneratable"
-# repos.claude_klabauter — idempotent-regeneratable, same reasoning class as
+# repos.agent_klabauter — idempotent-regeneratable, same reasoning class as
 # engine.working_repos.* above (installer-written, self-known root), NOT
 # session-accumulated like every other repos.* key: the published mirror's
 # own installer re-derives this value with no human input and no state loss
 # on every reinstall.
-"repos.claude_klabauter"              = "idempotent-regeneratable"
+"repos.agent_klabauter"               = "idempotent-regeneratable"

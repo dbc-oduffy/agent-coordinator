@@ -7,7 +7,7 @@ into boot. The op existed fully built and tested with a registered
 and no other caller referenced it anywhere — an inert guard, one that runs
 nowhere hides its own defects. This stub is the wiring.
 
-The doctrine plane owns only this thin PLUMBING shim (DR-047 transport-seam carve-out, same
+The doctrine plane owns only this thin PLUMBING shim (transport-seam carve-out, same
 split guard-settings-integrity.py and guard-foreign-platform-paths.py already
 use): resolve the engine repo, call its guard function IN-PROCESS, relay its
 returned text. The engine repo owns the guard LOGIC.
@@ -100,12 +100,12 @@ from _win_portability import (  # noqa: E402
 try:
     from _engine_root import (  # noqa: E402
         arm_lazy_ops as _arm_lazy_ops,
-        resolve_claude_klabauter_root as _resolve_claude_klabauter_root,
+        resolve_agent_klabauter_root as _resolve_agent_klabauter_root,
     )
 except Exception:
     # Defensive fallback -- a deploy missing its sibling _engine_root.py must
     # still fail-open rather than crash on import.
-    def _resolve_claude_klabauter_root() -> str | None:
+    def _resolve_agent_klabauter_root() -> str | None:
         return None
 
     def _arm_lazy_ops() -> None:
@@ -170,7 +170,7 @@ def _write_raw_failure_record(repo_root: str, detail: str) -> None:
         pass
 
 
-def _record_failure(claude_klabauter_root: str | None, detail: str) -> None:
+def _record_failure(agent_klabauter_root: str | None, detail: str) -> None:
     """Best-effort, defensive-by-construction failure recorder shared by
     every fail-open path below. NEVER raises — a broken observability path
     must never become the thing that wedges SessionStart boot."""
@@ -178,10 +178,10 @@ def _record_failure(claude_klabauter_root: str | None, detail: str) -> None:
         repo_root = _resolve_this_repo_root()
         if not repo_root:
             return
-        if claude_klabauter_root:
+        if agent_klabauter_root:
             try:
                 from _engine_root import place_engine_root_on_path as _place_engine_root_on_path
-                _place_engine_root_on_path(claude_klabauter_root)
+                _place_engine_root_on_path(agent_klabauter_root)
                 from coordinator_core.ops.ceremony.detached_spawn import (
                     record_child_failure,
                 )
@@ -205,9 +205,9 @@ def main() -> int:
     except Exception:
         pass
 
-    root = _resolve_claude_klabauter_root()
+    root = _resolve_agent_klabauter_root()
     if not root:
-        _record_failure(None, "claude-klabauter root unresolved — skipping self-probe")
+        _record_failure(None, "agent-klabauter root unresolved — skipping self-probe")
         return 0
 
     from _engine_root import place_engine_root_on_path as _place_engine_root_on_path

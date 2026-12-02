@@ -6,7 +6,7 @@
 
 ## Overview
 
-Session workflows generate artifacts that accumulate indefinitely. The knowledge decays (specific steps become stale) but the decisions and reasoning remain valuable. This pipeline distills accumulated session debris into evergreen wiki documents (`docs/wiki/` + `docs/decisions/`), then deletes the source material. The archive is the compost heap; the wiki is the garden.
+Session workflows generate artifacts that accumulate indefinitely. The knowledge decays (specific steps become stale) but the decisions and reasoning remain valuable. This pipeline distills accumulated session debris into evergreen wiki documents (`docs/wiki/`), then deletes the source material. The archive is the compost heap; the wiki is the garden.
 
 ---
 
@@ -42,7 +42,6 @@ An agent runs only at these sites; each is prose or classification that needs a 
 - Synth: at most 3 single-turn, no-tool schema calls on `coordinator:distill-synth`, one prepared synth batch each (the model classifies nothing and reads nothing)
 - Judgment corpus and per-cluster judgment mining
 - Contradiction detection, escalation (Opus) and fidelity check
-- DR-dedup
 - Phase 3d deletion manifest
 - Citation-repoint apply
 - Artifact re-entry
@@ -200,7 +199,7 @@ Unchanged sections are NOT included in the delta. This prevents guide drift wher
 
 For new guides: produce the full document in standard format (H1 title, optional TOC, architecture overview, reference tables, cross-references). Also note the new guide in the batch scratch file so Phase 5 can update `docs/wiki/DIRECTORY_GUIDE.md` and `docs/README.md`.
 
-Decision records: any `[DECISION]` nugget (not `[SUPERSEDED]`) → one decision record in standard format, numbered by the scaffolder (`coordinator-doc-new --type decision`), never by the agent. In the Workflow, each synth agent mints its own records this way and returns `op: CREATE_DR` with `target` set to the path the scaffolder printed; the record carries `provenance:` as a mapping with this run's `run_id` and `source_nuggets`. Its title is the decision in the nugget's own words, and a page links it by its path relative to that page. `distill_mechanical.py finalize` promotes the staged files (a failure rolls back and halts `promote-failed`); no agent runs the promote. A `[DECISION]` nugget is `SKIP` only with a reason starting `DR-ALLOCATOR-UNAVAILABLE` (scaffolder cannot run), `DR-EXISTS <path>` (an existing record already states it, or a newer one reverses it), or `FLEET-RULE-OWNED-ELSEWHERE <owning repo or doc>` (the nugget restates a fleet rule another repo owns; no local record is minted, at most a wiki pointer); any other disposition leaves it folded and sends it back through the Coverage Gate.
+Decision nuggets: any `[DECISION]` nugget (not `[SUPERSEDED]`) lands as a wiki op on the page whose subject it is, stating the rule as it stands and its reason. Decision records are the PM's; distill writes none, and a page cites an existing record by its path relative to that page. `distill_mechanical.py finalize` promotes the staged files (a failure rolls back and halts `promote-failed`); no agent runs the promote. A `[DECISION]` nugget is `SKIP` only with a reason naming the newer wiki ruling that reverses it, or one starting `FLEET-RULE-OWNED-ELSEWHERE <owning repo or doc>` (the nugget restates a fleet rule another repo owns; at most a wiki pointer); any other disposition leaves it folded and sends it back through the Coverage Gate.
 
 **DISPATCH:** Open `agent-prompts/phase-2.md`. Copy the **Phase 2: Sonnet Knowledge Synthesis Prompt** verbatim. Fill in:
 - `[SYSTEM_TAG]` — system name for this guide
@@ -217,7 +216,7 @@ Instruct each agent in its prompt to use Read and Write. (The Agent tool has no 
 
 **Phase 2 scratch output schema:** Each Phase 2 scratch file opens with a `dispositions:` YAML frontmatter block listing every assigned nugget ID with its operation and target. Full schema: `agent-prompts/phase-2.md` § Disposition Manifest.
 
-**Ownership boundary (hand-orchestrated path):** Synthesizers own their scratch files. They write to `state/scratch/artifact-distillation/{run-id}/` only — never to `docs/wiki/` or `docs/decisions/`. Production guides are coordinator-only territory (applied in Phase 5). In the Workflow, each synth agent owns exactly one wiki file plus the decision records it scaffolds itself under `docs/decisions/`, and touches no other `docs/wiki/` file and no record it did not scaffold.
+**Ownership boundary (hand-orchestrated path):** Synthesizers own their scratch files. They write to `state/scratch/artifact-distillation/{run-id}/` only — never to `docs/wiki/` or `docs/decisions/`. Production guides are coordinator-only territory (applied in Phase 5). In the Workflow, each synth agent owns exactly one wiki file, touches no other `docs/wiki/` file and writes nothing under `docs/decisions/`.
 
 **Scratch verification:** Verify all expected topic files exist before proceeding to Phase 3a.
 
@@ -225,9 +224,9 @@ Instruct each agent in its prompt to use Read and Write. (The Agent tool has no 
 
 **Resume on the script copy the run started on.** Resume replays only unchanged agent calls, and the scan briefs embed the `args.prepared` batch values, so re-running `prepare` into different values or changing the scan brief re-runs the whole scan and leaves the curated map stale. Finish an in-flight run on its pinned copy, or re-curate after resuming. `A-RESUME-ACROSS-A-LOADER-CHANGE-RE-RUNS-THE-SCAN`.
 
-**Synth batching.** `prepare` packs each topic's curated nuggets, page heading outline and gotcha one-liners into `synth-batch-NN.json` (up to `SYNTH_BATCH_BYTES`, no topic past `SYNTH_TOPIC_TOKENS`) and inlines them as `prepared.synth.payloads`. The Workflow dispatches at most `MAX_SYNTH_CALLS` (3) single-turn, no-tool `coordinator:distill-synth` calls, one payload each, answering that payload's own schema (`prepared.synth.schemas[i]`; `SYNTH_SCHEMA` is the fallback): `topic_key` is an enum of the payload's keys and every cite an enum of that topic's `cite_ids`, so a cite outside the topic is refused at generation. Per topic `{section_heading, action: append|new_section, markdown, cites}` ops plus an optional `decision_records` list; a topic with neither carries `no_ops_reason` (`nothing-new-vs-page`, `all-nuggets-duplicate`, `insufficient-substance` or `stale-code-state`). A nugget a landing topic leaves uncited carries its own `nugget_reasons` entry `{nugget_id, reason}` (same reason enum, `nugget_id` an enum of that topic's `cite_ids`).
+**Synth batching.** `prepare` packs each topic's curated nuggets, page heading outline and gotcha one-liners into `synth-batch-NN.json` (up to `SYNTH_BATCH_BYTES`, no topic past `SYNTH_TOPIC_TOKENS`) and inlines them as `prepared.synth.payloads`. The Workflow dispatches at most `MAX_SYNTH_CALLS` (3) single-turn, no-tool `coordinator:distill-synth` calls, one payload each, answering that payload's own schema (`prepared.synth.schemas[i]`; `SYNTH_SCHEMA` is the fallback): `topic_key` is an enum of the payload's keys and every cite an enum of that topic's `cite_ids`, so a cite outside the topic is refused at generation. Per topic `{section_heading, action: append|new_section, markdown, cites}` ops ops; a topic with none carries `no_ops_reason` (`nothing-new-vs-page`, `all-nuggets-duplicate`, `insufficient-substance` or `stale-code-state`). A nugget a landing topic leaves uncited carries its own `nugget_reasons` entry `{nugget_id, reason}` (same reason enum, `nugget_id` an enum of that topic's `cite_ids`).
 
-**Homing.** A nugget homes by the wiki page its own content names; a path-derived, leading-words, file-stem or fallback tag (`tag_source`) or the literal `uncategorized` never outvotes content and is never a cluster slug. The nuggets with no content home of one scan batch form ONE judge-only `nugget-<batch_id>` topic (e.g. `nugget-batch-1`): a list of nuggets in, a reason or a home per nugget out, never a block, a path/branch/DR-id/fragment-named page, a topic per nugget or a no-op for a whole bucket. The unit writes no page; a nugget carrying a stable contract or a root cause gets a `nugget_reasons` entry with `home_suggestion {wiki_path, kind: durable-contract|root-cause}`, never a no-op reason, and `apply_synth` reports it under `home_suggestions` as `JUDGED:home-suggested`. A `per_nugget` topic mints a new page only from synth's content-derived `page_title`; without one its ops do not land and the nugget goes to per-nugget judgment. An existing resolved disk home still wins over any other verdict. The workflow's `synth_outcome` reports `covered`/`assigned` nuggets and `no_ops_reasons` (`dropped` for a sent topic the synth never named). Topics past the third batch are `deferred_topics`, picked up next run. The model reads no file; `finalize` is the splicer: it applies the ops to the staged pages, checks every cite against the nugget and code state, scaffolds an H1 and nav for a page not yet created, and mints each decision record through the scaffolder, never the model. Promote is unchanged. After promote, finalize advances the run watermark; it does not commit. The EM commits the finalize-report `commit_paths` (the promoted pages plus the promoted run watermark).
+**Homing.** A nugget homes by the wiki page its own content names; a path-derived, leading-words, file-stem or fallback tag (`tag_source`) or the literal `uncategorized` never outvotes content and is never a cluster slug. The nuggets with no content home of one scan batch form ONE judge-only `nugget-<batch_id>` topic (e.g. `nugget-batch-1`): a list of nuggets in, a reason or a home per nugget out, never a block, a path/branch/DR-id/fragment-named page, a topic per nugget or a no-op for a whole bucket. The unit writes no page; a nugget carrying a stable contract or a root cause gets a `nugget_reasons` entry with `home_suggestion {wiki_path, kind: durable-contract|root-cause}`, never a no-op reason, and `apply_synth` reports it under `home_suggestions` as `JUDGED:home-suggested`. A `per_nugget` topic mints a new page only from synth's content-derived `page_title`; without one its ops do not land and the nugget goes to per-nugget judgment. An existing resolved disk home still wins over any other verdict. The workflow's `synth_outcome` reports `covered`/`assigned` nuggets and `no_ops_reasons` (`dropped` for a sent topic the synth never named). Topics past the third batch are `deferred_topics`, picked up next run. The model reads no file; `finalize` is the splicer: it applies the ops to the staged pages, checks every cite against the nugget and code state, scaffolds an H1 and nav for a page not yet created, and mints no decision record. Promote is unchanged. After promote, finalize advances the run watermark; it does not commit. The EM commits the finalize-report `commit_paths` (the promoted pages plus the promoted run watermark).
 
 **Agent cap.** The runtime refuses an invocation's 1001st `agent()` call, cached replays included, so a resume pays its whole replayed prefix against the cap again (`A-WORKFLOW-RESUME-PAYS-ITS-REPLAYED-PREFIX-AGAINST-THE-AGENT-CAP`). The scripted launch keeps the count far under it: no load, source-hash, candidates or promote agent runs, and `estimateDispatches` models what remains.
 
@@ -247,16 +246,14 @@ exactly the shape of work a dispatched Haiku agent adds zero judgment to and onl
 latency, and nondeterminism (an agent can misread its own scratch file); doing the diff as free
 JS in the Workflow script removes all three.
 
-Finalize derives each nugget's disposition from the ops' cites: cited (`ADD_SECTION`, `CREATE_DR` or
-`DR-EXISTS`), `JUDGED:<reason>` (a valid `nugget_reasons` entry, or its topic's `no_ops_reason` when nothing
+Finalize derives each nugget's disposition from the ops' cites: cited (`ADD_SECTION`), `JUDGED:<reason>` (a valid `nugget_reasons` entry, or its topic's `no_ops_reason` when nothing
 landed there), or `uncited`. `distill_measure` reports three-way coverage as separate numbers:
 `covered_by_ops`, `covered_by_judgment` and `uncited_in_op_topic` (plus `uncited_in_noop_topic` and
 `unreturned`; the five sum to `assigned`); `covered` stays as `covered_by_ops`. The Workflow logs
 `covered/total` nugget counts plus the gap topic keys every run, whether or not any gaps exist (no silent caps).
 
 **Gaps:** a nugget no synth op cites and no reason covers is reported `uncited` and carries to the next run; no
-gap-synth call dispatches. A `[DECISION]` nugget reaches a record only through a `decision_records`
-entry; one without it is reported in `dr_minting.folded_unresolved`, and the run does not halt.
+gap-synth call dispatches. A `[DECISION]` nugget lands as a wiki op; one no op cites is `uncited` like any other, and the run does not halt.
 
 ---
 
@@ -309,17 +306,9 @@ After the cross-cluster check, the Workflow reads `unresolvable_contradictions` 
 
 ---
 
-## Phase 3b: Decision-Record Dedup (finalize script, no agent)
+## Phase 3b: Decision Nuggets (no agent, no script phase)
 
-**Model:** none. **Dispatch:** none: `distill_mechanical.py finalize` (`apply_synth`) matches each synth `decision_record` title and slug against `args.prepared.drIndex` (`existing_dr_for`); a match is not minted, is listed under the splice report's `dr_exists`, and its nuggets read `DR-EXISTS <path>`. `distill-harvest.workflow.js`'s `phase-3b` phase only reports. **Runs after:** Phase 3a, the cross-cluster check, and the conditional Opus escalation above.
-
-**Input, in-memory, not scratch files:** every `CREATE_DR` disposition from Wave 2's returned `dispositions[]`, with its `target` (the decision records synth agents scaffolded and wrote directly to `docs/decisions/*.md`, the same direct-write contract wiki guides get), and the `DR-EXISTS` skips finalize recorded. Judgment-mining `new-entry` proposals live in `docs/wiki/codebase-judgment/`, a separate namespace from `docs/decisions/`, and are never merged into a DR.
-
-**CRITICAL FAILURE MODE:** `[DECISION]` nuggets that end with no record, no `DR-EXISTS` skip and no fleet-rule skip are a pipeline error, never a valid outcome. The Workflow does not halt on it — it surfaces `failure: true` plus `failure_detail` on the returned `phase_3b_dr_dedup` object for the Phase 4 summary to name. Zero `CREATE_DR` dispositions report through the skip branch below.
-
-**Written-record check.** `dr_files_found` is the minted `CREATE_DR` targets finalize reported; `reconcileDrTargets()` puts any target outside it into `dr_minting.missing_files`, and a found path no `CREATE_DR` names lands in `dr_minting.unclaimed_files`.
-
-**`dr_minting` and the no-DECISION-nuggets case.** The result carries `dr_minting: {status, decision_nuggets, create_dr, create_dr_dispositions, skipped, allocator_unavailable, folded_unresolved, targets, missing_files, unclaimed_files}`; `create_dr` counts distinct minted targets, `create_dr_dispositions` the `CREATE_DR` dispositions (more than one nugget can land in one record). A run with zero `[DECISION]` nuggets and zero `CREATE_DR` dispositions reports `dr_minting.status: no-decision-nuggets` and `phase_3b_dr_dedup.failure: false` — it held nothing decision-shaped. A run with `[DECISION]` nuggets and zero `CREATE_DR` keeps `failure: true` when any nugget is folded or allocator-skipped; when every one is a `DR-EXISTS` or `FLEET-RULE-OWNED-ELSEWHERE` skip it reports `failure: false` and names the existing records and the fleet-rule owners.
+A `[DECISION]` nugget lands as a wiki op like any other nugget; finalize's coverage derivation owns it, and one with no op and no reason is `uncited` and carries to the next run. Distill writes no decision record: records are the PM's, and `docs/decisions/` is a citation home for existing ones. Judgment-mining `new-entry` proposals live in `docs/wiki/codebase-judgment/`.
 
 ---
 
@@ -337,7 +326,7 @@ The coordinator reads Phase 2 scratch frontmatter + Phase 0 wiki inventory and w
 
 **Inputs the coordinator reads:**
 - Phase 2 scratch files — frontmatter lists any new guide names produced
-- Phase 3b dedup output — canonical DR IDs for the DIRECTORY_GUIDE.md table
+- Phase 3b dedup output — canonical wiki page names for the DIRECTORY_GUIDE.md table
 - Existing `docs/wiki/DIRECTORY_GUIDE.md` — current table rows preserved, new rows inserted alphabetically
 - Existing `docs/wiki/*.md` and `docs/decisions/*.md` filenames — the canonical on-disk name set for the new-guide collision check below
 
@@ -364,7 +353,7 @@ directory_entries:
 
 Moved to [`phase-3d-deletion-manifest.md`](phase-3d-deletion-manifest.md) — read it in full before running this step. The Workflow's `citation-repoint` phase follows the cross-repo merge and precedes `artifact-reentry`: it repoints `docs/` (not `docs/plans/`) and `tasks/` citations of blocked or deletable records to the absorbing wiki page and re-runs the delete guard, reported as `citation_repoint` in the result (`status`, `probed`, `candidates`, `repointed`, `edited_files`, `still_blocked`).
 
-**Workflow result fields added by the stages above:** `dr_minting`, `judgment_mining.cluster_source` and `sidecars_seen`, `contradiction_detection.unmatched_topic_keys`, `citation_repoint`.
+**Workflow result fields added by the stages above:** `judgment_mining.cluster_source` and `sidecars_seen`, `contradiction_detection.unmatched_topic_keys`, `citation_repoint`.
 
 ---
 
@@ -380,7 +369,7 @@ settled" — carrying it forward unresolved is the exact defect this gate exists
 
 Each round: compute the current `SEND_BACK` set, cut each original synth payload down to the page
 topics holding those artifacts' nuggets, and dispatch one `distill-synth` call per such payload. The
-returns are synth returns (ops, decision records, nugget reasons), never page writes: the run returns
+returns are synth returns (ops, nugget reasons), never page writes: the run returns
 them as `reentry_manifest` (the `promote_manifest` shape) and `distill_mechanical.py finalize --manifest
 <reentry_manifest> --no-scratch --no-archive` splices them through the same cite-checked path as the
 promote manifest. No re-entry row resolves `DELETE` in-run: a row with returned ops is `BLOCKED`
@@ -454,8 +443,8 @@ the same flow, not two competing mechanisms.
    **Slicing is volume-based, not function-based. The function split below (topic-deltas / bookkeeping / leftovers) is the role taxonomy, NOT the agent count.** The topic-delta role (A) scales with run size and MUST shard; the bookkeeping role (B) does not. Wiki files are file-disjoint, so topic deltas are trivially fan-outable — there is no reason to serialize them behind one process. Sizing the slate:
 
    - **Count the topic-guide targets** = (existing guides with a Phase 2 scratch file) + (new guides). This is the A-role volume.
-   - **Small run (A-volume ≤ 4 guides):** combine into 1-2 agents total — one Apply-Agent A (all topic deltas + leftover guides/decision records) plus Apply-Agent B (bookkeeping). The function split collapses cleanly at this size.
-   - **Large run (A-volume ≥ 5 guides):** **shard the A-role across ⌈A-volume / 3⌉ apply-agents**, each owning a disjoint group of ~2-3 guides (same per-executor scope discipline as Phase 1 batching — ~5-10 min per agent, 15 min hard ceiling). Dispatch the A-shards in parallel; Apply-Agent B (bookkeeping) runs alongside them. Decision records and any leftover low-volume guides fold into the smallest A-shard or a dedicated final shard — they do not get their own serialized "Agent C".
+   - **Small run (A-volume ≤ 4 guides):** combine into 1-2 agents total — one Apply-Agent A (all topic deltas + leftover guides) plus Apply-Agent B (bookkeeping). The function split collapses cleanly at this size.
+   - **Large run (A-volume ≥ 5 guides):** **shard the A-role across ⌈A-volume / 3⌉ apply-agents**, each owning a disjoint group of ~2-3 guides (same per-executor scope discipline as Phase 1 batching — ~5-10 min per agent, 15 min hard ceiling). Dispatch the A-shards in parallel; Apply-Agent B (bookkeeping) runs alongside them. Any leftover low-volume guides fold into the smallest A-shard or a dedicated final shard — they do not get their own serialized "Agent C".
 
    > **Anti-pattern — the monolithic Apply-Agent A.** On a large run (14 guides, ~67 deltas, 3 new guides) the function-based template put ALL topic deltas in one Apply-Agent A while B and C each had a ~15-min job; A ran 20+ min in one process. Function-based slicing is fine for small runs and actively harmful for large ones. Slice by volume.
 
@@ -468,7 +457,7 @@ the same flow, not two competing mechanisms.
 
 3. **Verify apply-agent output via manifest-driven file-path set-diff.** Apply-agents under-count their own work in chat (observed on 2026-04-26). After all apply-agents return, run `git diff --stat docs/wiki/ docs/decisions/ docs/README.md` and compare the **set of FILE PATHS** in each agent's assigned manifest against the **set of FILE PATHS** in `git diff --stat`. Multiple operations on the same file collapse to one entry on both sides of the comparison. Non-empty set-diff (manifest paths not in diff) → re-dispatch that agent with the unfinished operation list. Section-level correctness of applied edits remains the Apply-Agent's responsibility and is not verified by this gate.
 
-4. **Commit additions:** `"distill: add/update N guides, N decision records"`
+4. **Commit additions:** `"distill: add/update N guides"`
 
 5. **Delete approved artifacts — `.md`-only filter is MANDATORY.**
 

@@ -19,7 +19,7 @@ two different `stamp()` signatures over the SAME on-disk record: the
 ~23-minute `CronCreate` tick and the ~3-minute Monitor tick are written by
 the ENGINE'S OWN COPY of this module, `coordinator_core/group_em/watch_heartbeat.py`
 (the published engine root this repo resolves per
-`_engine_root.resolve_claude_klabauter_root_with_provenance()`; invoked from
+`_engine_root.resolve_agent_klabauter_root_with_provenance()`; invoked from
 `coordinator_core/group_em/watch.py`, lines ~1155/~1315) -- never by `stamp()`
 below. This module's `stamp()` writes only the `entry` tick, from
 `group-em-enter.py`'s `_stamp_watch` -- which makes `entry` the tick that
@@ -165,7 +165,7 @@ def stamp(
     any other field.
 
     PRIOR-HOLDER TRACE. Mirrors `coordinator_core/group_em/watch_heartbeat.py`
-    `stamp()` (`claude-klabauter@95e93303`, lines ~373-405) -- read it and
+    `stamp()` (lines ~373-405) -- read it and
     copy its semantics; never import across the repo boundary. Before the
     atomic replace, this reads the record about to be destroyed with
     `_read_existing`. Whenever that prior record's `(holder_session_id,
@@ -272,7 +272,7 @@ def _writer_identity(record: dict) -> tuple:
     """The three fields that together name WHICH INSTRUMENT wrote `record`.
 
     Mirrors `coordinator_core/group_em/watch_heartbeat.py::_writer_identity`
-    (`claude-klabauter@95e93303`) -- holder alone is not the identity: two
+    -- holder alone is not the identity: two
     different producers can stamp the same holder/writer pair under a
     different `tick_source`, and `tick_source` is a first-class arm of this
     tuple precisely so that case is not collapsed away.

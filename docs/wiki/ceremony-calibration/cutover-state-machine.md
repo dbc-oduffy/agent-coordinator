@@ -110,7 +110,6 @@ derivation matches nothing. It refuses unless all hold:
 
 ## `closed_reason` on a memo-deliverable handoff — send the stand-down notice
 
-
 Closing a handoff into this vocabulary's `closed` + `closed_reason:`is one write short of done when the handoff's own deliverable was a
 cross-repo memo to a named receiver: send that receiver a stand-down notice
 before treating the close as terminal, so their side doesn't keep watching

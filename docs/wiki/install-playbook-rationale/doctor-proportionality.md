@@ -27,7 +27,7 @@ Both anti-patterns share a root: treating "has a `/doctor`" as a maturity signal
 | **Wiki-form doctor** | Shared substrate other components cite; a runnable probe catalog + citation contract, but not an interactive flow. | **agent-coordinator** — `coordinator-doctor.md` (machine-local substrate, cited by downstream doctors). |
 | **Skill-form doctor** | Genuine aggregate surface: multiple planes, live bindings (MCP), fleet-consumer contract drift — an operator must *triage across* many independent failure modes. | **cockpit** — multiple planes, live MCP bindings, fleet-consumer contract drift. Warrants a real branching skill; should lean in. |
 | **Scripts + one host probe** | Thin component: few failure modes, each caught by its own setup script's post-condition. | **example-market-data-repo** — thin producer addon: fail-loud scripts + one failure-catalog probe (`MI-F-1`) contributed to the host. Deliberately **no** doctor skill. |
-| **Collapse candidate** | A skill that on inspection is delegation bloat or probe theater — collapse to scripts + host probe. | **the engine repo** — collapsed: retired its  plugin skill to scripts + host probe (`bin/claude-klabauter-doctor-probe.py`)|
+| **Collapse candidate** | A skill that on inspection is delegation bloat or probe theater — collapse to scripts + host probe. | **the engine repo** — collapsed: retired its  plugin skill to scripts + host probe (`bin/agent-klabauter-doctor-probe.py`)|
 
 *(The cockpit/engine-repo/example-market-data-repo classifications are illustrative of the rule; the actual collapse/invest decisions belong to those repos' EMs responding to their own copies of the originating memo — this wiki authors only the central citable principle.)*
 

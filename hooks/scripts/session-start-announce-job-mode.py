@@ -1,7 +1,7 @@
 """SessionStart(startup) naked-Python plumbing stub -- announces the resolved
 ``job_mode`` (``blitz`` / ``cron`` / ``interactive``).
 
-This doctrine-plane repo owns only this thin PLUMBING shim (DR-047
+This doctrine-plane repo owns only this thin PLUMBING shim (the
 transport-seam carve-out, same shape as `preuse-write-dispatch.py` and
 `guard-settings-integrity.py`): resolve the engine repo, call its
 resolver IN-PROCESS, relay the result. The engine repo owns the resolution LOGIC
@@ -72,14 +72,14 @@ if _HOOKS_DIR not in sys.path:
 try:
     from _engine_root import (  # noqa: E402
         arm_lazy_ops as _arm_lazy_ops,
-        resolve_claude_klabauter_root as _resolve_claude_klabauter_root,
+        resolve_agent_klabauter_root as _resolve_agent_klabauter_root,
         place_engine_root_on_path as _place_engine_root_on_path,
     )
 except Exception:
     # Defensive fallback -- a hook script copied/deployed WITHOUT its
     # sibling _engine_root.py must still fail-open rather than crash on
     # import.
-    def _resolve_claude_klabauter_root() -> "str | None":
+    def _resolve_agent_klabauter_root() -> "str | None":
         return None
 
     def _place_engine_root_on_path(root) -> str | None:
@@ -96,7 +96,7 @@ _LOG_FILENAME = "job-mode-announce.log"
 
 
 def resolve_settings_home() -> Path:
-    """Resolve the coordinator-claude settings-home root.
+    """Resolve the agent-coordinator settings-home root.
 
     Precedence: an explicit `COORDINATOR_SETTINGS_HOME` override is used
     AS-IS; otherwise `CLAUDE_HOME` (or `HOME`) joined with the fixed
@@ -141,7 +141,7 @@ def main() -> int:
     except Exception:
         raw = ""
 
-    root = _resolve_claude_klabauter_root()
+    root = _resolve_agent_klabauter_root()
     if not root:
         return 0  # fail-open -- engine repo unresolvable on this machine
 

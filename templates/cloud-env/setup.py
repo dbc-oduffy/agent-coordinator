@@ -36,7 +36,6 @@ from pathlib import Path
 
 REPO_MARKETPLACE = "https://github.com/dbc-oduffy/agent-coordinator"
 REPO_ENGINE = "https://github.com/dbc-oduffy/agent-klabauter"
-REPO_ENGINE_LEGACY = "https://github.com/dbc-oduffy/claude-klabauter"
 HOME = Path.home()
 LOG = HOME / ".coordinator-cloud-setup.log"
 DEPS = ["pydantic", "psutil", "jsonschema", "PyYAML"]
@@ -211,10 +210,10 @@ def _phase3b_doctrine(root) -> None:
 
 
 def _write_engine_pointer(engine) -> Path:
-    # `.claude-klabauter-root`, NOT `-live-root`: the first is the PUBLISHED-build rung, the
+    # `.agent-klabauter-root`, NOT `-live-root`: the first is the PUBLISHED-build rung, the
     # second a live working tree accepted on isdir alone. We clone the published mirror; the wrong
     # name resolves it AS a live tree, silently taking the manual test-and-execute carve-out.
-    pointer = HOME / ".coordinator-claude-settings" / "machine-local" / ".claude-klabauter-root"
+    pointer = HOME / ".coordinator-claude-settings" / "machine-local" / ".agent-klabauter-root"
     pointer.parent.mkdir(parents=True, exist_ok=True)
     pointer.write_text(f"{engine}\n", encoding="utf-8")
     return pointer
@@ -321,11 +320,6 @@ def main() -> None:
     have_plugin = _clone(REPO_MARKETPLACE, root / "agent-coordinator")
     engine = root / "agent-klabauter"
     have_engine = _clone(REPO_ENGINE, engine) and (engine / "coordinator_core").is_dir()
-    if not have_engine:
-        # trap: the new engine repo can exist but be empty before its first publish; a bare clone
-        # of it succeeds, so content, not the clone exit code, decides the legacy fallback.
-        shutil.rmtree(engine, ignore_errors=True)
-        have_engine = _clone(REPO_ENGINE_LEGACY, engine)
     _phase2_deps()
     _phase2b_lsp()
     _phase3_register(root, have_plugin)

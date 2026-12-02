@@ -30,6 +30,10 @@ Then run the rules step for your stage:
 
 Treat every printed rule as part of this brief; `rules: none` means none. If the root does not resolve or the script errors, proceed with no added rules and name the failure in your sidecar. Where the printed rules name corpora to search, search them as part of the facet pass.
 
+## Code Intelligence
+
+**Project-rag.** When your working directory is in a repo with project-rag (a `.project-rag` directory at or above it; a studied clone does not count), make at least one project-rag call (`mcp__project-rag__*`; load it through ToolSearch if it is deferred) before you search or read code another way, and before you return even when your stage asks no code question. A failed call counts as an attempt: report it as a gap and continue with Grep and Read. In a repo without project-rag, use Grep (where your tools include it) and Read.
+
 ## Scratch Directory
 
 **Run scratch directory:** {{scratch_dir}}

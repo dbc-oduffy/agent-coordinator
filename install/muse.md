@@ -212,7 +212,7 @@ policy of the PowerShell the engine uses (`pwsh` first); the other PowerShell sh
 
 **Switching routes later:** answer `forwarder_route` again in the Step 2 `--answers` document
 (`{"forwarder_route":"py"}`), then re-run the engine installer and its check from a new terminal,
-with the clone path from `machine-local get repos.claude_klabauter`:
+with the clone path from `machine-local get repos.agent_klabauter`:
 
 ```bash
 python <klabauter-clone>/scripts/setup.py --i-am-agent
@@ -307,6 +307,26 @@ Read `environment.track` (with `track_reason`) from the JSON.
 the plugin root, even if a command text names one.
 
 
+### Quick prior-install probe (non-Claude hosts)
+
+`--plan` reads only Claude's plugin registry, so for this host first ask whether an install already
+exists. Both commands are read-only:
+
+```bash
+"${COORDINATOR_SETTINGS_HOME:-$HOME/.coordinator-claude-settings}/bin/machine-local" get repos.agent_klabauter
+```
+
+PowerShell: `& "$(if ($env:COORDINATOR_SETTINGS_HOME) { $env:COORDINATOR_SETTINGS_HOME } else { "$HOME\.coordinator-claude-settings" })\bin\machine-local" get repos.agent_klabauter`.
+A printed engine path means a prior install registered an engine: reuse it, and let `--plan` report
+the host's runtime decision (`codex_runtime`, `agy_runtime`, `grok_runtime`, `muse_runtime` or
+`vibe_runtime`, each `enrol` or `skip`). No output, a missing `machine-local` or a nonzero exit
+means a cold box: start at Step 1.
+
+### Muse probe
+
+Then `muse skills list --source user --json`: active `pickup` and `sizing` entries mean the Muse
+leg was installed before; absent entries mean it was not.
+
 ### Tracks
 
 - **`fresh`** — no coordinator plugin installed. Acquire sources in Step 1, then provision.
@@ -349,6 +369,46 @@ the file and the clash.
 Setup clones or adopts the user's `group-em` and `.claude` GitHub repos without overwriting a
 file, and links both homes into the repos folder (`machine-local get coordinator.repo_home`);
 report each home's action line to the human.
+
+### Installing every host on the box (all-hosts path)
+
+One install covers every agent family on the box. Follow one playbook end to end, then add
+only the other families' Step 5 legs; never re-run the shared legs or the questionnaire per
+host. A family is **detected** when its CLI answers `--version` in the shell: `claude`,
+`codex`, `agy`, `grok`, `muse`, `vibe`.
+
+**Shared legs, run once:**
+
+1. **Sources** (Step 1a, 1b and 1e): the agent-coordinator clone and the engine clone.
+2. **Environment wiring** (Step 2), with the one `--plan` and one `--answers` document.
+3. **Engine** (Step 3).
+
+**The questionnaire, asked once** (Step 2, "Ask the human once"): add one host question for
+each detected family to that single message. The host decision ids, verbatim, are
+`codex_runtime`, `agy_runtime`, `grok_runtime`, `muse_runtime` and `vibe_runtime`; each is
+answered `enrol` or `skip`. Vibe's host key
+is `mistral`. `--answers` takes the decision ids plus `consent` and `plan_id`; any other key
+is refused. Claude Code has no decision: its leg is the plugin install of Step 1d. A
+decision the `--plan` output omits means that engine revision cannot enrol the family: record
+it as unavailable and still run the family's Step 5 leg.
+
+**Host legs, one per detected family:** run each family's Step 1d where its playbook has a
+plugin install (Claude Code, Grok), then its Step 5 leg, activation and verifier from its own
+playbook:
+
+- Claude Code: [Step 5 — Unimatrix cross-box messaging](claude-code.md#step-5--unimatrix-cross-box-messaging)
+- Codex: [Step 5 — Configure the host](codex.md#step-5--configure-the-host)
+- agy (Gemini / Antigravity): [Step 5 — Configure the host](agy.md#step-5--configure-the-host)
+- Grok: [Step 5 — Unimatrix for Grok](grok.md#step-5--unimatrix-for-grok)
+- Muse Code: [Step 5 — Configure the host](muse.md#step-5--configure-the-host)
+- Mistral Vibe: [Step 5 — Configure the Mistral Vibe profile](mistral.md#step-5--configure-the-mistral-vibe-profile)
+
+`claude-coordinator` runs the Claude Code leg, then launches through its shim.
+
+**Unsupported families:** an agent family not listed above, or a listed one whose engine
+revision lacks its host decision or `--host` leg, is unsupported by this path. Do not
+improvise a leg or hand-write its configuration: name the family and the engine revision
+under the not-done list and hand it to the engine owner.
 
 ## Step 1 — Get the sources
 
@@ -398,7 +458,7 @@ and Step 2 fails on its first command with an unset root otherwise. The order is
 ```bash
 # 1. Already registered?
 "${COORDINATOR_SETTINGS_HOME:-$HOME/.coordinator-claude-settings}/bin/machine-local" \
-    get repos.claude_klabauter 2>/dev/null
+    get repos.agent_klabauter 2>/dev/null
 # Set this to the absolute coordinator clone path selected in Step 1a.
 coordinator_clone="<absolute coordinator clone path>"
 ls -d "$(dirname "$coordinator_clone")/agent-klabauter" ~/agent-klabauter 2>/dev/null
@@ -421,7 +481,7 @@ anywhere on disk. If the registry already names that clone, keep the entry.
 ```bash
 engine_clone="<absolute path of verified engine clone>"
 registry="${COORDINATOR_SETTINGS_HOME:-$HOME/.coordinator-claude-settings}/bin/machine-local"
-"$registry" set repos.claude_klabauter "$engine_clone"
+"$registry" set repos.agent_klabauter "$engine_clone"
 ```
 
 Read the existing channel with `"$registry" get engine.target`. Preserve a configured
@@ -437,17 +497,18 @@ falls through to any sibling engine checkout it can find.
 >
 > ```toml
 > [repos]
-> claude_klabauter = "<absolute path of the agent-klabauter clone>"
+> agent_klabauter = "<absolute path of the agent-klabauter clone>"
 >
 > [engine]
 > target = "main"   # "candidate" on a makers' box
 > ```
 >
-> The session-only alternative is `export COORDINATOR_ENGINE_ROOT="<that path>"`; it dies with the
-> shell. Verify with `python3 <plugin-root>/hooks/scripts/_engine_root.py`: it prints the
+> **Do not substitute `export COORDINATOR_ENGINE_ROOT="<that path>"` for the registry entry.** It is
+> process-local and cannot register a new engine, so `--answers` fails at `engine_setup`,
+> `engine_deps`, `substrate` and `posture`. Verify with `python3 <plugin-root>/hooks/scripts/_engine_root.py`: it prints the
 > **agent-klabauter** path and exits 0. Any other path (a sibling engine working tree) means
-> `engine.target` is missing. **An exit of 2 (empty stdout, stderr names `repos.claude_klabauter`) means this
-> step is missing.** `CLAUDE_KLABAUTER_ROOT` is retired and unhonoured. Detail:
+> `engine.target` is missing. **An exit of 2 (empty stdout, stderr names `repos.agent_klabauter`) means this
+> step is missing.** Detail:
 > `docs/wiki/install-playbook-rationale.md` § Step 1e.
 
 **Do not run the engine's installer here.** Cloning and registering is all this step does.
@@ -486,19 +547,29 @@ Show the plan's orientation before posture. Before `--answers`, put **one** numb
 the answer as one string; never answer an optional extra for them, and never drop one because a
 non-interactive default would skip it. Say what each "no" leaves out:
 
-1. **Posture** (offer it, never declare it; show the current value as the default and ask on
+1. **Your name** (`operator_name`): ask what name they want to be called, only when it is
+   not already clear: a name stored in `coordinator-identity.yaml`, or one they stated in this
+   conversation, is used as is. A git or OS account handle is not a stated name: offer it at
+   most as a suggestion, never record it silently. The EM greets them by it.
+2. **Posture** (offer it, never declare it; show the current value as the default and ask on
    every guided install, never inherit it silently): `precision` (close to the work), `default`
    (the PM/EM middle ground, the engineering manager acts and pushes back), or `substrate-free`
-   (maximum altitude: "build me X"). Free text the human adds travels as `posture_text`, composed
-   into every repo's overlay render.
-2. Cross-box messaging (Unimatrix) and the Codex / agy host hooks (host CLIs first, Step 5).
-3. NotebookLM deep-research (§ NotebookLM).
-4. Context7 docs (it still needs a sign-in through `/mcp` after the install).
-5. Git Bash fast profile and the BoxCacheTrim task (each needs an elevated run, § Windows).
-6. Cloning the user's general-work repo.
-7. Persona renames.
-8. Optional tools: `jq`, `scc`, the 1Password CLI.
-9. Windows only: `forwarder_route` (§ Windows: Smart App Control).
+   (maximum altitude: "build me X"). In `--answers`, write the bare word
+   (`precision`), never the whole option line the plan prints. Free text the human adds
+   travels as `posture_text`, composed into every repo's overlay render.
+3. Cross-box messaging (Unimatrix) and the Codex / agy host hooks (host CLIs first, Step 5).
+4. NotebookLM deep-research (§ NotebookLM).
+5. Context7 docs (it still needs a sign-in through `/mcp` after the install).
+6. Git Bash fast profile and the BoxCacheTrim task (each needs an elevated run, § Windows).
+7. Cloning the user's general-work repo.
+8. Persona renames.
+9. Optional tools: `jq`, `scc`, the 1Password CLI.
+10. Windows only: `forwarder_route` (§ Windows: Smart App Control).
+11. **Take off the handbrake** (`launch_handbrake`, `no` by default): ask whether they want every
+    host family's launcher (Claude Code, Codex, Grok, agy, Mistral Vibe, Muse) to skip all
+    permission prompts (full bypass, "YOLO mode"). `no` leaves each launcher at auto-approve
+    with medium reasoning effort; `yes` launches every family in its bypass mode. Write the bare
+    word (`no` or `yes`) in `--answers`.
 
 `--answers` is one flat JSON object keyed by the plan's decision `id`s, plus a **`consent`
 object** (`{"consent":{"<step id>":true}}`, shaped by `answers_shape` in the `--plan` output). A
@@ -525,7 +596,7 @@ cold run remains required before claiming this sequence runtime-verified.
 1. **Confirm the resolver is live** by absolute path (a bare `command -v machine-local` miss is
    ambiguous):
    ```bash
-   "${COORDINATOR_SETTINGS_HOME:-$HOME/.coordinator-claude-settings}/bin/machine-local" get repos.claude_klabauter
+   "${COORDINATOR_SETTINGS_HOME:-$HOME/.coordinator-claude-settings}/bin/machine-local" get repos.agent_klabauter
    ```
    Expect the Step 1e path. **Do not use `machine-local keys` as the check** — it prints a fatal
    malformed-registry error yet exits 0. `get` exits 2 correctly.
@@ -550,26 +621,50 @@ cold run remains required before claiming this sequence runtime-verified.
 registration), and do not pass `--skip-dep-check --accept-missing-deps-risk` (a degraded path;
 the flags are a pair). The engine has no plugin surface. The human path omits `--i-am-agent`.
 
+### Run the package installer, then the host leg
+
+Run both installers, in this order, from the coordinator clone. The package ships the first
+installer, `setup/install.py` (Windows: `setup\install.cmd`), and
+`python setup/check_host_package_assets.py` fails when it is absent.
+
+1. **Package installer**, which installs the coordinator plugins:
+   ```bash
+   python3 "<coordinator-clone>/setup/install.py" --non-interactive
+   ```
+   (Windows: `"<coordinator-clone>\setup\install.cmd" --non-interactive`.)
+2. **The agent-klabauter Muse host leg**, once the package installer succeeds:
+   ```bash
+   python3 "<klabauter-clone>/scripts/setup.py" --i-am-agent --coordinator-root "<coordinator-clone>" --host muse --enroll-runtime
+   ```
+   It runs engine setup, then the Muse host leg: hooks, skills, `AGENTS.md` routing and the
+   TUI status line. Verify with `python setup/check_host_integration.py --host muse`.
+
+Stop on a non-zero exit from either installer.
+
 
 ## Step 4 — Activate in a fresh session
 
 After environment wiring and engine provisioning succeed, complete Step 5 before opening a
-fresh session, then start Muse through the `muse-coordinator` shim (`python muse-coordinator.py`) in a trusted workspace; run
+fresh session, then start Muse through the installed `muse-coordinator` launcher (`<settings-home>/bin/muse-coordinator`) in a trusted workspace; run
 the verifier below. Do not paste /coordinator:install merely to activate it.
 
 ### Run the setup verifier after activation
 
 From a shell in the plugin root (the directory containing
-`docs/install/agent-install-manifest.json`), run the installed dependency verifier.
+`docs/install/agent-install-manifest.json`), run the installed dependency verifier and the
+host-integration checker.
 
 ```bash
 setup-chain-walker --check --coordinator-root "$PWD"
 ```
 
-The check is read-only. Exit 0 with `all deps satisfied` confirms the engine dependency.
-For a failure, use the dependency name and path in the output to correct the install,
-then repeat the check. Use the host configuration and fresh-session checks in this guide
-to verify native integration separately.
+```bash
+python setup/check_host_integration.py --host muse
+```
+
+Both checks are read-only. Exit 0 with `all deps satisfied` confirms the engine dependency;
+`check_host_integration.py` confirms the Muse host leg landed (rules file, hooks, skills, status line).
+For a failure, use the name and path in the output to correct the install, then repeat the check.
 
 ## Step 5 — Configure the host
 
@@ -580,8 +675,11 @@ one engine-owned launcher, the **`muse-coordinator` shim**, and an installer set
 engine work in `agent-klabauter` (issue #161) and not in this repository. This document names
 them and never guesses a flag or path the engine has not published.
 
-**The shim** is `muse-coordinator.py` in the settings home's `bin` once the engine publishes it
-(python 3.11+, run as `python muse-coordinator.py [muse args]`). It resolves the
+**The shim** is the `muse-coordinator` executable in `<settings-home>/bin` once the engine publishes
+it (`muse-coordinator.exe` on Windows). The installed file is a compiled binary, not a Python
+script: run `<settings-home>/bin/muse-coordinator [muse args]`, never `python muse-coordinator.py`.
+An engine checkout carries the Python source `muse-coordinator.py` (python 3.11+) for development
+only. It resolves the
 Muse binary by the first existing of: the `MUSE_BIN` env var; `muse`, `muse.exe` or `muse.cmd` on
 PATH; Windows `%LOCALAPPDATA%\Programs\muse\muse.cmd`, else `~/.local/bin/muse`. No rung found: it
 exits 2 and lists the rungs on stderr. Flags it owns: `--dry-run` (alias `--print-config`) prints
@@ -592,12 +690,24 @@ unchanged (`--permission-profile`, `--approval-mode`, `--reasoning-effort`, `-c 
 `COORDINATOR_AGENT_PROVIDER=muse` unless already set.
 
 **The installer** is two commands in the engine checkout. `python coordinator/bin/unimatrix-install.py
---install --hosts muse` seeds the Muse receive hooks. The settings merge is
-`python -c "from coordinator_core.install import host_install_muse as m; print(m.apply())"`;
-it is re-runnable (second run reports `current`, no write). `scripts/setup.py --host muse` is the
-route once the engine carries claude-klabauter `29c9198219`: it writes `~/.config/muse/settings.json`, and
+--install --hosts muse` seeds the Muse receive hooks. The settings merge resolves only with the
+engine checkout as the working directory, so the command carries the `cd` (same two lines in bash
+and PowerShell):
+
+```bash
+cd "<engine clone>"
+python -c "from coordinator_core.install import host_install_muse as m; print(m.apply())"
+```
+
+It is re-runnable (second run reports `current`, no write). `python scripts/setup.py --host muse` is the
+route once the engine carries agent-klabauter `29c9198219`: it writes `~/.config/muse/settings.json`, and
 `--check` exits non-zero on a missing or bad file. An engine without that commit refuses it with
 `unknown host: 'muse'`; use the two commands above until then.
+
+Complete the host configuration leg during installation. On the first normal Muse launch,
+verify that Muse loads the installed hooks and coordinator context with no profile edits or
+setup prompts in that session. If it needs manual hook wiring, retain the installer output
+and record host provisioning as incomplete.
 
 **Install the Muse CLI first, then sign in.** The CLI has no winget or npm package here; install
 it by its vendor's instructions, open a new terminal, run `muse login`, and confirm
@@ -647,7 +757,7 @@ seeder (`unimatrix-install.py --install --hosts codex`) writes to this directory
 coordinator skill is reached on demand, never seeded; widening the core list is not a remedy.
 `muse skills import --from claude` adds nothing: `~/.claude/skills` holds no coordinator skills
 (they arrive through the plugin). Where Codex is absent, the engine installer's Muse leg
-(claude-klabauter#161) owes the same core entries and markers.
+owes the same core entries and markers.
 
 **Project skills** under `.claude/skills` load only after the workspace is trusted
 (`--trust-workspace`, or trusting it in the TUI); until then `muse skills list --source project`
@@ -719,8 +829,8 @@ lands, and none is counted as delivered by this document.
 
 | Leftover | Cell | Remedy | Evidence |
 |---|---|---|---|
-| Hooks wiring | `gap` | the engine memo names `~/.config/muse/hooks.json`; the spike saw Muse accept `hooks.<Event>` groups in `settings.json` (M-11) and did not test a `hooks.json` file. Pick the file by running `muse` against it, then wire `SessionStart` and `UserPromptSubmit` to the coordinator hooks | M-11, M-12 |
-| Doctrine delivery | `gap` | project doctrine reaches Muse only as `AGENTS.md` in a trusted workspace (M-14); the user rules file is `~/.config/muse/AGENTS.md` and `~/.claude/CLAUDE.md` is reported `not read` (binary strings). `/rules import` copies `CLAUDE.md` into it, which the pointer rule forbids: write a thin pointer there instead. Keep one managed file and make the others pointers, never copies | M-13, M-14 |
+| Hooks wiring | `gap` | Verify that the installer provisions working `SessionStart` and `UserPromptSubmit` hooks in Muse's effective configuration. Record any missing or unresolved binding as an installer failure. | M-11, M-12 |
+| Doctrine delivery | `gap` | A trusted Muse workspace reads project `AGENTS.md`. Verify that normal startup also loads the installer's managed global doctrine from `~/.config/muse/AGENTS.md`. | M-13, M-14 |
 | `skills_dir` seeding | `gap` | the full coordinator skill set under `~/.agents/skills` (§ Skills); today two of 50 | M-5, M-16 |
 
 ### Pre-installing before the host CLI lands
@@ -728,7 +838,7 @@ lands, and none is counted as delivered by this document.
 Pre-prepped means the files Muse reads at startup land before the CLI does. Muse reads
 `~/.agents/skills/<name>` and `~/.config/muse/settings.json` as plain files (M-5, M-8, M-17,
 M-20 read them), so neither needs the CLI to be written. The engine installer's Muse leg
-(claude-klabauter#161) is the mechanism; no separate mkdir step exists, and nothing here claims the
+is the mechanism; no separate mkdir step exists, and nothing here claims the
 host is governed.
 
 - **Lands without the CLI:** one `~/.agents/skills/<name>` entry and `<name>.coordinator-managed`
@@ -797,24 +907,45 @@ python3 -c "import json,pathlib; s=json.load(open(pathlib.Path.home()/'.config'/
 | `model_reasoning_efforts` | not asserted by the script above (read it by hand): the executor `medium` pin for the installed model; per-run `--reasoning-effort` from the engine overrides it (stated by the amendment, precedence not observed) |
 | file `schema_version` | `1`, written by Muse itself; the installer's merge does not assert it, so read it by hand if Muse refuses the profile |
 
-The engine asserts the same keys: from the engine checkout,
-`python -c "from coordinator_core.install import host_install_muse as m; print(m.verify())"` prints
-the dotted path of each missing or wrong key, and `[]` when every key holds.
+The engine asserts the same keys. The import resolves only with the engine checkout as the working
+directory, so the command carries the `cd` (same two lines in bash and PowerShell):
+
+```bash
+cd "<engine clone>"
+python -c "from coordinator_core.install import host_install_muse as m; print(m.verify())"
+```
+
+It prints the dotted path of each missing or wrong key, and `[]` when every key holds.
+
+For the upgrade drift control, run installer check and apply against the same disposable
+profile. Use non-object `hooks` in Muse settings. Require check to report the conflict
+and apply to refuse before changing any personal or managed files.
 
 Then, from a fresh Muse session in a trusted workspace:
 
-1. **Launched through the shim.** `python muse-coordinator.py --dry-run` (from the settings home's
-   `bin`) prints JSON whose `argv` ends `--contributor-mode off` and whose `env_delta` sets
-   `COORDINATOR_AGENT_PROVIDER` to `muse`; exit 2 means no binary rung resolved (§ Step 5). Start the
-   session with the same command without `--dry-run`.
-2. **Skills exposed.** `muse skills list --source user` names `pickup` and `sizing`, the core set in
-   `skills/codex-core-skills.txt`; a missing one is an install fault (§ Skills).
+1. **Launched through the shim.** Run the installed binary,
+   `<settings-home>/bin/muse-coordinator --dry-run` (`muse-coordinator.exe` on Windows, or
+   `muse-coordinator --dry-run` where PowerShell resolves it from `bin`). It is a binary, so do not
+   run `python muse-coordinator.py`. Check the resolved native binary and that its `argv` begins with `--contributor-mode off`
+   after the executable. `env_delta` sets `COORDINATOR_AGENT_PROVIDER` to `muse` if it was unset.
+   Exit 2 means no binary rung resolved (§ Step 5). Start the session with the same command
+   without `--dry-run`.
+2. **Skills exposed.** For clean install and version-changing upgrade verification, use a
+   disposable Muse-only profile with no prior Codex enrollment. Capture
+   `muse skills list --source user --json` before and after public setup. Require one active
+   entry each for `pickup` and `sizing`. Resolve each `SKILL.md` inside that profile and
+   compare its bytes to the Coordinator release used for setup. Codex enrollment can seed
+   the shared user skills directory and mask a Muse-only install fault.
 3. **Hooks fire.** Provoke a `SessionStart` or `UserPromptSubmit` hook and see its effect; do not
    count a configured Muse as governed until then.
 4. **Doctrine and floor present.** Ask the session which role it holds; an answer that cannot name
    it means `AGENTS.md` or the `SessionStart` output was not loaded (§ Limits specific to Muse).
 5. **Peer messaging.** On macOS and Linux, `muse session-message list --json` must not report
-   `session_messaging_unavailable`; on Windows it is the recorded `gap`.
+   `session_messaging_unavailable`. On the observed Windows build it reported that gap with
+   `local_session_messaging.enabled` set. Check `muse sessions --json` while the native process
+   is live. If the session or its runtime record is missing, record registration as blocked.
+   On an installed repair, match the native session ID to its independently observed peer
+   before sending a challenge. Confirm receipt in Muse and a matching reply at the sending peer.
 
 
 

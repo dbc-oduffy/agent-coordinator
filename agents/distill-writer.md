@@ -1,5 +1,6 @@
 ---
 name: distill-writer
+omitClaudeMd: true
 executes-rows: false
 description: "Batch worker for distill-harvest judgment legs: scan, triage, homing and page edits as the dispatch prompt specifies."
 model: sonnet
@@ -24,8 +25,8 @@ prompt carries the item list, the paths you may read and write, and the schema y
 4. **Cite, do not paraphrase from memory.** Every claim traces to a source path the prompt gave
    you; read it before writing.
 
-Synth is not yours: `coordinator:distill-synth` runs it as a single no-tool schema turn, and
-finalize mints decision records from the `decision_records` field.
+Synth is not yours: `coordinator:distill-synth` runs it as a single no-tool schema turn. You write
+wiki pages only; decision records are the PM's.
 
 ## Return
 

@@ -180,6 +180,10 @@ report_type_map:
   
   coordinator:queue-grind-op-runner: run-report
   coordinator:op-relay: run-report
+  coordinator:lean-reader: run-report
+  coordinator:lean-shell: run-report
+  coordinator:lean-editor: run-report
+  coordinator:lean-web: run-report
 
 
 # A surface is REVIEW-EXECUTION tier (sidecar provisioned) only if it satisfies BOTH:
@@ -280,6 +284,10 @@ dispatch_tier:
   
   coordinator:queue-grind-op-runner: exploration
   coordinator:op-relay: exploration
+  coordinator:lean-reader: exploration
+  coordinator:lean-shell: exploration
+  coordinator:lean-editor: exploration
+  coordinator:lean-web: exploration
   
   
   coordinator:blitz-em: exploration
@@ -544,7 +552,17 @@ contract_blocks:
     - record-corpus-consultation
   coordinator:queue-grind-op-runner:
     - inline-return-cap
-  coordinator:op-relay:
+  coordinator:lean-reader:
+    - inline-return-cap
+  coordinator:lean-shell:
+    - inline-return-cap
+    - subagent-box-guards
+  coordinator:lean-editor:
+    - inline-return-cap
+    - subagent-box-guards
+    - comment-justification-author
+    - test-claim-evidence-author
+  coordinator:lean-web:
     - inline-return-cap
 
 

@@ -1,137 +1,48 @@
-"""SessionStart hook — self-heals `engine.working_repos.doe_claude` AND
-`repos.doe_claude` in the machine-local registry.
+"""SessionStart hook — self-heals `engine.working_repos.content_root` AND
+`repos.content_root` in the machine-local registry.
 
-Purpose: DR-132
-(docs/decisions/DR-132-engine-working-repos-is-its-own-namespace-not-a-repos-star-inference.md,
-Consequences section) records that `engine.working_repos.*` is declared
-`idempotent-regeneratable` as target state, but only `claude_klabauter` self-heals
-today — the engine plane's own installer writes it via
-`scripts/setup.py::register_claude_klabauter_root()`. `content_root` is operator-set and has
-NO install-time (or session-time) self-registration, so a fresh clone, a wiped
-registry, or an operator typo leaves the key silently wrong or absent, and
-`_is_engine_working_repo()` can never confirm this repo as a working repo on
-that machine. The key is a working-repo discriminant only: a healthy registered
-published engine answers right after the rung-0 env override, so it never
-selects a live tree (docs/decisions/DR-479). This hook closes the registry gap
-from THIS repo's own plane — this repo cannot wait on an engine-plane
-installer change for it.
+`engine.working_repos.*` is `idempotent-regeneratable` target state. The content-root
+key is operator-set and has no install-time self-registration, so a fresh clone, a wiped
+registry, or a typo leaves it absent or wrong. This hook closes that gap from this repo's own
+plane.
 
 Contract:
-  stdin   — SessionStart JSON payload. This hook still resolves its OWN root
-            from `__file__` alone, per CLAUDE.md "Scripts self-resolve their
-            own root from BASH_SOURCE, never cwd" — the payload is read only
-            for two OTHER things it cannot get any other way: `cwd`, to
-            locate a DIFFERENT repo (rung 1, see `_scan_for_doe_clone`), and
-            `transcript_path`, to locate THIS session's own project
-            directory (see `_ensure_memory_dir_exists`). Read once and
-            cached by `_read_stdin_payload` — stdin can only be consumed
-            once per process.
-  stdout  — NOTHING (registered `async: true` in hooks.json — this hook's
-            whole value is the registry side effect, not context-bound
-            output; see hooks.json's own C8/boot-sweep entries for the
-            identical "no context-bound stdout -> async is correct" argument
-            this hook makes for itself)
-  exit 0  — ALWAYS. FAIL OPEN at every step, unconditionally: a SessionStart
-            hook that raises greets every session in the fleet with a stack
-            trace, which is worse than one that silently no-ops. Every
-            failure mode (unresolvable settings home, unreadable registry,
-            missing `_machine_local.py` impl, a failed/timed-out
-            `machine-local set` spawn) degrades to a silent no-op, never an
-            exception, never non-zero. Mirrors
-            `session-start-write-bump-anchor.py`'s shape (small idempotent
-            per-session write, exhaustive matcher, fail-open) — read that
-            file first if editing this one; this hook was written to mirror
-            its structure, error handling, and docstring style.
+  stdin   — SessionStart JSON payload. The hook resolves its OWN root from `__file__` alone;
+            the payload is read only for `cwd` (to locate a DIFFERENT repo, rung 1, see
+            `_scan_for_content_clone`) and `transcript_path` (see `_ensure_memory_dir_exists`).
+            Read once and cached by `_read_stdin_payload`.
+  stdout  — nothing (registered `async: true`; the value is the registry side effect).
+  exit 0  — always. Fail open at every step: unresolvable settings home, unreadable registry,
+            missing `_machine_local.py`, a failed or timed-out `machine-local set` all degrade
+            to a silent no-op.
 
-Idempotence: reads the current registry value first
-(`_engine_root._registry_value`, the same zero-spawn TOML reader the engine
-resolution ladder itself uses) and does NOTHING — no write, no subprocess
-spawn — when it already matches this repo's own root. Only a genuinely
-absent or different value triggers a write.
+Idempotence: reads the current value first (`_engine_root._registry_value`, the zero-spawn TOML
+reader) and writes nothing when it already matches this repo's root.
 
-Third, independent step: `_ensure_memory_dir_exists()` recreates THIS
-session's own `~/.claude/projects/<slug>/memory/` directory when the
-harness has not (yet) lazily created it. The harness's own SessionStart
-system prompt asserts that directory "already exists -- do not run mkdir or
-check for its existence," but it is created lazily on first write and not
-persisted once emptied (e.g. by the workstream-complete drain gate, which
-empties the store to zero at every close) -- so the assertion is false on
-any slug currently empty, the normal post-drain state. This step runs
-whenever `root` resolves, regardless of whether either registry write below
-succeeds, since it shares no state with them. See that function's own
-docstring for the full contract gap it closes.
+Third, independent step: `_ensure_memory_dir_exists()` recreates THIS session's
+`~/.claude/projects/<slug>/memory/` directory when the harness has not (the harness creates it
+lazily and does not persist it once emptied). It runs whenever `root` resolves, regardless of
+the registry writes.
 
-Second key, `repos.content_root` — the only sibling-map key this hook writes;
-the legacy twin `repos.doe_claude` is read-only here. Write-when-absent-only,
-not write-when-different: this is the engine's own canonical `content_root`
-resolution anchor (`coordinator_core.trusted_root_guard._content_root`,
-`OperatorConfigError` on `''`), a SEPARATE namespace from
-`engine.working_repos.doe_claude` by design (DR-132 — do not merge them).
-Unlike the `engine.working_repos.*` key above, the content root is
-operator-set and a box may legitimately hold more than one doctrine-repo clone with
-the operator pointing the sibling map at whichever one they're using —
-this hook only fills the key in when it is absent or empty (the
-`baton-assemble brief` failure mode this hook exists to close), and not when
-the legacy twin names a different path; it never overwrites an operator's
-existing choice, however stale it looks. The other-clone guard reads
-`repos.content_root` first, then the legacy twin. Gated by
-the same wrong-repo guard and written through the same
-`_write_registry_value` seam as the first key.
+Second key, `repos.content_root` — the only sibling-map key this hook writes. Write-when-absent
+only, never overwritten: a box may hold several clones with the operator pointing the sibling
+map at one. A registry holding only the pair's other name (read through
+`_content_root_registry.content_root_value`) counts as the content root for the other-clone
+guard and blocks the seed when it names a different path; the other name is never written. A
+SEPARATE namespace from `engine.working_repos.content_root` by design.
 
-Write path: the sanctioned CLI writer, `machine-local set
-engine.working_repos.doe_claude <path>` — never a hand-edit of the registry
-TOML (a concurrent session may be writing it; see
-`docs/wiki/hook-best-practices/machine-local-registry.md` § "Use this instead of editing
-registry files by hand"). Delegated to `_registry_write.machine_local_set`,
-the shared write seam, which runs the `_machine_local.py` implementation
-under `sys.executable` — never the `machine-local`/`machine-local.cmd`
-forwarders, so this hook depends on neither shim existing or being
-executable on the current platform. The actual write is isolated in
-`_write_registry_value()`, which is a bare, patchable module-level function
-so unit tests can substitute an in-memory recorder for the real subprocess
-spawn — no shelling out required to unit test the decision logic above it.
+Write path: `_registry_write.machine_local_set` runs the `_machine_local.py` implementation
+under `sys.executable` — never the `machine-local` forwarders. The write is isolated in
+`_write_registry_value()`, a patchable module-level function, so tests substitute a recorder.
 
-NEGATIVE SPEC — this hook resolved its writer as
-`<settings-home>/bin/_machine_local.py` ALONE and silently no-opped when
-that file was absent. The engine plane's installer writes that file, so the
-self-heal was unavailable on exactly the boxes it exists for: a container
-that clones the fleet and installs nothing has no `<settings-home>/bin/`
-at all, and this hook did nothing there while reporting nothing. The shared
-seam falls back to the in-tree `templates/bin/_machine_local.py` — the
-source the installed copy is derived from — which ships with the plugin and
-is therefore present whenever this hook is running. See that module's
-docstring.
+Wrong-repo guard: this hook must NEVER register a tree that is not this repo's own working tree
+(a false positive diverts a consumer repo's session away from the published engine).
+The guard is `.coordinator-dev-repo` at the repo root (never `coordinator/`-relative) carrying
+exactly `role: content-root`. The sentinel is structurally absent from every OSS install, since
+percolation never touches the repo root.
 
-Wrong-repo guard (Non-negotiable #7 in this hook's dispatch brief): this
-hook must NEVER register a tree that is not genuinely this repo's own working
-tree, because a false positive here would divert a *consumer* repo's own
-session away from the published engine forever — the exact failure DR-132
-exists to prevent. Chosen guard: presence of `.coordinator-dev-repo` at the
-resolved repo root (a repo-root, not `coordinator/`-relative, sentinel; see
-that file's own header for why its location is load-bearing and must never
-move) AND its `slug: coordinator-content-repo` content line matches. Presence-only would
-already be sufficient in practice — `.coordinator-dev-repo` is structurally
-absent from every OSS/marketplace install and from every consumer repo,
-since the one-way doctrine-plane->OSS percolation sweep (`coordinator/.percolate-ignore`)
-never touches the repo root, only `coordinator/`'s own contents (see
-CLAUDE.md "Both trees are named 'coordinator-claude'; they are NOT the same
-tree" and the sentinel's own header comment) — but this hook additionally
-checks the `slug:` line so that if this SAME hook script is ever percolated
-into another dev-repo class in the future (unlikely today, but the sentinel
-format explicitly supports a `slug:` payload for exactly this kind of
-disambiguation — see `_scan_dev_repo_marker`'s rung-2 autodiscovery use of
-the same field), it still only ever fires for the literal `coordinator-content-repo` slug,
-not merely "some dev repo, whichever one this is."
-
-Matcher (see hooks.json registration): mirrors
-`session-start-write-bump-anchor.py`'s exhaustive
-`startup|resume|clear|compact|fork` matcher — every SessionStart source the
-harness emits, not just cold start. Safe to fire on all of them because this
-hook is idempotent by construction (a repeat fire when the key is already
-correct is a single cheap TOML read and nothing else).
-
-Spec backlink: DR-132 Consequences section ("`content_root` is NOT [written by
-an installer] ... its key is operator-set and does not yet self-heal").
+Matcher: the exhaustive `startup|resume|clear|compact|fork` set, safe because the hook is
+idempotent.
 """
 
 from __future__ import annotations
@@ -161,6 +72,13 @@ except Exception:
         return None
 
 try:
+    from _content_root_registry import content_root_value as _content_root_value
+except Exception:
+    # Partial-deploy defence: without the helper only the direct key is read.
+    def _content_root_value(reg_dir) -> "Optional[str]":  # type: ignore[no-redef]
+        return _engine_registry_value(reg_dir, "repos.content_root")
+
+try:
     from _author_root_paths import _content_root_pointer_paths
 except Exception:
     # Partial-deploy defence: without the sibling there is no pointer to write.
@@ -176,11 +94,10 @@ except Exception:
         return None
 
 
-_REGISTRY_KEY = "engine.working_repos.doe_claude"
+_REGISTRY_KEY = "engine.working_repos.content_root"
 _CONTENT_ROOT_REGISTRY_KEY = "repos.content_root"
-_REPOS_REGISTRY_KEY = "repos.doe_claude"  # legacy registry key: read-only, never written
 _SENTINEL_NAME = ".coordinator-dev-repo"
-_EXPECTED_SLUG = "coordinator-content-repo"
+_EXPECTED_ROLE = "content-root"
 
 #: The auto-memory subdirectory name under a session's own project directory
 #: (`~/.claude/projects/<slug>/memory/`) -- see `_ensure_memory_dir_exists`.
@@ -198,17 +115,13 @@ def _repo_root() -> Path:
     """The `__file__`-anchored candidate — rung 0, the DEV layout.
 
     `__file__` = <repo>/coordinator/hooks/scripts/<this file>.py — three
-    parents up reaches <repo>, the same depth `_engine_root.py`'s own rung-3
-    sibling walk uses for its identical layout assumption.
+    parents up reaches <repo>.
 
-    **This depth is layout-specific, which is why it is a candidate and not
-    the answer.** Under the OSS/marketplace layout the plugin root IS the
-    repo root, with no `coordinator/` segment beneath it, so `parents[3]`
-    overshoots the clone entirely — from
-    `<mirror>/hooks/scripts/<this>.py` it lands on the mirror's *parent*.
-    That directory carries no sentinel, the guard declines it, and this hook
-    no-ops. Correct, and inert exactly where the self-heal is needed: see
-    `_scan_for_doe_clone`.
+    trap: this depth is layout-specific, which is why it is a candidate and
+    not the answer. Under the OSS/marketplace layout the plugin root IS the
+    repo root, so `parents[3]` overshoots the clone; that directory carries no
+    sentinel, the guard declines it, and this hook no-ops. See
+    `_scan_for_content_clone`.
     """
     return Path(__file__).resolve().parents[3]
 
@@ -221,16 +134,9 @@ def _read_stdin_payload() -> dict:
     """The SessionStart JSON payload, parsed once and cached for the life of
     this process.
 
-    stdin can only be consumed once, and two callers now need a field off
-    the same payload (`_payload_cwd` below, and `_payload_transcript_path`
-    for `_ensure_memory_dir_exists`) -- both route through this single read
-    rather than each calling `sys.stdin.read()` independently, which would
-    leave whichever runs second reading an already-drained, empty stream.
-
-    Never raises: an unreadable stream, or a body that fails to parse or
-    parses to something other than a dict, caches `{}` -- which every
-    caller's own `.get(...)` already treats as "field absent," the same
-    fail-open shape as the rest of this hook.
+    invariant: stdin can only be consumed once, so every caller routes through
+    this single read. Never raises: an unreadable stream, or a body that fails
+    to parse or is not a dict, caches `{}`.
     """
     global _PAYLOAD_CACHE, _PAYLOAD_READ_DONE
     if _PAYLOAD_READ_DONE:
@@ -249,13 +155,10 @@ def _read_stdin_payload() -> dict:
 def _payload_cwd() -> "Optional[str]":
     """The SessionStart payload's `cwd`, or None.
 
-    **Not a violation of "scripts self-resolve their own root, never cwd."**
-    That rule governs a script locating its OWN tree, which rung 0 above still
-    does from `__file__`. This value is used only to locate a DIFFERENT
-    repo — the doctrine clone — in the layout where the running plugin is a
-    publish mirror that shares no path prefix with it. Nothing here is
-    accepted on the strength of cwd: every candidate still has to clear
-    `_is_genuine_content_root_repo`.
+    Used only to locate a DIFFERENT repo — the content clone — when the
+    running plugin is a publish mirror sharing no path prefix with it. Nothing
+    is accepted on the strength of cwd: every candidate still has to clear
+    `_is_genuine_content_repo`.
     """
     cwd = _read_stdin_payload().get("cwd")
     return cwd if isinstance(cwd, str) and cwd else None
@@ -264,35 +167,25 @@ def _payload_cwd() -> "Optional[str]":
 def _payload_transcript_path() -> "Optional[str]":
     """The SessionStart payload's `transcript_path`, or None.
 
-    Consumed only by `_ensure_memory_dir_exists()`, to locate THIS session's
-    own project directory (`<project-dir>/<session-id>.jsonl`) without
-    recomputing the harness's own project-slug algorithm -- undocumented,
-    not owned by this repo, and a wrong reimplementation would create a
-    directory nothing ever reads. The transcript path IS the harness's own
-    answer to where this session's project directory lives, for this
-    session, on this OS, with nothing to get wrong.
+    Consumed only by `_ensure_memory_dir_exists()`: the transcript path is the
+    harness's own answer to where this session's project directory lives, so no
+    project-slug algorithm is recomputed here.
     """
     transcript_path = _read_stdin_payload().get("transcript_path")
     return transcript_path if isinstance(transcript_path, str) and transcript_path else None
 
 
-def _scan_for_doe_clone(payload_cwd: "Optional[str]") -> "Optional[Path]":
-    """Rung 1 — find the doctrine clone when rung 0's candidate is not it.
+def _scan_for_content_clone(payload_cwd: "Optional[str]") -> "Optional[Path]":
+    """Rung 1 — find the content clone when rung 0's candidate is not it.
 
-    The case this exists for: a container serving the plugin from the OSS
-    publish mirror (a `directory` marketplace) while the fleet's real clones
-    sit somewhere else entirely — under the session's own working area, with
-    no path relation to the mirror. Nothing `__file__`-anchored can reach
-    them, so nothing registered `repos.doe_claude` or wrote `.content-root`, and
-    every no-launcher fence refused with an installer remedy the container
-    has no install to run.
+    For a container serving the plugin from the OSS publish mirror while the
+    fleet's clones sit elsewhere, with no path relation to the mirror.
 
     Candidates, in order, capped at `_MAX_SCAN_CANDIDATES`: the payload cwd,
     each of its first three ancestors, and each ancestor's immediate
-    subdirectories — which is where sibling fleet clones live. Acceptance is
-    `_is_genuine_content_root_repo` and nothing else, so the widened search
-    cannot widen what is registrable: a directory without the sentinel
-    carrying `slug: coordinator-content-repo` is never returned, however it was reached.
+    subdirectories. Acceptance is `_is_genuine_content_repo` and nothing else,
+    so a directory without the sentinel role is never returned, however it
+    was reached.
     """
     if not payload_cwd:
         return None
@@ -312,7 +205,7 @@ def _scan_for_doe_clone(payload_cwd: "Optional[str]") -> "Optional[Path]":
             if checked > _MAX_SCAN_CANDIDATES:
                 return None
             try:
-                if _is_genuine_content_root_repo(candidate):
+                if _is_genuine_content_repo(candidate):
                     return candidate
             except Exception:
                 continue
@@ -328,15 +221,12 @@ def _immediate_subdirs(base: Path) -> "list[Path]":
 
 
 def _write_content_root_pointer(root_str: str) -> None:
-    """Write the content-root pointer (and its legacy-named twin) to both
-    locations the fences read.
+    """Write the content-root pointer to both locations the fences read.
 
-    Write-when-absent-or-different: an operator-written pointer that already
-    names this clone is left untouched, and a pointer naming a DIFFERENT
-    clone is overwritten. `main` never reaches this when `repos.doe_claude`
-    names another genuine clone (`_registry_names_other_clone`): the registry
-    is the operator's choice, and only a session from the registered clone
-    rewrites the pointers.
+    Write-when-absent-or-different: a pointer already naming this clone is
+    left untouched, and one naming a DIFFERENT clone is overwritten. `main`
+    never reaches this when the registry names another clone
+    (`_registry_names_other_clone`).
 
     Fail open per leg: one unwritable location never stops the other.
     """
@@ -359,57 +249,54 @@ def _write_content_root_pointer(root_str: str) -> None:
             continue
 
 
-def _is_genuine_content_root_repo(root: Path) -> bool:
-    """Wrong-repo guard — see module docstring's "Wrong-repo guard" section
-    for the full rationale. Never raises; any read failure is treated as
-    "not confirmed", which is the fail-closed direction for a guard whose
-    job is preventing a false-positive registration.
+def _sentinel_role(root: Path) -> "Optional[str]":
+    """The sentinel's `role:` value, `""` when the sentinel has no `role:` line,
+    or None when the sentinel is absent or unreadable.
 
-    Parses the sentinel line-by-line for a `slug:` key and compares the
-    trimmed value for EXACT equality with `coordinator-content-repo` — mirrors
-    `_scan_dev_repo_marker` in `templates/bin/_machine_local.py` (the
-    canonical parser for this sentinel format). A substring/`in` check
-    would also match a prefix-sharing slug such as `coordinator-content-repo-fork`,
-    defeating the guard.
+    Parses line-by-line like `_scan_dev_repo_marker` in `templates/bin/_machine_local.py`:
+    blank and `#` lines are skipped, and only a line whose stripped form starts
+    with `role:` counts. Never raises.
     """
     sentinel = root / _SENTINEL_NAME
     try:
         if not sentinel.is_file():
-            return False
+            return None
         text = sentinel.read_text(encoding="utf-8")
     except Exception:
-        return False
+        return None
     for line in text.splitlines():
         stripped = line.strip()
         if not stripped or stripped.startswith("#"):
             continue
-        if stripped.startswith("slug:"):
-            slug = stripped[len("slug:"):].strip()
-            return slug == _EXPECTED_SLUG
-    return False
+        if stripped.startswith("role:"):
+            return stripped[len("role:"):].strip()
+    return ""
+
+
+def _is_genuine_content_repo(root: Path) -> bool:
+    """Wrong-repo guard: the sentinel's `role:` equals `content-root` exactly.
+
+    A substring check would also match a prefix-sharing role such as
+    `content-root-fork`. Never raises; any read failure is "not confirmed", the
+    fail-closed direction for a guard preventing a false-positive registration.
+    """
+    return _sentinel_role(root) == _EXPECTED_ROLE
 
 
 def _write_registry_value(key: str, value: str) -> None:
     """Injectable write step — the ONE function this hook's tests patch out
     rather than actually shelling out. Never raises (the shared seam fails
-    open internally, and the caller wraps it too — defense in depth): any
-    resolution failure, missing implementation, spawn failure, or timeout is
-    a silent no-op.
-
-    Delegates to `_registry_write.machine_local_set`, which owns which
-    `_machine_local.py` this box can actually run, the Windows
-    console-subprocess discipline, and the spawn timeout. See that module's
-    docstring for the resolution rungs and why the in-tree template is one of
-    them.
+    open internally, and the caller wraps it too): any resolution failure,
+    missing implementation, spawn failure, or timeout is a silent no-op.
     """
     _machine_local_set(key, value)
 
 
-def _resolve_doe_clone() -> Optional[Path]:
-    """The confirmed doctrine clone, or None — rung 0 then rung 1.
+def _resolve_content_clone() -> Optional[Path]:
+    """The confirmed content clone, or None — rung 0 then rung 1.
 
     Both rungs are accepted on the same guard, so this returns only a tree
-    carrying `.coordinator-dev-repo` with `slug: coordinator-content-repo`.
+    whose `.coordinator-dev-repo` carries `role: content-root`.
     """
     try:
         rung0 = _repo_root()
@@ -417,12 +304,12 @@ def _resolve_doe_clone() -> Optional[Path]:
         rung0 = None
     if rung0 is not None:
         try:
-            if _is_genuine_content_root_repo(rung0):
+            if _is_genuine_content_repo(rung0):
                 return rung0
         except Exception:
             pass
     try:
-        return _scan_for_doe_clone(_payload_cwd())
+        return _scan_for_content_clone(_payload_cwd())
     except Exception:
         return None
 
@@ -432,29 +319,13 @@ def _ensure_memory_dir_exists() -> None:
     `~/.claude/projects/<slug>/memory/` directory if the harness has not
     (yet) lazily created it.
 
-    Invariant this makes true: the harness's own SessionStart system prompt
-    tells every agent this directory "already exists -- do not run mkdir or
-    check for its existence." That is false on any slug currently empty --
-    the harness creates the directory lazily on first write and does not
-    persist it once emptied (e.g. by the workstream-complete drain gate,
-    which empties the store to zero at every close). An agent that trusts
-    the prompt and writes without creating the parent is relying on its file
-    tool to `mkdir -p` silently. This step runs before anything else in the
-    session can act on that prompt, so the assertion is true by the time it
-    matters.
+    The harness's SessionStart prompt says this directory "already exists",
+    but it is created lazily on first write and not persisted once emptied, so
+    the assertion is false on any slug currently empty. Called only after
+    `root` has cleared the wrong-repo guard.
 
-    Derives the project directory from `_payload_transcript_path()` rather
-    than recomputing a project-slug algorithm this repo does not own --
-    see that function's own docstring.
-
-    Scoped by call site: `main()` only calls this after `root` has already
-    cleared the wrong-repo guard, so this closes the gap for a confirmed
-    session of this hook's own target repo, not a general mechanism for
-    every project on the box.
-
-    Fails open like every other step in this hook: a missing/unreadable
-    `transcript_path`, or an unwritable directory, is a silent no-op, never
-    an exception.
+    Fails open: a missing or unreadable `transcript_path`, or an unwritable
+    directory, is a silent no-op.
     """
     transcript_path = _payload_transcript_path()
     if not transcript_path:
@@ -467,7 +338,7 @@ def _ensure_memory_dir_exists() -> None:
 
 
 def main() -> int:
-    root = _resolve_doe_clone()
+    root = _resolve_content_clone()
     if root is None:
         return 0  # not confirmed anywhere — never register
 
@@ -524,20 +395,22 @@ def main() -> int:
 
 
 def _registry_names_other_clone(reg_dir, root: Path) -> bool:
-    """True when the registered content root names a different, existing,
-    sentinel-confirmed clone. The registry then decides where the doctrine
-    tree lives, and a session running from another clone writes nothing. A
-    value that is absent, dead, or names this clone returns False, so
-    self-heal holds.
+    """True when the registered content root names a different, existing clone.
+
+    The registered path counts as a clone when its sentinel has
+    `role: content-root` or no `role:` line, so a registered clone that has
+    not yet pulled the role line still blocks a write from a second clone; the
+    rung-0 and scan guards stay exact. The registry then decides where the
+    content tree lives, and a session running from another clone writes
+    nothing. A value that is absent, dead, or names this clone returns False,
+    so self-heal holds.
     """
     try:
-        value = _engine_registry_value(reg_dir, _CONTENT_ROOT_REGISTRY_KEY) or _engine_registry_value(
-            reg_dir, _REPOS_REGISTRY_KEY
-        )
+        value = _content_root_value(reg_dir)
         if not value:
             return False
         registered = Path(value)
-        if not registered.is_dir() or not _is_genuine_content_root_repo(registered):
+        if not registered.is_dir() or _sentinel_role(registered) not in (_EXPECTED_ROLE, ""):
             return False
         return os.path.normcase(str(registered.resolve())) != os.path.normcase(str(root.resolve()))
     except Exception:
@@ -553,9 +426,9 @@ def _same_path(a: str, b: str) -> bool:
 
 def _maybe_seed_content_root(reg_dir, root_str: str) -> None:
     """Write-when-absent-only seed for `repos.content_root` — see module
-    docstring's "Second key" section. Never writes `repos.doe_claude`. A
-    non-empty content root is the operator's choice and is left alone; a
-    legacy value naming a different path also blocks the seed.
+    docstring's "Second key" section. A non-empty direct key is the operator's
+    choice and is left alone; a value under the pair's other name naming a
+    different path also blocks the seed. The other name is never written.
     """
     try:
         current = _engine_registry_value(reg_dir, _CONTENT_ROOT_REGISTRY_KEY)
@@ -565,10 +438,10 @@ def _maybe_seed_content_root(reg_dir, root_str: str) -> None:
         return
 
     try:
-        legacy = _engine_registry_value(reg_dir, _REPOS_REGISTRY_KEY)
+        other = _content_root_value(reg_dir)
     except Exception:
-        legacy = None
-    if legacy and not _same_path(legacy, root_str):
+        other = None
+    if other and not _same_path(other, root_str):
         return
 
     _write_registry_value(_CONTENT_ROOT_REGISTRY_KEY, root_str)

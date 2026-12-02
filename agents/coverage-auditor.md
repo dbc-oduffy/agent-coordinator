@@ -1,5 +1,6 @@
 ---
 name: coverage-auditor
+omitClaudeMd: true
 executes-rows: false
 description: "Checks specialist claims against a finished synthesis: present/absent."
 model: sonnet

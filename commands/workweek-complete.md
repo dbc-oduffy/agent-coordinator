@@ -186,7 +186,7 @@ code-semantics; plan-only week skips entirely; `--force` passes through.
 
 ## Step 7b: Weekly Strategic Observer
 
-One unnamed Sonnet `general-purpose` worker (`model: "sonnet"`, never a persona) reads the week's
+One `coordinator:lean-editor` worker (Sonnet, never a persona) reads the week's
 `archive/daily-summaries/` files, the week's changelog, and the project strategic documents
 (`ROADMAP.md`, `VISION.md`, `state/workstreams/`). It leaves a paper trail, not a verdict. Field
 detail and prompt: `<content-root>/coordinator/docs/wiki/ceremony-calibration/daily-summary-procedure.md`
@@ -354,7 +354,7 @@ Shape W (rung 0):
     `& "$env:COORDINATOR_SETTINGS_HOME\bin\check-auto-memory-drained.exe" --root .`
 
 Exit 0 → Step 18. Exit 1 → prints every residual path attributed to this closing session. For
-EACH: **PROMOTE** (write to its durable home — doctrine, wiki, `docs/decisions/`,
+EACH: **PROMOTE** (write to its durable home — doctrine, wiki,
 `state/lessons/` via `/learn-lessons`, orientation cache — note target path) or **DROP** (say so
 explicitly). Silence is not a disposition.
 

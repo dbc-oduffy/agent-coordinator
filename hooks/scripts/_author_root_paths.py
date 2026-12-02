@@ -1,10 +1,10 @@
 """
 _author_root_paths -- the single list of `.content-root` pointer locations, in the
-order the no-launcher fences read them.
+order the no-launcher fences read them, and the content root's directory name.
 
 Trap: adding or reordering a pointer location anywhere else re-creates the
-drift between the hooks that read and write the pointer. Pure path
-construction: no reads, no mkdir.
+drift between the hooks that read and write the pointer. No mkdir; only
+`content_root_name` reads.
 """
 
 from __future__ import annotations
@@ -45,3 +45,16 @@ def _content_root_pointer_paths() -> "list[Path]":
         except Exception:
             pass
     return paths
+
+
+def content_root_name() -> "str | None":
+    """Directory name of the authoring content root from the first readable
+    pointer, else None (every install without one, an OSS install included)."""
+    for pointer in _content_root_pointer_paths():
+        try:
+            text = pointer.read_text(encoding="utf-8").strip()
+        except (OSError, ValueError):
+            continue
+        if text:
+            return Path(text).name or None
+    return None

@@ -11,7 +11,7 @@ provenance:
 States which sibling repo owns which capability across the UE-specialization / common-language-core split.
 
 > **Doctrine source:** the peer `example-game-workbench-repo` repo's JetBrains gap-closure roadmap, §0 and §12.1. Local working-tree readers know the path; published readers use the peer repo's release docs.
-> **Coordinator-claude role:** routing doctrine + EM dispatch authority per §0 line 141–143. Capability ≠ fit.
+> **Agent-coordinator role:** routing doctrine + EM dispatch authority per §0 line 141–143. Capability ≠ fit.
 
 ## The polarity rule
 
@@ -162,7 +162,7 @@ Greppable signal words for abstention triggers: `UObject`, `UCLASS`, `UFUNCTION`
 
 ## The polarity audit (F-L4 reconciliation, W5–W6)
 
-`project-rag-core`'s F-L4 integration host owns the polarity-audit authority at the W5 seam review: any tool registered against the integration host that is UE-semantic gets pushed back to the addon. Coordinator-claude's role at W5–W6 is downstream — once F-L4 ships, the agent-routing table and per-agent abstention rationales should reflect F-L4's polarity verdicts, not coordinator-side guesses.
+`project-rag-core`'s F-L4 integration host owns the polarity-audit authority at the W5 seam review: any tool registered against the integration host that is UE-semantic gets pushed back to the addon. Agent-coordinator's role at W5–W6 is downstream — once F-L4 ships, the agent-routing table and per-agent abstention rationales should reflect F-L4's polarity verdicts, not coordinator-side guesses.
 
 If agent-coordinator routing claims something is producer-agnostic but F-L4 audits it as UE-semantic, **F-L4 wins** — that's the seam contract from §12.1.
 

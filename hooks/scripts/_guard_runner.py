@@ -392,6 +392,7 @@ _GUARD_AUTONOMOUS_SENTINEL_WRITE = "guard-autonomous-sentinel-write.py"
 _GUARD_ENGINE_MIRROR_WRITE = "guard-engine-mirror-write.py"
 _GUARD_CANVAS_CITATION_NEEDS_HARVEST = "guard-canvas-citation-needs-harvest.py"
 _GUARD_RESEARCH_LAYOUT_WRITE = "guard-research-layout-write.py"
+_GUARD_DECISION_RECORD_AUTHORITY = "guard-decision-record-authority.py"
 _GUARD_ABS_PATH_LITERAL_ON_WRITE = "guard-abs-path-literal-on-write.py"
 _GUARD_STATE_BINARY_WRITE = "guard-state-binary-write.py"
 
@@ -557,7 +558,7 @@ REAL_GUARD_REGISTRY: Tuple[RegisteredGuard, ...] = (
             # Real scope is "under a registry-resolved mirror root", unknowable without the
             # registry; the mirrors' repo names over-approximate it and the in-guard
             # predicate decides.
-            directory_substrings=("/claude-klabauter/", "/coordinator-claude/")
+            directory_substrings=("/agent-klabauter/", "/agent-coordinator/")
             + _external_workspace_dir_substrings(),
         ),
     ),
@@ -579,6 +580,14 @@ REAL_GUARD_REGISTRY: Tuple[RegisteredGuard, ...] = (
             # Real scope is a target under a `docs/research/` directory; the in-guard
             # predicate and layout classification decide.
             directory_substrings=("docs/research/",),
+        ),
+    ),
+    RegisteredGuard(
+        module_key="guard_decision_record_authority",
+        module_path=str(Path(_HOOKS_DIR) / _GUARD_DECISION_RECORD_AUTHORITY),
+        descriptor=GuardScopeDescriptor(
+            guard_module=_GUARD_DECISION_RECORD_AUTHORITY,
+            directory_substrings=("docs/decisions/",),
         ),
     ),
     RegisteredGuard(

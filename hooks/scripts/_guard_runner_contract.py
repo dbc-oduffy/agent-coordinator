@@ -320,6 +320,7 @@ ENROLLED_GUARD_MODULES: Tuple[str, ...] = (
     "guard-engine-mirror-write.py",
     "guard-canvas-citation-needs-harvest.py",
     "guard-research-layout-write.py",
+    "guard-decision-record-authority.py",
     "guard-abs-path-literal-on-write.py",
     "guard-state-binary-write.py",
 )
@@ -467,7 +468,10 @@ GUARD_DOCTRINE_SURFACE_RATIO_SCOPE_DESCRIPTOR = GuardScopeDescriptor(
 CHECK_CLAUDE_MD_SIZE_SCOPE_DESCRIPTOR = GuardScopeDescriptor(
     guard_module="check-claude-md-size.py",
     path_suffixes=frozenset(
-        {"CLAUDE.md", "em-operating-doctrine.md", "agent-role-dispatched.md"}
+        {
+            "CLAUDE.md", "AGENTS.md", "em-operating-doctrine.md",
+            "agent-role-dispatched.md",
+        }
     ),
 )
 

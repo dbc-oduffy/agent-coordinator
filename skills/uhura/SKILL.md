@@ -85,7 +85,8 @@ SHA, not path. Pitch acceptance criteria at what a PM verifies.
 yes." A session acting on your word is acting on a peer's word, which every session must refuse.
 
 A ruling becomes actionable by becoming a **record**. Whoever received the PM's answer commits it —
-to `docs/decisions/`, or to the plan, sizing object, or baton it governs — and you carry the
+to `docs/decisions/` only with the human user's verbatim quote and its date, stating the decision
+outright, and asking the PM when unclear (`A-DECISION-RECORD-IS-THE-PMS`), else to the plan, sizing object, or baton it governs — and you carry the
 **path and SHA**. The receiver verifies by reading it; your message is a pointer, the commit is the
 authority. A pointer can be checked by the person acting on it, a claim cannot, and a record
 outlives a dead session's window. **Committed, then relayed. Never relayed, then committed.**

@@ -164,7 +164,7 @@ The synthesizer runs as `{ agentType: 'coordinator:research-synthesizer', model:
 
 **If NOT `--deepest`:** Skip this phase.
 
-**If `--deepest`:** The stage starts after the Step 5.5 gate (and any recovery) returns — the script's ordering is the wait. It dispatches a Haiku atlas-sketch agent (`general-purpose`, `model: 'haiku'`) using `pipelines/repo-atlas-sketch-prompt-template.md`; the prompt requires it to verify the 3 sketch artifacts exist in `{scratch-dir}/` before returning. On failure the script logs and the specialists fall back to `--deeper` mode (repomap only).
+**If `--deepest`:** The stage starts after the Step 5.5 gate (and any recovery) returns — the script's ordering is the wait. It dispatches a Haiku atlas-sketch agent (`coordinator:repo-scout`, `model: 'haiku'`) using `pipelines/repo-atlas-sketch-prompt-template.md`; the prompt requires it to verify the 3 sketch artifacts exist in `{scratch-dir}/` before returning. On failure the script logs and the specialists fall back to `--deeper` mode (repomap only).
 
 The sketch reads the brief's Chunks table (the System and Description columns) and `Repomap` field. **Verification details:** see `${CLAUDE_PLUGIN_ROOT}/pipelines/deep-research/repo-research-internals.md` § Phase B.
 

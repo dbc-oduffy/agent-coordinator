@@ -55,7 +55,7 @@ _cached_posture_by_root: dict[str, str] = {}
 # Reuse the existing root-resolution PRIMITIVE (`_engine_root._session_repo_root`
 # -- CLAUDE_PROJECT_DIR when set and real, else a zero-spawn upward walk for a
 # `.git` entry) rather than writing a fourth copy of that walk. This is NOT the
-# families-spanning shared READER/TRANSPORT module DR-047/DR-118 decline for
+# families-spanning shared READER/TRANSPORT module the transport-seam rule declines for
 # this class of tiny, independently-failing-open helper (see
 # `_next_move_ledger._find_repo_root`'s docstring for that ruling) -- this
 # module still resolves and caches `engagement_posture` entirely on its own;

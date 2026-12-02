@@ -1,11 +1,11 @@
 """
-_resolve_claude_klabauter.py — shared resolve-claude-klabauter-bin ladder, extracted from
+_resolve_agent_klabauter.py — shared resolve-agent-klabauter-bin ladder, extracted from
 ``coordinator_core.install.substrate._write_agent_forwarder``'s
 formerly-inline-per-forwarder body.
 
 Every emitted bin forwarder used to carry its own copy (~50 lines) of the
 registry-only resolution ladder that locates
-``<claude-klabauter-root>/coordinator/bin/`` and validates it before exec'ing into a
+``<agent-klabauter-root>/coordinator/bin/`` and validates it before exec'ing into a
 target CLI there. With the forwarder SET now derived from a directory
 listing (rather than a hand-maintained ~10-entry tuple — see
 ``substrate.py``'s ``_derive_agent_helper_names``), that duplication would
@@ -15,7 +15,7 @@ dir — settings-home ``bin/`` and the ``~/.claude/bin`` compat mirror) and
 imported by each forwarder's now-trivial ~6-line body.
 
 Contract preserved verbatim from the prior inline body (coordinator-content-repo
-``coordinator/snippets/resolve-claude-klabauter-bin.md``, DoE commit ``ad7fb0d1``):
+``coordinator/snippets/resolve-agent-klabauter-bin.md``, DoE commit ``ad7fb0d1``):
 registry-key resolution rung, ``coordinator/bin`` composition,
 the ``..``-traversal guard, on-disk existence checks for the resolved root
 and ``coordinator/bin``, an *executable* sentinel probe (``archive-stamp-cli``),
@@ -33,7 +33,7 @@ is exactly the four checks enumerated above. No sentinel-file fallback
 rung is carried: absence fails loudly (PM ruling).
 
 Spec backlink:
-    coordinator-content-repo coordinator/snippets/resolve-claude-klabauter-bin.md (DoE commit ad7fb0d1)
+    coordinator-content-repo coordinator/snippets/resolve-agent-klabauter-bin.md (DoE commit ad7fb0d1)
     docs/plans/2026-07-23-... (M1 — forwarder-ladder extraction + derived set)
     cross-repo/inbox/2026-07-22-claude-central-em-forwarder-template-still-execs-dead-doe-bin.md
 
@@ -41,38 +41,32 @@ Port source: coordinator_core.install.substrate._write_agent_forwarder
 
 Sanctioned path-load consumer surface. Underscore-
 prefixed names below (``_ml_dir``, ``_registry_value``,
-``_resolve_claude_klabauter_root``) are NOT general-purpose public API — this module's
+``_resolve_agent_klabauter_root``) are NOT general-purpose public API — this module's
 only stable contract for arbitrary callers is
-``resolve_claude_klabauter_root_with_class()``, the ``RESOLUTION_*`` constants, and
-``resolve_claude_klabauter_bin_dir()``/``exec_cli()``. The ONE declared exception:
+``resolve_agent_klabauter_root_with_class()``, the ``RESOLUTION_*`` constants, and
+``resolve_agent_klabauter_bin_dir()``/``exec_cli()``. The ONE declared exception:
 ``coordinator_core.engine_root`` (loaded BY PATH, never imported as a
 package — see that module's own docstring) is a named path-load consumer of
-``_ml_dir``, ``_registry_value``, and ``_resolve_claude_klabauter_root`` directly, in
-its hot-path short-circuit that skips the full
-``resolve_claude_klabauter_root_with_class()`` ladder when ``repos.claude_klabauter``
-is not registered. Changing ``resolve_claude_klabauter_root_with_class()``'s step-1
-precondition (the published-engine-registered-and-usable check) obliges
-updating that wrapper's short-circuit in the SAME change — see
-``coordinator_core/engine_root.py``'s matching declaration, and
-``coordinator_core/tests/test_engine_root_two_tier.py``'s cross-entrypoint
-agreement test (fixture: ``repos.claude_klabauter`` absent) for the
-mechanical backstop that catches drift here.
+``_ml_dir``, ``_registry_value``, ``_resolve_published_engine``, and
+``_is_stamped_engine_root`` directly. Its dispatch wrapper delegates
+registry selection to ``resolve_agent_klabauter_root_with_class()`` and checks
+the explicit engine override with the same stamp predicate.
 
 C7 naming-retirement note
 (docs/plans/2026-08-19-an-engine-root-is-a-stamped-build.md § C7,
 docs/reference/engine-vs-locator-resolver-routing.md): C7 decided the fate
-of the publish-time ``_resolve_claude_klabauter_root`` -> ``_resolve_claude_klabauter_root``
+of the publish-time ``_resolve_agent_klabauter_root`` -> ``_resolve_agent_klabauter_root``
 rename transform is to KEEP it, not retire it — it still functions as a
 useful tripwire (a symbol that exists only post-publish, so a caller
 accidentally importing the pre-publish name fails loud instead of silently
 resolving the wrong tree). C7 also bucketed every caller of the
-``_resolve_claude_klabauter``-symbol family across the tree by priority order into a
+``_resolve_agent_klabauter``-symbol family across the tree by priority order into a
 routing table (the doc above) rather than hand-triaging each one.
 
-Naming note: this module's ``_resolve_claude_klabauter_root(ml_dir)`` above and
-``coordinator/bin/lib/cc_invoke.py``'s module-level ``_resolve_claude_klabauter_root()``
+Naming note: this module's ``_resolve_agent_klabauter_root(ml_dir)`` above and
+``coordinator/bin/lib/cc_invoke.py``'s module-level ``_resolve_agent_klabauter_root()``
 are UNRELATED functions that happen to share a name — this one resolves
-``repos.claude_klabauter`` (the SOURCE TREE / claude-klabauter repo location, the exact
+``repos.agent_klabauter`` (the SOURCE TREE / agent-klabauter repo location, the exact
 "dangerous name" collision the PM's naming ruling calls out), cc_invoke's
 resolves the ENGINE (dispatch axis, delegated through the DR-132/stamp
 gate). This one is already the "source-tree resolver, confined to a named
@@ -92,10 +86,10 @@ import stat
 import sys
 import time
 from pathlib import Path
-from typing import List, Optional, Tuple
+from typing import Iterator, List, Optional, Tuple
 
 
-class ClaudeKlabauterResolutionError(RuntimeError):
+class AgentKlabauterResolutionError(RuntimeError):
     """A fully-formed, fail-loud message ready to write to stderr verbatim.
 
     Each raise site below matches one distinct failure mode from the ladder
@@ -110,9 +104,9 @@ def _self_located_root() -> Optional[str]:
     purely from where it lives on disk — no registry, env var, or operator
     config required.
 
-    This file is installed at ``<root>/coordinator/lib/resolve-claude-klabauter/
-    _resolve_claude_klabauter.py`` (post-publish: ``<root>/coordinator/lib/
-    resolve-claude-klabauter/_resolve_claude_klabauter.py`` — same relative
+    This file is installed at ``<root>/coordinator/lib/resolve-agent-klabauter/
+    _resolve_agent_klabauter.py`` (post-publish: ``<root>/coordinator/lib/
+    resolve-agent-klabauter/_resolve_agent_klabauter.py`` — same relative
     depth, the rename is directory-name-only). ``__file__`` therefore always
     names a valid root for an installed copy, with no machine-local registry
     entry needed at all — the exact gap a fresh OSS box with no registry
@@ -151,7 +145,7 @@ def _settings_home() -> Path:
     DRIVE ROOT (a stray 0-byte ``<drive>:\\.coordinator-claude-settings`` was created that
     way, 2026-07-28). This resolver now (a) consults USERPROFILE so a bare
     cmd.exe session with no HOME still resolves on Windows, and (b) fails loud
-    (ClaudeKlabauterResolutionError, caught by exec_cli into a clean stderr message)
+    (AgentKlabauterResolutionError, caught by exec_cli into a clean stderr message)
     rather than returning a path a downstream writer lands junk at. Empty
     COORDINATOR_SETTINGS_HOME still falls through (unchanged) — a launch env
     that exports it empty must not start failing.
@@ -170,7 +164,7 @@ def _settings_home() -> Path:
         if expanded and expanded != "~":
             home = expanded
     if not home:
-        raise ClaudeKlabauterResolutionError(
+        raise AgentKlabauterResolutionError(
             "ERROR: cannot resolve the coordinator settings home — none of "
             "COORDINATOR_SETTINGS_HOME, CLAUDE_HOME, HOME, or USERPROFILE is set "
             "and '~' is unexpandable (a non-login shell env). Set CLAUDE_HOME or "
@@ -191,21 +185,21 @@ def _ml_dir() -> Path:
     return Path(override) if override else (_settings_home() / "machine-local")
 
 
-def _resolve_claude_klabauter_root(ml_dir: Path, *, allow_self_location: bool = True) -> str:
-    """Resolve the claude-klabauter root path via the env-then-registry
+def _resolve_agent_klabauter_root(ml_dir: Path, *, allow_self_location: bool = True) -> str:
+    """Resolve the agent-klabauter root path via the env-then-registry
     ladder, validating it before return.
 
     Rung 0 (highest; this shim's own error message names it as the
     bootstrap remedy, so it must exist): ``COORDINATOR_ENGINE_ROOT`` env var, if set and
     non-empty. Mirrors ``coordinator_core.engine_root.coordinator_engine_
     root``'s Rung 1 — duplicated here, not imported, because this file is a
-    standalone bootstrap script that must run before claude-klabauter (and therefore
+    standalone bootstrap script that must run before agent-klabauter (and therefore
     ``coordinator_core``) is importable; see the module docstring and
     ``_is_executable``'s docstring for the same deliberate-duplication
     precedent.
 
     Rung 1: registry.toml (tracked baseline) then registry.local.toml
-    (per-machine override, wins on collision) — key "repos.claude_klabauter"
+    (per-machine override, wins on collision) — key "repos.agent_klabauter"
     in either the nested [repos] table or the flat quoted-dotted-key form
     ``machine-local set`` writes. Empty-string is a miss, not a hit (never
     overwrites a value already resolved from the other file).
@@ -221,15 +215,15 @@ def _resolve_claude_klabauter_root(ml_dir: Path, *, allow_self_location: bool = 
     with the published mirror this copy may itself live in.
 
     No sentinel-file fallback rung beyond that: absence fails loudly (PM
-    ruling — claude-klabauter carries no live-lookup fallback).
+    ruling — agent-klabauter carries no live-lookup fallback).
 
-    Raises ClaudeKlabauterResolutionError (with a fail-loud, distinct message) when:
+    Raises AgentKlabauterResolutionError (with a fail-loud, distinct message) when:
       - no rung resolves anything,
       - the resolved value contains a '..' traversal segment,
       - the resolved value does not exist on disk as a directory.
     """
-    claude_klabauter_root = os.environ.get("COORDINATOR_ENGINE_ROOT", "")
-    if not claude_klabauter_root:
+    agent_klabauter_root = os.environ.get("COORDINATOR_ENGINE_ROOT", "")
+    if not agent_klabauter_root:
         for fname in ("registry.toml", "registry.local.toml"):
             registry_path = ml_dir / fname
             if not registry_path.is_file():
@@ -242,27 +236,27 @@ def _resolve_claude_klabauter_root(ml_dir: Path, *, allow_self_location: bool = 
                 continue
             nested = registry_data.get("repos", {})
             if isinstance(nested, dict):
-                v = nested.get("claude_klabauter")
+                v = nested.get("agent_klabauter")
                 if isinstance(v, str) and v:
-                    claude_klabauter_root = v
-            flat = registry_data.get("repos.claude_klabauter")
+                    agent_klabauter_root = v
+            flat = registry_data.get("repos.agent_klabauter")
             if isinstance(flat, str) and flat:
-                claude_klabauter_root = flat
+                agent_klabauter_root = flat
 
-    claude_klabauter_root = claude_klabauter_root.rstrip("\r\n").rstrip("/")
+    agent_klabauter_root = agent_klabauter_root.rstrip("\r\n").rstrip("/")
 
-    if not claude_klabauter_root and allow_self_location:
-        claude_klabauter_root = _self_located_root() or ""
+    if not agent_klabauter_root and allow_self_location:
+        agent_klabauter_root = _self_located_root() or ""
 
-    if not claude_klabauter_root:
-        raise ClaudeKlabauterResolutionError(
-            "ERROR: cannot resolve claude-klabauter. Bootstrap remedies (work "
+    if not agent_klabauter_root:
+        raise AgentKlabauterResolutionError(
+            "ERROR: cannot resolve agent-klabauter. Bootstrap remedies (work "
             "before machine-local is configured): pass --engine-root <path> "
             "to install-substrate, or set COORDINATOR_ENGINE_ROOT=<path>. "
             "Post-bootstrap remedies (once machine-local is set up): "
-            "'machine-local set repos.claude_klabauter <path>' (writes "
+            "'machine-local set repos.agent_klabauter <path>' (writes "
             f"{ml_dir}/registry.local.toml), or register a published engine "
-            "mirror via 'machine-local set repos.claude_klabauter <path>'\n"
+            "mirror via 'machine-local set repos.agent_klabauter <path>'\n"
         )
 
     # Corrupted/typo'd-config guard, not a hostile-input guard — see module
@@ -270,23 +264,23 @@ def _resolve_claude_klabauter_root(ml_dir: Path, *, allow_self_location: bool = 
     # Checks both separators: a resolved path can carry OS-native
     # backslashes on Windows (e.g. `str(Path(...))`), and `/..` alone would
     # silently miss a Windows-style `\..` traversal segment.
-    if "/.." in claude_klabauter_root or "\\.." in claude_klabauter_root:
-        raise ClaudeKlabauterResolutionError(
-            f"ERROR: resolved claude-klabauter root '{claude_klabauter_root}' contains a "
+    if "/.." in agent_klabauter_root or "\\.." in agent_klabauter_root:
+        raise AgentKlabauterResolutionError(
+            f"ERROR: resolved agent-klabauter root '{agent_klabauter_root}' contains a "
             f"'..' traversal segment — refusing; fix {ml_dir}/registry.local.toml\n"
         )
 
-    if not os.path.isdir(claude_klabauter_root):
-        raise ClaudeKlabauterResolutionError(
-            f"ERROR: resolved claude-klabauter root '{claude_klabauter_root}' does not exist "
-            "on disk — re-run 'machine-local set repos.claude_klabauter <path>'\n"
+    if not os.path.isdir(agent_klabauter_root):
+        raise AgentKlabauterResolutionError(
+            f"ERROR: resolved agent-klabauter root '{agent_klabauter_root}' does not exist "
+            "on disk — re-run 'machine-local set repos.agent_klabauter <path>'\n"
         )
 
-    return claude_klabauter_root
+    return agent_klabauter_root
 
 
 # Resolution classes returned alongside the root by
-# ``resolve_claude_klabauter_root_with_class()``. Verbatim from coordinator-content-repo's
+# ``resolve_agent_klabauter_root_with_class()``. Verbatim from coordinator-content-repo's
 # ``coordinator/hooks/scripts/_engine_root.py`` — a conformance fixture
 # (chunk C8) drives both implementations against the same registry-state
 # cases, so the string values themselves are part of the contract, not just
@@ -322,8 +316,8 @@ RETIRED_HELPER_STEMS = frozenset({
 
 # --- publisher-only targets: never resolvable from the published engine ----
 #
-# ``resolve_claude_klabauter_root_with_class()``'s divert (C5) sends any session whose
-# own repo root is not the live claude-klabauter checkout to the published engine
+# ``resolve_agent_klabauter_root_with_class()``'s divert (C5) sends any session whose
+# own repo root is not the live agent-klabauter checkout to the published engine
 # mirror. For nearly every forwarded target that is correct — the mirror
 # carries a complete, stamped engine build. For the percolate publish
 # family it is not, and cannot be made so: the mirror is the PUBLISH
@@ -337,15 +331,15 @@ RETIRED_HELPER_STEMS = frozenset({
 # then dies on an import that can never succeed there. ``--dry-run`` returns
 # before that import, so it reports clean and reads as clearance.
 #
-# These targets therefore resolve LIVE-TREE-ONLY, via ``_resolve_claude_klabauter_root``
-# (the single-tier ladder ``resolve_claude_klabauter_bin_dir`` uses), and fail loud
+# These targets therefore resolve LIVE-TREE-ONLY, via ``_resolve_agent_klabauter_root``
+# (the single-tier ladder ``resolve_agent_klabauter_bin_dir`` uses), and fail loud
 # naming the publisher when it misses. Publishing FROM the published copy is
 # not a thing that can work, so there is no second root to try.
 #
 # MEMBERSHIP RULE — publish-DENIED, not percolate-importing. The percolate
 # family above is the loudest instance of the class, never its definition.
 # The rule is: a ``coordinator/bin/*.py`` name on the
-# ``claude-klabauter-coordinator-bin`` row's ``deny`` list in
+# ``agent-klabauter-coordinator-bin`` row's ``deny`` list in
 # ``setup/publish-allowlist-declarations.yaml`` is never published at all, so
 # a session diverted to the mirror finds no target under EITHER spelling and
 # dies at C13's fail-loud 127 naming a root that could never have carried it.
@@ -366,7 +360,7 @@ RETIRED_HELPER_STEMS = frozenset({
 # bare ``bin/`` with only the stdlib importable (see the module docstring) —
 # it cannot read the declarations yaml or import the engine to derive the set.
 # Drift is caught instead by
-# ``coordinator_core/install/test_resolve_claude_klabauter_publisher_only.py``, which
+# ``coordinator_core/install/test_resolve_agent_klabauter_publisher_only.py``, which
 # re-derives the set from that ``deny`` list and fails when the two disagree,
 # in BOTH directions. That guard is what makes the next omission impossible
 # rather than merely unlikely: adding a bin CLI to ``deny`` without adding it
@@ -428,7 +422,7 @@ def _is_publisher_only_target(target: str) -> bool:
 #
 # Fires exactly once per process, ONLY when this resolution came back
 # ``RESOLUTION_RESOLVED_ENGINE`` (a published engine was chosen) AND
-# ``repos.claude_klabauter`` *also* resolves to an existing directory on this
+# ``repos.agent_klabauter`` *also* resolves to an existing directory on this
 # box — the genuinely ambiguous configuration: a live working tree exists,
 # but the CLI just invoked is not that tree. Reports a CONFIGURATION, never a
 # staleness verdict — deliberately NOT a sha comparison (a stored ref
@@ -436,9 +430,9 @@ def _is_publisher_only_target(target: str) -> bool:
 # that cannot go stale.
 #
 # Negative-spec:
-#   - Does NOT spawn a subprocess or touch git — reuses ``_resolve_claude_klabauter_root``
+#   - Does NOT spawn a subprocess or touch git — reuses ``_resolve_agent_klabauter_root``
 #     (registry-only rung), the same pure-read ladder
-#     ``resolve_claude_klabauter_root_with_class`` already runs for the live-tree leg.
+#     ``resolve_agent_klabauter_root_with_class`` already runs for the live-tree leg.
 #   - Does NOT fire for ``RESOLUTION_LIVE_WORKING_TREE`` or
 #     ``RESOLUTION_UNRESOLVED`` — only the resolved-engine branch is the
 #     ambiguous one this advisory exists to name.
@@ -449,10 +443,10 @@ def _is_publisher_only_target(target: str) -> bool:
 # PM-ruled 2026-08-10: OPT-IN, not opt-out. This module is loaded by every
 # forwarder, so the advisory landed on the `claude` startup banner — PM-facing
 # chrome on a configuration only an engine-side reader can act on. Silent
-# unless CLAUDE_KLABAUTER_ROOT_SKEW_VERBOSE is set; the older QUIET kill-switch stays
+# unless AGENT_KLABAUTER_ROOT_SKEW_VERBOSE is set; the older QUIET kill-switch stays
 # honoured (it wins over VERBOSE) so an install that exported it keeps working.
-CLAUDE_KLABAUTER_SKEW_ADVISORY_QUIET_VAR = "CLAUDE_KLABAUTER_ROOT_SKEW_QUIET"
-CLAUDE_KLABAUTER_SKEW_ADVISORY_VERBOSE_VAR = "CLAUDE_KLABAUTER_ROOT_SKEW_VERBOSE"
+AGENT_KLABAUTER_SKEW_ADVISORY_QUIET_VAR = "AGENT_KLABAUTER_ROOT_SKEW_QUIET"
+AGENT_KLABAUTER_SKEW_ADVISORY_VERBOSE_VAR = "AGENT_KLABAUTER_ROOT_SKEW_VERBOSE"
 
 _skew_advisory_emitted = False
 
@@ -494,7 +488,7 @@ def _reset_skew_advisory() -> None:
 #
 # TWO POPULATIONS, TWO ANSWERS, AND THEY ARE DIFFERENT AXES:
 #
-#   Box WITH a claude-klabauter checkout: "N commits behind" is computable, and the
+#   Box WITH a agent-klabauter checkout: "N commits behind" is computable, and the
 #   cache carries it. The key is (source HEAD sha, engine stamp text); a
 #   verdict whose key does not match what this door observes is ABSENT, never
 #   a lower-confidence answer.
@@ -531,7 +525,7 @@ def _currency_cache_path() -> Optional[Path]:
     """Standalone twin of `warm.skew.currency_cache_path` -- this module
     cannot import it (see the module docstring's stdlib-only rule), so the two
     are synchronised by hand and asserted equal by
-    `coordinator_core/install/test_resolve_claude_klabauter_currency_signal.py`."""
+    `coordinator_core/install/test_resolve_agent_klabauter_currency_signal.py`."""
     local = os.environ.get("LOCALAPPDATA", "").strip()
     if not local:
         return None
@@ -627,21 +621,21 @@ def _currency_line(published: str, live: Optional[str]) -> Optional[str]:
 
 def _maybe_emit_skew_advisory(ml_dir: Path, published: str) -> None:
     """Emit the engine/edit skew advisory (stderr, once per process) iff
-    ``repos.claude_klabauter`` ALSO resolves to an existing directory
+    ``repos.agent_klabauter`` ALSO resolves to an existing directory
     alongside the published-engine resolution just made, AND the operator
-    opted in via ``CLAUDE_KLABAUTER_ROOT_SKEW_VERBOSE``. Silent, and never raises, on
+    opted in via ``AGENT_KLABAUTER_ROOT_SKEW_VERBOSE``. Silent, and never raises, on
     any other outcome (not opted in, kill-switch set, already emitted, or
-    ``repos.claude_klabauter`` unset/unresolved/nonexistent)."""
+    ``repos.agent_klabauter`` unset/unresolved/nonexistent)."""
     global _skew_advisory_emitted
     if _skew_advisory_emitted:
         return
-    if not _env_flag_set(CLAUDE_KLABAUTER_SKEW_ADVISORY_VERBOSE_VAR):
+    if not _env_flag_set(AGENT_KLABAUTER_SKEW_ADVISORY_VERBOSE_VAR):
         return
-    if _env_flag_set(CLAUDE_KLABAUTER_SKEW_ADVISORY_QUIET_VAR):
+    if _env_flag_set(AGENT_KLABAUTER_SKEW_ADVISORY_QUIET_VAR):
         return
     try:
-        live: Optional[str] = _resolve_claude_klabauter_root(ml_dir)
-    except ClaudeKlabauterResolutionError:
+        live: Optional[str] = _resolve_agent_klabauter_root(ml_dir)
+    except AgentKlabauterResolutionError:
         live = None
     except Exception:
         live = None
@@ -649,7 +643,7 @@ def _maybe_emit_skew_advisory(ml_dir: Path, published: str) -> None:
     # C3b: the vintage line, computed by the post-commit path and only read
     # here. Resolved BEFORE the early return below, because the configuration
     # note needs a live tree to compare against and the vintage does not — a
-    # box with no claude-klabauter checkout is exactly the population that diverts, and
+    # box with no agent-klabauter checkout is exactly the population that diverts, and
     # returning silently there is what left it with no signal at all.
     currency = _currency_line(published, live)
     if live is None and currency is None:
@@ -679,9 +673,9 @@ def _flatten_registry(data: dict, _prefix: str = "") -> dict:
 
     Mirrors DoE's ``_engine_root.py::_flatten_registry`` bit-for-bit —
     ``_registry_value`` below needs to look up keys under a table prefix
-    (e.g. ``repos.claude_klabauter``) the same way regardless of whether the
+    (e.g. ``repos.agent_klabauter``) the same way regardless of whether the
     on-disk TOML used a nested table form or the flat quoted-dotted-key form
-    ``machine-local set`` writes. ``_resolve_claude_klabauter_root`` above does not use
+    ``machine-local set`` writes. ``_resolve_agent_klabauter_root`` above does not use
     this helper — it reads exactly one key with its own inline nested/flat
     handling, predates this extraction, and stays untouched (AC7:
     byte-identical on a single-tree box)."""
@@ -700,18 +694,12 @@ def _flatten_registry(data: dict, _prefix: str = "") -> dict:
 _REGISTRY_MEMO: dict = {}
 
 
-def _registry_value(ml_dir: Path, key: str) -> Optional[str]:
-    """Read *key* from the machine-local registry TOML pair under *ml_dir*.
-
-    Reads ``registry.local.toml`` before the tracked ``registry.toml``
-    baseline and returns the first hit — mirrors DoE's ``_registry_value``.
-    Fail-open throughout: missing file, unparseable TOML, or a missing
-    ``tomllib`` (pre-3.11) all fall through to the next rung rather than
-    raising. An empty-string value is a declaration, not a resolution."""
+def _registry_tables(ml_dir: Path) -> Iterator[dict]:
+    """Yield the local registry and then its baseline, flattening each once."""
     try:
         import tomllib
     except ImportError:
-        return None
+        return
 
     for name in ("registry.local.toml", "registry.toml"):
         reg = ml_dir / name
@@ -723,8 +711,14 @@ def _registry_value(ml_dir: Path, key: str) -> Optional[str]:
                 with reg.open("rb") as fh:
                     flat = _flatten_registry(tomllib.load(fh))
                 _REGISTRY_MEMO[sig] = flat
-        except (OSError, tomllib.TOMLDecodeError):
+        except (OSError, UnicodeError, tomllib.TOMLDecodeError):
             continue
+        yield flat
+
+
+def _registry_value(ml_dir: Path, key: str) -> Optional[str]:
+    """Return the first non-empty string for *key*, local registry first."""
+    for flat in _registry_tables(ml_dir):
         v = flat.get(key)
         if isinstance(v, str) and v:
             return v
@@ -761,7 +755,7 @@ def _registry_value(ml_dir: Path, key: str) -> Optional[str]:
 # mechanism; the mtime pair changing IS the mechanism.
 #
 # NEGATIVE SPEC: this is NOT a channel axis on the resolver's ladder above --
-# ``resolve_claude_klabauter_root_with_class()`` still resolves a PATH, and this
+# ``resolve_agent_klabauter_root_with_class()`` still resolves a PATH, and this
 # declaration does not touch it, ``resolution_class``, or the conformance
 # schema. The target fact is a declared value for resolution/diagnostics
 # callers (C8+) to consume later, never a per-call ref check spliced into the
@@ -852,10 +846,10 @@ def _session_repo_root() -> Optional[Path]:
     return None
 
 
-def _is_claude_klabauter_source_tree(ml_dir: Path) -> Optional[bool]:
+def _is_agent_klabauter_source_tree(ml_dir: Path) -> Optional[bool]:
     """Is the CURRENT session running inside the engine's OWN resolved
     source tree — i.e. does ``_session_repo_root()`` equal
-    ``_resolve_claude_klabauter_root()``'s own resolved value?
+    ``_resolve_agent_klabauter_root()``'s own resolved value?
 
     RETIRES the per-repo exemption family (``_is_engine_working_repo`` /
     ``_engine_working_repo_roots``, both removed) that used to answer this
@@ -874,8 +868,8 @@ def _is_claude_klabauter_source_tree(ml_dir: Path) -> Optional[bool]:
     to answer a structural one. See the tripwire this must not re-derive:
     ``coordinator-tripwires/repos-star-is-not-engine-working-set.md``
     (``REPOS-STAR-IS-NOT-ENGINE-WORKING-SET``) — this function does not read
-    ``repos.*`` at all, only the ONE ``repos.claude_klabauter``-keyed value
-    ``_resolve_claude_klabauter_root`` itself already resolves for the live-tree leg,
+    ``repos.*`` at all, only the ONE ``repos.agent_klabauter``-keyed value
+    ``_resolve_agent_klabauter_root`` itself already resolves for the live-tree leg,
     so no working-set is being re-derived here under a new name.
 
     Tri-state, deliberately, mirroring the retired function's contract:
@@ -884,15 +878,15 @@ def _is_claude_klabauter_source_tree(ml_dir: Path) -> Optional[bool]:
     resolve) — a genuinely different thing from ``False``. A caller MUST NOT
     treat ``None`` as ``False``: diverting an undeterminable session away
     from the live tree, with nowhere principled to divert it FROM, would
-    silently strand it. See ``resolve_claude_klabauter_root_with_class``'s ``is False``
+    silently strand it. See ``resolve_agent_klabauter_root_with_class``'s ``is False``
     check, never bare falsiness. Never raises."""
     session_root = _session_repo_root()
     if session_root is None:
         return None
 
     try:
-        live_root = _resolve_claude_klabauter_root(ml_dir)
-    except ClaudeKlabauterResolutionError:
+        live_root = _resolve_agent_klabauter_root(ml_dir)
+    except AgentKlabauterResolutionError:
         return None
 
     try:
@@ -924,43 +918,29 @@ def _is_stamped_engine_root(root_path: Path) -> bool:
     stamp_path = root_path.joinpath(*_ENGINE_STAMP_RELATIVE_PARTS)
     try:
         return len(stamp_path.read_bytes()) > 0
-    except OSError:
+    except (OSError, ValueError):
         return False
 
 
+# The standalone shim runs before coordinator_core is importable. These names
+# follow engine_repo_name.registry_key() and engine_repo_name.upstream_url().
+_PUBLISHED_ENGINE_KEY = "repos.agent_klabauter"
+_PUBLISHED_ENGINE_URL = "https://github.com/dbc-oduffy/agent-klabauter"
+
+
 def _resolve_published_engine(ml_dir: Path) -> Optional[str]:
-    """The published-engine seam — resolves the published engine mirror
-    (``repos.claude_klabauter``), the coordinator-engine distribution a
-    consumer repo should fall back to when its own tree is not the live
-    working checkout.
-
-    "Registered and usable" iff the key resolves to a value, that path
-    exists as a directory, ``<root>/coordinator_core`` exists (guards the
-    half-installed-clone case, where a root got registered before its clone
-    finished), AND the root carries a valid engine build stamp (C5: "an
-    engine root is a stamped build. No stamp, no engine." —
-    ``_is_stamped_engine_root`` above). An unstamped tree is no longer
-    "usable" here at all, regardless of directory shape — this is the
-    published-engine half of C5's fail-closed rule; the live-working-tree
-    leg (``_resolve_claude_klabauter_root``) is deliberately untouched by this check.
-    Fail-open, never raises."""
+    """Return the registered checkout with coordinator_core and a build stamp."""
     try:
-        root = _registry_value(ml_dir, "repos.claude_klabauter")
-        if not root:
-            return None
-        root_path = Path(root)
-        if not root_path.is_dir():
-            return None
-        if not (root_path / "coordinator_core").is_dir():
-            return None
-        if not _is_stamped_engine_root(root_path):
-            return None
-        return root
+        for table in _registry_tables(ml_dir):
+            value = table.get(_PUBLISHED_ENGINE_KEY)
+            if isinstance(value, str) and value:
+                return value if _is_stamped_engine_root(Path(value)) else None
     except Exception:
-        return None
+        pass
+    return None
 
 
-def resolve_claude_klabauter_root_with_class() -> Tuple[Optional[str], str]:
+def resolve_agent_klabauter_root_with_class() -> Tuple[Optional[str], str]:
     """Resolve the engine root AND say which class of thing answered — this
     is the DISPATCH axis: "which engine executes?".
 
@@ -976,7 +956,7 @@ def resolve_claude_klabauter_root_with_class() -> Tuple[Optional[str], str]:
     executes" — ``_resolve_published_engine`` denies an unstamped published
     root outright (C5), and C4 already removed the live-tree ref-based
     fallback from ``compute_client_token``. The LOCATOR axis ("where is the
-    claude-klabauter repo?") is unaffected — ``resolve_claude_klabauter_bin_dir()`` below stays
+    agent-klabauter repo?") is unaffected — ``resolve_agent_klabauter_bin_dir()`` below stays
     single-tier, live-tree-only, deliberately un-flipped; see its own
     docstring and DR-326.
 
@@ -988,20 +968,20 @@ def resolve_claude_klabauter_root_with_class() -> Tuple[Optional[str], str]:
 
     Ladder:
       0. ``COORDINATOR_ENGINE_ROOT``, honoured only when it is an existing
-         directory carrying an engine stamp (a claude-klabauter tree has none,
-         so the stamp is the never-claude-klabauter test) ->
+         directory carrying an engine stamp (a agent-klabauter tree has none,
+         so the stamp is the never-agent-klabauter test) ->
          ``(override, RESOLUTION_RESOLVED_ENGINE)``.
       1. A published engine registered and usable (stamped; see
          ``_resolve_published_engine``) -> ``(published,
          RESOLUTION_RESOLVED_ENGINE)``. Nothing ambient outranks it: not
          ``engine.target`` presence, not whether this session sits inside
-         the live claude-klabauter tree, not a sibling or registered
-         ``repos.claude_klabauter`` checkout.
+         the live agent-klabauter tree, not a sibling or registered
+         ``repos.agent_klabauter`` checkout.
       2. Otherwise ``(None, RESOLUTION_UNRESOLVED)``; callers print
-         ``unresolved_engine_message()`` (how to fetch claude-klabauter). No rung returns a claude-klabauter tree: PM ruling
-         2026-11-05 ("I never want claude-klabauter to be used as the engine. Ever.").
+         ``unresolved_engine_message()``. No rung returns a agent-klabauter tree: PM ruling
+         2026-11-05 ("I never want agent-klabauter to be used as the engine. Ever.").
          ``RESOLUTION_LIVE_WORKING_TREE`` is no longer returned here; the
-         LOCATOR (``_resolve_claude_klabauter_root``) keeps the live tree.
+         LOCATOR (``_resolve_agent_klabauter_root``) keeps the live tree.
 
     2026-08-18 (C4): step 1's discriminant used to be per-repo
     ``engine.working_repos.*`` set membership (``_is_engine_working_repo``,
@@ -1010,7 +990,7 @@ def resolve_claude_klabauter_root_with_class() -> Tuple[Optional[str], str]:
     question ("is this session the engine's own source, or does it fall
     through to the published mirror") without a membership list — you
     cannot develop the engine while running a different copy of it, which is
-    a structural fact about THIS session's root vs. the ONE resolved claude-klabauter
+    a structural fact about THIS session's root vs. the ONE resolved agent-klabauter
     root, not a per-repo exemption. Consequence, deliberate: a session in
     any OTHER repo (coordinator-content-repo, project-rag, ...) now diverts to the
     published engine where it may not have before, even if that repo
@@ -1043,14 +1023,14 @@ def resolve_claude_klabauter_root_with_class() -> Tuple[Optional[str], str]:
 
 
 def unresolved_engine_message() -> str:
-    """The fetch-claude-klabauter remediation for a ``(None, 'unresolved')`` engine
-    resolution. Engine-invoking entrypoints print it and exit non-zero; hooks
-    degrade with it and never raise."""
+    """Return remediation for a missing stamped engine checkout."""
+    name = _PUBLISHED_ENGINE_URL.rsplit("/", 1)[-1]
     return (
-        "ERROR: no published claude-klabauter engine; claude-klabauter is never an "
-        "engine. Fetch it: git clone https://github.com/dbc-oduffy/claude-klabauter "
-        "and run its setup, or 'machine-local set repos.claude_klabauter <path>' "
-        f"({_ml_dir()}/registry.local.toml), or set COORDINATOR_ENGINE_ROOT=<stamped engine path>\n"
+        f"ERROR: no published {name} engine.\n"
+        f"  Fetch it: git clone {_PUBLISHED_ENGINE_URL} and run its setup, "
+        f"or 'machine-local set {_PUBLISHED_ENGINE_KEY} <path>'.\n"
+        f"  Registry: {_ml_dir()}/registry.local.toml. "
+        "Override: COORDINATOR_ENGINE_ROOT=<stamped engine path>\n"
     )
 
 
@@ -1068,7 +1048,7 @@ def _is_executable(path: str) -> bool:
     derived by ``substrate._derive_agent_helper_target_map`` from a
     ``coordinator/bin/`` listing, not a frozen count) and runs on a
     bare ``#!/usr/bin/env python3`` with only the stdlib importable: its
-    entire job is to FIND claude-klabauter, so it cannot presuppose claude-klabauter is already
+    entire job is to FIND agent-klabauter, so it cannot presuppose agent-klabauter is already
     importable. The package import landed here in ``a141074a``'s 40-site
     ``os.access(X_OK)`` -> ``is_executable()`` sweep, which had no way to see
     that this one call site executes outside the package, and it took down
@@ -1103,31 +1083,31 @@ def _is_executable(path: str) -> bool:
     return any((p.parent / (p.name + ext.lower())).is_file() for ext in exts)
 
 
-def _validate_bin_dir(claude_klabauter_root: str) -> str:
-    """Validate ``<claude_klabauter_root>/coordinator/bin`` and return it.
+def _validate_bin_dir(agent_klabauter_root: str) -> str:
+    """Validate ``<agent_klabauter_root>/coordinator/bin`` and return it.
 
-    Extracted from ``resolve_claude_klabauter_bin_dir()`` (C4b) so ``exec_cli`` can run
+    Extracted from ``resolve_agent_klabauter_bin_dir()`` (C4b) so ``exec_cli`` can run
     the identical directory/sentinel validation against a root it resolved
-    via the class-aware ``resolve_claude_klabauter_root_with_class()`` ladder, without
-    duplicating the two fail-loud messages below. ``resolve_claude_klabauter_bin_dir()``
+    via the class-aware ``resolve_agent_klabauter_root_with_class()`` ladder, without
+    duplicating the two fail-loud messages below. ``resolve_agent_klabauter_bin_dir()``
     itself is untouched byte-for-byte in behaviour — see its own docstring.
 
     Probes a specific, load-bearing executable (``archive-stamp-cli``)
     rather than trusting dir-existence alone — a bare directory can exist
     without containing the CLIs a caller needs.
 
-    Raises ClaudeKlabauterResolutionError with a message distinguishing "wrong or
+    Raises AgentKlabauterResolutionError with a message distinguishing "wrong or
     incomplete checkout" (coordinator/bin/ itself missing) from "stale or
     partial migration" (coordinator/bin/ exists but its sentinel doesn't) —
     these are different failure modes and must not be collapsed into one
     generic message.
     """
-    bin_dir = claude_klabauter_root + "/coordinator/bin"
+    bin_dir = agent_klabauter_root + "/coordinator/bin"
     if not os.path.isdir(bin_dir):
-        raise ClaudeKlabauterResolutionError(
-            f"ERROR: '{bin_dir}' does not exist — the claude-klabauter clone at '"
-            f"{claude_klabauter_root}' has no coordinator/bin/ directory; wrong or incomplete "
-            "checkout. Confirm repos.claude_klabauter points at the claude-klabauter repo "
+        raise AgentKlabauterResolutionError(
+            f"ERROR: '{bin_dir}' does not exist — the agent-klabauter clone at '"
+            f"{agent_klabauter_root}' has no coordinator/bin/ directory; wrong or incomplete "
+            "checkout. Confirm repos.agent_klabauter points at the agent-klabauter repo "
             "root (not a subdirectory)\n"
         )
 
@@ -1167,12 +1147,12 @@ def _validate_bin_dir(claude_klabauter_root: str) -> str:
             if _sentinel_present():
                 break
         else:
-            raise ClaudeKlabauterResolutionError(
+            raise AgentKlabauterResolutionError(
                 f"ERROR: neither '{sentinel_bare}' nor '{sentinel_py}' is present — "
                 f"coordinator/bin exists at '{bin_dir}' but its sentinel CLI "
                 "(archive-stamp-cli, the sole authorized handoff/memo frontmatter "
                 "writer) is absent in either shape, and stayed absent across a "
-                "re-probe; this is a stale or partial claude-klabauter migration, "
+                "re-probe; this is a stale or partial agent-klabauter migration, "
                 "not a wrong-path problem. Re-run the "
                 "installer against this clone, or check out the missing file with "
                 "`git checkout -- coordinator/bin/` — do NOT re-clone: this tree is "
@@ -1183,27 +1163,27 @@ def _validate_bin_dir(claude_klabauter_root: str) -> str:
     return bin_dir
 
 
-def resolve_claude_klabauter_bin_dir() -> str:
-    """Resolve, validate, and return ``<claude-klabauter-root>/coordinator/bin``.
+def resolve_agent_klabauter_bin_dir() -> str:
+    """Resolve, validate, and return ``<agent-klabauter-root>/coordinator/bin``.
 
-    The coordinator-owned CLIs live at ``<claude-klabauter-root>/coordinator/bin``, NOT
-    ``<claude-klabauter-root>/bin`` (that top-level bin/ is a different, unrelated
-    claude-klabauter directory with its own entries).
+    The coordinator-owned CLIs live at ``<agent-klabauter-root>/coordinator/bin``, NOT
+    ``<agent-klabauter-root>/bin`` (that top-level bin/ is a different, unrelated
+    agent-klabauter directory with its own entries).
 
     Byte-identical to its pre-C4b behaviour: resolves the root via the
-    single-tier ``_resolve_claude_klabauter_root`` ladder only (never the published
-    engine) — this is the function ``test_resolve_claude_klabauter.py`` exercises
+    single-tier ``_resolve_agent_klabauter_root`` ladder only (never the published
+    engine) — this is the function ``test_resolve_agent_klabauter.py`` exercises
     directly, and callers other than ``exec_cli`` (e.g. install-time
     tooling) still want the live-tree-only contract. ``exec_cli`` itself
-    (C4b) resolves via ``resolve_claude_klabauter_root_with_class()`` instead and
+    (C4b) resolves via ``resolve_agent_klabauter_root_with_class()`` instead and
     calls ``_validate_bin_dir`` directly — see its own docstring.
     """
     ml_dir = _ml_dir()
-    claude_klabauter_root = _resolve_claude_klabauter_root(ml_dir)
-    return _validate_bin_dir(claude_klabauter_root)
+    agent_klabauter_root = _resolve_agent_klabauter_root(ml_dir)
+    return _validate_bin_dir(agent_klabauter_root)
 
 
-def _run_target_in_process(target_path: str, argv: List[str], claude_klabauter_root: str) -> int:
+def _run_target_in_process(target_path: str, argv: List[str], agent_klabauter_root: str) -> int:
     """Run *target_path* (a ``coordinator/bin/`` Python CLI) in-process,
     return its intended exit code.
 
@@ -1227,7 +1207,7 @@ def _run_target_in_process(target_path: str, argv: List[str], claude_klabauter_r
     ``subprocess`` would otherwise set up via the child's own process argv.
 
     TWO entries are inserted at the FRONT of ``sys.path`` for the duration of
-    the call — *claude_klabauter_root* and the target script's OWN directory — restored
+    the call — *agent_klabauter_root* and the target script's OWN directory — restored
     (never merely popped — a target is free to mutate ``sys.path`` itself) in
     the same ``finally`` as ``sys.argv``.
 
@@ -1235,7 +1215,7 @@ def _run_target_in_process(target_path: str, argv: List[str], claude_klabauter_r
     ``sys.path``. It prepends only for a directory or zipfile argument; a
     ``.py`` file is executed in a throwaway namespace with ``sys.path``
     untouched. An earlier revision of this docstring asserted the opposite —
-    that ``run_path`` supplies ``<claude_klabauter_root>/coordinator/bin`` — and that
+    that ``run_path`` supplies ``<agent_klabauter_root>/coordinator/bin`` — and that
     false premise is why the script-dir insert was missing here. Do not
     re-derive it: verified against CPython, a file-path ``run_path`` leaves
     ``sys.path`` byte-identical.
@@ -1243,7 +1223,7 @@ def _run_target_in_process(target_path: str, argv: List[str], claude_klabauter_r
     So a normal ``python target_path`` invocation (the POSIX leg of
     ``exec_cli``) gets the script's directory for free from the interpreter's
     own startup and needs neither insert; this leg gets neither and needs
-    both. Without *claude_klabauter_root*, a target doing ``import coordinator_core`` at
+    both. Without *agent_klabauter_root*, a target doing ``import coordinator_core`` at
     module scope dies with ``ModuleNotFoundError`` before running a line of
     its own logic. Without the script directory, so does every target built on
     ``entry_point_shim`` — ``from lib.entry_point_shim import run_target``
@@ -1251,7 +1231,7 @@ def _run_target_in_process(target_path: str, argv: List[str], claude_klabauter_r
     on the path (observed live: ``sizing-assemble`` on the Windows in-process
     leg, ``No module named 'lib.entry_point_shim'``).
 
-    The root the caller already resolved (``resolve_claude_klabauter_root_with_class``
+    The root the caller already resolved (``resolve_agent_klabauter_root_with_class``
     et al.) is reused here, never re-resolved. Idempotent per entry: an entry
     already present is skipped, so a target that itself re-enters this
     function (or is invoked from a process that already has either directory
@@ -1277,7 +1257,7 @@ def _run_target_in_process(target_path: str, argv: List[str], claude_klabauter_r
     try:
         sys.argv = [target_path] + argv
         target_dir = os.path.dirname(os.path.abspath(target_path))
-        for entry in (target_dir, claude_klabauter_root):
+        for entry in (target_dir, agent_klabauter_root):
             if entry and entry not in sys.path:
                 sys.path.insert(0, entry)
         runpy.run_path(target_path, run_name="__main__")
@@ -1298,15 +1278,15 @@ def _run_target_in_process(target_path: str, argv: List[str], claude_klabauter_r
 def _resolve_publisher_root() -> str:
     """The live working checkout, for a ``PUBLISHER_ONLY_TARGETS`` member.
 
-    Single-tier on purpose — ``_resolve_claude_klabauter_root``'s registry-only
-    ladder only, never ``resolve_claude_klabauter_root_with_class``'s published-engine
+    Single-tier on purpose — ``_resolve_agent_klabauter_root``'s registry-only
+    ladder only, never ``resolve_agent_klabauter_root_with_class``'s published-engine
     rung. See ``PUBLISHER_ONLY_TARGETS`` for why the published engine is not a
     legitimate answer for these targets at all: they are denied by the publish
     allowlist, so the mirror carries neither the target file nor (for the
     percolate family) the engine modules it dispatches against.
 
-    Re-raises ``_resolve_claude_klabauter_root``'s miss with publisher-specific
-    remediation. The generic message names ``repos.claude_klabauter`` as a
+    Re-raises ``_resolve_agent_klabauter_root``'s miss with publisher-specific
+    remediation. The generic message names ``repos.agent_klabauter`` as a
     third way to satisfy the resolution — true for every other target, and
     exactly the wrong advice here.
 
@@ -1318,7 +1298,7 @@ def _resolve_publisher_root() -> str:
     BV-20260927-05 fix 4: ``COORDINATOR_ENGINE_SOURCE_ROOT`` — the LOCATOR-
     axis variable ``percolate-mirror.py``'s own ``_bootstrap_engine`` already
     honours for ITS internal dispatch — is checked FIRST, ahead of
-    ``_resolve_claude_klabauter_root``'s ``COORDINATOR_ENGINE_ROOT``/registry
+    ``_resolve_agent_klabauter_root``'s ``COORDINATOR_ENGINE_ROOT``/registry
     ladder (all DISPATCH-axis, see that function's own DR-326 note). Before
     this, the settings-home launcher for a publisher-only target consulted
     only the dispatch ladder, so an operator who set
@@ -1333,14 +1313,14 @@ def _resolve_publisher_root() -> str:
 
     ml_dir = _ml_dir()
     try:
-        return _resolve_claude_klabauter_root(ml_dir, allow_self_location=False)
-    except ClaudeKlabauterResolutionError as exc:
-        raise ClaudeKlabauterResolutionError(
+        return _resolve_agent_klabauter_root(ml_dir, allow_self_location=False)
+    except AgentKlabauterResolutionError as exc:
+        raise AgentKlabauterResolutionError(
             str(exc).rstrip("\n")
             + "\n  NOTE: this is a publisher-only CLI — the publish allowlist denies "
-            "it, so it exists only in the live claude-klabauter checkout. The published "
-            "engine mirror (repos.claude_klabauter) is the publish DESTINATION and "
-            "cannot satisfy it; set repos.claude_klabauter, or set "
+            "it, so it exists only in the live agent-klabauter checkout. The published "
+            "engine mirror (repos.agent_klabauter) is the publish DESTINATION and "
+            "cannot satisfy it; set repos.agent_klabauter, or set "
             "COORDINATOR_ENGINE_SOURCE_ROOT=<path to the source checkout>, or run it "
             "directly: `python <source-checkout>/coordinator/bin/<name>.py`.\n"
         ) from exc
@@ -1392,16 +1372,16 @@ def resolve_target_path(bin_dir: str, target: str) -> str:
     *bin_dir*, consulting publish's rename map when the asked-for name misses.
 
     WHY THIS EXISTS. Publish applies an identity transform to filenames:
-    `check-claude-klabauter-doctor-sentinel.sh` ships as
-    `check-claude-klabauter-doctor-sentinel.py`. The installed forwarder body
-    is `exec_cli("check-claude-klabauter-doctor-sentinel.sh")` -- verbatim, the claude-klabauter
+    `check-agent-klabauter-doctor-sentinel.sh` ships as
+    `check-agent-klabauter-doctor-sentinel.py`. The installed forwarder body
+    is `exec_cli("check-agent-klabauter-doctor-sentinel.sh")` -- verbatim, the agent-klabauter
     spelling -- so on a box diverted to the published engine the target is
     absent under the only name asked for, and the run dies at C13's fail-loud
     127 naming a root that does, in fact, contain the program. The transform
     renamed the file; nothing renamed what the forwarder asks for.
 
     The mapping cannot be inferred. Three of the four live renames look like a
-    `claude-klabauter` -> `claude-klabauter` token rewrite, but
+    `agent-klabauter` -> `agent-klabauter` token rewrite, but
     `probe-cwd-project-rag-relevance.py` ships as
     `probe-cwd-example-retrieval-repo-relevance.py`, which is derivable from
     nothing. One counter-example makes inference wrong for the whole set
@@ -1468,7 +1448,7 @@ def resolve_target_path(bin_dir: str, target: str) -> str:
 
 
 def exec_cli(target: str, argv: Optional[List[str]] = None) -> None:
-    """Resolve ``<claude-klabauter-root>/coordinator/bin/<target>`` and run it,
+    """Resolve ``<agent-klabauter-root>/coordinator/bin/<target>`` and run it,
     forwarding *argv* (defaults to ``sys.argv[1:]``).
 
     POSIX: ``os.execv``s into ``sys.executable`` with *target_path* as its
@@ -1523,15 +1503,15 @@ def exec_cli(target: str, argv: Optional[List[str]] = None) -> None:
     bit is never required.
 
     C4b (RETIRED by C13) — per-target existence gate on the published-engine
-    rung. Root resolution goes through `resolve_claude_klabauter_root_with_class()`
+    rung. Root resolution goes through `resolve_agent_klabauter_root_with_class()`
     (C3's two-tier ladder) rather than the single-tier
-    `resolve_claude_klabauter_bin_dir()`, so this function can see WHICH class
-    answered. A directory-level sentinel probe (`resolve_claude_klabauter_bin_dir`'s
+    `resolve_agent_klabauter_bin_dir()`, so this function can see WHICH class
+    answered. A directory-level sentinel probe (`resolve_agent_klabauter_bin_dir`'s
     `archive-stamp-cli` check) passes against the published mirror even
-    though the claude-klabauter-vs-published forwarder sets were NOT nested when C4b
+    though the agent-klabauter-vs-published forwarder sets were NOT nested when C4b
     landed (C4a's oracle: 20 names live-tree-only, 5 published-only on that
     tree) — the gap was per-target, so C4b's gate fell back to the live
-    working tree (via the single-tier `resolve_claude_klabauter_bin_dir`) and exec'd
+    working tree (via the single-tier `resolve_agent_klabauter_bin_dir`) and exec'd
     the target from there when it existed, only failing loud (127, naming
     both roots tried) if that ALSO missed.
 
@@ -1539,7 +1519,7 @@ def exec_cli(target: str, argv: Optional[List[str]] = None) -> None:
     that fallback is REMOVED. C13 first closed the measured per-name gap
     (published-engine `coordinator/bin/` allowlist vs. the installed-name ->
     on-disk-target map `_derive_agent_helper_target_map` resolves against —
-    see `setup/publish-targets.portable`'s `claude-klabauter-coordinator-bin`
+    see `setup/publish-targets.portable`'s `agent-klabauter-coordinator-bin`
     row) — once the published set carries every name the live tree does, a
     missing target under a resolved published-engine root is no longer "a
     known gap the live tree covers", it is a genuinely broken install. A
@@ -1563,15 +1543,15 @@ def exec_cli(target: str, argv: Optional[List[str]] = None) -> None:
 
     try:
         if _is_publisher_only_target(target):
-            claude_klabauter_root = _resolve_publisher_root()
+            agent_klabauter_root = _resolve_publisher_root()
             resolution_class = RESOLUTION_LIVE_WORKING_TREE
         else:
-            claude_klabauter_root, resolution_class = resolve_claude_klabauter_root_with_class()
-            if claude_klabauter_root is None:
+            agent_klabauter_root, resolution_class = resolve_agent_klabauter_root_with_class()
+            if agent_klabauter_root is None:
                 sys.stderr.write(unresolved_engine_message())
                 sys.exit(1)
-        bin_dir = _validate_bin_dir(claude_klabauter_root)
-    except ClaudeKlabauterResolutionError as exc:
+        bin_dir = _validate_bin_dir(agent_klabauter_root)
+    except AgentKlabauterResolutionError as exc:
         sys.stderr.write(str(exc))
         sys.exit(1)
 
@@ -1592,7 +1572,7 @@ def exec_cli(target: str, argv: Optional[List[str]] = None) -> None:
             target_path = suffixed
     if not os.path.isfile(target_path) and resolution_class == RESOLUTION_RESOLVED_ENGINE:
         target_path = resolve_target_path(bin_dir, target)
-    target_claude_klabauter_root = claude_klabauter_root
+    target_agent_klabauter_root = agent_klabauter_root
 
     # Hoisted above the os.name branch so both legs share one check.
     # Readability, not executability: the interpreter-targeted POSIX mechanism
@@ -1622,18 +1602,18 @@ def exec_cli(target: str, argv: Optional[List[str]] = None) -> None:
             sys.stderr.write(
                 f"ERROR: coordinator helper '{stem}' was retired — this "
                 "forwarder outlived it and does nothing. Remove it with "
-                f"python3 {claude_klabauter_root}/scripts/setup.py\n"
+                f"python3 {agent_klabauter_root}/scripts/setup.py\n"
             )
         else:
             sys.stderr.write(
                 f"ERROR: coordinator helper '{target_path}' is missing under "
-                f"the {resolution_class} root ('{claude_klabauter_root}') — run "
-                f"python3 {claude_klabauter_root}/scripts/setup.py to repair the plugin tree\n"
+                f"the {resolution_class} root ('{agent_klabauter_root}') — run "
+                f"python3 {agent_klabauter_root}/scripts/setup.py to repair the plugin tree\n"
             )
         sys.exit(127)
 
     if os.name == "nt":
-        sys.exit(_run_target_in_process(target_path, argv, target_claude_klabauter_root))
+        sys.exit(_run_target_in_process(target_path, argv, target_agent_klabauter_root))
 
     lib_dir = os.path.join(os.path.dirname(target_path), "lib")
     if os.path.isdir(lib_dir):
@@ -1646,6 +1626,6 @@ def exec_cli(target: str, argv: Optional[List[str]] = None) -> None:
         sys.stderr.write(
             f"ERROR: coordinator helper '{target_path}' is missing or not "
             f"executable ({exc.strerror}) — run python3 "
-            f"{claude_klabauter_root}/scripts/setup.py to repair the plugin tree\n"
+            f"{agent_klabauter_root}/scripts/setup.py to repair the plugin tree\n"
         )
         sys.exit(127)

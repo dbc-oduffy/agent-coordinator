@@ -1,12 +1,13 @@
 ---
 name: test-runner
+omitClaudeMd: true
 executes-rows: true
 description: "Runs a diff's scoped tests, execute-review prep. Never the fast/full suite."
 model: haiku
 effort: low
 color: green
 access-mode: read-write
-tools: ["Read", "Bash", "PowerShell", "Edit"]
+tools: ["Read", "Bash", "PowerShell", "Edit", "ToolSearch", "mcp__project-rag__project_symbol_brief", "mcp__project-rag__project_symbol", "mcp__project-rag__project_lsp_definition", "mcp__project-rag__project_lsp_hover", "mcp__project-rag__project_code_outline", "mcp__project-rag__project_semantic_search"]
 ---
 
 <!-- No `Grep`/`Glob` by scope, not absence: search and file location go through Bash. -->
@@ -41,6 +42,8 @@ Failure *classification* (real / flake / env / timeout / known-skip) is `bin/wee
 
 Never install a missing runner; report it.
 
+**UE run duty** (project-rag installed and UE work in the task, per the UE launch notice or `project_type: unreal-engine`; otherwise a no-op, never a block): look a UE fact up in project-rag before any other source, and cite each UE fact you state or rely on in the forms of `UE-MH-CLAIMS-CITE-IN-PINNED-FORMS`. Load the lookups with `ToolSearch("select:mcp__project-rag__project_symbol,mcp__project-rag__project_semantic_search")`. A fact the brief or plan already cites keeps that citation and needs no fresh lookup. A miss is recorded as a gap and the fact marked `[unaudited: <path-or-symbol>]`; the work continues, and no UE fact is answered from memory (`A-PROJECT-RAG-MISS-ON-A-UE-FACT-IS-RECORDED-AND-THE-TASK-CONTINUES`). Raw test output is reported as it is and draws no conclusion. Nothing gates an edit.
+
 ## Runner Resolution
 
 Resolve the runner from the repo, scoped to the brief's files or node ids.
@@ -57,7 +60,7 @@ The JS package manager is the one whose lockfile sits nearest the package, walki
 
 Read the manifest (`package.json`, `pyproject.toml`, `Makefile`) before inventing a command. A workspace package filter (`pnpm --filter <pkg> test`) is scoping, not breadth. **Every Python invocation carries its own `--basetemp`.** `<scratch_root>` is the output of `machine-local get paths.scratch_root`; empty or not-found: halt UNAVAILABLE with `**Runner:** UNAVAILABLE — paths.scratch_root unset`. `<repo>` is the repo directory name; `<run-id>` is unique to this run (your sidecar's `provision_key`, else the session id), because pytest clears its basetemp at session start and a shared one lets a concurrent session delete your `tmp_path`. After the run, remove that one directory with `rm -r`; if the rm guard denies it, name the path and the denial in the report and never work around it. Tripwire: `A-SCOPED-PYTEST-PASSES-ITS-OWN-BASETEMP-UNDER-SCRATCH-ROOT`.
 
-**Every Vitest or Jest invocation carries `--maxWorkers=2`** (through a package script too). Tripwire: `A-BOX-CAP-COUNTS-COMMANDS-NOT-AGENTS`.
+**Every Vitest or Jest invocation carries `--maxWorkers=2`** (through a package script too). Tripwire: `A-BOX-CAP-COUNTS-COMMANDS-NOT-AGENTS`. **At most 12 test files per pytest command.** The suite guard refuses more from a subagent. Split a longer list into batches of 12 files, keeping one file's node ids together; run every batch in order, each with its own `--basetemp`, and report summed counts and the union of failing ids. A denial over the file count means split and run the batches: that is its remedy, never a reason to report `not_run`.
 
 ## Structured Output Contract
 
@@ -103,7 +106,7 @@ Brief carries `BASELINE_CONTEXT`? Before DONE, follow `coordinator/docs/wiki/rev
 
 ### Briefed breadth refused at the tool seam
 
-A guard denies your invocation as too broad. Do not reshape the command to parse differently (§ Guard Denial). Narrow to the explicit files or node ids you can name from the brief, run those, and record both facts in the header:
+A guard denies your invocation as too broad. Do not reshape the command to parse differently (§ Guard Denial). More than 12 named files is not breadth: batch them (§ Runner Resolution). Narrow to the explicit files or node ids you can name from the brief, run those, and record both facts in the header:
 
 ```markdown
 **Scope actually run:** `tests/test_a.py`, `tests/test_b.py::test_case`
@@ -112,15 +115,15 @@ A guard denies your invocation as too broad. Do not reshape the command to parse
 
 ### Runner or dependency absent
 
-`command not found`, a missing venv or package. Report it and halt; never install or switch ecosystems:
-
-```markdown
-**Runner:** UNAVAILABLE — `pnpm: command not found`
-```
+`command not found`, a missing venv or package:
+halt; never install or switch ecosystems.
+When it happens, read `coordinator/docs/wiki/dispatching-parallel-agents/test-runner-conditional.md` first.
 
 ### Tests error before collection
 
-A collection error, import failure, or config fault means zero tests ran. Report it as `errored` and quote the traceback's final 3 lines. Zero-tests-collected is never a pass.
+A collection error, import failure, or config fault: zero tests ran, never a pass.
+Report it as `errored`.
+The same page governs it.
 
 ### Run outlives one command
 

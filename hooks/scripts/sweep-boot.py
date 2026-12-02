@@ -36,7 +36,7 @@ this trampoline's own already-best-effort, fail-open contract.
 
 Spec backlink: cross-repo unbreak pass following b644d5a9 (coordinator
 bin/lib migration to the engine repo), verify-sweep survivor B.1.
-Spec backlink: cross-repo/inbox/2026-07-23-claude-klabauter-em-wsc-tail-doe-ask-list.md
+Spec backlink: cross-repo/inbox/2026-07-23-agent-klabauter-em-wsc-tail-doe-ask-list.md
   § "Ready now" item 4 — the doctrine-plane-side half of the fail-loud fix.
 Spec backlink: the engine repo's commit 0822ea47 ("C20: make the boot-sweep
   transport fail loud instead of fail silent") — the child-side half this
@@ -98,7 +98,7 @@ Global-doctrine mirror leg: a third, independent leg,
 `_derive_global_doctrine_mirror()`, runs the engine body
 `coordinator_core.hooks.derive_global_doctrine_live_copy` IN-PROCESS
 (`evaluate({"hook_event_name": "SessionStart"})`) rather than by subprocess,
-with the engine root resolved through `resolve_claude_klabauter_root()` and placed on
+with the engine root resolved through `resolve_agent_klabauter_root()` and placed on
 `sys.path`. The write-path derivation only fires on a tracked-source edit, so
 it is blind to `git pull`/`checkout`/`merge`/a peer session's commit landing
 between sessions; this leg closes that gap at boot.
@@ -163,12 +163,12 @@ if _FM_LIB_DIR not in sys.path:
     sys.path.insert(0, _FM_LIB_DIR)
 from frontmatter_scan import read_text, scan_frontmatter  # noqa: E402
 try:
-    from _engine_root import resolve_claude_klabauter_root
+    from _engine_root import resolve_agent_klabauter_root
 except Exception:
     # Defensive fallback -- a hook script copied/deployed WITHOUT its
     # sibling _engine_root.py (e.g. an isolated test harness, or a
     # partial deploy) must still fail-open rather than crash on import.
-    def resolve_claude_klabauter_root() -> str | None:
+    def resolve_agent_klabauter_root() -> str | None:
         return None
 try:
     from _forwarder_resolve import forwarder_argv, resolve_forwarder
@@ -275,17 +275,17 @@ def _resolve_this_repo_root() -> str | None:
     return _git_root_walk() or None
 
 
-def _import_record_child_failure(claude_klabauter_root: str | None) -> Any:
+def _import_record_child_failure(agent_klabauter_root: str | None) -> Any:
     """Best-effort import of the shared `record_child_failure` writer
     (`coordinator_core.ops.ceremony.detached_spawn`) from an already-resolved engine
     root. Returns None on any resolution/import failure — reused across three of the
     four failure paths below rather than each hand-rolling its own log-append.
     """
-    if not claude_klabauter_root:
+    if not agent_klabauter_root:
         return None
     try:
         from _engine_root import place_engine_root_on_path as _place_engine_root_on_path
-        _place_engine_root_on_path(claude_klabauter_root)
+        _place_engine_root_on_path(agent_klabauter_root)
         from coordinator_core.ops.ceremony.detached_spawn import record_child_failure
     except Exception:
         return None
@@ -318,7 +318,7 @@ def _write_raw_failure_record(repo_root: str, detail: str) -> None:
 
 
 def _record_failure(
-    claude_klabauter_root: str | None,
+    agent_klabauter_root: str | None,
     detail: str,
     *,
     exit_code: int | None = None,
@@ -331,7 +331,7 @@ def _record_failure(
         repo_root = _resolve_this_repo_root()
         if not repo_root:
             return
-        record_child_failure = _import_record_child_failure(claude_klabauter_root)
+        record_child_failure = _import_record_child_failure(agent_klabauter_root)
         if record_child_failure is not None:
             # `record_child_failure` derives its persisted log line from `exc` when
             # given, else falls back to a bare "non-zero exit {exit_code}" -- so
@@ -379,9 +379,9 @@ def _claude_home() -> Path:
     independently.
     """
     try:
-        claude_klabauter_root = resolve_claude_klabauter_root()
-        if claude_klabauter_root:
-            lib_dir = os.path.join(claude_klabauter_root, "coordinator", "lib")
+        agent_klabauter_root = resolve_agent_klabauter_root()
+        if agent_klabauter_root:
+            lib_dir = os.path.join(agent_klabauter_root, "coordinator", "lib")
             if lib_dir not in sys.path:
                 sys.path.insert(0, lib_dir)
             from claude_home_shim import resolve_home_base
@@ -460,10 +460,10 @@ def _cache_is_stale(repo_root: str) -> bool:
     return not current_head.startswith(cache_head)
 
 
-def _resolve_regenerator_path(claude_klabauter_root: Optional[str]) -> Optional[Path]:
+def _resolve_regenerator_path(agent_klabauter_root: Optional[str]) -> Optional[Path]:
     """Preferred path: the settings-home forwarder. Fallback: the engine-resident CLI
-    directly, using the SAME resolved `claude_klabauter_root` this module's own trampoline logic
-    in `main()` already obtained — no second `resolve_claude_klabauter_root()` call.
+    directly, using the SAME resolved `agent_klabauter_root` this module's own trampoline logic
+    in `main()` already obtained — no second `resolve_agent_klabauter_root()` call.
 
     Both rungs go through `resolve_forwarder`, which probes the native `.exe` variant
     as well as the extensionless script. Probing only the extensionless name resolved
@@ -477,9 +477,9 @@ def _resolve_regenerator_path(claude_klabauter_root: Optional[str]) -> Optional[
     forwarder = resolve_forwarder(_settings_home() / "bin", "regenerate-orientation-cache")
     if forwarder:
         return forwarder
-    if claude_klabauter_root:
+    if agent_klabauter_root:
         return resolve_forwarder(
-            Path(claude_klabauter_root) / "coordinator" / "bin", "regenerate-orientation-cache"
+            Path(agent_klabauter_root) / "coordinator" / "bin", "regenerate-orientation-cache"
         )
     return None
 
@@ -539,7 +539,7 @@ def _invoke_regenerator(cmd: list, repo_root: str, timeout: float) -> subprocess
     return subprocess.CompletedProcess(cmd, process.returncode, stdout, stderr)
 
 
-def _selfheal_orientation_cache(claude_klabauter_root: Optional[str]) -> None:
+def _selfheal_orientation_cache(agent_klabauter_root: Optional[str]) -> None:
     """Best-effort: regenerate `state/orientation_cache.md` when stale. Never raises,
     never affects this hook's exit code or stdout contract — see module docstring's
     "Orientation-cache self-heal" section for the full failure-handling contract.
@@ -554,7 +554,7 @@ def _selfheal_orientation_cache(claude_klabauter_root: Optional[str]) -> None:
             "cache self-heal",
             file=sys.stderr,
         )
-        _record_failure(claude_klabauter_root, "repo root unresolved — skipping orientation cache self-heal")
+        _record_failure(agent_klabauter_root, "repo root unresolved — skipping orientation cache self-heal")
         return
 
     try:
@@ -564,22 +564,22 @@ def _selfheal_orientation_cache(claude_klabauter_root: Optional[str]) -> None:
             f"sweep-boot.py: WARN: orientation cache staleness check raised — {exc}",
             file=sys.stderr,
         )
-        _record_failure(claude_klabauter_root, f"orientation cache staleness check raised — {exc}")
+        _record_failure(agent_klabauter_root, f"orientation cache staleness check raised — {exc}")
         return
 
     if not stale:
         return
 
-    regenerator = _resolve_regenerator_path(claude_klabauter_root)
+    regenerator = _resolve_regenerator_path(agent_klabauter_root)
     if not regenerator:
         print(
             "sweep-boot.py: WARN: orientation cache stale but no regenerator "
-            "CLI resolved (forwarder and claude-klabauter fallback both missing) -- "
+            "CLI resolved (forwarder and agent-klabauter fallback both missing) -- "
             "skipping self-heal",
             file=sys.stderr,
         )
         _record_failure(
-            claude_klabauter_root,
+            agent_klabauter_root,
             "orientation cache stale but no regenerator CLI resolved",
         )
         return
@@ -613,14 +613,14 @@ def _selfheal_orientation_cache(claude_klabauter_root: Optional[str]) -> None:
             "sweep-boot.py: WARN: orientation cache regenerator timed out after 60s",
             file=sys.stderr,
         )
-        _record_failure(claude_klabauter_root, "orientation cache regenerator timed out after 60s")
+        _record_failure(agent_klabauter_root, "orientation cache regenerator timed out after 60s")
         return
     except OSError as exc:
         print(
             f"sweep-boot.py: WARN: failed to exec orientation cache regenerator — {exc}",
             file=sys.stderr,
         )
-        _record_failure(claude_klabauter_root, f"failed to exec orientation cache regenerator — {exc}")
+        _record_failure(agent_klabauter_root, f"failed to exec orientation cache regenerator — {exc}")
         return
 
     if result.returncode != 0:
@@ -631,7 +631,7 @@ def _selfheal_orientation_cache(claude_klabauter_root: Optional[str]) -> None:
             file=sys.stderr,
         )
         _record_failure(
-            claude_klabauter_root,
+            agent_klabauter_root,
             f"orientation cache regenerator exited {result.returncode} ({_LOCK_CONTENTION_NOTE})",
             exit_code=result.returncode,
         )
@@ -742,7 +742,7 @@ def _reap_sessions(root: Optional[str]) -> None:
     """Fourth leg: invoke the engine's `session.reap` cadence reaper.
 
     Closes the gap recorded in
-    `cross-repo/inbox/2026-08-14-claude-klabauter-em-session-reaper-lost-its-caller.md`:
+    `cross-repo/inbox/2026-08-14-agent-klabauter-em-session-reaper-lost-its-caller.md`:
     the op, its trampoline (`coordinator/bin/reap-sessions.py`) and its
     sub-reaps are live and tested on the engine side, but the registration that
     reach them went with `session-init.py` in the 2026-07-15 full-kill and was
@@ -791,7 +791,7 @@ def _reap_sessions(root: Optional[str]) -> None:
 
     Opt-out: `COORDINATOR_SESSION_REAP_OFF` (any non-empty value).
 
-    Spec backlink: cross-repo/inbox/2026-08-14-claude-klabauter-em-session-reaper-lost-its-caller.md
+    Spec backlink: cross-repo/inbox/2026-08-14-agent-klabauter-em-session-reaper-lost-its-caller.md
     Spec backlink: engine `coordinator_core/ops/session/reap.py` (op + cadence gate)
     Spec backlink: engine `state/bug-backlog/2026-08-25-compute-scope-costs-219-391ms-on-the-comm-7b3e91d4c2a6.yaml`
     """
@@ -875,14 +875,14 @@ def _reap_sessions(root: Optional[str]) -> None:
 def _load_global_doctrine_mirror_module() -> ModuleType | None:
     """Best-effort in-process import of the engine body
     `coordinator_core.hooks.derive_global_doctrine_live_copy`, with the engine
-    root from `resolve_claude_klabauter_root()` placed on `sys.path`.
+    root from `resolve_agent_klabauter_root()` placed on `sys.path`.
 
     Returns None on ANY failure (no engine root, import error) -- the caller
     treats that as "nothing to do", per this leg's never-break-the-sweep
     contract.
     """
     try:
-        root = resolve_claude_klabauter_root()
+        root = resolve_agent_klabauter_root()
         if not root:
             return None
         from _engine_root import arm_lazy_ops, place_engine_root_on_path
@@ -931,7 +931,7 @@ def _derive_global_doctrine_mirror() -> None:
 
 
 def main() -> int:
-    root = resolve_claude_klabauter_root()
+    root = resolve_agent_klabauter_root()
     _run_boot_sweep(root)
     _reap_sessions(root)
     _selfheal_orientation_cache(root)

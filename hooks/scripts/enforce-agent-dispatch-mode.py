@@ -14,7 +14,7 @@ lower. Absent child mode is treated as acceptEdits (rank 2).
 
 Catering (run-report sidecar provisioning, contract-block injection, role
 framing, and the named-teammate sidecar-fill clause) is RETIRED from this
-leg (2026-08-21, SubagentStart catering cutover): that whole DR-091/W0-seam/
+leg (2026-08-21, SubagentStart catering cutover): that whole W0-seam/
 Concern-D/named-teammate family moved to `hooks.cater_subagent_start`,
 relayed off the `SubagentStart` event by `track-dispatched-agents.py`
 (`dispatch_ops_from_hook`, catering op second, after the bookkeeping op that

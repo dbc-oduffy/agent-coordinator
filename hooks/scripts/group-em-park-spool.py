@@ -8,7 +8,7 @@ The split is deliberate and cross-plane: the spool's path, record shape, drain
 predicate, debounce and compaction belong to the engine plane; the hook event,
 this producer, and its registration are the doctrine plane's. Contract agreed
 by cross-repo memo -- see
-`state/improvement-queue/2026-09-02-the-group-em-park-producer-is-ours-and-waits-on-claude_klabauters-spool.yaml`
+`state/improvement-queue/2026-09-02-the-group-em-park-producer-is-ours-and-waits-on-agent_klabauters-spool.yaml`
 for the thread and the sizing it unblocks.
 
 WHY `Stop`, AND WHY IT RIDES `stop-dispatch.py`'s FAN-IN. A peer's park is

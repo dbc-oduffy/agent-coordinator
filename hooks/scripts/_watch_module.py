@@ -6,7 +6,7 @@ One home for `_resolve_watch_module()` and the `GROUP EM WATCH:` format string.
 `coordinator/hooks/scripts/` already hosts shared `_`-prefixed
 modules (`_next_move_ledger.py` et al., imported by
 `watchdog-undischarged-next-move.py` via the same sys.path-insert idiom used
-here), so the per-hook-independence posture (docs/decisions/DR-must-agree-helpers-have-one-home.md) does not cover
+here), so the per-hook-independence posture does not cover
 this case: it is about hooks not importing EACH OTHER, not about refusing a
 shared helper.
 
@@ -85,7 +85,7 @@ def group_em_identity(repo_root: str) -> Optional[dict]:
     try:
         import _engine_root
 
-        root = _engine_root.resolve_claude_klabauter_root()
+        root = _engine_root.resolve_agent_klabauter_root()
         if not root:
             return None
         _engine_root.place_engine_root_on_path(root)

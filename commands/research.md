@@ -20,6 +20,8 @@ prints one `Workflow` line. Value classes and the tier-to-manifest map:
 
 ## The research door
 
+In a repo that declares a corpus, a documentation question goes to the domain's declared corpus entry point first (the guard's guidance names it); web only after it came back empty.
+
 `coordinator:engine-ask` is the one front door for research, build and mixed asks: the EM submits
 every ask there and never pre-classifies it. The sizing's research block picks the research lane;
 a mixed ask splits into a research sibling run and a build sibling run held `after` it until
@@ -46,6 +48,7 @@ means the class is wrong.
 - `--sizing <path>` — a sizing carrying a `research` block (`value_class`, `appetite`, `sources[]`, `depth`, `targets[]`); resolves to scouts, corpus or unblock per the class and appetite
 - `--ask "<question>"` — a bare ask; runs `scouts` with no sizing object. Repeatable: every `--ask` is one question
 - `--target web|repo=PATH|local=PROBE` — repeatable; binds to the `--ask` before it, and several on one question mix them. `web` is the default; `repo` takes a path (absolute for another checkout); `local` takes an allowlisted probe id
+- `--permanence working|permanent` — where the output may go; omission means `working` (never served); engine flag pending. Contract and promote-out: `coordinator/docs/wiki/research-destination.md`
 - `--split | --combine` — one scout per question (default), or one scout over all questions
 
 Contract (cap, grammar, probe allowlist, close params): `coordinator/contract/scouts-ask-fragment.md`.
@@ -191,6 +194,7 @@ repo-relative paths only.
   record `<run dir>/verdict.md` (topic `spikes`, or the sizing's topic), and the trail record names it. The engine has no
   spike pipeline, so the EM commits the trail record beside the verdict record by the ordinary
   scoped commit path.
+- **Permanent (any class):** output reaches a corpus only by promote-out (`RESEARCH-OUTPUT-REACHES-A-CORPUS-ONLY-BY-PROMOTE-OUT`).
 - **Local-only (any class):** the outputs stay under `research.local_root`; `research.close`
   commits only the trail record, with no excerpt of the output content.
 - **NotebookLM:** the sweep never deletes notebooks. Once the coverage-audit sidecar exists, if the

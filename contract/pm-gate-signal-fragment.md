@@ -55,7 +55,7 @@ invisible in the worst way: a gate silently addressed to nobody, on a stub that 
 
 ## Scanned fields
 
-`gate_notes` is the field this rule is really about (renamed from `blocking_notes`, DR-190 §13 —
+`gate_notes` is the field this rule is really about (renamed from `blocking_notes` —
 the old name claimed a gating role this field never had). `blocking_notes` stays scanned as a
 deprecated alias during the migration window: it still validates on existing records and on
 not-yet-re-vendored writers, so the corpus carries it and a detector that skips it misses live

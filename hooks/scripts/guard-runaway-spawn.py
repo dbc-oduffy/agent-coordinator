@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import ast
 import base64
+from collections.abc import Iterator
 import importlib.util
 import json
 import os
@@ -18,7 +19,7 @@ import re
 import shlex
 import sys
 
-from _engine_root import resolve_claude_klabauter_root
+from _engine_root import resolve_agent_klabauter_root
 from _runaway_patterns import THREAD_CAP_ENV_KEYS, detached_spawn, find_uncapped_pool, thread_cap
 
 _SPEC = importlib.util.spec_from_file_location(
@@ -39,7 +40,7 @@ def _name(value: str) -> str:
     return value.replace("\\", "/").rsplit("/", 1)[-1].lower().removesuffix(".exe")
 
 
-def _segments(command: str):
+def _segments(command: str) -> Iterator[tuple[str, str]]:
     # Keep boundaries as well as the incumbent's tokens: a pipeline or subshell
     # cannot establish the environment of its following command.
     quote = ""
@@ -86,7 +87,7 @@ def _positive(value: str | None, cap: int) -> bool:
     return bool(value and re.fullmatch(r"[0-9]+", value) and 0 < int(value) <= cap)
 
 
-def _command(tokens: list[str], inherited: dict[str, str]):
+def _command(tokens: list[str], inherited: dict[str, str]) -> tuple[str, list[str], dict[str, str]]:
     env = dict(inherited)
     index = 0
     while index < len(tokens):
@@ -175,7 +176,7 @@ def _engine(name: str, args: list[str], cwd: str) -> bool:
         return True
     if not _PYTHON.fullmatch(name):
         return False
-    root = resolve_claude_klabauter_root()
+    root = resolve_agent_klabauter_root()
     if not root:
         return False
     root = Path(root).resolve()

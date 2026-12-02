@@ -24,7 +24,7 @@ delegates onboarding to `coordinator:repo-setup`.
 | Stack template | `--template next-app\|empty\|python-package` | **none — infer or ask** | `next-app` (Next/React/TS/Tailwind/Vitest) only for a web app; `python-package` for a Python repo; `empty` (git + onboarding only) otherwise, said aloud. Ambiguous → ask; never fall through to `next-app`. |
 | Project type | `--project-type game-dev\|web-dev\|data-science\|general`, `--subtypes a,b` | from `--like`, else ask | seeded into `coordinator.local.md`; carry the same values into step 3's `--answers`. |
 | Remote | `--remote none\|private\|public` | `none` | opt-in only. |
-| Like | `--like <sibling-path-or-registry-slug>` | none | passed to the helper; it reads the sibling's `coordinator.local.md` type/subtypes and its `CLAUDE.md` `## …convention…` sections, nothing else. |
+| Like | `--like <sibling-path-or-registry-slug>` | none | passed to the helper; it reads the sibling's `coordinator.local.md` type/subtypes and its `AGENTS.md` (else `CLAUDE.md`) `## …convention…` sections, nothing else. |
 
 ## Flow
 
@@ -44,13 +44,13 @@ which calls the engine's `repo.setup` op (`EVERY-PROJECT-CARRIES-A-METRIC-REGIST
 rest are the op's; never re-implement them, `NEW-PROJECT-REPO-SETUP-BOUNDARY`). Report the `check-project-type` verdict repo-setup returns (a `conflict` is its `needs_attention` item); never call the checker here. A bare
 `claude -p "/coordinator:repo-setup ..."` rooted in the new dir is not a route: that fresh headless
 session lacks the plugin and write permission, replies "isn't installed", and exits 0. **Ran-check:**
-a success exit proves nothing; confirm `CLAUDE.md`, the tracker and `state/` exist in `<new-dir>`,
+a success exit proves nothing; confirm `AGENTS.md` (and no `CLAUDE.md`), the tracker and `state/` exist in `<new-dir>`,
 else report onboarding failed. Surface the verdict's `open` and `needs_attention` items in step 7.
 This run is the only onboarding writer and finishes before step 7.
 
 **4 — `--like`.** The helper takes `--like` in step 2 and seeds type, subtypes and the sibling's
 convention sections itself; an explicit `--project-type`/`--subtypes` wins. Never hand-copy a
-sibling's `CLAUDE.md` or `pyproject.toml`; a failing `--like` is an engine defect, memoed to the engine owner.
+sibling's `AGENTS.md` or `pyproject.toml`; a failing `--like` is an engine defect, memoed to the engine owner.
 
 **4.5 — Registry.** `new-project-scaffold` self-registers the new dir under `repos.<name>`
 (kebab→snake-cased) via `machine-local set`; nothing further to run. If `machine-local` exits 127, run

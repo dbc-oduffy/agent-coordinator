@@ -16,6 +16,9 @@ an editor launch) does not make that route right.
      lacks what the work needs). Add a one-line `reason`. Do none of the work.
 3. A scripted route is a last resort, not a default. Before you proceed with a script where a
    purpose-built tool or agent exists, say why the tool cannot do it.
+4. An EM-assigned hand-land (named paths, landed or committed by hand) is in scope for you,
+   never a wrong method or another owner's work: proceed, or stop quoting the exact guard
+   denial. The EM's assignment is the authorization; your role boundary does not outrank it.
 
 The engine allows one redirect per row and checks the target against the route table, so a
 redirect to an agent without the needed tools comes back refused.

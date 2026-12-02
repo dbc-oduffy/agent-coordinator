@@ -413,8 +413,8 @@ and is codified here as doctrine, not introduced by this plan.
 
 ### Tier 1 — Typed Seam (Fail-Loud)
 
-Structured-append writers are fail-loud. `coordinator-queue-append` (claude-klabauter `coordinator/bin/coordinator-queue-append`)
-and the new general scaffolder `coordinator-doc-new` (claude-klabauter `coordinator/bin/coordinator-doc-new`) are single-
+Structured-append writers are fail-loud. `coordinator-queue-append` (agent-klabauter `coordinator/bin/coordinator-queue-append`)
+and the new general scaffolder `coordinator-doc-new` (agent-klabauter `coordinator/bin/coordinator-doc-new`) are single-
 entry-point typed writers that:
 
 - Reject unknown `--type` / `--schema` values with a list of known types (`sys.exit(1)`)
@@ -547,7 +547,7 @@ The `cli-scaffold-deterministic-docs` workstream ratifies a third altitude as a 
   is the **required entry point** for creating a schema-registered document; hand-authoring
   the frontmatter is a producer obligation violation (tripwire: `SCHEMAED-DOC-GENERATE-OBLIGATION`
   in `docs/wiki/coordinator-tripwires.md`). The registry drives GENERATE at the **type-admission**
-  altitude only: claude-klabauter `coordinator/bin/lib/coordinator_registry.py` loads `schemas/coordinator-registry.manifest.json`
+  altitude only: agent-klabauter `coordinator/bin/lib/coordinator_registry.py` loads `schemas/coordinator-registry.manifest.json`
   at import, and `coordinator-doc-new` consults the resulting `KNOWN_TYPES` to accept-or-reject the
   `--type` value (plus `DOC_TYPES` for the `offerable` guard). It is not read for builder selection
   — that is a hand-written `if/elif` chain — nor for field content. Each `_scaffold_*` builder emits
@@ -571,20 +571,20 @@ the proven in-tree model; tc-4 applies the same pattern to the coordinator artif
 EMIT.** Adding a `schemas/*.schema.json` here makes a new `--type` queryable and validateable. It
 does **not**, by itself, make the type scaffoldable or emittable: both the scaffolder
 (`coordinator-doc-new`'s hand-written `if/elif` builder chain, § above) and the contract emitter
-live in **claude-klabauter**, not in this repo. Registering a schema in coordinator-content-repo is a necessary
+live in **agent-klabauter**, not in this repo. Registering a schema in coordinator-content-repo is a necessary
 but not sufficient condition for GENERATE/EMIT support — a future author still has to add a
-builder to claude-klabauter's `if/elif` chain (or re-run claude-klabauter's emitter for tc-4/EMIT) before the type is
+builder to agent-klabauter's `if/elif` chain (or re-run agent-klabauter's emitter for tc-4/EMIT) before the type is
 actually scaffoldable or emittable. Treating registration alone as "done" is the trap: it reads
 as cheap here and turns out to be a cross-repo dependency discovered mid-plan.
 
 **The escape hatch: opt a type out of GENERATE entirely.** A type doesn't have to earn a builder.
 Setting **both** `"offerable": false` and `"neverManuallyScaffoldable": true` on its
 `schemas/coordinator-registry.manifest.json` entry removes the hand-written-builder obligation
-outright — no claude-klabauter `if/elif` entry is required, because the type is never offered for manual
+outright — no agent-klabauter `if/elif` entry is required, because the type is never offered for manual
 scaffolding in the first place (it's authored exclusively by its producing pipeline, or is a
 sidecar of a schema already scaffolded elsewhere). This is a live, in-use pattern, not a
 hypothetical: see the `spike-result` entry (authored exclusively by `coordinator:spike`) and the
-`tier-u-grant` entry (authored exclusively by the claude-klabauter-side grant writer). A type that needs
+`tier-u-grant` entry (authored exclusively by the agent-klabauter-side grant writer). A type that needs
 QUERY/VALIDATE but not hand-authorable GENERATE should reach for this pair before assuming it
 needs a builder at all.
 
@@ -814,7 +814,7 @@ contract that can appear contradictory at first read but is not:
 
 - **Schema type:** `chain: string-or-null`, `chain_span_days: number-or-null`. The `null`
   variant is a valid schema value — the validator (Tier 2 warn-not-block hook) accepts it.
-- **Producer side — omit when unset:** generators (`/workstream-complete`, claude-klabauter `coordinator/bin/aggregate-chain-loe.py`)
+- **Producer side — omit when unset:** generators (`/workstream-complete`, agent-klabauter `coordinator/bin/aggregate-chain-loe.py`)
   emit `chain` and `chain_span_days` only when the value is known. Standalone single-session
   work with no upstream chain context omits the key entirely. **Do not write `chain: null`.**
 - **Ingest side — tolerate null:** consumers and validators accept `null` as a valid value,
@@ -840,7 +840,7 @@ the walk was not attempted or the entry predates chain tracking.
 > Spec backlink: `docs/plans/2026-07-08-lifecycle-vocab-c2-durable-links-rollup.md`
 > Implemented: C1 (mint seam + `hnd-`/`cmp-` IDs), C2 (ID-companion ancestry fields),
 > C3 (soft-warn existence-validation), C4 (`Resolves:` trailer convention + parser),
-> C5 (claude-klabauter `coordinator/bin/rollup-derive.py` roll-up primitive).
+> C5 (agent-klabauter `coordinator/bin/rollup-derive.py` roll-up primitive).
 
 This cluster adds a **stable-ID layer** on top of the baton-blob doctrine above, closing
 the gap named in § The Baton Blob: cross-artifact ancestry was path-based and rotted on
@@ -863,7 +863,7 @@ All four prefixes share one canonical uniqueness basis —
 Before the reconciliation, two DIFFERENT bases had already diverged on disk:
 `_mint_plan_id` used epoch-MICROSECONDS with no random component, while
 `mint-deliverable-id.py` (the cross-language seam mirrored independently in
-Claude-klabauter `coordinator/bin/normalize-handoff-frontmatter.js`'s `mintDeliverableIdFromSlug`) used
+Agent-klabauter `coordinator/bin/normalize-handoff-frontmatter.js`'s `mintDeliverableIdFromSlug`) used
 epoch-seconds+pid+`$RANDOM`. The shell/JS basis was chosen as canonical because it has the
 real cross-language callers (`skills/handoff`, `skills/spinoff`, `skills/roadmap-planning`,
 plus the JS mirror); `coordinator-doc-new`'s new `_mint_artifact_id(prefix, slug)` replicates
@@ -901,7 +901,7 @@ never mints one — it is not on a chain to key from.
 "unkeyed", "missing `deliverable_id`", or "not on the spine" is reporting a non-defect. These are
 not backfill targets, and no parallel mechanism should be built to make them one.
 
-**Cascade consequence.** claude-klabauter's `deliverable_cascade.py` joins on `deliverable_id` by
+**Cascade consequence.** agent-klabauter's `deliverable_cascade.py` joins on `deliverable_id` by
 exact string match against each candidate's own field — an artifact kind that never carries one
 can never be a cascade candidate. Registering an umbrella kind as a cascade target yields a kind
 that never matches.
@@ -911,7 +911,7 @@ that never matches.
 `predecessor`/`origin_handoff` path fields. The path fields remain the human-legible
 display string; the ID companion is the path-independent mechanism a machine walks.
 Existence-validation and the never-silently-disagree check (path and ID companion must
-resolve to the same artifact when both are non-null) live in claude-klabauter `coordinator/bin/lib/schema.js`
+resolve to the same artifact when both are non-null) live in agent-klabauter `coordinator/bin/lib/schema.js`
 `checkReferentialIntegrity(record, resolver, options)` — a **separate exported function**,
 deliberately NOT a `CROSS_FIELD_RULES` addition, since `CROSS_FIELD_RULES` closures run
 unconditionally inside `validateFrontmatter`/`validateRecord` while this check needs an
@@ -932,8 +932,8 @@ Stable IDs alone don't answer "has the commit that finishes this artifact actual
 shipped?" — that is the job of the new `Resolves: <artifact-id>` commit trailer, documented
 in full at `coordinator/docs/wiki/concurrent-em-git-operations/resolves-commit-trailer.md`. In one line: a commit that
 completes work on a durable artifact carries a `Resolves: <artifact-id>` git trailer
-(one line per resolved artifact); claude-klabauter `coordinator/bin/parse-resolves-trailer.py` extracts the
-IDs from a commit's trailers, and claude-klabauter `coordinator/bin/rollup-derive.py <artifact-id>`
+(one line per resolved artifact); agent-klabauter `coordinator/bin/parse-resolves-trailer.py` extracts the
+IDs from a commit's trailers, and agent-klabauter `coordinator/bin/rollup-derive.py <artifact-id>`
 re-derives (never caches) one of four tokens — `shipped`, `not-shipped`, `unknown-error`,
 `no-resolving-commits` — by combining the trailer search with `check-shipped-on-main.py`.
 
@@ -1056,7 +1056,7 @@ warn-not-block enforcement posture or the baton-blob doctrine established above.
 Week-changelog daily files (`state/week-changelog/<YYYY-MM-DD>.md`, plus `<YYYY-MM-DD>-<host>-backfill.md` for synthesized gap days) carry
 a bold-label key/value block whose label **set** is the machine-addressable contract; the
 label values range from machine-filled one-liners to rich expressive prose. The producing
-command is `commands/workday-complete.md § Step 9` (→ claude-klabauter `coordinator/bin/workday-complete-step9-append-changelog.py`).
+command is `commands/workday-complete.md § Step 9` (→ agent-klabauter `coordinator/bin/workday-complete-step9-append-changelog.py`).
 
 **The canonical bold-label set:**
 

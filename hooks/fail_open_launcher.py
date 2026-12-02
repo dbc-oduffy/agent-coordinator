@@ -26,7 +26,8 @@ bootstrap then decides what to do about the target, in our code rather than the 
   stdin, same exit code (so a guard's ``exit 2`` deny still denies).
 - target absent or unresolvable -> write a loud banner to stderr and exit 0, letting the tool
   call proceed. A guard that cannot run must not be indistinguishable from a guard that
-  passed, so the banner says plainly that this is a defect and names the path.
+  passed, so the banner says plainly that this is a defect and names the path, and a plain
+  ``systemMessage`` on stdout tells the user once per session (``scripts/_hook_notice.py``).
 - target present but broken -> the error propagates untouched. Failing open is for a script
   that is *not there*, never for one that is there and raising.
 
@@ -40,7 +41,8 @@ _hook_boot.py`` as ordinary multi-line Python, which is exactly what retires thi
 for that body; ``LOADER`` itself is the only payload left that still has to survive ``python
 -c`` and a JSON round-trip.
 
-THE PAYLOAD IS TWO PIECES NOW, ONE INLINE AND ONE ON DISK. ``LOADER`` (~159 bytes) is the
+THE PAYLOAD IS TWO PIECES NOW, ONE INLINE AND ONE ON DISK. ``LOADER`` (~800 bytes, most of it the
+inline missing-bootstrap notice, which cannot live in the tree it reports missing) is the
 only text that still travels inside the ``-c`` argument, and by construction is also the only
 text the harness ever echoes ahead of a guard's own message on a hook error — the eight
 display lines of trampoline source a hook error used to carry ahead of every guard message are
@@ -80,9 +82,27 @@ from __future__ import annotations
 # third-party imports resolve from whichever interpreter bare `python3` lands on. Re-adding a
 # path-mutating token here would reintroduce a seam whose only supported target is a venv --
 # `_find_venv_root` gated every rung on a `pyvenv.cfg`, which a machine interpreter does not have.
+# invariant: a missing bootstrap means the plugin tree is unreachable, so this notice cannot
+# import `scripts/_hook_notice.py`; it repeats that module's `bootstrap` message and
+# `<settings home>/hook-seam-notified/<session>.bootstrap.flag` layout, and
+# `test_hook_registrations_fail_open.py` pins the two copies against each other. It never raises:
+# the only effect of any failure here is no notice.
+_BOOTSTRAP_NOTICE = (
+    "try:\n"
+    " s=os.environ['CLAUDE_CODE_SESSION_ID'];import json,re;assert re.fullmatch('[A-Za-z0-9_-]+',s)\n"
+    " d=os.path.join(os.environ.get('COORDINATOR_SETTINGS_HOME')or os.path.join("
+    "os.environ.get('CLAUDE_HOME')or os.path.expanduser('~'),'.coordinator-claude-settings'),'hook-seam-notified')\n"
+    " os.makedirs(d,exist_ok=True);open(os.path.join(d,s+'.bootstrap.flag'),'x').close()\n"
+    " print(json.dumps({'systemMessage':'Coordinator checks did not run: a plugin file is missing ('+b+'). "
+    "Your work is unaffected; automatic checks were skipped. "
+    "Update or reinstall the plugin, then run /reload-plugins.'}))\n"
+    "except Exception:pass"
+)
+
 LOADER = (
     "import os,sys;b=sys.argv.pop();exec(open(b,encoding='utf-8').read()) if os.path.isfile(b) "
-    "else sys.stderr.write(\"COORDINATOR HOOK SEAM: bootstrap missing, hooks fail OPEN: \"+b)"
+    "else(sys.stderr.write(\"COORDINATOR HOOK SEAM: bootstrap missing, hooks fail OPEN: \"+b),"
+    "exec(" + repr(_BOOTSTRAP_NOTICE) + "))"
 )
 
 #: The loader the PreToolUse(Workflow) dispatcher registration alone carries. Where `LOADER`

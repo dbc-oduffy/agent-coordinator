@@ -27,8 +27,8 @@ GUARD_MODULES: Tuple[str, ...] = (
 
 
 def _resolve_root() -> Optional[str]:
-    from _engine_root import resolve_claude_klabauter_root
-    return resolve_claude_klabauter_root()
+    from _engine_root import resolve_agent_klabauter_root
+    return resolve_agent_klabauter_root()
 
 
 def probe() -> List[Tuple[str, str]]:

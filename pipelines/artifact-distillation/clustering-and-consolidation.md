@@ -40,7 +40,7 @@ to triage, and the code that used to do it is gone.
 `3e99e52c3`).** They are not defined anywhere in `distill-harvest.workflow.js` and are not
 pending re-wiring — the two open questions that used to hold them unwired (does curation's `keep`
 verdict weight per-tag nugget volume; what does a cold-start drop-rate census show) are both
-answered, per `cross-repo/inbox/2026-08-06-claude-klabauter-em-curate-clusters-four-answers-volume-
+answered, per `cross-repo/inbox/2026-08-06-agent-klabauter-em-curate-clusters-four-answers-volume-
 is-weighted-but-not-a-floor.md`. The minting policy they used to encode now lives in exactly one
 place — the engine repo's `distill.curate_clusters` gate — parameterized by `recommended_keep_threshold`,
 a value returned alongside `tag_counts` from invocation A and derived below.

@@ -7,7 +7,7 @@ mirror should not require a caller to assemble an invocation. `percolate-round`
 is single-target by contract, so a mirror carrying N rows needed N rounds — and
 because `--delta` skips a row's WORK but never its VERIFICATION, every one of
 those rounds re-scanned the full destination tree. Measured against
-`claude-klabauter` (9 rows, 3,949 tracked files) the end-of-run legs alone were
+`agent-klabauter` (9 rows, 3,949 tracked files) the end-of-run legs alone were
 identity 29.7s + unscanned-published 5.2s + function gate 11.4s + argv-parity
 5.2s, paid nine times.
 
@@ -142,7 +142,7 @@ def _bootstrap_engine() -> None:
 
     # Rung 1 is the LOCATOR variable itself, ahead of `require_colocated_
     # engine_on_path`'s own ladder, because that helper does not read it: its
-    # rung 2 falls through to `_resolve_claude_klabauter_root()`, the DISPATCH ladder,
+    # rung 2 falls through to `_resolve_agent_klabauter_root()`, the DISPATCH ladder,
     # which on a conformant box answers with the published mirror. Consulting
     # the locator variable here is what makes the remediation this module
     # prints ("set COORDINATOR_ENGINE_SOURCE_ROOT") true rather than advice
@@ -284,7 +284,7 @@ def _run_gate_legs(
         # `percolate-round` runs it once, for the single target its caller
         # named and therefore set up. Running it across every row of a mirror
         # fails on rows that are only ever published as part of the set —
-        # observed live 2026-08-18 on `claude-klabauter-toplevel-reference`,
+        # observed live 2026-08-18 on `agent-klabauter-toplevel-reference`,
         # which aborted the gate legs AFTER a clean 9/9 publish and left the
         # dest synced but uncommitted.
         paths = row_paths.get(target)
@@ -426,9 +426,9 @@ def _build_parser() -> argparse.ArgumentParser:
         "mirror",
         help=(
             "Mirror worktree root (the path at machine-local key "
-            "`publish.mirrors.<key>.path` -- NOT `repos.claude_klabauter`, "
+            "`publish.mirrors.<key>.path` -- NOT `repos.agent_klabauter`, "
             "which names this box's DEPLOYED ENGINE clone and is refused as a "
-            "publish dest), its bare name (claude-klabauter), or any registered "
+            "publish dest), its bare name (agent-klabauter), or any registered "
             "target name landing in it."
         ),
     )

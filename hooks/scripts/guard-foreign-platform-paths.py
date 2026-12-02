@@ -8,7 +8,7 @@ reverse. Every hook whose `command` string points at a foreign drive fails
 to fire, and produces NO error anywhere — the only symptom is a tool call
 failing against a path that does not exist on this machine.
 
-The doctrine plane owns only this thin PLUMBING shim (DR-047 transport-seam carve-out): resolve
+The doctrine plane owns only this thin PLUMBING shim (transport-seam carve-out): resolve
 the engine, hand it the live settings path, relay its stdout text.
 The engine owns the guard LOGIC
 (`coordinator_core.ops.session.guard_foreign_platform_paths`). Mirrors
@@ -57,12 +57,12 @@ if _HOOKS_DIR not in sys.path:
 try:
     from _engine_root import (  # noqa: E402
         arm_lazy_ops as _arm_lazy_ops,
-        resolve_claude_klabauter_root as _resolve_claude_klabauter_root,
+        resolve_agent_klabauter_root as _resolve_agent_klabauter_root,
     )
 except Exception:
     # Defensive fallback -- a hook script copied/deployed WITHOUT its
     # sibling _engine_root.py must still fail-open rather than crash on import.
-    def _resolve_claude_klabauter_root() -> str | None:
+    def _resolve_agent_klabauter_root() -> str | None:
         return None
 
     def _arm_lazy_ops() -> None:
@@ -76,7 +76,7 @@ def main() -> int:
     except Exception:
         pass
 
-    root = _resolve_claude_klabauter_root()
+    root = _resolve_agent_klabauter_root()
     if not root:
         return 0  # fail-open — engine repo unresolvable on this machine
 

@@ -12,11 +12,10 @@ raw Stop payload, and convert its verdict into the documented Stop-hook block
 channel. The engine owns the DETECTION LOGIC
 (`coordinator_core.hooks.nudge_unrouted_sizing.op`).
 
-Per DR-118 (`docs/decisions/DR-118-doe-resident-transport-seam-is-a-pointer.md`),
-a doctrine-plane-resident transport seam contains a pointer only: resolve, hand over,
+By the transport-seam rule, a doctrine-plane-resident transport seam contains a pointer only: resolve, hand over,
 translate, degrade unconditionally at every step — no fail-open policy, no
-detection policy of its own. This shim demonstrably satisfies that rule; DR-118
-walks its body line by line as the ruling's own conformance example.
+detection policy of its own. This shim demonstrably satisfies that rule and is
+that rule's own conformance example.
 
 Why the transport lives here rather than in the engine: a Stop hook speaks to
 Claude by writing stderr and exiting 2 (exit 0 ends the turn silently). That is a
@@ -51,7 +50,7 @@ shim via `_engine_root.run_stop_hook_pointer_shim` — the two shims' bodies
 differed in zero executable statements except the imported engine module
 name, so that shared body is parameterised on the module name within the
 existing `_engine_root.py` seam rather than duplicated here or split into a
-new cross-hook module (DR-047/DR-118 declines a families-spanning shared-
+new cross-hook module (the transport-seam rule declines a families-spanning shared-
 transport module; see that function's docstring for the full contract).
 """
 

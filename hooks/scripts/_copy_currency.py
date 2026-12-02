@@ -82,7 +82,7 @@ def could_not_check(copy: str, axis: str, reason: str, remedy: str = "") -> Copy
     return CopyVerdict(copy, axis, COULD_NOT_CHECK, detail=reason, remedy=remedy)
 
 
-def file_completeness_verdict(copy: str, owner: str = "claude-klabauter") -> CopyVerdict:
+def file_completeness_verdict(copy: str, owner: str = "agent-klabauter") -> CopyVerdict:
     """Completeness verdict for a copy whose publisher emits no manifest."""
     return could_not_check(
         copy, COMPLETENESS, NO_MANIFEST_REASON, remedy=no_local_remedy(owner)
@@ -167,7 +167,7 @@ def _names(paths: list[str]) -> str:
 
 
 def manifest_completeness_verdict(
-    copy: str, mirror_root: str | Path, owner: str = "claude-klabauter"
+    copy: str, mirror_root: str | Path, owner: str = "agent-klabauter"
 ) -> CopyVerdict:
     """Completeness of a mirror checkout against its publisher's expected-manifest."""
     root = Path(mirror_root)

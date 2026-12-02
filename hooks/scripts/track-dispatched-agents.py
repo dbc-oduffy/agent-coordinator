@@ -46,7 +46,7 @@ registration (agentId/model/subagent_type bookkeeping writes) with ONE
 `python3` hook entry -- zero Git-Bash cold-start per Agent-tool return on
 Windows (each bash.exe spawn costs 200-500ms; this is the whole point).
 
-The doctrine plane owns only this thin PLUMBING shim (DR-047 transport-seam carve-out): parse
+The doctrine plane owns only this thin PLUMBING shim (the transport-seam carve-out): parse
 the raw PostToolUse/SubagentStart payload, extract the same flat scalars the
 legacy bash cascade computed, resolve the engine repo, hand it the mapped
 params. The two legs differ on the response, and this split is real, not
@@ -63,7 +63,7 @@ op's non-empty `additionalContext` to stdout as a `SubagentStart`
 track_dispatched_agents, registered under "hooks.track_dispatched_agents") --
 the dedup/collision-rewrite/append to dispatched-agents.txt and the atomic
 em-session-id.txt back-pointer. The engine is imported and run IN-PROCESS via
-coordinator_core.ipc.dispatch_from_hook (DR-175 -- the named hook-dispatch
+coordinator_core.ipc.dispatch_from_hook (the named hook-dispatch
 seam, above the dispatch_message telemetry wrapper) -- no bash, no
 `python3 -m` subprocess re-spawn -- so a whole Agent-tool return pays exactly
 one Python interpreter start.
@@ -160,7 +160,7 @@ PostToolUse) and falls through to fail-open.
 Graceful degradation -- REQUIRED: any failure to resolve/import/run the
 engine repo, or to parse stdin, falls through to fail-open (exit 0, no
 stdout). A missing sibling engine must NEVER brick an Agent-tool return --
-identical philosophy to preuse-write-dispatch.py._resolve_claude_klabauter_root (kept
+identical philosophy to preuse-write-dispatch.py._resolve_agent_klabauter_root (kept
 in lockstep deliberately; see W2-stub-contract.md).
 
 NOTE (historical): during the bash->Python cutover, the retired bash hook and
@@ -218,12 +218,12 @@ _HOOKS_DIR = str(Path(__file__).resolve().parent)
 if _HOOKS_DIR not in sys.path:
     sys.path.insert(0, _HOOKS_DIR)
 try:
-    from _engine_root import resolve_claude_klabauter_root as _resolve_claude_klabauter_root  # noqa: E402
+    from _engine_root import resolve_agent_klabauter_root as _resolve_agent_klabauter_root  # noqa: E402
 except Exception:
     # Defensive fallback -- a hook script copied/deployed WITHOUT its
     # sibling _engine_root.py (e.g. an isolated test harness, or a
     # partial deploy) must still fail-open rather than crash on import.
-    def _resolve_claude_klabauter_root() -> str | None:
+    def _resolve_agent_klabauter_root() -> str | None:
         return None
 
 try:
@@ -727,14 +727,61 @@ def _write_subagent_start_record(payload: dict) -> None:
         return
 
 
+def _agent_file_cannot_reach_code_intel(agent_type: str) -> bool:
+    """True only when the plugin agent file for `agent_type` has a `tools:` list holding neither
+    ToolSearch, LSP nor any mcp__project-rag tool; every other case (no tools key, unknown type,
+    built-in, unreadable file) is False so the push text stays.
+    """
+    try:
+        name = agent_type.strip().rsplit(":", 1)[-1]
+        if not name or not re.fullmatch(r"[A-Za-z0-9_.-]+", name):
+            return False
+        path = Path(__file__).resolve().parents[2] / "agents" / f"{name}.md"
+        if not path.is_file():
+            return False
+        text = path.read_text(encoding="utf-8")
+        if not text.startswith("---"):
+            return False
+        front = text.split("\n---", 1)[0]
+        match = re.search(r"^tools:[ \t]*(.*)$", front, re.MULTILINE)
+        if not match:
+            return False
+        raw = match.group(1).strip()
+        if raw.startswith("["):
+            tools = json.loads(raw)
+        elif raw:
+            tools = [t.strip() for t in raw.split(",") if t.strip()]
+        else:
+            return False
+        if not isinstance(tools, list):
+            return False
+        return not any(
+            isinstance(t, str) and (t == "ToolSearch" or t == "LSP" or t.startswith("mcp__project-rag__"))
+            for t in tools
+        )
+    except Exception:
+        return False
+
+
 def _rag_nudge_bridge_text(payload: dict) -> str:
     """The code-intelligence push for a subagent: the project-rag nudge where `.project-rag` is present,
     else, for a code-question agent, the install-detected tools; "" when nothing applies.
 
-    Text and presence gate come from `_project_rag_guard.push_text`. Informational only; every failure returns "".
+    Text and presence gate come from `_project_rag_guard.push_text`. "" too when the effective type's
+    agent file lists tools that cannot reach code intelligence. Informational only; every failure
+    returns "".
     """
     try:
         import _project_rag_guard
+
+        agent_type = payload.get("agent_type")
+        agent_id = payload.get("agent_id")
+        effective = _resolve_effective_subagent_type(
+            payload.get("cwd"), agent_id if isinstance(agent_id, str) else "",
+            agent_type if isinstance(agent_type, str) else "",
+        )
+        if effective and _agent_file_cannot_reach_code_intel(effective):
+            return ""
 
         return _project_rag_guard.push_text(payload.get("cwd"), payload.get("agent_type"))
     except Exception:
@@ -851,7 +898,7 @@ def _dispatch_subagent_start_ops(
     the exact failure class this cutover keeps reproducing.
     """
     extra = list(extra_context or [])
-    root = _resolve_claude_klabauter_root()
+    root = _resolve_agent_klabauter_root()
     if not root:
         _emit_subagent_start_context(extra)
         return 0  # fail-open -- engine unresolvable on this machine
@@ -956,7 +1003,7 @@ def _dispatch_bookkeeping_write(cwd: Any, params: dict) -> int:
     PostToolUse(Agent) enrich call -- same op, same in-process dispatch, same
     fail-open contract on either side.
     """
-    root = _resolve_claude_klabauter_root()
+    root = _resolve_agent_klabauter_root()
     if not root:
         return 0  # fail-open -- engine unresolvable on this machine
 

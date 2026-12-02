@@ -143,9 +143,9 @@ from _win_portability import no_console_spawn_kwargs  # noqa: E402
 try:
     # Fail-open: a copy/deploy missing its sibling _engine_root.py must still
     # fail open rather than crash on import.
-    from _engine_root import resolve_claude_klabauter_root as _resolve_claude_klabauter_root  # noqa: E402
+    from _engine_root import resolve_agent_klabauter_root as _resolve_agent_klabauter_root  # noqa: E402
 except Exception:
-    def _resolve_claude_klabauter_root() -> str | None:
+    def _resolve_agent_klabauter_root() -> str | None:
         return None
 
 from _skill_invocation import (  # noqa: E402
@@ -292,12 +292,12 @@ _PROBE_LOG_PATH_ENV = "PICKUP_AUTOFIRE_PROBE_LOG_PATH"
 
 
 def resolve_settings_home() -> Path:
-    """Resolve the coordinator-claude settings-home root.
+    """Resolve the agent-coordinator settings-home root.
 
     Precedence (AC11b): an explicit `COORDINATOR_SETTINGS_HOME` override is
     used AS-IS (it already points AT the settings home); otherwise
-    `CLAUDE_HOME` (or `HOME`) joined with the fixed `.coordinator-claude-
-    settings` suffix. Mirrors `_engine_root.py::_settings_home_registry_dir`'s
+    `CLAUDE_HOME` (or `HOME`) joined with the fixed
+    `.coordinator-claude-settings` suffix. Mirrors `_engine_root.py::_settings_home_registry_dir`'s
     documented precedence bit-for-bit (that module resolves one level deeper,
     into `machine-local/`; this one stops at the settings-home root itself,
     since `bin/` is a sibling of `machine-local/`, not nested under it).
@@ -971,7 +971,7 @@ def _capture_producer(
         _log_producer_capture_failure(session_id or "", typed_command, "missing_session_id")
         return
 
-    root = _resolve_claude_klabauter_root()
+    root = _resolve_agent_klabauter_root()
     if not root:
         _log_producer_capture_failure(session_id, typed_command, "engine_unresolvable")
         return

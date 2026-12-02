@@ -1,11 +1,12 @@
 ---
 name: workflow-maker
+omitClaudeMd: true
 executes-rows: false
 description: "Emits a plan's spine as a Workflow script; returns path and wave map."
 model: sonnet
 effort: low
 color: cyan
-tools: ["Read", "Grep", "Glob", "Bash", "PowerShell", "Edit", "Write", "ToolSearch"]
+tools: ["Read", "Grep", "Glob", "Bash", "PowerShell", "Edit", "Write"]
 access-mode: read-write
 ---
 

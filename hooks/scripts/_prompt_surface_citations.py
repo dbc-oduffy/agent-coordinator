@@ -7,7 +7,7 @@ those readers — worse for `docs/plans/`, `docs/decisions/`, `archive/specs/`,
 `archive/completed/`, `cross-repo/{inbox,archive}/`, and `state/{handoffs,lessons,
 review-trail}/`, none of which percolate at all, and worst for a cross-repo memo
 citation, which is designed to be ephemeral (distilled into a wiki, then archived
-and deleted) so it rots by construction. A bare decision-record id (`DR-058`,
+and deleted) so it rots by construction. A bare decision-record id (`DR-NNN`,
 `SC-DR-015`) is the same failure in miniature — the reader has no `decisions/` tree.
 
 Consumers — BOTH import `iter_violations()`/`new_violations()` from here rather
@@ -239,20 +239,19 @@ def _literal_sentinel_spans(line: str) -> "list[tuple[int, int]]":
     A DR id inside one of these is not a citation. It is part of a value the
     coordinator writes to, and later matches against, a real file on the
     operator's disk — e.g. install.md documents the marker
-    `# coordinator-install: brew shellenv (DR-148)` that gets appended to
+    `# coordinator-install: brew shellenv (DR-NNN)` that gets appended to
     `~/.bash_profile` and re-detected on the next install via `grep -qF`.
     Rewriting the id out of that string would not remove a dangling pointer;
     it would change a wire value, so an existing install's marker would stop
     matching and the installer would append a duplicate block. The id is data
     here, exactly like the `BEGIN`/`END` fence markers and routing pairs the
-    provenance gate exempts as wiring rather than prose. That `DR-148` is
-    frozen historical numbering: the live record is
-    `docs/decisions/DR-166-require-bash4-on-macos.md`, and the sentinel does
-    not follow it.
+    provenance gate exempts as wiring rather than prose. That id is
+    frozen historical numbering, and the sentinel does not follow any
+    renumbering.
 
     Deliberately narrow: the span must look like a comment/marker literal (it
     starts with a `#` comment introducer). A DR id inside any other code span
-    — `` `DR-091` `` in a sentence, a `SC-DR-015` reference — stays a
+    — `` `DR-NNN` `` in a sentence, a `SC-DR-015` reference — stays a
     violation, because the reader is genuinely being pointed at a document
     they cannot open. Widening this to all code spans would silently exempt
     most real citations in the corpus, since prose here habitually backticks

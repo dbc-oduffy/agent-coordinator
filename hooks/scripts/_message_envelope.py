@@ -11,15 +11,14 @@ and gives every future hook author the 280-char ceiling and the fenced-
 alternative exemption "by construction" rather than by remembering a rule
 written in a wiki.
 
-NEVER used by a Category-B (DR-118 pointer/relay) hook. DR-118
-(`docs/decisions/DR-118-doe-resident-transport-seam-is-a-pointer.md`) rules
-that a doctrine-plane-resident transport seam holds no message policy of its own --
+NEVER used by a Category-B (pointer/relay) hook. The transport-seam rule
+is that a doctrine-plane-resident transport seam holds no message policy of its own --
 "resolve, hand over, translate, degrade unconditionally at every step -- no
 fail-open policy, no detection policy of its own." A Category-B shim's
 prose is authored on the sibling engine plane and relayed verbatim
 (`_engine_root.run_stop_hook_pointer_shim` and its siblings); routing it
 through this envelope would hand a doctrine-plane-resident transport seam message
-policy DR-118 forbids it from holding. Category-A hooks own their own
+policy the transport-seam rule forbids it from holding. Category-A hooks own their own
 prose and are exactly what this module is for.
 
 Two responsibilities, deliberately kept in one small module rather than
@@ -43,7 +42,7 @@ split, because C1's in-process measurement harness needs both:
 
 Spec: `docs/plans/2026-08-02-guard-message-character-cap.md` § C2 (see also
 the plan's "Measurement mechanism" and "The cap-versus-ladder tension"
-sections) and DR-118.
+sections) and the transport-seam rule.
 """
 
 from __future__ import annotations

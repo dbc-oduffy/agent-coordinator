@@ -191,7 +191,7 @@ _RETIRED = (
     ),
     (
         "sessionend-auto-commit.py",
-        "SessionEnd registration retired 2026-08-27 per PM ruling: commits are EM-initiated. See cross-repo/inbox/2026-08-27-claude-klabauter-em-retire-sessionend-auto-commit.md. Script kept, unregistered.",
+        "SessionEnd registration retired 2026-08-27 per PM ruling: commits are EM-initiated. See cross-repo/inbox/2026-08-27-agent-klabauter-em-retire-sessionend-auto-commit.md. Script kept, unregistered.",
     ),
 )
 
@@ -221,7 +221,7 @@ _DUAL_DELIVERY_REASONS["scripts/block-dispatch-suite-invocation.py"] = (
     "TWO EVENTS, ONE SCRIPT: carried by two fan-in carriers, "
     "preuse-agent-dispatch.py on PreToolUse(Agent) and preuse-workflow-dispatch.py on "
     "PreToolUse(Workflow); it holds no direct registration. Workflow and Agent are "
-    "different tool events -- this is the same DR-088 suite-invocation deny reused on "
+    "different tool events -- this is the same suite-invocation deny reused on "
     "both, not a leftover duplicate registration."
 )
 _DECLARED_DUAL_DELIVERY = {
@@ -368,7 +368,7 @@ def _walk_registrations(
 
 
 def _import_engine_module(module_path: str) -> ModuleType:
-    """Cross-plane read via `_engine_root.resolve_claude_klabauter_root()` -- the
+    """Cross-plane read via `_engine_root.resolve_agent_klabauter_root()` -- the
     same fail-closed-here / fail-open-there seam `postuse-advisory-
     dispatch.py` and `preuse-bash-dispatch.py` already use to locate
     the engine plane, kept in lockstep deliberately (see those modules' own headers).
@@ -377,11 +377,11 @@ def _import_engine_module(module_path: str) -> ModuleType:
     runtime fail-open), never falls through to a default value."""
     try:
         sys.path.insert(0, str(SCRIPTS_DIR))
-        from _engine_root import resolve_claude_klabauter_root  # noqa: E402  pylint: disable=import-outside-toplevel
+        from _engine_root import resolve_agent_klabauter_root  # noqa: E402  pylint: disable=import-outside-toplevel
     except Exception as exc:  # noqa: BLE001
         raise EmitterError(f"cannot import _engine_root seam: {exc}") from exc
 
-    root = resolve_claude_klabauter_root()
+    root = resolve_agent_klabauter_root()
     if not root:
         raise EmitterError(
             "engine root did not resolve -- the engine-plane-sourced half of the "
@@ -860,7 +860,7 @@ def _engine_source_provenance() -> Dict[str, Any]:
     different state than its reader assumes.
 
     `engine_source_resolution` joins the resolution CLASS to the RUNG that
-    answered (`_engine_root.resolve_claude_klabauter_root_with_provenance`), because a
+    answered (`_engine_root.resolve_agent_klabauter_root_with_provenance`), because a
     SHA off a live working tree and a SHA off a published mirror are not the
     same claim even when the two strings match. The resolved root PATH is
     deliberately absent: it is machine-specific, and the manifest is
@@ -878,12 +878,12 @@ def _engine_source_provenance() -> Dict[str, Any]:
     try:
         sys.path.insert(0, str(SCRIPTS_DIR))
         from _engine_root import (  # noqa: E402  pylint: disable=import-outside-toplevel
-            resolve_claude_klabauter_root_with_provenance,
+            resolve_agent_klabauter_root_with_provenance,
         )
     except Exception as exc:  # noqa: BLE001
         raise EmitterError(f"cannot import _engine_root seam for provenance: {exc}") from exc
 
-    root, resolution_class, rung = resolve_claude_klabauter_root_with_provenance()
+    root, resolution_class, rung = resolve_agent_klabauter_root_with_provenance()
     if not root:
         raise EmitterError(
             "engine root did not resolve -- cannot stamp which engine revision "

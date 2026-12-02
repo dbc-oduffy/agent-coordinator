@@ -53,7 +53,7 @@ Bin paths are relative to settings-home `bin/` (`${CLAUDE_PLUGIN_ROOT}/snippets/
   workstream-start sweep — pre-orientation capture"`.
 - **Setup-state self-heal**, silent: `coordinator-setup-state auto-record-if-source-is-live`.
 - **Outbox drafts:** `coordinator_core/workday_start/outbox_drafts.py` — non-empty → surface verbatim.
-- **Open-baton prune and index:** `python coordinator/scripts/baton_open_set.py prune`, then `python coordinator/scripts/baton_open_set.py index`; surface stale candidates (`AN-OPEN-BATON-SET-IS-PRUNED-BY-A-CEREMONY-NOT-REMEMBERED`).
+- **Open-baton prune and index:** `python3 coordinator/scripts/baton_open_set.py prune`, then `python3 coordinator/scripts/baton_open_set.py index`; surface stale candidates (`AN-OPEN-BATON-SET-IS-PRUNED-BY-A-CEREMONY-NOT-REMEMBERED`).
 
 **Branch detection** is its own call and gates everything after; main is read-only. Stay on
 a non-main branch (including `coordinator.dayBranch`). On main, run `sync-main --quiet`

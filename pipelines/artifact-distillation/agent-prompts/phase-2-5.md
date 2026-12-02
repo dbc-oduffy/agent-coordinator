@@ -127,7 +127,7 @@ pattern-level concern (not a single-instance nitpick).
 Each sidecar file (`<plan>.<reviewer>-rN.md`) contains numbered findings. The
 reviewer applies its own findings and stamps the disposition per finding into
 its own `findings_ledger` — one row per finding, verified by
-`review-findings-ledger verify` (`claude-klabauter coordinator_core/ops/review_findings_ledger.py`).
+`review-findings-ledger verify` (`agent-klabauter coordinator_core/ops/review_findings_ledger.py`).
 Each row carries `status: applied|em-rejected|suspended` plus, for `applied`,
 the `before`/`after` evidence; for `em-rejected`, a non-empty `reason`.
 

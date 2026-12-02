@@ -12,6 +12,7 @@ inputs:
 stages:
   - id: scope
     phase: Scope
+    # lean-exempt: project-rag
     agent_type: general-purpose
     model: sonnet
     template: unblock-scope-prompt-template.md

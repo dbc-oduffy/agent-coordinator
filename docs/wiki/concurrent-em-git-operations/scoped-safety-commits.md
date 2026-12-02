@@ -187,7 +187,7 @@ are known to be tool-mediated; the global flip is not a queued next step.
 # state/handoffs/<workstream>/handoff.md frontmatter
 workstream: scoped-safety-commits
 scope:
-  - plugins/coordinator-claude/**
+  - plugins/agent-coordinator/**
   - docs/plans/scoped-safety-commits.md
   - state/handoffs/scoped-safety-commits/**
 ```

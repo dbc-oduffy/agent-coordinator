@@ -1,11 +1,11 @@
 """PreToolUse(Agent) naked-Python advisory dispatcher — named-dispatch report delivery.
 
-The doctrine plane owns only this thin PLUMBING shim (DR-047 transport-seam carve-out): resolve
+The doctrine plane owns only this thin PLUMBING shim (transport-seam carve-out): resolve
 the engine plane, hand it the raw payload, relay its stdout. The engine plane owns
 the ADVISORY LOGIC (coordinator_core.hooks.nudge_named_agent_report_delivery,
 registered under the JSON-RPC method hooks.nudge_named_agent_report_delivery).
 The engine is imported and run IN-PROCESS via coordinator_core.ipc.dispatch_from_hook
-(DR-175 -- the named hook-dispatch seam, above the dispatch_message telemetry wrapper)
+(the named hook-dispatch seam, above the dispatch_message telemetry wrapper)
 -- no bash, no python3 -m subprocess re-spawn -- so a whole PreToolUse fire pays
 exactly one Python interpreter start.
 
@@ -62,11 +62,11 @@ _HOOKS_DIR = str(Path(__file__).resolve().parent)
 if _HOOKS_DIR not in sys.path:
     sys.path.insert(0, _HOOKS_DIR)
 try:
-    from _engine_root import resolve_claude_klabauter_root as _resolve_claude_klabauter_root  # noqa: E402
+    from _engine_root import resolve_agent_klabauter_root as _resolve_agent_klabauter_root  # noqa: E402
 except Exception:
     # A hook script deployed without its sibling _engine_root.py (isolated test harness,
     # partial deploy) must still fail-open rather than crash on import.
-    def _resolve_claude_klabauter_root() -> str | None:
+    def _resolve_agent_klabauter_root() -> str | None:
         return None
 
 
@@ -84,7 +84,7 @@ def main() -> int:
     if not isinstance(tool_input, dict):
         tool_input = {}
 
-    root = _resolve_claude_klabauter_root()
+    root = _resolve_agent_klabauter_root()
     if not root:
         return 0  # engine plane unresolvable on this machine -> fail-open silent pass
 

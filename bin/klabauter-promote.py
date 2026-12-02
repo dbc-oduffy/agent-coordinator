@@ -189,28 +189,44 @@ _SOURCE_HEAD_STAMP_RE = re.compile(r"\[source-head ([0-9a-f]{7,40})\]\s*$")
 
 def _check_source_head_not_wip(dest: str, percolate_root: str) -> Optional[str]:
     """Predicate 4 — the source commit the candidate was cut from is not a
-    WIP commit. Reads the `[source-head <hex>]` stamp off the candidate tip
-    subject and resolves it in the percolate root. Fails CLOSED on an
-    unparseable stamp or an unresolvable sha.
+    WIP commit. Reads the round-written stamp (`published_stamp`) off the
+    candidate tip message, requires its subject `[source-head <hex>]` stamp
+    to prefix the stamped source head, and resolves the shipped head in the
+    percolate root. Fails CLOSED on a missing or disagreeing stamp or an
+    unresolvable sha.
     """
     _bootstrap_engine()
+    _repo_root = str(_BIN_DIR.parent.parent)
+    if _repo_root not in sys.path:
+        sys.path.insert(0, _repo_root)
+    from coordinator_core.git.git_state import published_stamp
+
     prefix = "klabauter-promote: predicate 4 (source-head not WIP)"
-    tip = _run(["git", "-C", dest, "log", "-1", "--format=%s", _CANDIDATE_BRANCH])
+    tip = _run(["git", "-C", dest, "log", "-1", "--format=%B", _CANDIDATE_BRANCH])
     if tip.returncode != 0:
         return (
             f"{prefix} could not be evaluated — reading the candidate tip "
-            f"subject in {dest} exited {tip.returncode}. Refusing.\n"
+            f"message in {dest} exited {tip.returncode}. Refusing.\n"
             + (tip.stderr or "").strip()
         )
-    subject = (tip.stdout or "").strip()
+    message = (tip.stdout or "").strip()
+    subject = message.split("\n", 1)[0]
+    stamp = published_stamp(message)
+    if stamp is None:
+        return (
+            f"{prefix} could not be evaluated — the candidate tip {subject!r} "
+            "carries no round-written source-head stamp. Refusing: run a "
+            "publish round, then promote that round."
+        )
     match = _SOURCE_HEAD_STAMP_RE.search(subject)
-    if match is None:
+    if match is None or not stamp.source_head.startswith(match.group(1)):
         return (
             f"{prefix} could not be evaluated — the candidate tip subject "
-            f"{subject!r} carries no parseable '[source-head <hex>]' stamp. "
-            "Refusing."
+            f"{subject!r} does not stamp the round's source head "
+            f"{stamp.source_head[:12]}. Refusing: run a publish round, then "
+            "promote that round."
         )
-    sha = match.group(1)
+    sha = stamp.shipped_head
     src = _run(["git", "-C", percolate_root, "log", "-1", "--format=%s", f"{sha}^{{commit}}"])
     if src.returncode != 0:
         return (

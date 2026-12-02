@@ -1,7 +1,7 @@
 """PreToolUse(Agent) doctrine-plane-side registration shim for the engine plane's
 unenumerated-`subagent_type` hard-deny guard.
 
-DR-047 boundary: this file is the thin transport shim ONLY -- it resolves
+Doctrine/engine boundary: this file is the thin transport shim ONLY -- it resolves
 the engine plane, imports and calls `coordinator_core.hooks.
 block_unenumerated_agent_type.check`, and relays whatever it returns to
 stdout. It owns ZERO roster grammar and ZERO deny-reason wording -- that
@@ -30,7 +30,7 @@ file's control, and must NOT be "fixed" by editing the shared bootstrap
 (every other registered hook shares that same wrapper and that same
 fail-open contract for a missing script).
 
-Spec backlink: cross-repo/inbox/2026-08-10-claude-klabauter-em-agent-type-deny-guard-needs-registration.md
+Spec backlink: cross-repo/inbox/2026-08-10-agent-klabauter-em-agent-type-deny-guard-needs-registration.md
 """
 
 from __future__ import annotations
@@ -45,11 +45,11 @@ _HOOKS_DIR = str(Path(__file__).resolve().parent)
 if _HOOKS_DIR not in sys.path:
     sys.path.insert(0, _HOOKS_DIR)
 try:
-    from _engine_root import resolve_claude_klabauter_root as _resolve_claude_klabauter_root  # noqa: E402
+    from _engine_root import resolve_agent_klabauter_root as _resolve_agent_klabauter_root  # noqa: E402
 except Exception:
     # A hook script deployed without its sibling _engine_root.py must still resolve to a
     # callable returning None (driving the loud-pass leg below), never crash on import.
-    def _resolve_claude_klabauter_root() -> Optional[str]:
+    def _resolve_agent_klabauter_root() -> Optional[str]:
         return None
 
 
@@ -99,7 +99,7 @@ def main() -> int:
     # the engine's Opus gate is the only thing that stops an execution brief forking.
 
     try:
-        root = _resolve_claude_klabauter_root()
+        root = _resolve_agent_klabauter_root()
     except Exception as exc:
         _guard_did_not_run(f"engine-root resolution raised {type(exc).__name__}: {exc}")
         return 0

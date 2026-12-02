@@ -2,23 +2,27 @@
 
 Two audiences, one module: `subagent-start-unreal-training-notice.py` (every agent, SubagentStart)
 and `session-start-unreal-em-notice.py` (the EM session, SessionStart). In a repo that
-`declares_unreal_engine`, each emits the installed UE addon package's own text for its audience and
-nothing coordinator-authored: the addon owns UE messaging. Only when the addon is absent or
-unreadable does the bare `UNRELIABLE_LINE` stand in. Every failure is swallowed: a notice that
-cannot be built is no notice, never a blocked launch.
+`_ue_repo_kind.is_ue_repo(payload cwd)` calls UE, each emits the installed UE addon package's own text
+for its audience and nothing coordinator-authored: the addon owns UE messaging. Only when the addon is
+absent or unreadable does the bare `UNRELIABLE_LINE` stand in. The rule: the repo-root
+`coordinator.local.md` declaration decides (`unreal-engine`, or `game-dev` with the `unreal` subtype,
+is UE; any other declared kind is not, whatever a root `.uproject` says); with no declaration a root
+`.uproject` decides. The detector is stdlib-only, so the bare registered hook command runs it. Every
+failure is swallowed: a notice that cannot be built is no notice, never a blocked launch.
 """
 from __future__ import annotations
 
 import importlib.resources
 import importlib.util
 import json
-import os
 import sys
 from pathlib import Path
-from types import ModuleType
-from typing import Optional
 
-_LIB_DIR = Path(__file__).resolve().parents[2] / "lib"
+_SCRIPTS_DIR = str(Path(__file__).resolve().parent)
+if _SCRIPTS_DIR not in sys.path:
+    sys.path.insert(0, _SCRIPTS_DIR)
+
+import _ue_repo_kind  # noqa: E402
 
 ADDON_PACKAGE = "project_rag_ue_addon"
 MESSAGING_DIR = "ue_messaging"
@@ -39,22 +43,6 @@ def _payload(raw: str) -> dict:
     return obj if isinstance(obj, dict) else {}
 
 
-def _repo_root(cwd: str) -> Optional[Path]:
-    start = Path(cwd or os.getcwd())
-    for d in (start, *start.parents):
-        if (d / "coordinator.local.md").is_file():
-            return d
-        if (d / ".git").exists():
-            break
-    return None
-
-
-def _lib_module(name: str) -> ModuleType:
-    if str(_LIB_DIR) not in sys.path:
-        sys.path.insert(0, str(_LIB_DIR))
-    return __import__(name)
-
-
 def solution_text(filename: str) -> str:
     """Verbatim text of `ue_messaging/<filename>` in the installed addon package; "" on any failure."""
     try:
@@ -67,9 +55,8 @@ def solution_text(filename: str) -> str:
 
 
 def notice(raw_stdin: str, solution_file: str) -> str:
-    """The addon text for this audience, else `UNRELIABLE_LINE`; "" when the repo does not declare unreal-engine."""
-    root = _repo_root(_payload(raw_stdin).get("cwd") or "")
-    if root is None or not _lib_module("ue_review_signal").declares_unreal_engine(root):
+    """The addon text for this audience, else `UNRELIABLE_LINE`; "" when `is_ue_repo(payload cwd)` is False."""
+    if not _ue_repo_kind.is_ue_repo(_payload(raw_stdin).get("cwd")):
         return ""
     return solution_text(solution_file) or UNRELIABLE_LINE
 

@@ -54,14 +54,14 @@ Negative-spec (do not restore any of this as a "fix"):
     exactly as `percolate-round.py` does, and does not edit
     `percolate-gate.py`.
   - Does NOT fix the ~102-file mirror-residue problem or the
-    `resolve-claude-klabauter/` declined-paths defect (handoff's Anti-scope) — the
+    `resolve-agent-klabauter/` declined-paths defect (handoff's Anti-scope) — the
     destination-state check below is a clean/dirty gate, never a
     pathspec-narrowing survey.
 
 Branch-topology leg (AC8, PM ruling 2, 2026-08-14: open-and-merge, decided
 not deferred). When the dest's checked-out branch IS the remote's default
 branch, publishing ends at the push and `gh` is never invoked — this is
-dormant but load-bearing for `claude-klabauter` today (on `main` tracking
+dormant but load-bearing for `agent-klabauter` today (on `main` tracking
 `origin/main`). The default branch is resolved via
 `git -C <dest> symbolic-ref refs/remotes/origin/HEAD` — a `git` call, not
 `gh` — specifically so the dormant/default-branch case never touches `gh`
@@ -855,7 +855,7 @@ def _cmd_push(args: argparse.Namespace) -> int:
         print(f"percolate-push: publish slot unavailable: {exc}", file=sys.stderr)
         return _EXIT_FAIL
 
-    if code == _EXIT_OK and target == "claude-klabauter" and not (args.open_only or args.promote):
+    if code == _EXIT_OK and target == "agent-klabauter" and not (args.open_only or args.promote):
         _report_fleet_adoption(dest)
     return code
 
@@ -991,7 +991,7 @@ def _push_under_slot(
                 # writes into a suppressed console, so a
                 # `capture_output=False` push discards git's own failure text
                 # and surfaces a bare exit 128 with nothing to act on.
-                # Measured 2026-08-19 against claude-klabauter: exit 128,
+                # Measured 2026-08-19 against agent-klabauter: exit 128,
                 # zero bytes on both streams, through both a shell and an
                 # explicitly redirected `Start-Process`. The push is the one
                 # leg whose stderr a caller cannot reconstruct from anywhere

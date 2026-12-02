@@ -136,20 +136,26 @@ const entryTag = (g, e) => `${g.id}:${e.key}`
 
 const batchBody = (g, es) => `Group ${g.id}. Group inputs:\n${JSON.stringify(g.inputs || {})}\n\nEntries (in this order):\n${JSON.stringify(es.map(e => ({ key: e.key, argv: e.argv, inputs: e.inputs || {} })))}`
 
+const PLUGIN_AGENTS = args.pluginAgentsAvailable !== false
+// trap: a session opened before the lean types were installed throws on them; enricher is long installed.
+const loaded = t => (/:lean-/.test(t) && args.leanAgentsAvailable !== true ? 'coordinator:enricher' : t)
+const withRole = (t) => { const agentType = loaded(t); return (PLUGIN_AGENTS && agentType ? { agentType } : {}) }
+const digestRole = name => (name ? { agentType: name } : withRole('coordinator:lean-editor'))
+
 const REPORT_RULES = 'For each entry, read the files named in its inputs and report what they show in one short outcome string; change nothing.'
 
-const reportBatch = (g, es, tag) => agent(`${COMMON}\n\n${REPORT_RULES} Return one result per entry in results, each key verbatim.\n\n${batchBody(g, es)}`, { label: `report-batch:${tag}`, phase: 'Work', schema: BATCH, model: 'sonnet' })
+const reportBatch = (g, es, tag) => agent(`${COMMON}\n\n${REPORT_RULES} Return one result per entry in results, each key verbatim.\n\n${batchBody(g, es)}`, { label: `report-batch:${tag}`, phase: 'Work', schema: BATCH, ...withRole('coordinator:lean-reader'), model: 'sonnet' })
 
 const dispatch = (g, e) => {
   const wl = entryTag(g, e)
-  return agent(`${WORK_COMMON}\n\n${DECISION_RULE}${hasMemos(e) && !(e.inputs && e.inputs.stage) ? `\n\n${INBOX_RULES}` : ''}\n\nBrief (verbatim):\n${e.brief}\n\n${entryBlock(g, e)}`, { label: `work:${wl}`, phase: 'Work', schema: RESULT, agentType: g.agent, model: 'sonnet' })
+  return agent(`${WORK_COMMON}\n\n${DECISION_RULE}${hasMemos(e) && !(e.inputs && e.inputs.stage) ? `\n\n${INBOX_RULES}` : ''}\n\nBrief (verbatim):\n${e.brief}\n\n${entryBlock(g, e)}`, { label: `work:${wl}`, phase: 'Work', schema: RESULT, ...digestRole(g.agent), model: 'sonnet' })
 }
 
 const rule = (g, e, r) => ruleAgent(entryTag(g, e), g, e, r)
-const ruleAgent = (tag, g, e, r) => agent(`${WORK_COMMON}\n\n${DECISION_RULE}\n\nA worker returned needs-ruling for this entry. Decide it yourself and return the entry's final result (same key), with decision set from the offered options; never return needs-ruling again and never defer to a person.\n\nWorker result:\n${JSON.stringify(r)}\n\n${entryBlock(g, e)}`, { label: `rule:${tag}`, phase: 'Rule', schema: RESULT, agentType: g.ruling_agent, model: 'sonnet' })
+const ruleAgent = (tag, g, e, r) => agent(`${WORK_COMMON}\n\n${DECISION_RULE}\n\nA worker returned needs-ruling for this entry. Decide it yourself and return the entry's final result (same key), with decision set from the offered options; never return needs-ruling again and never defer to a person.\n\nWorker result:\n${JSON.stringify(r)}\n\n${entryBlock(g, e)}`, { label: `rule:${tag}`, phase: 'Rule', schema: RESULT, ...digestRole(g.ruling_agent), model: 'sonnet' })
 
 const dispose = (g, root, chain) => disposeAgent(entryTag(g, root), g, root, chain)
-const disposeAgent = (tag, g, root, chain) => agent(`${WORK_COMMON}\n\n${DECISION_RULE}\n\n${INBOX_RULES}\n\nDispose step. The triage and verify agents of this memo chain have settled and none of them may edit a memo; you are the only stage that disposes. Dispose each memo in the entry's inputs.memos per the verified report at inputs.report_path (read it first, and the chain's settled results below), re-enumerate the inbox directory before you finish, and return in memos every memo path you closed. Return the root entry's key verbatim.\n\nChain results:\n${JSON.stringify(chain)}\n\n${entryBlock(g, root)}`, { label: `dispose:${tag}`, phase: 'Work', schema: RESULT, agentType: g.agent, model: 'sonnet' })
+const disposeAgent = (tag, g, root, chain) => agent(`${WORK_COMMON}\n\n${DECISION_RULE}\n\n${INBOX_RULES}\n\nDispose step. The triage and verify agents of this memo chain have settled and none of them may edit a memo; you are the only stage that disposes. Dispose each memo in the entry's inputs.memos per the verified report at inputs.report_path (read it first, and the chain's settled results below), re-enumerate the inbox directory before you finish, and return in memos every memo path you closed. Return the root entry's key verbatim.\n\nChain results:\n${JSON.stringify(chain)}\n\n${entryBlock(g, root)}`, { label: `dispose:${tag}`, phase: 'Work', schema: RESULT, ...digestRole(g.agent), model: 'sonnet' })
 
 const settleEntry = async (g, e) => {
   const r = await dispatch(g, e)
@@ -258,6 +264,6 @@ if (groups.some(g => (g.entries || []).some(e => kindOf(g, e) === 'run-argv'))) 
   return { run_id: digest.run_id, finish_exit: null, briefing: null, scripted_finish: true, groups: collected }
 }
 
-const fin = await agent(`${COMMON}\n\nFinish phase. (1) With the Write tool, write this JSON to ${resultsPath} exactly (create the directory first if absent):\n${JSON.stringify({ groups: collected })}\n\n(2) Run the finish argv through the launcher for its first element (the CLI), with the remaining elements as arguments, followed by --agent-results ${resultsPath}, from the repo root. finish_argv:\n${JSON.stringify(digest.finish_argv)}\n\nReturn finish_exit (its exit code) and stdout (its standard output verbatim, the briefing).`, { label: 'finish-fallback:run', phase: 'Finish', schema: FINISH, model: 'sonnet' })
+const fin = await agent(`${COMMON}\n\nFinish phase. (1) With the Write tool, write this JSON to ${resultsPath} exactly (create the directory first if absent):\n${JSON.stringify({ groups: collected })}\n\n(2) Run the finish argv through the launcher for its first element (the CLI), with the remaining elements as arguments, followed by --agent-results ${resultsPath}, from the repo root. finish_argv:\n${JSON.stringify(digest.finish_argv)}\n\nReturn finish_exit (its exit code) and stdout (its standard output verbatim, the briefing).`, { label: 'finish-fallback:run', ...withRole('coordinator:lean-editor'), phase: 'Finish', schema: FINISH, model: 'sonnet' })
 
 return { run_id: digest.run_id, finish_exit: fin ? fin.finish_exit : null, briefing: fin ? fin.stdout : null }

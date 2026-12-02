@@ -108,7 +108,7 @@ REM Dropbox-style shared settings-home). This cache lives under
 REM %LOCALAPPDATA%, which never roams or syncs between machines, so a value
 REM found here is trustworthy on THIS host even when the settings-home tier
 REM is not. Same shared cache file the engine-side launcher family and the
-REM DoE claude-home forwarder use, so a resolution any of them performs
+REM claude-home forwarder use, so a resolution any of them performs
 REM warms this one too. Guarded by if-exist slash non-empty exactly like the
 REM tiers above -- self-heals when the cached path is stale or foreign.
 if not defined LOCALAPPDATA goto :skip_localappdata_read

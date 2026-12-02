@@ -57,7 +57,7 @@ and `~/.claude/archive/…` paths elsewhere in that skill are all **central-mode
 `~/.claude` — cwd-relative `tasks/` there resolves to `~/.claude/tasks/` only because the meta-repo IS the
 cwd, not because local mode ever targets `~/.claude`.
 
-**Grep-verified negative** (grep the three scripts for `CLAUDE_HOME`/`CLAUDE_KLABAUTER_ROOT`/`~/.claude` write targets:
+**Grep-verified negative** (grep the three scripts for `CLAUDE_HOME`/`AGENT_KLABAUTER_ROOT`/`~/.claude` write targets:
 every hit sits inside the `_same_path`/`coordinator_is_meta_repo` meta-repo branch): no `~/.claude`/`CLAUDE_HOME`/
 engine-repo write target on the consumer-local capture→route path is reachable without the `_same_path(git_root, home)`
 meta-repo guard being true. For a consumer that guard is always false.
@@ -72,7 +72,7 @@ The upstream central improvement machinery is **fleet-private**. It does not shi
 by them, and consumers must not expect their local lessons to ever reach upstream.
 
 - **`state/lessons-outbox/` and the central improvement queue
-  (`$(python3 <claude-klabauter>/coordinator/lib/coordinator-state-root.py --central)/improvement-queue/`) are internal to the source repo.** The central `learn-lessons`
+  (`$(python3 <agent-klabauter>/coordinator/lib/coordinator-state-root.py --central)/improvement-queue/`) are internal to the source repo.** The central `learn-lessons`
   drain (Phase 2.6, Phase 0.5 dedupe) is a **central-mode-only** operation, PM-invoked from `~/.claude`,
   that enumerates peer repos from *this machine's* `machine-local` registry
   (`skills/learn-lessons/SKILL.md:240-262`). It has no concept of a remote/other-operator machine. A

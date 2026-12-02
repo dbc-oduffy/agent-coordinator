@@ -98,7 +98,7 @@ fix -- ordering alone would not protect a future re-ordering.
 NO SHARED-ROOT INJECTION (unlike `stop-dispatch.py`'s `_git_root_walk`
 share). None of these six guards resolve a plain git repo root; each
 resolves `CLAUDE_CONFIG_DIR` / the engine root independently via its
-own `_resolve_claude_klabauter_root()` -- a different, guard-specific resolution this
+own `_resolve_agent_klabauter_root()` -- a different, guard-specific resolution this
 dispatcher does not attempt to unify (out of scope; see the settings.json
 triple-read note below).
 
@@ -222,8 +222,8 @@ REGISTRY: Tuple[StartGuard, ...] = (
     # tree walk. Silent unless uncommitted governed-surface text fails admission.
     StartGuard("governed_surface_drift", "session-start-governed-surface-drift.py",
                frozenset({"startup", "resume", "clear", "compact", "fork"})),
-    # Every source: the notice must survive a compact or clear; silent unless the repo declares
-    # `project_type: unreal-engine`.
+    # Every source: the notice must survive a compact or clear; silent unless `_ue_repo_kind.is_ue_repo`
+    # (declaration decides; with none, a root `.uproject` decides).
     StartGuard("session_start_unreal_em_notice", "session-start-unreal-em-notice.py",
                frozenset({"startup", "resume", "clear", "compact", "fork"})),
     # Not resume/fork: their injection cap (400 bytes) cannot hold the rulings list.
@@ -232,6 +232,10 @@ REGISTRY: Tuple[StartGuard, ...] = (
     # `compact` only: a compaction drops the goal the session's `/loop` carried; startup, clear
     # and fork begin without that transcript's loop, and resume's 400-byte cap cannot hold it.
     StartGuard("session_start_loop_goal", "session-start-loop-goal.py",
+               frozenset({"compact"})),
+    # `compact` only: the harness re-injects loaded skill bodies frozen as loaded; this names any
+    # whose SKILL.md changed on disk since, so a dead rule is re-read, not acted on.
+    StartGuard("session_start_stale_skill_snapshot", "session-start-stale-skill-snapshot.py",
                frozenset({"compact"})),
     # Every source: a compact or clear re-reads the boot payload, and the probe is a handful of
     # in-process imports. Silent unless an engine guard module fails to import.

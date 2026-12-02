@@ -48,7 +48,7 @@ _LEDGER_FILENAME = "next-move-ledger.jsonl"
 # Reuse the existing root-resolution PRIMITIVE (`_engine_root._session_repo_root`
 # -- CLAUDE_PROJECT_DIR when set and real, else a zero-spawn upward walk for a
 # `.git` entry) rather than writing a fourth copy of that walk. This is NOT
-# the families-spanning shared READER/TRANSPORT module DR-047/DR-118 decline
+# the families-spanning shared READER/TRANSPORT module the transport-seam rule declines
 # (see `_find_repo_root`'s own docstring below, kept verbatim) -- that ruling
 # is about collapsing the three coordinator.local.md READERS into one shared
 # transport, not about sharing the tiny root-finding primitive beneath them.
@@ -69,13 +69,13 @@ def _find_repo_root() -> Optional[str]:
     real directory, else a zero-spawn pure-Python upward walk for a `.git`
     entry (directory for a normal clone, file for a worktree). Mirrors
     `_posture._find_repo_root` (kept as a separate copy rather than a shared
-    import: DR-047/DR-118 decline a families-spanning shared-transport
+    import: the transport-seam rule declines a families-spanning shared-transport
     module for this class of tiny, independently-failing-open helper).
 
     Delegates to `_engine_root._session_repo_root` for the actual walk (see
     the module-level comment above) -- reusing that shared root-resolution
-    primitive is explicitly NOT the shared-transport merge DR-047/DR-118
-    decline; only the READER stays a separate copy per those DRs.
+    primitive is explicitly NOT the shared-transport merge the transport-seam rule
+    declines; only the READER stays a separate copy per that rule.
 
     Previously walked upward from THIS FILE's own `__file__` looking for a
     directory containing `coordinator.local.md`, which only ever resolves

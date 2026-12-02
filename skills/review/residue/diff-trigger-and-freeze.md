@@ -7,24 +7,21 @@ order: 10
 
 **Trigger — `--surface diff`:** EM has a code change ready for review (outgoing): mid-session diff before commit, completed task before next dispatch, branch ready for `/merging-to-main`, PR landing inline. OR a code-review's findings have landed and need processing (incoming).
 
-**`--surface diff`**
+**Freeze the diff before dispatching `code-reviewer` — part of the dispatch contract.** `code-reviewer`'s Bash is allowlist-confined to a single literal absolute `<settings-home>/bin/coordinator-doc-new --type review-findings` command (the dispatching EM resolves the settings home per `${CLAUDE_PLUGIN_ROOT}/snippets/resolve-coordinator-bin.md` and injects the literal path; engine guard `coordinator_core.bash_guards.block_reviewer_bash_outside_allowlist`, fail-closed). It cannot run `git show`/`git diff`/`git log`; without a frozen diff it reads current on-disk state, not the change under review.
 
-**Freeze the diff before dispatching `code-reviewer` — part of the dispatch contract, not an enhancement.** `code-reviewer`'s Bash is allowlist-confined to a single literal absolute `<settings-home>/bin/coordinator-doc-new --type review-findings` command (the dispatching EM resolves the settings home per `${CLAUDE_PLUGIN_ROOT}/snippets/resolve-coordinator-bin.md` — and injects the literal path — the confined reviewer cannot resolve shell expansion itself) (engine guard `coordinator_core.bash_guards.block_reviewer_bash_outside_allowlist`, fail-closed, no escape hatch) — it cannot run `git show`/`git diff`/`git log` and has no way to obtain a diff on its own. Without a frozen diff the reviewer reads current on-disk state, not the change under review.
-
-- Before dispatch, freeze the diff by invoking the engine's `freeze-review-diff` via the settings-home forwarder — never a hand-typed `git diff > file` payload, and never a hand-rolled engine-root resolution ladder:
+- Freeze via the engine's `freeze-review-diff` through the settings-home forwarder, never a hand-typed `git diff > file` and never a hand-rolled engine-root ladder:
 
   `& "$env:COORDINATOR_SETTINGS_HOME\bin\freeze-review-diff.exe" --range "<scope-appropriate-range>" --slice-id "<slice-id>"`
   (shape per `${CLAUDE_PLUGIN_ROOT}/snippets/resolve-coordinator-bin.md`; PowerShell shown)
 
-  The CLI writes `state/review-trail/diffs/<slice-id>.diff` and `<slice-id>.head.sha` and prints the resolved `.diff` path on stdout — capture it as `$DIFF_PATH` and fail loud on non-zero exit rather than dispatching the reviewer over an unfrozen diff. `<slice-id>` — the branch slug, plan stem, or chunk id the dispatch is scoped to.
+  It writes `state/review-trail/diffs/<slice-id>.diff` and `<slice-id>.head.sha` and prints the `.diff` path: capture it as `$DIFF_PATH`; non-zero exit fails loud, never dispatch over an unfrozen diff. `<slice-id>` is the branch slug, plan stem, or chunk id.
 
-  **You choose the range, the CLI freezes it.** `--range` is required and the tool never defaults it — the division of responsibility is explicit: only the caller knows which range is correct for this dispatch.
-  - Session-scoped (workstream-complete Step 2.9, `/handoff`) — resolve via `--session-id`, per Step 2.9's own resolution logic; don't restate the mechanics here, defer to it.
-  - Branch- or PR-scoped (standalone branch/PR review, no concurrent peers on the branch) — `origin/main...HEAD` is appropriate.
-  - Plan- or chunk-scoped (a dispatch scoped to one plan or one chunk of a larger review) — that plan's/chunk's own commit range.
-  - **Never default to `origin/main...HEAD` on a shared `work/*` branch with concurrent sessions** — it sweeps sibling sessions' already-reviewed commits into this review.
-- Inject `$DIFF_PATH` into the reviewer's dispatch brief as the primary artifact. The working tree is context only — the frozen diff is what gets reviewed.
-- **A `code-reviewer` dispatch without an injected diff path is incomplete, not merely suboptimal.** `workstream-complete` Step 2.9 and `/handoff` both route through this dispatch — the requirement is stated once here and inherited by reference, not restated at each caller.
+  **You choose the range** (`--range` is required, never defaulted):
+  - Session-scoped (workstream-complete Step 2.9, `/handoff`): `--session-id`, per Step 2.9's own resolution logic.
+  - Branch- or PR-scoped, no concurrent peers: `origin/main...HEAD`.
+  - Plan- or chunk-scoped: that plan's/chunk's own commit range.
+  - **Never default to `origin/main...HEAD` on a shared `work/*` branch with concurrent sessions**: it sweeps sibling sessions' reviewed commits into this review.
+- Inject `$DIFF_PATH` into the brief as the primary artifact; the working tree is context only.
+- **A `code-reviewer` dispatch without an injected diff path is incomplete.** `workstream-complete` Step 2.9 and `/handoff` route through this dispatch by reference.
 
-
-Pre-flight: diff frozen and `$DIFF_PATH` captured and injected into the brief; reviewer selected (A.2 below) and dispatched per Pattern A/B.
+Pre-flight: diff frozen, `$DIFF_PATH` injected; reviewer selected (A.2) and dispatched per Pattern A/B.

@@ -357,8 +357,13 @@ def _default_repo_root() -> Path:
     This module is plugin source resolved live from the doctrine repo, so its own parent names
     that repo from every repo on the box and would be the wrong default.
     """
-    # The cwd-upward `.git` walk is shared via
-    # hooks/scripts/_repo_root.py (also used by mise-prep-gate.py) rather than a seventh copy.
+    if not (_HOOKS_SCRIPTS_DIR / "_repo_root.py").is_file():
+        # external-constraint: native skills catalogs install this skill without the plugin hooks.
+        cwd = Path.cwd().resolve()
+        for parent in (cwd, *cwd.parents):
+            if (parent / ".git").exists():
+                return parent
+        return cwd
     if str(_HOOKS_SCRIPTS_DIR) not in sys.path:
         sys.path.insert(0, str(_HOOKS_SCRIPTS_DIR))
     from _repo_root import repo_root

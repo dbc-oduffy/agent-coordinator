@@ -1,18 +1,24 @@
 # Unimatrix mechanism
 
-For **who is online, what they are doing, and whether a route actually works**, use
-`coordinator/skills/live-peers/SKILL.md`. It combines existing engine, Unimatrix and native harness
-discovery and distinguishes advertised readiness from application acknowledgement.
+Unimatrix connects registered agent sessions on the same box and across boxes.
+Use the installed sender command shown in your session instructions. Run it with
+`--list` to find a peer, then with `--to <listed-name> "<message>"` to contact that
+session. Reply to the sender through the same tool. A queue receipt confirms the
+router accepted the message. To verify delivery, ask the recipient to return a
+unique word and check the reply's sender. [Discover live peers](../../skills/live-peers/SKILL.md)
 
-Unimatrix is the cross-account interbox link: it lets a Claude Code session on one box
-`SendMessage` a session on another box. It is named for the link, never for a box: ops prose says
-"Unimatrix", never a box name, for the link. Key custody
+Use a live peer message when a colleague needs to act in their current session.
+Use a cross-repository memo when the receiving project needs a durable record.
+If both are needed, send the memo once and use the live message to point to it.
+A peer reply goes to the peer. The PM can still ask about that exchange.
+
+Key custody
 is `multibox-key-custody.md`; the installer and key rules are the tripwires
 `A-UNIMATRIX-INSTALL-REFUSES-OUTSIDE-THE-VERIFIED-CLAUDE-RANGE` and
 `A-UNIMATRIX-KEY-IS-A-FORCED-COMMAND-RELAY-KEY`. Box names, addresses and key holders are not
 here; they live in the operator's private fleet record.
 
-## Route order
+## Cross-box route order for Claude peers
 
 First available wins (`A-SAME-ACCOUNT-CROSS-BOX-USES-NATIVE-RC-FIRST`):
 
@@ -132,7 +138,7 @@ ship in `coordinator/bin/` and are installed together by `unimatrix-install.py` 
 - **Roster**: the relay's `roster` output. A mirrored far session counts as detected on the
   roster, so `ListAgents` and `notify_when_idle` see it.
 
-## Peer registration: agy, Codex and Grok
+## How hosts receive peer messages
 
 `unimatrix-install.py` seeds the hooks. Codex registers at session start with no tool call and no
 restart; agy registers a pending leg at session start and goes live at the first tool call (below). Each hook prints a `systemMessage`
@@ -142,7 +148,7 @@ so the registration shows in the UI.
   `AgyAdapter.render()` returns `allow` for non-deny verdicts and stashes advisories for
   `PreInvocation` `injectSteps`; unloadable-guard fallback is fail-open `allow` with `"guard did not run"`,
   never `force_ask`). `PreInvocation` (`unimatrix-agy-hook-pretool.py --event PreInvocation`) is
-  wired by `unimatrix-install.py` in `~/.gemini/config/hooks.json` to drain stashed advisories.
+  wired by `unimatrix-install.py` in `config/hooks.json` under the agy profile directory to drain stashed advisories.
   `SessionStart` (`unimatrix-agy-hook-sessionstart.py`) starts a `pending` leg: agy's SessionStart env
   carries only the conversation id, so the leg has no token. It binds its endpoint, records the
   language-server address found from the agy pid's loopback listeners (`lsof` on POSIX; `iphlpapi` on Windows)
@@ -170,8 +176,14 @@ so the registration shows in the UI.
   zero `ps` spawns), and delivers each message as one
   cwd-pinned headless resume (`grok -p <text> -r <session> --cwd <cwd> --permission-mode dontAsk`) whose reply returns to the
   sender. Grok `external_registry`/`agent_role` parity and the macOS headless/SSH `osascript` guard in
-  `unimatrix-membership.py` landed in `claude-klabauter` (`b3d7a0afa7`, branch `oduffy/machine-b/2026-11-23-unimatrix-refactor`).
+  `unimatrix-membership.py` are implemented in the engine.
   Install path: the install guide's "Grok host" section.
+- **Muse** receives messages through the installed `UserPromptSubmit` hook. When the
+  recipient submits a prompt, the hook drains messages for that Muse session into the turn.
+- **Mistral Vibe** uses the `unimatrix-receive` plugin. Its `pre_agent` hook reads the
+  session's pending messages into the next turn. An idle session can have a queued message
+  until that turn begins. Both hosts reply with the installed sender and the original sender's
+  listed name.
 
 **Restart.** `unimatrix-autolink.py restart` stops the box router and its faces, then starts the
 installed one; use it, never a hand kill. `unimatrix-install.py` does it itself when the installed
@@ -180,12 +192,15 @@ router's script closure changed under a live router.
 **Status line.** To diagnose agy or Grok, run the command recorded in agy's `statusLine` or
 Grok's `[ui.status_line]` from the project directory. With a resolved engine root, the
 installer configures its Python interpreter to run
-`<settings-home>/unimatrix/unimatrix-tui-status-launch.py <resolved-engine-root> <host>`,
+`python <settings-home>/unimatrix/unimatrix-tui-status-launch.py <resolved-engine-root> <host>`,
 where `<host>` is `agy` or `grok`. On Windows, Grok runs this through
 `coordinator-statusline.cmd`. Without an engine root, the installer falls back to
 `-m coordinator_core.tui_status <host>`, which requires an importable engine.
 The installer preserves user-defined status lines. On uninstall it restores an untouched
-file byte for byte. Codex uses its native footer. [Codex status](non-claude-workers/codex-status.md)
+file byte for byte. Codex uses its native footer for session status. To check a Coordinator
+workflow, save its submitted fire ID as `{"fire_id":"<id>"}` in `fire.json` and run
+`coordinator-invoke workflow.fire_status --params-file fire.json` from the submitting repository.
+Read `result.state`, `result.outcome`, `result.exit_code` and `result.landing` together.
 
 `unimatrix-doctor.py` exit 1 for a missing signed membership snapshot does not by itself mean
 live links are down; check the links before reinstalling. A `unimatrix.far_boxes` entry stored as
@@ -269,8 +284,7 @@ Key roles; each private half is passphrase-encrypted, the passphrase in the vaul
 - **Unimatrix-File**: the file leg (`put`/`get`) only. Its own forced-command key (forced command
   `unimatrix-file-relay.py`; the installer mints it at `<settings home>/.secrets/ssh/unimatrix-file`),
   `authorized_keys` line and vault item, never the relay key; a missing file key is a typed refusal naming it, with no
-  fallback (`A-UNIMATRIX-FILE-LEG-USES-ITS-OWN-FORCED-COMMAND-KEY`,
-  [a-unimatrix-file-leg-uses-its-own-forced-command-key](coordinator-tripwires/a-unimatrix-file-leg-uses-its-own-forced-command-key.md)). Messaging is unaffected.
+  fallback (`A-UNIMATRIX-FILE-LEG-USES-ITS-OWN-FORCED-COMMAND-KEY`). Messaging is unaffected.
 
 Every key is pinned to its source subnets (LAN /24 plus tunnel /24) with `from=` in `authorized_keys`;
 the forced-command relay key is the real control.

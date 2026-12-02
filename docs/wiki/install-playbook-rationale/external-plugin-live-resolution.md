@@ -33,15 +33,15 @@ retrying after W0 FAILed the directory-marketplace path.
   `claude-plugins-official` here).
 - Registry schema: `git` source → `installLocation` = a clone under
   `~/.claude/plugins/marketplaces/<name>/`; `directory` source → `installLocation` = the source path
-  **directly** (coordinator-claude, example-game-workbench-repo, example-custom-plugins all point at their source dir).
-- `installed_plugins.json` records `coordinator@coordinator-claude` installPath =
-  `cache/coordinator-claude/coordinator/3.0.0` — **but that dir does not exist**, while coordinator is
+  **directly** (agent-coordinator, example-game-workbench-repo, example-custom-plugins all point at their source dir).
+- `installed_plugins.json` records `coordinator@agent-coordinator` installPath =
+  `cache/agent-coordinator/coordinator/3.0.0` — **but that dir does not exist**, while coordinator is
   live this session. The stale cache path is vestigial; coordinator resolves from its directory source.
-  (Consistent with the global doctrine that coordinator-claude is `source_is_live` and
+  (Consistent with the global doctrine that agent-coordinator is `source_is_live` and
   `refresh-plugin-live-install.py` is a no-op for it. **Pre-cutover snapshot:** `source_is_live` was
-  over `~/.claude/plugins/coordinator-claude/`. **Post-cutover (Phase 1, this session):** `source_is_live`
+  over `~/.claude/plugins/agent-coordinator/`. **Post-cutover (Phase 1, this session):** `source_is_live`
   is over the doctrine-repo clone `<DoE>/coordinator/`, resolved live via `--plugin-dir`; registry
-  `plugin.mirrors.coordinator-claude` `source_path`/`live_path` both point there — see
+  `plugin.mirrors.agent-coordinator` `source_path`/`live_path` both point there — see
   § Adoption — W4.2 cutover below.)
 
 ## Documented behavior (3 independent doc scouts, sourced)
@@ -273,17 +273,17 @@ session-identity/machine-state infra is deliberately NOT moved:
 
 **Phase 1 actions taken (additive, committed on `work/machine-b/2026-07-04`):**
 2. Relocated git-tracked coordinator source (1482 files, `git archive HEAD:<subdir>` prefix-stripped, +3 untracked bin scripts carried) → `<DoE>/coordinator/`, EXCLUDING `whoami/`. Built artifacts (`.venv`, `node_modules`, `dist`, `__pycache__`) NOT copied — they self-heal at the doctrine repo (the engine repo's `coordinator_core.install.ensure_venv` for the venv; npm for cockpit-contract).
-3. Registry: `plugin.mirrors.coordinator-claude` = `source_is_live`, `source_path`/`live_path` → `<DoE>/coordinator` (no-op drift/refresh semantics, recognized by `check-plugin-drift.py`/the engine repo's `coordinator/bin/refresh-plugin-live-install.py`).
+3. Registry: `plugin.mirrors.agent-coordinator` = `source_is_live`, `source_path`/`live_path` → `<DoE>/coordinator` (no-op drift/refresh semantics, recognized by `check-plugin-drift.py`/the engine repo's `coordinator/bin/refresh-plugin-live-install.py`).
 4. `settings.json` hooks regenerated via the engine repo's `coordinator/bin/gen-settings-hooks.py` → 32 coordinator hooks now doctrine-repo-absolute; 2 harness-native hooks preserved; non-hook keys byte-identical; idempotent.
-5. `~/.claude/plugins/coordinator-claude/` tree LEFT IN PLACE (removal is Phase 2). `--plugin-dir` takes precedence over the vestigial marketplace entry, so a relaunched `claude-author` cleanly resolves from the doctrine repo.
+5. `~/.claude/plugins/agent-coordinator/` tree LEFT IN PLACE (removal is Phase 2). `--plugin-dir` takes precedence over the vestigial marketplace entry, so a relaunched `claude-author` cleanly resolves from the doctrine repo.
 
 **Rollback runbook (Phase 1 — before relaunch, trivial since nothing destructive ran):**
 2. `rm -rf <DoE>/coordinator` + drop the doctrine-repo commit.
-3. Remove the registry keys: `machine-local` unset `plugin.mirrors.coordinator-claude.*`.
+3. Remove the registry keys: `machine-local` unset `plugin.mirrors.agent-coordinator.*`.
 4. Launch stays bare `claude` (Phase 1 never changed the launch command).
 
 **Full rollback runbook (post-Phase-2, once the `~/.claude` tree is removed):** additionally (1) restore
-`~/.claude/plugins/coordinator-claude` from `plugins.tar.gz`; (2) revert the launch command from
+`~/.claude/plugins/agent-coordinator` from `plugins.tar.gz`; (2) revert the launch command from
 `claude-author` to bare `claude` (remove wrapper alias / PATH shim).
 
 **Phase 2 — historical record (this block described a forward-looking action list at cutover time;
@@ -302,8 +302,8 @@ items have since resolved independently — see per-item disposition below, not 
    the artifact this item named, was deleted. Regression coverage:
    the engine repo's `coordinator/tests/test_install_substrate.sh` (test 4a, test 5b).
 2. **Still open — superseded by a dedicated owning artifact.** `git rm` the
-   `~/.claude/plugins/coordinator-claude` copied tree. Removing the tree
-   achieves the W4.1s singularity end-state (`~/.claude/plugins/coordinator-claude` absent) and now belongs
+   `~/.claude/plugins/agent-coordinator` copied tree. Removing the tree
+   achieves the W4.1s singularity end-state (`~/.claude/plugins/agent-coordinator` absent) and now belongs
    to a dedicated phase-2 flat-tree-removal plan (`status: draft`, AC2/AC3/AC4/AC7 pending, two
    hard gates outstanding), which cites this wiki block as its source runbook. Track it there, not here.
 3. **Contingent on item 2, not yet asserted either way.** "W5 (percolation upstream→OSS) and W6.4
@@ -311,7 +311,7 @@ items have since resolved independently — see per-item disposition below, not 
    unblocked as of this writing.
 
 **Verification owed (PM relaunch):** boot via `claude-author`; confirm coordinator skills/agents resolve
-from `<DoE>/coordinator` (skill base dir external, zero `~/.claude/plugins/coordinator-claude` in
+from `<DoE>/coordinator` (skill base dir external, zero `~/.claude/plugins/agent-coordinator` in
 resolution) and settings.json SessionStart hooks fire at boot from absolute paths into the source repo.
 
 ## Resolution-altitude model: COLD vs WARM
@@ -335,7 +335,7 @@ skill/command markdown file, or any surface where `machine-local` is unavailable
 > file) rather than relying on any tool-mediated resolution for the first cold read.
 >
 > **A rung that invokes an executable is not PATH-hardened just because YOU call it by absolute path —
-> the callee inherits the same scrubbed env (coordinator-core-shim P0).** `_resolve_claude_klabauter_root`
+> the callee inherits the same scrubbed env (coordinator-core-shim P0).** `_resolve_agent_klabauter_root`
 (engine-source spelling; published mirrors carry it as `_resolve_engine_root`)
 > fell back from a bare `machine-local` call (PATH-miss) to an *absolute-path* `machine-local` call — but
 > `machine-local` itself exits 2 under a scrubbed harness PATH, because it in turn shells out to tooling not
@@ -376,7 +376,7 @@ the engine repo's `coordinator/lib/resolve-coordinator-clone.py` consumers runni
 is a path swap only — the consumers described here always ran inside an active session and invoked whichever
 resolver was current, bash then Python).
 
-**Resolution mechanism:** read the registry directly via `machine-local get repos.doe_claude`. The
+**Resolution mechanism:** read the registry directly via `machine-local get repos.content_root`. The
 hook generators (`coordinator-ensure-post-commit-hook`, `coordinator-ensure-prepare-commit-msg-hook`,
 the engine repo's `coordinator/bin/gen-settings-hooks.py`) bake the registry-resolved path into the hook body at generate-time — the
 **warm half** of the coherent split. See the commit "hooks: installers resolve coordinator bin from
@@ -386,13 +386,13 @@ registry — fixes stale-path clobber post-cutover" for the canonical warm-surfa
 
 The `session-start-register-coordinator-content-repo-root.py` SessionStart hook writes `.content-root` (and its `.coordinator-content-root` twin) = the doctrine repo's root,
 at both `<settings-home>/machine-local/` and `~/.claude/`, whenever the session resolves a genuine coordinator-content-repo clone (the
-`.coordinator-dev-repo` sentinel with `slug: coordinator-content-repo`). It writes when the pointer is absent or names a different clone and
+`.coordinator-dev-repo` sentinel with `role: content-root`). It writes when the pointer is absent or names a different clone and
 leaves a matching one untouched. The pointer is a **bootstrap cache**, not a second source of truth: every session start in the
 clone refreshes it, so a `git pull` without re-running the installer does not leave migrated inline sites fail-louding on
 pointer-miss.
 
 **Coherence assertion (verified at install):**
-`"$(cat <settings-home>/machine-local/.content-root)/coordinator"` == `plugin.mirrors.coordinator-claude.source_path`
+`"$(cat <settings-home>/machine-local/.content-root)/coordinator"` == `plugin.mirrors.agent-coordinator.source_path`
 
 ## Resolution seam: `resolve-coordinator-clone.py` pointer tier
 
@@ -453,7 +453,7 @@ lockstep. If you add an out-of-repo surface to the install, update the uninstall
 
 **Install surface — `coordinator/commands/install.md` (the doctrine repo):**
 Steps 3.5a–3.5c and the Phase 7 status table enumerate every out-of-repo surface the installer
-writes: registry keys (`repos.doe_claude`), the `.content-root` pointer
+writes: registry keys (`repos.content_root`), the `.content-root` pointer
 (`<settings-home>/machine-local/.content-root`), the owned shim file
 (`~/.claude/shell/claude-author-shim.sh`), the one marked `source` line in the interactive rc,
 settings.json hook block, and the doctrine-repo clone itself. The installer is the canonical listing of what
@@ -472,7 +472,7 @@ uninstall must receive the same override to strip the correct file.
 
 ## Gotchas — Concurrent-EM hazard: second-copy mis-hook-load
 
-Post-cutover, `~/.claude/plugins/coordinator-claude/` (loaded by a plain `claude` launch) and the doctrine-repo
+Post-cutover, `~/.claude/plugins/agent-coordinator/` (loaded by a plain `claude` launch) and the doctrine-repo
 clone (loaded via `--plugin-dir`) are **byte-independent copies**. A fix landed in one is invisible to
 a session running the other — there is no shared-state assumption between them once they diverge.
 

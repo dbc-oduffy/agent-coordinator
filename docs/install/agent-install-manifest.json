@@ -26,7 +26,7 @@
       "severity": "hard",
       "sibling_dir_name": "agent-klabauter",
       "upstream_url": "https://github.com/dbc-oduffy/agent-klabauter",
-      "functional_probe_kind": "claude_klabauter_seam_resolvable",
+      "functional_probe_kind": "agent_klabauter_seam_resolvable",
       "functional_probe_args": {},
       "consumer_install_args": []
     }
@@ -74,7 +74,7 @@
     {
       "id": "statusline-registration",
       "description": "The `statusLine` key in `~/.claude/settings.json`, registering coordinator/bin/statusline.py as the Claude Code harness's status-line command. This is a MACHINE-LOCAL registration written INTO the operator's ~/.claude, not a repo artifact -- a `git pull` cannot carry it, so it must be re-performed on every machine and goes missing silently when work is authored on one host and pulled on another (distinct from required_mcp_surfaces, which probes marketplace-plugin/external-server enablement, and required_env_vars, which probes shell environment).",
-      "why": "coordinator/bin/statusline.py is the sole producer of the per-session context-window sidecar under $COORDINATOR_SETTINGS_HOME/state/context-window/, and the harness statusline stdin is the ONLY surface exposing live context usage (see coordinator/docs/wiki/claude-md-surfaces/anthropic-harness-capability-map.md, the /usage row). Claude-klabauter's context-pressure advisory is a declared consumer of that sidecar's shape -- without this registration it silently loses its only source of live context usage and the operator loses the context gauge.",
+      "why": "coordinator/bin/statusline.py is the sole producer of the per-session context-window sidecar under $COORDINATOR_SETTINGS_HOME/state/context-window/, and the harness statusline stdin is the ONLY surface exposing live context usage (see coordinator/docs/wiki/claude-md-surfaces/anthropic-harness-capability-map.md, the /usage row). Agent-klabauter's context-pressure advisory is a declared consumer of that sidecar's shape -- without this registration it silently loses its only source of live context usage and the operator loses the context gauge.",
       "tier": "semi-hard",
       "probe": {
         "kind": "json_key_present",

@@ -30,11 +30,11 @@ Every computed surface — a skill, a command, or a dispatched agent — decompo
 The engine owns 1–3; the surface owns only the residue of 4.
 
 1. **Resolution / environment core.** Self-locate (`Path(__file__)`), engine location
-   (`claude_klabauter_bin` / `coordinator_root`), per-device config (`settings_home`), and the trust verdict.
+   (`agent_klabauter_bin` / `coordinator_root`), per-device config (`settings_home`), and the trust verdict.
    Today this logic is triplicated across the engine repo's lib modules (settings-home precedence written 3×;
    the engine's ladder split 3 ways — R3). The canonical core unifies it behind one resolver, with the
    **guard boundary preserved exactly**: trust-guard roots that originate from `CLAUDE_PLUGIN_ROOT`
-   (attacker-steerable); never guard operator-config reads (registry / `.claude-klabauter-root`) — the
+   (attacker-steerable); never guard operator-config reads (registry / `.agent-klabauter-root`) — the
    discriminator is *provenance, not operation*. **This is what B0 becomes** — not a keystone CLI the
    bash preambles evaporate into (that premise was already superseded by extirpation), but layer 1 of
    the engine.

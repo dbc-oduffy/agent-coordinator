@@ -3,8 +3,8 @@ title: Review integration doctrine
 created: 2026-05-17
 type: doctrine
 related:
-  - plugins/coordinator-claude/coordinator/docs/wiki/reviewer-pipeline/prior-art-checker.md
-  - plugins/coordinator-claude/coordinator/docs/wiki/reviewer-pipeline/docs-checker-pre-review.md
+  - plugins/agent-coordinator/coordinator/docs/wiki/reviewer-pipeline/prior-art-checker.md
+  - plugins/agent-coordinator/coordinator/docs/wiki/reviewer-pipeline/docs-checker-pre-review.md
 ---
 
 # Review Integration Doctrine

@@ -19,7 +19,7 @@ dispatch_feed (new, engine/pcli-04-filled), divergence (new, executor-authored).
 write-owner-per-field split, the versioned-schema-is-ground-truth stance, the drift-gate
 obligation, and the writes:/reads: spine cross-plan dependency.
 Negative-spec: this page does NOT define the engine emitter (pcli-04/C3) or the plan-tasks
-`writes:`/`reads:` spine field (authored by `docs/plans/2026-07-19-pcli-phase2-stubs-claude-klabauter-
+`writes:`/`reads:` spine field (authored by `docs/plans/2026-07-19-pcli-phase2-stubs-agent-klabauter-
 contracts.md` C2) — both are cited as dependencies, not authored here.
 -->
 
@@ -528,10 +528,11 @@ sidecars, offered as convenience rather than imposed as a fence. Confinement is 
 speedbump, not security" — it does not change which agents get typed deliverable docs (all of
 them do), only whether the sidecar is the agent's *sole* write surface or one write surface among
 several.
+
 ### One-home reviewer seam implemented
 <!-- Provenance: run 2026-08-06-14h38, derives from c7-018 -->
 
-The typed-sidecar contract is not just a ratified decision record — it is implemented.
+The typed-sidecar contract is implemented.
 All 7 reviewer personas and all 5 review skills read/write exclusively
 `state/subagent-share/<session>/` for review findings. This retires the prior
 `review-trail/findings/` home and its sentinel-append convention entirely — a reviewer no

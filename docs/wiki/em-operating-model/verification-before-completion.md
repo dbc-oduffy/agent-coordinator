@@ -52,6 +52,7 @@ Skip any step = lying, not verifying
 | Regression test works | Red-green cycle verified | Test passes once |
 | Agent completed | VCS diff shows changes | Agent reports "success" |
 | Requirements met | Line-by-line checklist | Tests passing |
+| A concluded run succeeded | The EM's own run of the live path named for the task, compared with the PM's words | A met judge, receipt, green test or the run's own report |
 | Landed / mapped / used / handled / wired / consumed | The consumer-side command and its captured output (`offered-mapped-consumed.md`) | Producer exists, test passes, plan says so |
 
 ## Red Flags - STOP
@@ -155,7 +156,7 @@ The tell that this section is being read too widely: a generic verify-before-you
 
 ### Shared-seam exception: run the owning package's suite before committing
 
-The scoped-run default above has one carve-out. When a change touches a shared schema, a version constant or a producer's output shape, the EM runs the owning package's suite before committing, because tripwires sit at seams the diff does not name. A test selection built from the diff's own paths cannot see them: one session's schema bump and producer-output change each tripped a completeness or unmask guard in a file it never edited, and one stayed red across a commit until the full package run surfaced it (3m38s, cheap against shipping a red guard). Leaf edits with no shared seam keep the scoped run. This is a scoped exception, not a new cadence: the full repo suite stays with /workday-complete and executors still name test files only, so DR-1298 and DR-1371 are not contradicted (see DR-088 and [test-design-discipline.md](../test-design-discipline.md)).
+The scoped-run default above has one carve-out. When a change touches a shared schema, a version constant or a producer's output shape, the EM runs the owning package's suite before committing, because tripwires sit at seams the diff does not name. A test selection built from the diff's own paths cannot see them: one session's schema bump and producer-output change each tripped a completeness or unmask guard in a file it never edited, and one stayed red across a commit until the full package run surfaced it (3m38s, cheap against shipping a red guard). Leaf edits with no shared seam keep the scoped run. This is a scoped exception, not a new cadence: the full repo suite stays with /workday-complete and executors still name test files only, so the scoped-run rules are not contradicted (see [test-design-discipline.md](../test-design-discipline.md)).
 
 ### A dispatched agent's green is narrower than a directory-shaped brief by construction — covering the brief's breadth is the EM's job, not the agent's to guarantee
 

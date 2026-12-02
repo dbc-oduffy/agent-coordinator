@@ -6,7 +6,7 @@ Installed to `<install-root>/setup/publish_sync.py`, where it wins the
 `_import_publish_sync` seam for an install-rooted percolate run exactly as
 the repo-root `setup/publish_sync.py` does for a ContentRooted one.
 
-Derived from `<claude-klabauter>/coordinator/lib/percolate/publish_sync.py`,
+Derived from `<agent-klabauter>/coordinator/lib/percolate/publish_sync.py`,
 with exactly two additions and nothing else:
 
   1. `_locate_percolate_lib()` and its `machine-local` helper below — this
@@ -59,9 +59,9 @@ from typing import Callable, Iterable
 # doctrine-repo checkout and can reach ignore.py via a simple parent.parent
 # relative path), this copy's install destination is NOT a sibling of
 # coordinator/lib: the live plugin's coordinator/ tree lives one level
-# further down, at <install-root>/plugins/coordinator-claude/coordinator/
+# further down, at <install-root>/plugins/agent-coordinator/coordinator/
 # (see the doctrine repo's root `CLAUDE.md` § Architecture: "the live plugin root
-# under ~/.claude/plugins/coordinator-claude/ is one level above a
+# under ~/.claude/plugins/agent-coordinator/ is one level above a
 # coordinator/ subdirectory"; not coordinator/CLAUDE.md, which was retired
 # 2026-07-27). _locate_percolate_lib() below resolves that, mirroring the
 # 2-rung CLAUDE_PLUGIN_ROOT / known-layout precedent already established by
@@ -120,14 +120,14 @@ def _locate_percolate_lib() -> Path:
     ladder by hand — the repo-root `setup/publish_sync.py`,
     which does delegate via `_engine_root`, is the one that tracks it
     automatically. Peer copies honoring the same order: `_engine_root.py`,
-    `_claude_klabauter-root.js`, repo-root `setup/publish_sync.py`.
+    `_agent_klabauter-root.js`, repo-root `setup/publish_sync.py`.
     Rung 1: `$CLAUDE_PLUGIN_ROOT/lib/percolate/ignore.py` — harness-provided,
     most robust when this script runs under a Claude Code plugin context.
-    Rung 2: `<install-root>/plugins/coordinator-claude/coordinator/lib/percolate/ignore.py`
+    Rung 2: `<install-root>/plugins/agent-coordinator/coordinator/lib/percolate/ignore.py`
     — the doctrine-fixed live-install layout (this file's own install
     destination's grandparent is `<install-root>`).
     Rung 3 (machine-local registry): resolve the engine repo checkout
-    root via `machine-local get repos.claude_klabauter` (CLI located by
+    root via `machine-local get repos.agent_klabauter` (CLI located by
     `_locate_machine_local_cli()` above) and look for
     `<engine-root>/coordinator/lib/percolate/ignore.py` there.
     `coordinator/lib/percolate/` was relocated to the engine repo by the
@@ -162,24 +162,23 @@ def _locate_percolate_lib() -> Path:
             return candidate.parent.parent
 
     install_root = Path(__file__).resolve().parent.parent
-    for plugin_dir in ("agent-coordinator", "coordinator-claude"):
-        candidate = (
-            install_root
-            / "plugins"
-            / plugin_dir
-            / "coordinator"
-            / "lib"
-            / "percolate"
-            / "ignore.py"
-        )
-        if candidate.is_file():
-            return candidate.parent.parent
+    candidate = (
+        install_root
+        / "plugins"
+        / "agent-coordinator"
+        / "coordinator"
+        / "lib"
+        / "percolate"
+        / "ignore.py"
+    )
+    if candidate.is_file():
+        return candidate.parent.parent
 
     machine_local_cli = _locate_machine_local_cli()
     if machine_local_cli is not None:
         try:
             result = subprocess.run(
-                [str(machine_local_cli), "get", "repos.claude_klabauter"],
+                [str(machine_local_cli), "get", "repos.agent_klabauter"],
                 capture_output=True,
                 text=True,
                 timeout=10,
@@ -203,13 +202,13 @@ def _locate_percolate_lib() -> Path:
         "publish_sync.py: could not locate coordinator/lib/percolate/ignore.py via "
         "$COORDINATOR_ENGINE_ROOT env, "
         "$CLAUDE_PLUGIN_ROOT/lib/percolate, "
-        "<install-root>/plugins/{agent-coordinator,coordinator-claude}/coordinator/lib/percolate, "
-        "or the machine-local registry's repos.claude_klabauter (stamped engines "
+        "<install-root>/plugins/agent-coordinator/coordinator/lib/percolate, "
+        "or the machine-local registry's repos.agent_klabauter (stamped engines "
         "only; fetch agent-klabauter from GitHub if absent). "
         "This module delegates to the SSOT ignore matcher on purpose (see the "
         "header comment above) rather than shipping a second implementation — "
         "fix the install layout, set CLAUDE_PLUGIN_ROOT, or set "
-        "repos.claude_klabauter in the machine-local registry rather than adding "
+        "repos.agent_klabauter in the machine-local registry rather than adding "
         "a fallback matcher here."
     )
 
@@ -458,7 +457,7 @@ def _walk_files(root: Path) -> Iterable[Path]:
 #
 # BACKGROUND (2026-07-26): when an allowlist-declared (or otherwise resolved)
 # source directory exists on disk but has been emptied of real content — e.g.
-# `coordinator-claude|mirror`'s `bin`/`lib` allowlist entries, hollowed by the
+# `agent-coordinator|mirror`'s `bin`/`lib` allowlist entries, hollowed by the
 # 2026-07-22 executable-surface migration (commit b644d5a9) — Phase 2 below
 # (delete dst files not in src) reads "nothing in source" as "everything at
 # the destination was intentionally removed" and deletes it. That is the
@@ -794,7 +793,7 @@ def _sweep_mirror_top_level_orphans(
 
     The incident that narrowed it (2026-08-26): `coordinator/bin/detect-staged-
     rollback.py`/`.cmd` were retired at source and correctly removed from the
-    `claude-klabauter-coordinator-bin` row's allowlist, and went on shipping in
+    `agent-klabauter-coordinator-bin` row's allowlist, and went on shipping in
     the mirror anyway. Every published CLI in that row IS a top-level file, so
     the no-sweep rule made retirement unrepresentable for the entire row: a
     name could be added to the mirror but never taken off it. Audited before
@@ -1261,7 +1260,7 @@ def sync_mirror(
                 # Same exemption, same reason, as `_sweep_mirror_top_level_orphans`'s
                 # (see that function's `renamed_file_names` paragraph) -- applied here
                 # too because a row's renamed files are not all top-level: 15 of
-                # `claude-klabauter-bin`'s 16 renamed basenames live under `tests/`,
+                # `agent-klabauter-bin`'s 16 renamed basenames live under `tests/`,
                 # where only this loop sees them. Basename, not rel_path: the exemption
                 # set is basenames (a rename never moves a file between directories), and
                 # rel_path here is plugin-relative and may carry directory components.
@@ -1507,9 +1506,9 @@ def _apply_coordinator_install_manifest_transform(dst_file: Path) -> None:
 # docs/plans/2026-09-18-doe-holds-no-scripts.md chunk W3-C10 / reviewer
 # finding 6 (ACCEPT). That override kept the transform out of this module
 # because it was keyed to ONE publish row's identity
-# (`coordinator-claude-toplevel-install`) and its own authoring-repo-specific
+# (`agent-coordinator-toplevel-install`) and its own authoring-repo-specific
 # nested-vs-flat layout — hardcoding a row name and a layout into a generic
-# percolate library is the same doctrine-layout coupling the DR-141 cluster
+# percolate library is a doctrine-layout coupling the library
 # already forbids. `ManifestLayoutRewrite` is how the row supplies that
 # instead: every field below — the manifest filename, the source-directory
 # suffix that gates it, the literal string rewrite pairs, and the top-level

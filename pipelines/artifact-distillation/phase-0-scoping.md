@@ -81,8 +81,8 @@ valid as the C8-contract entrypoints `distill.scope` is built from.
 4. **Read distillation log** (`state/distillation-log.md` — the SINGLE canonical log per repo; schema-of-record: `coordinator/schemas/distillation-log.schema.md`) if it exists — use as a hint for the reality check, but do NOT rely on it as the sole exclusion mechanism. The log can be stale or incomplete.
 5. **Read `state/handoffs/`** for active context (read-only, never deleted)
 6. **Reality check (Haiku scout):** Dispatch a single Haiku agent with the candidate file list + existing guide headings. The scout reads each candidate file and classifies it:
-   - **NEW** — contains knowledge not yet captured in existing guides or decision records
-   - **ALREADY_CAPTURED** — knowledge is already in the wiki (compare against guide headings/content) (in-repo wiki/DR only — a `~/.claude` memory pointer is NOT durable capture; see MEMORY-NOT-DURABLE-CAPTURE)
+   - **NEW** — contains knowledge not yet captured in existing guides or wiki pages
+   - **ALREADY_CAPTURED** — knowledge is already in the wiki (compare against guide headings/content) (in-repo wiki only — a `~/.claude` memory pointer is NOT durable capture; see MEMORY-NOT-DURABLE-CAPTURE)
    - **EPHEMERAL** — pure session tracking, status updates, no lasting value
    - **SKIP** — active reference, forward-looking content, or in-progress work
 
@@ -90,7 +90,7 @@ valid as the C8-contract entrypoints `distill.scope` is built from.
    - **Research outputs** (`docs/research/*.md`, `~/docs/research/*.md`, Pipeline A/B/C/D final outputs): always **PROMOTE** — source files are never deleted, never modified in place; but key findings (decisions, architecture insights, gotchas) must be extracted and merged into the relevant guide sections. If no matching guide exists for the research topic, create one. Copy verbatim to `docs/research/` if not already there. Pipeline C outputs (structured YAML/JSON, files containing `manifest_version:`) fall under this same rule.
    - **NotebookLM outputs** (`tasks/notebooklm-*/`, any file with "notebooklm" in its path, `*-claims.json`, `*-summary.md` from research pipelines): always **PRESERVE** — never deleted, never modified in place. Key claims may be extracted into guides at synthesizer discretion.
    - **Archived handoffs** (`archive/handoffs/*.md`): **not a cohort.** Never classified, never harvested, never deleted by `/distill`. They reach this ceremony only through the bounded outlier scan (§ Handoff outlier scan), whose product is PM-gate context, never a nugget or a deletion row.
-   - **Design specs** (`docs/superpowers/specs/*.md`, `tasks/*/spec.md`, `tasks/*/design.md`): classify as **NEW** if the spec was executed (check for corresponding implementation in git log or code) — extract all design decisions as decision records in the relevant guide, then mark the spec as archivable. Classify as **SKIP** if the spec is still in-progress or unapproved.
+   - **Design specs** (`docs/superpowers/specs/*.md`, `tasks/*/spec.md`, `tasks/*/design.md`): classify as **NEW** if the spec was executed (check for corresponding implementation in git log or code) — extract the spec and its requirements into the relevant wiki page (a process rule goes to a doctrine, guard or engine change, a gap to a memo or lesson, and if unclear ask the PM; never a decision record), then mark the spec as archivable. Classify as **SKIP** if the spec is still in-progress or unapproved.
    - **Tasks cohort — forward-looking / speculative artifacts** (`tasks/**/*.md`): spike / recon / scaffold artifacts describing not-yet-actualized work (sibling-repo recon, not-yet-built forks, exploratory spikes) are **SKIP** — do not crystallize speculative patterns into evergreen wiki until the work actualizes (coordinator "wait for instance #3" doctrine). Forward-looking content is already **SKIP** per the general SKIP definition, but the Phase 0 classifier over-promotes tasks without an explicit rule; this bullet closes that gap. Only task artifacts backed by **shipped / actualized work** are NEW-eligible.
    - **Canonical plans** (`archive/specs/**/*.md`): classified by the **ripeness gate** below — only RIPE (delivered) plans are **NEW** (harvest: extract knowledge nuggets); PARTIAL plans are **BLOCKED** at Phase 3d (naming the unverifiable AC — the knowledge is genuinely not harvestable yet) and ABANDONED plans are **PRESERVE**-in-archive (never harvested, never deleted); both stay retained in `archive/specs/` — the session-init sweep already moved them there. IN-FLIGHT plans remain in `docs/plans/` and are not in this cohort at all.
 
@@ -122,7 +122,7 @@ valid as the C8-contract entrypoints `distill.scope` is built from.
    briefed to surface outliers only: long predecessor/successor chains, roadmap batons, and visible
    reversals. Their product is context for the Phase 4 PM gate. They hold **no deletion authority**
    — no `archive/handoffs/**` path is ever eligible for a deletion-manifest row, and no handoff
-   section is ever harvested into a guide or DR.
+   section is ever harvested into a guide.
 
    Deletion of archived handoffs remains owned by `/update-docs` Phase 8b
    (`pipelines/update-docs/artifact-pruning.md`), which is unaffected by this pipeline.

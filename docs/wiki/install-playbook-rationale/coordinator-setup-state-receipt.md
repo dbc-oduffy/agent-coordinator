@@ -71,7 +71,7 @@ fi
 ```
 
 (`coordinator-setup-state.py` migrated to the engine repo's `coordinator/bin/` —
-resolve `$REPO_CLAUDE_KLABAUTER` per `coordinator/docs/wiki/percolate-setup.md` § PERCOLATE_ROOT and CLAUDE_KLABAUTER_ROOT.)
+resolve `$REPO_AGENT_KLABAUTER` per `coordinator/docs/wiki/percolate-setup.md` § PERCOLATE_ROOT and AGENT_KLABAUTER_ROOT.)
 
 `status` prints the whole receipt (exit non-zero if absent, or if seeded but no milestone is recorded yet).
 

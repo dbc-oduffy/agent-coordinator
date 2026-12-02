@@ -125,8 +125,8 @@ def _is_install_or_engine_clone(repo_root) -> bool:
 
 def _record_cloud_checkouts() -> None:
     try:
-        from _engine_root import resolve_claude_klabauter_root, place_engine_root_on_path
-        root = resolve_claude_klabauter_root()
+        from _engine_root import resolve_agent_klabauter_root, place_engine_root_on_path
+        root = resolve_agent_klabauter_root()
         if not root:
             return
         place_engine_root_on_path(root)
@@ -147,12 +147,12 @@ def main() -> int:
         return 0  # unknown profile fails open to consumer
 
     try:
-        from _engine_root import _session_repo_root, resolve_claude_klabauter_root
+        from _engine_root import _session_repo_root, resolve_agent_klabauter_root
     except Exception:
         return 0
 
     # ORDER IS LOAD-BEARING, not stylistic: the pre-gate runs BEFORE
-    # `resolve_claude_klabauter_root()`, because the compliant path -- the overwhelmingly
+    # `resolve_agent_klabauter_root()`, because the compliant path -- the overwhelmingly
     # common one -- never imports `coordinator_core` and so never needs the
     # engine root at all. Resolving it first spent ~0.87ms per session on an
     # answer the early return then discarded. `_session_repo_root()` genuinely
@@ -178,7 +178,7 @@ def main() -> int:
         return 0
 
     try:
-        root = resolve_claude_klabauter_root()
+        root = resolve_agent_klabauter_root()
     except Exception:
         return 0
     if not root:

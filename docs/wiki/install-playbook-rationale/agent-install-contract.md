@@ -13,7 +13,7 @@ provenance:
 This document is the single normative reference for the ecosystem-wide agentic install
 contract. Every repo in the dependency chain conforms to this contract. The contract was
 first implemented in `example-game-workbench-repo` (chain leaf), authored bilaterally between
-Example-game-repo and `project-rag-ue-addon`, and migrated to `coordinator-claude` (chain root) on
+Example-game-repo and `project-rag-ue-addon`, and migrated to `agent-coordinator` (chain root) on
 2026-05-23 as the canonical home. Per-repo schema files (`agent-install-manifest.schema.json`)
 remain in each repo; this doc is the single source of truth for the contract semantics they
 implement.
@@ -144,14 +144,14 @@ note). Stated here so the contract is the greppable home; the teeth land when th
 | `repo_id` | `string` | yes | Canonical repo identifier — matches the GitHub repository name. Used as the visited-set entry key during chain-walk. |
 | `setup_skill` | `string` | no (optional when `standalone_setup_script` is present) | The slash-command a human types to invoke the agentic setup flow (informational — not the agent dispatch primitive; see §Skill chain-walker). **Optional** for a script-only install node: a repo that ships working `standalone_setup_script.{posix,windows}` and no agentic setup skill (e.g. the engine repo, which has retired its plugin surface) omits this field rather than naming a non-existent or unrelated skill. The chain-walker never reads `setup_skill` (the real dispatch target is `standalone_setup_script` — see §512), so its absence changes no behavior. This mirrors `doctor_skill`'s optionality directly below. |
 | `doctor_skill` | `string` | no (optional) | The slash-command a human types to invoke a doctor/health-check flow (informational; unread by the chain-walker). **Omitted entirely** by repos with no health-check flow — not every conforming repo warrants one (e.g. deep-research, a research-pipeline plugin, declares none). Requiring it previously forced a do-nothing stub skill whose bare name collided with Claude Code's native `/doctor`; the field is now optional. When a repo DOES declare one, avoid the bare name `doctor`/`/doctor` (native-command collision) — name it distinctly (e.g. `/coordinator:code-health`). |
-| `standalone_setup_script.posix` | `string` | yes | Relative path to the POSIX (bash) standalone setup script, resolved against the declaring repo's own root in the general case. A repo whose actual entrypoint files live in a dependency's tree instead of its own is an exception to that general case, not a different field meaning — agent-coordinator is the reference instance : its value resolves against whichever engine root `_engine_root.py` returns (the live `repos.claude_klabauter` checkout or the declared `agent-klabauter` dependency), never against this repo's own tree; see `coordinator/docs/install/agent-install-manifest.json`. This is the actual agent dispatch target. |
+| `standalone_setup_script.posix` | `string` | yes | Relative path to the POSIX (bash) standalone setup script, resolved against the declaring repo's own root in the general case. A repo whose actual entrypoint files live in a dependency's tree instead of its own is an exception to that general case, not a different field meaning — agent-coordinator is the reference instance : its value resolves against whichever engine root `_engine_root.py` returns (the live `repos.agent_klabauter` checkout or the declared `agent-klabauter` dependency), never against this repo's own tree; see `coordinator/docs/install/agent-install-manifest.json`. This is the actual agent dispatch target. |
 | `standalone_setup_script.windows` | `string` | yes | Relative path to the Windows standalone setup entrypoint — a `.cmd`/`.bat` launcher or a `.ps1` script, per the declaring repo; not assumed to be PowerShell. Resolved the same way as `standalone_setup_script.posix` above, including that row's dependency-tree exception. For agent-coordinator this is `scripts/setup.cmd`, a launcher that forwards argv to `setup.py` — not a `.ps1`. |
-| `programmatic_entry_point.*` | `object` | **no** (optional) | The Point-2 COLD-INSTALL entry per § Packageability contract point 2 — a single non-interactive, flag-driven, deterministic-exit-code install/register/assemble command, DISTINCT from `standalone_setup_script` (the chain-walk dispatch target; see § Two entries, two roles). For agent-coordinator this is `coordinator_core/install/maximalist.py` (engine-root-relative, same resolution as `standalone_setup_script.posix` above — resolves against either the live `repos.claude_klabauter` checkout or the declared `agent-klabauter` dependency, per `coordinator/docs/install/agent-install-manifest.json`), with `entry_point_contract` flags `--non-interactive` / `--check-only` and `deterministic_exit: true`. When both `programmatic_entry_point.entry_point_contract` and `standalone_setup_script.entry_point_contract` are present, `programmatic_entry_point` is the authoritative Point-2 witness; `standalone_setup_script.entry_point_contract` describes only the chain-walk invocation and is the Point-2 fallback only when `programmatic_entry_point` is absent. Because the engine is a separate install, agent-coordinator's `bin/` entrypoints resolve it at runtime through `cc_invoke`'s env/registry rungs rather than from anything inside the resolved engine root; a conforming check MUST NOT strip those rungs and assert a standalone-runnable contract this distribution does not make. |
+| `programmatic_entry_point.*` | `object` | **no** (optional) | The Point-2 COLD-INSTALL entry per § Packageability contract point 2 — a single non-interactive, flag-driven, deterministic-exit-code install/register/assemble command, DISTINCT from `standalone_setup_script` (the chain-walk dispatch target; see § Two entries, two roles). For agent-coordinator this is `coordinator_core/install/maximalist.py` (engine-root-relative, same resolution as `standalone_setup_script.posix` above — resolves against either the live `repos.agent_klabauter` checkout or the declared `agent-klabauter` dependency, per `coordinator/docs/install/agent-install-manifest.json`), with `entry_point_contract` flags `--non-interactive` / `--check-only` and `deterministic_exit: true`. When both `programmatic_entry_point.entry_point_contract` and `standalone_setup_script.entry_point_contract` are present, `programmatic_entry_point` is the authoritative Point-2 witness; `standalone_setup_script.entry_point_contract` describes only the chain-walk invocation and is the Point-2 fallback only when `programmatic_entry_point` is absent. Because the engine is a separate install, agent-coordinator's `bin/` entrypoints resolve it at runtime through `cc_invoke`'s env/registry rungs rather than from anything inside the resolved engine root; a conforming check MUST NOT strip those rungs and assert a standalone-runnable contract this distribution does not make. |
 | `direct_deps` | `array<DirectDep>` | yes | Ordered list of direct upstream dependencies. The chain-walker processes these in declaration order. Does not include transitive deps — each upstream declares its own. |
 | `required_env_vars` | `array<string>` | yes | Environment variables that must be set for install to succeed. The standalone script prompts for any that are missing in interactive mode and fails fast in non-interactive mode. |
 | `override_flags.skip_dep_check` | `string` | yes | The first flag of the override flag pair (e.g., `--skip-dep-check`). Both flags must be passed together; one alone produces exit code 93. **Upstream-authored** — see Authority boundary. |
 | `override_flags.accept_hallucination_risk` | `string` | yes | The second flag of the override flag pair. Each upstream declares its own value (e.g., example-game-repo uses `--accept-hallucination-risk`, project-rag-ue-addon uses `--accept-corpus-poisoning-risk`). Signals the caller explicitly accepts the risk of running without hard deps. **Upstream-authored**. |
-| `system_prerequisites` | `array<SystemPrereq>` | **no** (v3+) | OPTIONAL. Machine-level system prerequisites probed at Step Zero before any install proceeds. Each entry (DR-INSTALL-002 §3): `{id, tier, probe{kind REQUIRED, cmd REQUIRED, shell?, ref?}, install{mode REQUIRED, posix?, windows?, remediation?}, applies_to?, reference REQUIRED}`. **Cross-repo canonical schema owned centrally by coordinator; each consuming repo (example-game-repo, project-rag, project-rag-ue-addon, deep-research) populates its OWN `system_prerequisites` array against this shape.** `probe.cmd` is the universal probe every consumer resolves independently; `probe.ref` names a `_co_probe_<id>` function in `prereq_probe.sh` and is a vendor-only fast-path valid ONLY for verbatim-vendors of that lib. `tier` uses the ENV-PREREQ-PROBE taxonomy (`hard\|semi-hard\|advisory` — the pre-DR `optional` value was retired) from `step-zero-emitter-contract.md § severity Enum` — this is **orthogonal** to the `DirectDep.severity` manifest-dep taxonomy (`hard\|soft\|optional`); see §Severity semantics for the boundary. See §SystemPrereq fields for the full entry shape. |
+| `system_prerequisites` | `array<SystemPrereq>` | **no** (v3+) | OPTIONAL. Machine-level system prerequisites probed at Step Zero before any install proceeds. Each entry: `{id, tier, probe{kind REQUIRED, cmd REQUIRED, shell?, ref?}, install{mode REQUIRED, posix?, windows?, remediation?}, applies_to?, reference REQUIRED}`. **Cross-repo canonical schema owned centrally by coordinator; each consuming repo (example-game-repo, project-rag, project-rag-ue-addon, deep-research) populates its OWN `system_prerequisites` array against this shape.** `probe.cmd` is the universal probe every consumer resolves independently; `probe.ref` names a `_co_probe_<id>` function in `prereq_probe.sh` and is a vendor-only fast-path valid ONLY for verbatim-vendors of that lib. `tier` uses the ENV-PREREQ-PROBE taxonomy (`hard\|semi-hard\|advisory` — the pre-DR `optional` value was retired) from `step-zero-emitter-contract.md § severity Enum` — this is **orthogonal** to the `DirectDep.severity` manifest-dep taxonomy (`hard\|soft\|optional`); see §Severity semantics for the boundary. See §SystemPrereq fields for the full entry shape. |
 
 ### DirectDep fields
 
@@ -169,25 +169,25 @@ note). Stated here so the contract is the greppable home; the teeth land when th
 
 ### SystemPrereq fields
 
-<!-- manifest-prereq schema (DR-INSTALL-002 §3): id | tier | probe{kind,cmd,shell?,ref?} | install{mode,posix?,windows?,remediation?} | applies_to? | reference -->
+<!-- manifest-prereq schema: id | tier | probe{kind,cmd,shell?,ref?} | install{mode,posix?,windows?,remediation?} | applies_to? | reference -->
 <!-- tier uses ENV-PREREQ-PROBE taxonomy (hard|semi-hard|advisory — NO optional) — ORTHOGONAL to manifest-dep taxonomy (hard|soft|optional) -->
 
-Canonical shape ruled by **DR-INSTALL-002** (`DR-INSTALL-002-system-prerequisites-schema-owner.md` under `docs/decisions/`): central owns the shape, consumers mirror it.
+Canonical shape: central owns the shape, consumers mirror it.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `id` | `string` | yes | Canonical probe identifier (e.g. `git`, `python`, `gh`). Matches the `_co_probe_<id>` function suffix in `prereq_probe.sh` where a `ref` function exists. |
-| `tier` | `enum` | yes | ENV-PREREQ-PROBE severity tier: `hard` (block install), `semi-hard` (warn loudly, offer remediation, continue only with confirmation), `advisory` (warn, never block). Mirrors `step-zero-emitter-contract.md § severity Enum`. The pre-DR `optional` value was **retired** (DR-INSTALL-002 §2a — no distinct semantic vs `advisory`). **Orthogonal** to `DirectDep.severity` — do not conflate. |
-| `probe.kind` | `enum` | **yes** | Probe kind, reusing the FunctionalProbe vocabulary (`command_succeeds` in practice for presence probes). DR-INSTALL-002 §2c load-bearing add. |
+| `tier` | `enum` | yes | ENV-PREREQ-PROBE severity tier: `hard` (block install), `semi-hard` (warn loudly, offer remediation, continue only with confirmation), `advisory` (warn, never block). Mirrors `step-zero-emitter-contract.md § severity Enum`. The pre-DR `optional` value was **retired** (no distinct semantic vs `advisory`). **Orthogonal** to `DirectDep.severity` — do not conflate. |
+| `probe.kind` | `enum` | **yes** | Probe kind, reusing the FunctionalProbe vocabulary (`command_succeeds` in practice for presence probes). Load-bearing add. |
 | `probe.cmd` | `string` | **yes** | Universal shell command to check for the prerequisite. Must be portable (sh-compatible). E.g. `command -v git`. Every consumer resolves `probe.cmd` independently — it is the universal probe. |
-| `probe.shell` | `boolean` | no | When true, the probe `cmd` runs through a shell (for pipe/`\|\|`/glob compound probes). Optional, default false. Ratified from ue-addon (DR-INSTALL-002 §2c). |
+| `probe.shell` | `boolean` | no | When true, the probe `cmd` runs through a shell (for pipe/`\|\|`/glob compound probes). Optional, default false. Ratified from ue-addon. |
 | `probe.ref` | `string` | no (vendor-only) | Names a `_co_probe_<id>` function in the vendored `prereq_probe.sh` lib. A vendor-only fast-path — **MUST NOT be relied on by non-vendors** of `prereq_probe.sh`. |
-| `install.mode` | `enum` | yes | `auto-with-confirmation` (first-class automated install with printed confirmation + opt-out; `posix`/`windows` supply the commands) or `manual` (operator installs; `remediation` carries the instruction). DR-INSTALL-002 §2b/§2d. |
+| `install.mode` | `enum` | yes | `auto-with-confirmation` (first-class automated install with printed confirmation + opt-out; `posix`/`windows` supply the commands) or `manual` (operator installs; `remediation` carries the instruction). |
 | `install.posix` | `string` | no | POSIX (sh/bash) install command string, run on confirmation under `auto-with-confirmation`. |
 | `install.windows` | `string` | no | Windows (PowerShell) install command string, run on confirmation under `auto-with-confirmation`. |
 | `install.remediation` | `string` | no (manual) | One-line human-readable install instruction for `mode: manual`. May reference per-OS package managers. |
-| `applies_to` | `array<string>` | no | Which install class(es) the prerequisite applies to. Defaults to `["consumer"]` when omitted. Ratified from ue-addon (DR-INSTALL-002 §2e). |
-| `reference` | `string` | **yes** | Doc pointer — path or URL to further documentation about this prerequisite. Required item key (DR-INSTALL-002 §3). |
+| `applies_to` | `array<string>` | no | Which install class(es) the prerequisite applies to. Defaults to `["consumer"]` when omitted. Ratified from ue-addon. |
+| `reference` | `string` | **yes** | Doc pointer — path or URL to further documentation about this prerequisite. Required item key. |
 
 `system_prerequisites` is an optional top-level array; omitting it entirely is valid (manifests without it validate clean under the v3 schema). The schema enforces `additionalProperties: false` on each `SystemPrereq` entry.
 
@@ -324,7 +324,7 @@ string-equality against a previous run's exact output.
 
 | Field | Type | Conditional | Description |
 |---|---|---|---|
-| `functional_probe_kind` | `enum` | always | One of `sibling_dir_exists`, `file_exists`, `python_import`, `command_succeeds`, `claude_klabauter_seam_resolvable`. |
+| `functional_probe_kind` | `enum` | always | One of `sibling_dir_exists`, `file_exists`, `python_import`, `command_succeeds`, `agent_klabauter_seam_resolvable`. |
 | `functional_probe_args.path` | `string` | required when the kind is `file_exists` | Path relative to the sibling repo root. |
 | `functional_probe_args.expr` | `string` | required when the kind is `python_import` | Python import expression evaluated via the resolved Python interpreter. |
 | `functional_probe_args.cmd` | `string` | required when the kind is `command_succeeds` | Shell command that must exit zero for the dep to be considered functional. |
@@ -375,7 +375,7 @@ The initial set of probe kinds (extensible — new kinds require a contract vers
 | `file_exists` | The file at `path` (relative to the sibling repo root) exists. | `path` |
 | `python_import` | The Python import expression in `expr` succeeds via the resolved Python interpreter. | `expr` |
 | `command_succeeds` | The shell command in `cmd` exits zero. Escape hatch for non-Python upstreams. | `cmd` |
-| `claude_klabauter_seam_resolvable` | Bypasses the sibling-dir gate and confirms via a live `find_spec("coordinator_core.invoke")` check; for the registry/env-resolved engine-repo dep. | none |
+| `agent_klabauter_seam_resolvable` | Bypasses the sibling-dir gate and confirms via a live `find_spec("coordinator_core.invoke")` check; for the registry/env-resolved engine-repo dep. | none |
 
 A dep may be `present` (sibling dir exists, functional probe passes), `missing` (sibling dir absent), or `present-but-broken` (sibling dir exists, functional probe fails).
 
@@ -1439,11 +1439,11 @@ For consumers and upstreams adopting v3, the per-repo mechanical steps are:
 
 ## Historical migration note
 
-This contract's ecosystem-wide canonical home is `coordinator-claude` (the chain root), migrated
+This contract's ecosystem-wide canonical home is `agent-coordinator` (the chain root), migrated
 from its original `example-game-workbench-repo` (chain leaf) home, bilaterally co-developed with
 `project-rag-ue-addon`.
 
-- This file in the upstream doctrine repo (`coordinator/docs/wiki/install-playbook-rationale/agent-install-contract.md`) is the single canonical source; `~/.claude/plugins/coordinator-claude/coordinator/docs/wiki/install-playbook-rationale/agent-install-contract.md` is its published mirror (propagated outward via the engine repo's `coordinator/bin/publish.py` to consumer projects).
+- This file in the upstream doctrine repo (`coordinator/docs/wiki/install-playbook-rationale/agent-install-contract.md`) is the single canonical source; `~/.claude/plugins/agent-coordinator/coordinator/docs/wiki/install-playbook-rationale/agent-install-contract.md` is its published mirror (propagated outward via the engine repo's `coordinator/bin/publish.py` to consumer projects).
 - `example-game-workbench-repo/docs/wiki/install-playbook-rationale/agent-install-contract.md` becomes a one-line pointer redirect to this file.
 - `project-rag-ue-addon` and other consumers (`project-rag`, `deep-research-claude`) cite this file rather than mirroring it.
 - Per-repo `docs/install/agent-install-manifest.schema.json` files **stay in each repo** — the schema is the per-repo implementation of this contract; this doc is the contract spec. Moving schemas would change every `$id` URL and is deferred until a third consumer makes the duplication pressure obvious (current state: example-game-repo + addon are the only two repos with schemas).
@@ -1585,9 +1585,9 @@ declares BOTH fields, and `programmatic_entry_point` is preferred as the Point-2
 authoritative Point-2 witness; `standalone_setup_script.entry_point_contract` describes only the
 chain-walk invocation and is the Point-2 fallback only when `programmatic_entry_point` is absent.
 
-**Coordinator-claude's own declaration.** The manifest's `standalone_setup_script` names
+**Agent-coordinator's own declaration.** The manifest's `standalone_setup_script` names
 `scripts/setup.py` (engine-root-relative — resolves against either the
-live `repos.claude_klabauter` checkout (key in `<settings-home>/machine-local/registry.local.toml`) or the declared `agent-klabauter` dependency, whichever
+live `repos.agent_klabauter` checkout (key in `<settings-home>/machine-local/registry.local.toml`) or the declared `agent-klabauter` dependency, whichever
 `_engine_root.py` returns) — the install-chain **walker**, with `entry_point_contract` flags
 `--i-am-agent` (non-interactive) / `--check` (check-only). `setup.py` performs no mechanical
 install work for this repo on its own; it is the chain-walk dispatch target, distinct from the
@@ -1725,7 +1725,7 @@ runs a real ceremony/op and captures a pass/fail verdict may land a record here,
 promotion/demotion rules above). Two producers fold their live-verification outcomes into this
 ledger rather than a bespoke scratch note: `2026-07-19-review-folded-into-workflow-sidecars.md` under `docs/plans/`'s
 C1 confinement dogfood (confinement-dogfood outcome, one record per dogfood run) and
-`2026-07-19-architecture-survey-workflow-claude-klabauter-rebuild.md` under `docs/plans/`'s scheduled live-fire run
+`2026-07-19-architecture-survey-workflow-agent-klabauter-rebuild.md` under `docs/plans/`'s scheduled live-fire run
 (architecture-survey live-fire outcome, one record per scheduled run). Neither `surface` is a
 manifest-declared entry point, so neither backs a `tested_platforms` claim.
 

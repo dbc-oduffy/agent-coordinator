@@ -50,7 +50,7 @@ resolve before running `apply`. Divergent `deliverable_id`s: the earliest artifa
 No brief block in context means the entry hook failed open: run `baton-assemble brief handoff`
 with no artifact-path, resolved per `${CLAUDE_PLUGIN_ROOT}/snippets/resolve-coordinator-bin.md`.
 
-After `apply`, run `python coordinator/scripts/baton_open_set.py prune --workstream <ws>` so the minted successor's displaced predecessors close (`AN-OPEN-BATON-SET-IS-PRUNED-BY-A-CEREMONY-NOT-REMEMBERED`).
+After `apply`, run `python3 coordinator/scripts/baton_open_set.py prune --workstream <ws>` so the minted successor's displaced predecessors close (`AN-OPEN-BATON-SET-IS-PRUNED-BY-A-CEREMONY-NOT-REMEMBERED`).
 
 Once `apply`'s commit lands, refresh and republish the structural index if drifted:
 `"$_py" "${CLAUDE_PLUGIN_ROOT:-<content-root>/coordinator}/bin/structural-index-refresh.py" --root <repo-root> --timeout 0`

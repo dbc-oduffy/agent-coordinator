@@ -246,6 +246,7 @@ above is one concrete instance of it.
 | `preflight.*` | object (sub-schema per key) | yes (object present; individual sub-keys conditional on branch — memo vs. handoff) | Evidence only, never a verdict. |
 | `gates.*` | object (sub-schema per key) | yes (object present; individual sub-keys conditional on branch) | Deterministic facts only; a semantic sub-field belongs in `judgment_points`, not here. |
 | `harness_task_directives` | array of object | no | Carried-task recreate list, in order: every `TaskCreate` before any `TaskUpdate`, each keyed by `old_id`. Consumed by the pickup skill (`CARRIED-TASKS-ARE-RECREATED-AT-PICKUP`). |
+| `harness_task_checklist` | array of string | no | Present when the baton carries tasks: one plain checklist line per carried task (`- [x]`/`[~]`/`[ ]` for completed/in-progress/other, `#old_id`, subject, `(blocked by …)`), for a harness without a Task API that cannot run `harness_task_directives`. |
 | `directives[].id` | string | yes | Unique within the response. |
 | `directives[].cli` | string | yes | Names an existing atomic CLI entrypoint verbatim. |
 | `directives[].args` | array of string | yes | Fully resolved; may embed a value sourced from a `judgment_points` disposition. |

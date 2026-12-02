@@ -32,7 +32,7 @@ Use the Write tool to save your full findings to this file. Then return a brief 
 (3-5 lines) to the coordinator confirming:
 1. File written at the path above
 2. Whether this is a new guide or an update (and how many delta operations)
-3. Number of decision records drafted
+3. Number of nuggets landed as wiki ops
 
 The coordinator reads your full output from disk. Do NOT return it in conversation.
 
@@ -61,38 +61,16 @@ REMOVE_SECTION(heading: '...')
 Do NOT include unchanged sections. This prevents guide drift where each distillation
 subtly rewords existing content.
 
-## Decision Records
+## Decision Nuggets
 
-For each [DECISION] nugget (not [SUPERSEDED]), produce a decision record. Never choose a DR
-number: mint the file with `coordinator-doc-new --type decision --title "<decision title>"`, which
-allocates the number and prints the path, then fill it in. The title states the decision in the
-nugget's own words; never "test", "probe", "example", "todo" or any placeholder (such a record is
-refused). A guide page links a record by its path relative to that page: from
-`docs/wiki/<guide>.md` that is `../decisions/DR-N-slug.md`. Set `status: accepted`, `deciders` from
-context (else `Team`), and stamp `provenance:` as a mapping carrying this run's `run_id` and
-`source_nuggets`. Return the nugget's disposition as `CREATE_DR` with `target` set to the printed
-path. `## Decision` states the rule as it stands: no superseded/widened/amended or was-X-now-Y
-prose, and no rationale the repo's current rulings reject. A [DECISION] nugget that a newer record
-or guide ruling contradicts is stale: `SKIP` with `DR-EXISTS ` followed by that newer record's
-path, never an accepted record. A nugget that is one case of a general rule an existing record
-states is `SKIP` with `DR-EXISTS ` and that record's path. A [DECISION] nugget that restates a fleet rule another repo owns (DoE or claude-klabauter doctrine
-announced by a memo) mints no local record: return `SKIP` with a reason starting
+A [DECISION] nugget (not [SUPERSEDED]) is an ordinary nugget: it lands as a wiki op
+(`ADD_SECTION` or `UPDATE_SECTION`) on the page whose subject it is, stating the rule as it
+stands and its reason. Decision records are the PM's; you author or scaffold none. A nugget that a newer wiki ruling contradicts is stale:
+`SKIP` with a reason naming that page. A nugget that restates a fleet rule another repo owns
+(DoE or agent-klabauter doctrine announced by a memo) is `SKIP` with a reason starting
 `FLEET-RULE-OWNED-ELSEWHERE ` followed by the owning repo or doc; at most it gets a wiki pointer.
-Folded into `distill-harvest.workflow.js` as `drMintingSectionFor`; edit both together.
-
-The record body:
-
-## Problem
-[What needed deciding]
-
-## Decision
-[What was chosen]
-
-## Alternatives Considered
-[What was rejected and why]
-
-## Implementation
-[Links to relevant code/config if referenced in the nugget]
+An existing record under `docs/decisions/` may be cited from a page by its path relative to that
+page (`../decisions/<file>.md`); never edit it.
 
 ## Handling Ambiguous Items
 
@@ -113,7 +91,7 @@ For any [AMBIGUOUS] nuggets assigned to your system:
   point" narration. Folded into `distill-harvest.workflow.js`'s writer brief; edit both together.
 - An existing page's stated fact beats a contradicting nugget unless HEAD shows otherwise. A
   section goes on the page whose subject it is. Prose describes the system, never this pipeline:
-  no router/nugget/run talk, no commit shas. A DR carries only its own nugget's decision.
+  no router/nugget/run talk, no commit shas.
 - A nugget restating an existing sentence replaces it; never append the restatement beside it.
 - Do not invent knowledge. If nuggets are thin on a topic, write a thin section — don't
   pad.
@@ -132,8 +110,8 @@ Schema:
 schema_version: 1
 dispositions:
   - nugget_id: <canonical Phase 1 id, e.g. batch-1-003>
-    op: ADD_SECTION | UPDATE_SECTION | REMOVE_SECTION | CREATE_DR | SKIP
-    target: <wiki path or DR path; null for SKIP>
+    op: ADD_SECTION | UPDATE_SECTION | REMOVE_SECTION | SKIP
+    target: <wiki path; null for SKIP>
     section: <section heading, when applicable; null otherwise>
     reason: <required when op is SKIP — why this nugget produced no output>
 ```
@@ -161,9 +139,9 @@ dispositions:
     section: "## Handoff Lifecycle"
     reason: null
   - nugget_id: batch-1-002
-    op: CREATE_DR
-    target: <the path coordinator-doc-new printed, under docs/decisions/>
-    section: null
+    op: ADD_SECTION
+    target: docs/wiki/<topic>.md
+    section: "## <Decision's subject>"
     reason: null
   - nugget_id: batch-1-003
     op: SKIP

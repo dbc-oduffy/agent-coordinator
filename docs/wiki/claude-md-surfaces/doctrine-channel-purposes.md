@@ -65,7 +65,7 @@ world right now, not a rule about how to act in it.
 applying the moment the cache regenerates, because nothing re-derives a rule from scratch — it
 only re-derives facts.
 
-### 5. Wiki and decision records — read on demand, never always-on
+### 5. Wiki — read on demand, never always-on
 
 **FOR:** where to find things, how a mechanism works, and why something was decided.
 
@@ -94,7 +94,7 @@ the same way without it?
 
 **STATE IT AS A CACHE, NOT A RECORD.** Memory is unstructured, machine-local, untracked,
 unreviewed and evictable. Nothing durable may rest on it: a fact that matters beyond one machine
-belongs in a wiki, a lesson or a decision record.
+belongs in a wiki or a lesson.
 
 **ROUTING TEST — memory is the residue, never the default.** Before writing a memory entry, the
 other five channels get first refusal, and channel 4 (the orientation cache) is the one that
