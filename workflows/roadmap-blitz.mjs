@@ -33,7 +33,6 @@ export const meta = {
 }
 
 // BEGIN workflow-shared (synced from workflows/_shared/fanout-helpers.mjs)
-// Model tiers. The tier is the agentType's definition `model:`; a call names an agentType and no model literal.
 // Haiku legs are schema-bound read-only legs on the leg-register floor.
 const TIER = {HAIKU: 'haiku', SONNET: 'sonnet', OPUS: 'opus'}
 // Split items into batches of at most maxPerAgent (default 10); one batch is one agent's work.
@@ -159,7 +158,7 @@ const RETURN_TLDR_SCHEMA = {"type":"object","additionalProperties":false,
   "decisions":{"type":"array","maxItems":5,"items":{"type":"object","additionalProperties":false,
     "required":["item","anchor"],
     "properties":{"item":{"type":"string","maxLength":200},"anchor":{"type":"string","maxLength":240}}}},
-  "counts":{"type":"object","maxProperties":12,"additionalProperties":{"type":"integer","minimum":0}},
+  "counts":{"type":"object","maxProperties":16,"additionalProperties":{"type":"integer","minimum":0}},
   "sidecar":{"type":["string","null"],"maxLength":240}}}
 /* END RETURN_TLDR_SCHEMA */
 
@@ -355,7 +354,9 @@ one by hand:
 It prints the repo-relative sidecar path on stdout. Use what it prints; on failure, report the
 failure verbatim and stop.`
   : `Provision your findings sidecar with the resolved \`coordinator-doc-new --type review-findings
---agent-type ${qualifyAgentType(role)}\` (resolution rule above) and use the path it prints; never invent a path.`
+--agent-type ${qualifyAgentType(role)} --slice ${role}
+--scope ${['OVERVIEW.md', 'peer-team-asks.md', 'clusters.md', 'reconciliation.md'].map((file) => `${ROADMAP_DIR}/${file}`).join(',')}\`
+(resolution rule above) and use the path it prints; never invent a path.`
 
 const WRITE_SCOPE_RULE = `
 Write only inside the roadmap directory and the trail named in this brief, and the one record this
@@ -442,9 +443,13 @@ blocks the roadmap:
 ${roles.map((role) => `    ${reviewPathFor(role)}`).join('\n')}`
 }
 
+function withRole(agentType) {
+  return agentType ? { agentType } : {}
+}
+
 async function chattyStage(label, prompt, schema) {
   try {
-    return await agent(prompt, { label: `chatty-stage:${label}`, agentType: 'coordinator:lean-editor', phase: 'Review', schema })
+    return await agent(prompt, { model: 'sonnet', label: `chatty-stage:${label}`, agentType: 'coordinator:lean-editor', phase: 'Review', schema })
   } catch (err) {
     agentIncidents.push({ role: label, kind: 'errored', detail: String((err && (err.message || err.error)) || err).slice(0, 500) })
     return null
@@ -461,7 +466,7 @@ async function chattyReviewWave(reviewers) {
   const brief = () => batchedReviewBrief(reviewers) + fillPeers(wave.memberBriefs[slots[0]], wave.peersSlot || '{PEERS}', [[slots[0], 'lean-editor']])
   const lenses = reviewers.map((r) => r.split(':')[1]).join('+')
   const dispatch = (text) => trackAgent(`review:${lenses}`, agent(text, {
-    agentType: 'coordinator:lean-editor', label: `chatty-review:${lenses}`, phase: 'Review', schema: REVIEW_SCHEMA,
+    model: 'sonnet', agentType: 'coordinator:lean-editor', label: `chatty-review:${lenses}`, phase: 'Review', schema: REVIEW_SCHEMA,
   })).catch((err) => {
     agentIncidents.push({ role: `chatty-review:${lenses}`, kind: 'errored', detail: String((err && (err.message || err.error)) || err).slice(0, 500) })
     return null
@@ -474,7 +479,7 @@ async function chattyReviewWave(reviewers) {
   let settled = await dispatch(brief())
 
   // The survey reads every settled review, so the two fan-outs are a true barrier, not a pipeline.
-  const survey = await agent(wave.surveyPrompt, { label: 'chatty-stage:chatty-survey', agentType: 'coordinator:lean-editor', phase: 'Review', schema: SURVEY_SCHEMA })
+  const survey = await agent(wave.surveyPrompt, { model: 'sonnet', label: 'chatty-stage:chatty-survey', agentType: 'coordinator:lean-editor', phase: 'Review', schema: SURVEY_SCHEMA })
     .catch((err) => {
       agentIncidents.push({ role: 'chatty-survey', kind: 'errored', detail: String((err && (err.message || err.error)) || err).slice(0, 500) })
       return null
@@ -577,7 +582,7 @@ plans the inventory marked), and \`conflicts\` (count).
 ${WRITE_SCOPE_RULE}
 ${COMMON}
 ${SIDECAR_HEREDOC_RULE('roadmap-planner:synthesize')}`,
-    { effort: 'high', agentType: 'coordinator:roadmap-planner',
+    { model: 'opus', effort: 'high', /* opus-justified: roadmap-planner authors the roadmap; opus-ruling: G-EM-2026-10-27-R3 */ agentType: 'coordinator:roadmap-planner',
       label: 'roadmap-planner:synthesize', phase: 'Synthesize', schema: SYNTH_SCHEMA },
   ))
   if (!synth || synth.status !== 'synthesized') {
@@ -611,9 +616,9 @@ ${COMMON}
 ${SIDECAR_HEREDOC_RULE(`scout:${group[0].id}+${group.length}`)}
 Return \`corpusPaths\`: one {clusterId, path} per cluster you wrote, the path verbatim as assigned above.`
       return trackAgent(`scout:${group[0].id}+${group.length}`, group[0].external
-        ? agent(scoutPrompt, { agentType: 'coordinator:research-scout',
+        ? agent(scoutPrompt, { model: 'haiku', agentType: 'coordinator:research-scout',
           label: `scout:${group[0].id}+${group.length}`, phase: 'Substantiate', schema: SCOUT_SCHEMA })
-        : agent(scoutPrompt, { agentType: 'coordinator:repo-scout',
+        : agent(scoutPrompt, { model: 'haiku', agentType: 'coordinator:repo-scout',
           label: `scout:${group[0].id}+${group.length}`, phase: 'Substantiate', schema: SCOUT_SCHEMA }),
       ).catch(() => null)
     }))
@@ -641,7 +646,7 @@ the roadmap, else an empty string).
 ${WRITE_SCOPE_RULE}
 ${COMMON}
 ${SIDECAR_HEREDOC_RULE('roadmap-planner:overview')}`,
-    { effort: 'high', agentType: 'coordinator:roadmap-planner',
+    { model: 'opus', effort: 'high', /* opus-justified: roadmap-planner authors the roadmap; opus-ruling: G-EM-2026-10-27-R3 */ agentType: 'coordinator:roadmap-planner',
       label: 'roadmap-planner:overview', phase: 'Substantiate', schema: OVERVIEW_SCHEMA },
   ))
   if (!overview) {
@@ -661,7 +666,7 @@ ${SIDECAR_HEREDOC_RULE('roadmap-planner:overview')}`,
   const waveReview = await chattyReviewWave(reviewers)
   const review = waveReview || await trackAgent(`review:${roles.join('+')}`, agent(
     batchedReviewBrief(reviewers),
-    { agentType: 'coordinator:lean-editor', label: `review:${roles.join('+')}`, phase: 'Review', schema: REVIEW_SCHEMA },
+    { model: 'sonnet', agentType: 'coordinator:lean-editor', label: `review:${roles.join('+')}`, phase: 'Review', schema: REVIEW_SCHEMA },
   ))
   if (!review) missingReviews.push(...roles)
   else if (review.verdict === 'BLOCKED') blockedReviews.push(...roles)
@@ -718,7 +723,7 @@ and you write no record; the engine records the approval.
 ${REPO_ROOT_RULE}
 ${MID_RUN_DIRECTION_RULE}
 ${OBJECTIVE_RULE}`,
-    { agentType: 'coordinator:apm', label: 'apm:approve', phase: 'Approve', schema: APPROVAL_SCHEMA },
+    { model: 'opus', /* opus-justified: approval gate clears or refuses the roadmap; opus-ruling: G-EM-2026-10-27-R3 */ agentType: 'coordinator:apm', label: 'apm:approve', phase: 'Approve', schema: APPROVAL_SCHEMA },
   ))
   if (!decision) {
     return emptyResult({ owedRetirements, refused: [{ reason: 'the APM returned no verdict; nothing is staged' }] })
@@ -756,7 +761,7 @@ ${COMMON}
 ${SIDECAR_HEREDOC_RULE('roadmap-planner:fill-stubs')}
 ${RESUMING ? `Also return \`owedRetirements\`: the repo-relative docs/plans/ paths that ${ROADMAP_DIR}/inventory.md marks as live source plans (empty when there are none or the file is absent).\n` : ''}Return \`stageReply\` (step 1), \`paths\` (every repo-relative path you wrote in step 2) and \`filled\`
 (the count of stubs filled). You never commit or stage.`,
-  { effort: 'medium', agentType: 'coordinator:lean-editor',
+  { model: 'sonnet', effort: 'medium', agentType: 'coordinator:roadmap-planner',
     label: 'roadmap-planner:fill-stubs', phase: 'Stage', schema: FILL_SCHEMA },
 ))
 

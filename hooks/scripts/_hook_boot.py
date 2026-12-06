@@ -127,8 +127,14 @@ def _detect_hook_seam_drift() -> None:
         except OSError:
             return
 
-        session_id = os.environ.get('CLAUDE_CODE_SESSION_ID')
-        if not session_id:
+        session_id = (
+            os.environ.get('CLAUDE_CODE_SESSION_ID')
+            or os.environ.get('ANTIGRAVITY_CONVERSATION_ID')
+            or os.environ.get('CODEX_SESSION_ID')
+            or os.environ.get('VIBE_SESSION_ID')
+            or os.environ.get('COORDINATOR_SESSION_ID')
+        )
+        if not session_id or not all(c.isalnum() or c in '-_' for c in session_id):
             return  # no session key to suppress on -- skip rather than risk repeating
 
         # Path.home() as the terminal rung, never a bare expanduser('~'): this ladder

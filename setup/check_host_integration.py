@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Read-only check that a box registered the coordinator with Muse Code or Mistral Vibe.
+"""Read-only check that a box registered the coordinator with Muse Code, Mistral Vibe or Agy.
 
-Run `python setup/check_host_integration.py --host muse|mistral [--home DIR]` from the package root
+Run `python setup/check_host_integration.py --host muse|mistral|agy [--home DIR]` from the package root
 after `coordinator-install --host <host>`. Each check prints PRESENT or MISSING; exit 1 on any MISSING.
-Checks: skills, hooks, AGENTS.md (managed coordinator doctrine block) and status line.
+Checks: skills, hooks, AGENTS.md / GEMINI.md (managed coordinator doctrine block) and status line.
 
 --home replaces the user's home as the root of every host path and makes the host env overrides
-(VIBE_HOME, XDG_CONFIG_HOME, COORDINATOR_SETTINGS_HOME) inert, so a scratch home is checked in isolation.
+(VIBE_HOME, XDG_CONFIG_HOME, ANTIGRAVITY_APP_DATA_DIR, COORDINATOR_SETTINGS_HOME) inert, so a scratch home is checked in isolation.
 Muse 1.4.25 has no native status-line surface: its status line is PRESENT only when the installer's
 `muse-coordinator.py` wrapper is on disk. Stdlib only; it never writes.
 """
@@ -25,7 +25,7 @@ try:
 except ImportError:
     tomllib = None
 
-HOSTS = ("muse", "mistral")
+HOSTS = ("muse", "mistral", "agy")
 CORE_SKILLS = ("pickup", "sizing")
 MANAGED_SUFFIX = ".coordinator-managed"
 DOCTRINE_BEGIN = "<!-- BEGIN coordinator-doctrine"
@@ -39,6 +39,10 @@ VIBE_ROWS = {"unimatrix-receive": ("pre_agent", VIBE_DRAIN),
              "unimatrix-session-start": ("session_start", VIBE_SESSIONSTART)}
 VIBE_STATUS_ROW = "unimatrix-status"
 MUSE_WRAPPER = "muse-coordinator.py"
+AGY_SESSIONSTART = "unimatrix-agy-hook-sessionstart.py"
+AGY_PRETOOL = "unimatrix-agy-hook-pretool.py"
+AGY_STATUS_LAUNCH = "unimatrix-tui-status-launch.py"
+AGY_STATUS_MOD = "coordinator_core.tui_status"
 
 
 class Check(NamedTuple):
@@ -47,15 +51,37 @@ class Check(NamedTuple):
     detail: str
 
 
+def _settings_home(home: Path, env: Mapping[str, str] = os.environ) -> Path:
+    if env.get("COORDINATOR_SETTINGS_HOME"):
+        return Path(env["COORDINATOR_SETTINGS_HOME"])
+    base = Path(env["CLAUDE_HOME"]) if env.get("CLAUDE_HOME") else home
+    new = base / ".agent-coordinator-settings"
+    if new.exists():
+        return new
+    legacy = base / ".coordinator-claude-settings"
+    return legacy if legacy.exists() else new
+
+
 def host_layout(host: str, home: Path, env: Mapping[str, str]) -> dict:
     """The host's own paths: profile dir, user skills dirs, user AGENTS.md, hooks files, settings home."""
-    settings_home = Path(env["COORDINATOR_SETTINGS_HOME"]) if env.get("COORDINATOR_SETTINGS_HOME") \
-        else home / ".coordinator-claude-settings"
+    settings_home = _settings_home(home, env)
     if host == "muse":
         profile = (Path(env["XDG_CONFIG_HOME"]) if env.get("XDG_CONFIG_HOME") else home / ".config") / "muse"
         return {"profile": profile, "settings_home": settings_home,
                 "skills_dirs": [home / ".agents" / "skills", profile / "skills"],
                 "agents_md": profile / "AGENTS.md", "hooks_file": profile / "settings.json"}
+    if host == "agy":
+        gemini = home / ".gemini"
+        profile = Path(env["ANTIGRAVITY_APP_DATA_DIR"]) if env.get("ANTIGRAVITY_APP_DATA_DIR") \
+            else gemini / "antigravity-cli"
+        config_dir = gemini / "config"
+        return {"profile": profile, "settings_home": settings_home,
+                "skills_dirs": [config_dir / "plugins" / "coordinator" / "skills",
+                                settings_home / "unimatrix" / "agy-plugin" / "skills",
+                                home / ".agents" / "skills"],
+                "agents_md": gemini / "GEMINI.md",
+                "hooks_file": config_dir / "hooks.json",
+                "settings_file": profile / "settings.json"}
     profile = Path(env["VIBE_HOME"]) if env.get("VIBE_HOME") else home / ".vibe"
     return {"profile": profile, "settings_home": settings_home,
             "skills_dirs": [profile / "skills", home / ".agents" / "skills"],
@@ -125,6 +151,33 @@ def _vibe_rows(layout: dict) -> tuple[dict, str]:
     return {}, f"no unimatrix hook rows in {layout['hooks_file']} or {layout['config_file']}"
 
 
+def _agy_hook_events(layout: dict) -> tuple[set, str]:
+    path = layout["hooks_file"]
+    try:
+        data = json.loads(path.read_text(encoding="utf-8-sig"))
+    except OSError:
+        return set(), f"{path} absent"
+    except ValueError as error:
+        return set(), f"{path} unreadable: {error}"
+    if not isinstance(data, dict):
+        return set(), f"{path} is not a JSON object"
+    found = set()
+    for spec in data.values():
+        if not isinstance(spec, dict) or spec.get("enabled") is False:
+            continue
+        for handler in spec.get("SessionStart") or ():
+            if isinstance(handler, dict) and _references(handler.get("command"), AGY_SESSIONSTART):
+                found.add("SessionStart")
+        for handler in spec.get("PreInvocation") or ():
+            if isinstance(handler, dict) and _references(handler.get("command"), AGY_PRETOOL):
+                found.add("PreInvocation")
+        for group in spec.get("PreToolUse") or ():
+            for handler in (group.get("hooks") if isinstance(group, dict) else None) or ():
+                if isinstance(handler, dict) and _references(handler.get("command"), AGY_PRETOOL):
+                    found.add("PreToolUse")
+    return found, str(path)
+
+
 def check_hooks(host: str, layout: dict) -> Check:
     if host == "muse":
         registered, where = _muse_hook_rows(layout)
@@ -132,6 +185,13 @@ def check_hooks(host: str, layout: dict) -> Check:
         if missing:
             return Check("hooks", False, f"{where}: no {MUSE_DRAIN} handler for {', '.join(missing)}")
         return Check("hooks", True, f"{MUSE_DRAIN} on {', '.join(MUSE_EVENTS)} in {where}")
+    if host == "agy":
+        required = ("SessionStart", "PreToolUse", "PreInvocation")
+        registered, where = _agy_hook_events(layout)
+        missing = [event for event in required if event not in registered]
+        if missing:
+            return Check("hooks", False, f"{where}: missing agy unimatrix handler for {', '.join(missing)}")
+        return Check("hooks", True, f"agy unimatrix handlers on {', '.join(required)} in {where}")
     rows, where = _vibe_rows(layout)
     missing = [name for name, (kind, script) in VIBE_ROWS.items()
                if name not in rows or rows[name][0] != kind or not _references(rows[name][1], script)]
@@ -160,6 +220,21 @@ def check_status_line(host: str, layout: dict) -> Check:
         return Check("status_line", False,
                      f"{MUSE_WRAPPER} wrapper not installed under {layout['settings_home']}; "
                      "Muse 1.4.25 has no native status-line surface (recorded gap)")
+    if host == "agy":
+        path = layout["settings_file"]
+        try:
+            data = json.loads(path.read_text(encoding="utf-8-sig"))
+        except OSError:
+            return Check("status_line", False, f"{path} absent")
+        except ValueError as error:
+            return Check("status_line", False, f"{path} unreadable: {error}")
+        sl = data.get("statusLine") if isinstance(data, dict) else None
+        cmd = sl.get("command") if isinstance(sl, dict) else None
+        if sl and sl.get("enabled") is not False and (
+            _references(cmd, AGY_STATUS_LAUNCH) or _references(cmd, AGY_STATUS_MOD)
+        ):
+            return Check("status_line", True, f"statusLine command in {path}")
+        return Check("status_line", False, f"{path}: no coordinator statusLine command")
     rows, where = _vibe_rows(layout)
     row = rows.get(VIBE_STATUS_ROW)
     if row and row[0] == "pre_agent" and _references(row[1], VIBE_SESSIONSTART) and "--status" in row[1]:

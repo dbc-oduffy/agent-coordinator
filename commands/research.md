@@ -1,14 +1,13 @@
 ---
 name: research
-description: "Research by value class: scouts, corpus, unblock, or spike. EM-fired only."
+description: "Run an engine-routed research lane. For new research asks, use engine ask."
 allowed-tools: ["Agent", "Read", "Write", "Edit", "Bash", "Glob", "Grep", "Workflow"]
 argument-hint: "--sizing <path> | --ask \"<question>\" [--target web|repo=PATH|local=PROBE] ... [--split|--combine]"
 ---
 
-# Research — Single Entry Point
+# Research — Engine-routed execution
 
-One entry for all research. The EM sizes the research; the engine resolves the value class and
-prints one `Workflow` line. Value classes and the tier-to-manifest map:
+Value classes and the tier-to-manifest map:
 `coordinator/docs/wiki/skills-corpus/deep-research-pipelines.md`.
 
 | Value class | Run |
@@ -20,10 +19,15 @@ prints one `Workflow` line. Value classes and the tier-to-manifest map:
 
 ## The research door
 
-In a repo that declares a corpus, a documentation question goes to the domain's declared corpus entry point first (the guard's guidance names it); web only after it came back empty.
+Submit new research, sizing and implementation asks verbatim through the engine entry in
+[When the PM addresses you as EM](../templates/unimatrix/peer-doctrine.md#when-the-pm-addresses-you-as-em)
+on Codex or Agy, or `coordinator:engine-ask` on Claude Code. Apply the same entry to new relayed work
+with its provenance intact. On builds with adaptive intake, the engine selects the research lane
+from the original ask. A mixed ask holds its build sibling `after` the research run until
+`research.close`.
 
 `coordinator:engine-ask` is the one front door for research, build and mixed asks: the EM submits
-every ask there and never pre-classifies it. The sizing's research block picks the research lane;
+every ask there and never pre-classifies it (non-Claude EMs submit via `coordinator-invoke engine_ask.submit --params-file .coordinator-local/em-submit.json` and wait on `workflow.fire_wait`; see `coordinator/docs/wiki/non-claude-workers/non-claude-em-path.md`). The sizing's research block picks the research lane;
 a mixed ask splits into a research sibling run and a build sibling run held `after` it until
 `research.close`. This command is the research lane's executor, entered through the engine's
 `fire` list; the EM enters it directly only to fire a sizing it already wrote or a bare `--ask`.
@@ -32,6 +36,9 @@ fire: the EM runs nothing by hand and never re-sizes or re-fires. A deliberate r
 carries a `next_action` of kind `fire_research`, which the EM runs unedited. Only `/size` and the
 sizing agents halt at sizing. Research need not end with code, and
 every class ends with a committed artifact and trail (Step 4).
+
+Within the lane, a documentation question in a repo that declares a corpus goes to the domain's
+declared corpus entry point first (the guard names it). Use the web if the corpus returns empty.
 
 `unblock` is the unblock team; `depth` sets how deep. A comprehension ask ("understand this repo", "survey
 this topic") is `corpus` however many targets (`A-SURVEY-IS-CORPUS-NEVER-DEEP`); shallowness is
@@ -55,18 +62,14 @@ Contract (cap, grammar, probe allowlist, close params): `coordinator/contract/sc
 
 Family binding (opt-in, Claude fallback): `coordinator/pipelines/stage-family-binding.yaml`; see `coordinator/pipelines/deep-research/PIPELINE.md`.
 
-## Sizing the research
+## Research sizing inputs
 
-The EM sizes the research itself; no sizing-scout is needed to pick a class, but `sizing-assemble`
-still requires the build-sizing flags (`--tshirt`, `--intent`, `--no-doc-consumers`,
-`--no-ask-conflicts`) beside the research ones; a research sizing takes `--tshirt S` unless the
-work says otherwise. A research ask enters
-through `coordinator:sizing` (Step 3 flags: `--research-class`, `--research-source`,
-`--research-appetite`, `--research-depth`, `--research-target <source>=<ref>`, each target
-repeatable) and the sizing is written with `--write state/sizings/<date>-<slug>.yaml`. A pickup
-`ask` memo whose ask is research takes the same route: size it, then fire. A sizing carrying
-`--research-class` fires `/coordinator:research --sizing <path>` and never enters the plan chain;
-its `next_move` names the research fire and `research.close`. Questions go in with
+For routed work with a research sizing, `sizing-assemble` uses `--tshirt`, `--intent`,
+`--no-doc-consumers`, `--no-ask-conflicts`, `--research-class`, `--research-source`,
+`--research-appetite`, `--research-depth` and repeatable `--research-target <source>=<ref>`.
+Use `--tshirt S` unless the work calls for another size. Persist with
+`--write state/sizings/<date>-<slug>.yaml`. A research sizing's `next_move` names the research
+fire and `research.close`. Questions go in with
 `--research-question "<q>"` (repeatable), written to `research.questions`. `--research-target`
 takes an absolute path for a repo outside this checkout (`repo=<absolute path>`); the
 concrete-path guard's warning on it is expected. A scouts run over a local clone keeps
@@ -87,10 +90,9 @@ that source to the run:
 | `paper` | web |
 
 **Code-primary class** (our own code and/or named OSS checkouts):
-`A-CODE-PRIMARY-RESEARCH-RUNS-REPO-FIRST-THEN-A-GAP-SCOPED-WEB-ASK`. Fire a repo-only ask; on close,
-fire the web/NotebookLM ask by hand with the repo run's open questions in its `context`; never
-`web`+`repo` as peers, no `after` chain. Seam: once `research.primary` (`repo`) is available, use it
-instead of the two-fire route.
+`A-CODE-PRIMARY-RESEARCH-RUNS-REPO-FIRST-THEN-A-GAP-SCOPED-WEB-ASK`. Use `research.primary`
+(`repo`) when available. For an authorized manual lane on older builds, run the repo leg first,
+then pass its open questions as `context` to the web/NotebookLM leg. Keep the legs sequential.
 
 **Local-only research.** Research over code or material that must never enter a git repo
 (vendor-proprietary source, licensed corpora) sets `research.destination: local-only` on the
@@ -153,10 +155,10 @@ one EM-authored step; scoping, prior-art and coverage are manifest stages. The p
 
 ## Step 3: Fire
 
-Resolve the engine CLI per `${CLAUDE_PLUGIN_ROOT}/snippets/resolve-coordinator-bin.md`, then run
-`emit-dispatch-workflow --from-sizing <path>` (the direct path; a sizing that carries a `research`
-block can also be fired as one `coordinator:engine-ask` submission `{sizing: <path>}`, and the
-engine emits the research run), or `emit-dispatch-workflow --research --ask "<question>"`
+For an authorized lane handoff or explicit human invocation, resolve the engine CLI per
+`${CLAUDE_PLUGIN_ROOT}/snippets/resolve-coordinator-bin.md`, then run
+`emit-dispatch-workflow --from-sizing <path>` for an existing sizing, or
+`emit-dispatch-workflow --research --ask "<question>"`
 for scouts; a multi-question, mixed-target ask is
 `emit-dispatch-workflow --research --ask "<q1>" --target web --target repo=coordinator/hooks --ask "<q2>" --target local=<probe-id> --split`.
 Fire the one printed `Workflow` line as a background Workflow (`run_in_background: true`).
@@ -190,10 +192,10 @@ repo-relative paths only.
   (every leg halted), is not closed: relay each `decision_required` remedy and stop. A return with
   a `next_action` whose `params.halted_segments` is set: run `next_action` unedited; the close
   excuses those segments, and the report names them.
-- **Spike:** follow `coordinator/skills/spike/SKILL.md`; the committed artifact is the verdict
-  record `<run dir>/verdict.md` (topic `spikes`, or the sizing's topic), and the trail record names it. The engine has no
-  spike pipeline, so the EM commits the trail record beside the verdict record by the ordinary
-  scoped commit path.
+- **Spike:** emit from the spike sizing using a build that supports the segment. Follow
+  `coordinator/skills/spike/SKILL.md` and run the returned `research.close` action unedited.
+  Confirm that the close committed `<run dir>/verdict.md` and the trail naming it. An
+  inconclusive spike stays open without a verdict.
 - **Permanent (any class):** output reaches a corpus only by promote-out (`RESEARCH-OUTPUT-REACHES-A-CORPUS-ONLY-BY-PROMOTE-OUT`).
 - **Local-only (any class):** the outputs stay under `research.local_root`; `research.close`
   commits only the trail record, with no excerpt of the output content.

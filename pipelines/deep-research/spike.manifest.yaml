@@ -1,0 +1,27 @@
+schema_version: 1
+pipeline: spike
+description: "Investigate one mechanism through research and a bounded local probe, then synthesize a binary verdict"
+inputs:
+  brief: required
+  scratch_dir: optional
+stages:
+  - id: research
+    phase: Research
+    agent_type: coordinator:spike-worker
+    model: sonnet
+    template: spike-research-prompt-template.md
+    output: "{{scratch_dir}}/research.md"
+  - id: empirical
+    phase: Empirical
+    agent_type: coordinator:spike-worker
+    model: sonnet
+    template: spike-empirical-prompt-template.md
+    depends_on: [research]
+    output: "{{scratch_dir}}/empirical.md"
+  - id: verdict
+    phase: Synthesis
+    agent_type: coordinator:structured-synthesizer
+    model: opus
+    template: spike-verdict-prompt-template.md
+    depends_on: [research, empirical]
+    output: "{{scratch_dir}}/verdict.md"

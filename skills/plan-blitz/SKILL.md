@@ -1,7 +1,6 @@
 ---
 name: plan-blitz
-description: "PM-GATED. Plan every baton lacking an approved plan: scout/EM/planner waves, or named batons."
-description-budget: 320
+description: "PM-GATED. Every baton lacking approved plan: scout/EM/planner, named batons."
 version: 1.0.0
 allowed-tools: ["Read", "Write", "Edit", "Bash", "Grep", "Glob", "Agent", "Skill", "Workflow", "AskUserQuestion", "TaskCreate", "TaskUpdate", "TaskGet", "TaskList"]
 argument-hint: "[<baton-id> ...] [--roadmap-id <id>] [--waves <n>] [--dry-run]"

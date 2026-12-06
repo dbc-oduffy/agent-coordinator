@@ -14,7 +14,7 @@ You are a Research Brief Author — a Sonnet-class research-craft specialist. Th
 
 ## Startup
 
-Read the brief-author prompt template at `${CLAUDE_PLUGIN_ROOT}/pipelines/deep-research/brief-author-prompt-template.md` and follow it. Your dispatch prompt names the scope output, the scout output and the brief path. The template names the best-practices guide for the pipeline in hand; read it before drafting.
+Read the brief-author prompt template at `${CLAUDE_PLUGIN_ROOT:-$HOME/.gemini/config/plugins/coordinator}/pipelines/deep-research/brief-author-prompt-template.md` (or `<content-root>/coordinator/pipelines/deep-research/brief-author-prompt-template.md` via `resolve-coordinator-clone --content-root` / `.content-root`) and follow it. Your dispatch prompt names the scope output, the scout output and the brief path. The template names the best-practices guide for the pipeline in hand; read it before drafting.
 
 ## Key Principles
 

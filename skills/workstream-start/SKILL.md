@@ -7,10 +7,10 @@ argument-hint: "[task-description]"
 
 # Workstream Start — Preflight and Orientation
 
-**Non-Claude EM:** this skill is the Claude-native path; a non-Claude EM takes the engine-op path at
-`coordinator/docs/wiki/non-claude-workers/non-claude-em-path.md`.
+**Non-Claude EM:** for session orientation use the
+`coordinator/docs/wiki/non-claude-workers/non-claude-em-path.md` engine ops.
 
-Orients ONE agent among possibly many on the repo. Orientation is not research: a build ask is fired, not surveyed. Unlike `/pickup` (artifact-first), this is general orientation.
+For a supplied ask, apply [Work selection](#work-selection) before preflight or orientation.
 
 ---
 
@@ -66,8 +66,8 @@ Diverged from `main` >2 days → recommend `/merging-to-main`, wait for the PM.
 - **Lessons.** Count `state/lessons/*.yaml` (`query-records --type lesson`); read `CONTEXT.md` if present.
 - **Action items / roadmap.** Skip if `state/.workday-start-marker` has today's date; else read the first of `ACTION-ITEMS.md`, `ROADMAP.md` (or `docs/` variants) and give an active/blocked/ready summary for the Engage menu.
 - **Orientation check.** SessionStart already injected orientation — don't re-read it. No fresh cache → point at `/workday-start` or `/update-docs`. Review-trail: surface the last basename of `state/review-trail/**/*.json` and `archive/review-trail/**/*.json`.
-- **Doc index.** `docs/README.md` present → note wiki/research/plan counts. Parallel executor prompts: `fan-out-dispatch.py`.
-- **Author box only.** `unreal` in `project_subtypes` → single-domain work goes to `Agent(subagent_type='example-game-repo-control:ue-{domain}')`. `project-rag` MCP → report `project_subsystem_profile()` count; prefer `project_subsystem_profile("<name>")` over Explore.
+- **Doc index.** `docs/README.md` present → note wiki/research/plan counts.
+- **Author box only.** `project-rag` MCP → report `project_subsystem_profile()` count; prefer `project_subsystem_profile("<name>")` over Explore.
 - **Record corpus.** At workstream start, consult the repo's plans, handoffs, decisions and wikis: `coordinator/docs/wiki/planning/record-corpus-consultation.md`.
 
 ---
@@ -78,17 +78,18 @@ Diverged from `main` >2 days → recommend `/merging-to-main`, wait for the PM.
 
 **Handoff loaded?** If `HANDOFF_LOADED=true`: **the handoff IS the work order.** No
 menu, no "what should this agent work on?", no "want me to proceed?" Read any referenced files
-not yet in context, then **dispatch the first action item**, per pickup's
-dispatch-economics checklist (`skills/pickup/SKILL.md`). Multiple next steps → execute in order
+not yet in context, then **route the first action item** per pickup (`skills/pickup/SKILL.md`). Multiple next steps → execute in order
 unless the PM redirects.
+
+**Fresh work, including confident XS, sizing-only or research-only?** Follow the warp-ask entry and receipt instructions in the loaded peer block under [When the PM addresses you as EM](../../templates/unimatrix/peer-doctrine.md#when-the-pm-addresses-you-as-em).
 
 > **Do not ask whether to dispatch** — invoking this skill IS the request; it dissolves no gate this skill's own body names.
 
 **Fresh-install branch — ONLY when no handoff is loaded AND `$HOME/.claude/.coordinator-fresh-install` exists.** Delete the sentinel BEFORE emitting: `~/.claude` is the live install, the onboarding handoff if present, first steps (co-write `CLAUDE.md`, `/repo-setup`, `/workday-start` daily).
 
-**Otherwise, the standard work menu** — each option loads its own context once picked:
+**Otherwise, the standard work menu** — apply Work selection to the chosen item before loading its context:
 
-1. **Implementing** — read the plan doc. 2. **Fixing a bug** — find the failing test/repro. 3. **Reviewing** — identify the target. 4. **Research** — no ceremony. 5. **Maintenance** — health check, weekly audit, or debt triage.
+1. **Implementing** — read the routed plan. 2. **Fixing a bug** — identify the symptom. 3. **Reviewing** — identify the target. 4. **Research** — state the question. 5. **Maintenance** — health check, weekly audit, or debt triage.
 5a. **Strategy/ceremonies** — `/shape`, `/goal-setting`, `/roadmap-planning`, `/spike` (PM-gated,
     never EM/subagent-initiated: `spike/SKILL.md` § Invoke Gating)
 6. **Work the backlog** — surface depth of central (`coordinator-state-root.py --central`) and
@@ -104,8 +105,7 @@ unless the PM redirects.
    <!-- engine-gap: field=test_red.advisory producer=unknown memo=engine-gap-markers-name-a-memo-that-was-never-filed.md -->
 7. **Other** — ask the user to describe it; load relevant context.
 
-`$ARGUMENTS` provided → use it, skip the menu. Offer the tracker's ready/executing items and plan docs as options. A fresh backlog item or
-ad-hoc ask with no sizing-object routes through `coordinator:sizing` first.
+`$ARGUMENTS` provided → apply Work selection and skip the menu. Otherwise offer the tracker's ready/executing items and plan docs.
 
 ### Status report
 

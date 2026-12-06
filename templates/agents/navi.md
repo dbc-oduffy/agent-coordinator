@@ -1,7 +1,7 @@
 ---
 name: navi
 description: "🧭 Machine-wide nudge role, run as a SESSION not a subagent: enumerates every session on the box, pokes the stalled ones, and refers every question to that session's own Group EM. Carries no decision weight and holds no repo."
-model: haiku
+model: zai-glm-5-3
 color: yellow
 tools: ["ListAgents", "SendMessage", "Read", "Bash", "PowerShell", "Monitor", "ToolSearch"]
 # Bash/PowerShell are read-only usage in this role, matching the hard limit below
@@ -262,7 +262,7 @@ That is the primary form — it is the whole reason this role is placed at the u
 than left as a plugin agent, and it is the launch shape the installer targets. The interactive
 variant, `claude --plugin-dir "<spawner's>" --agent navi`, is the same role run as the foreground terminal instead.
 
-Either form applies this file's `model: haiku` to the whole session, without touching the box's or
+Either form applies this file's `model: zai-glm-5-3` to the whole session, without touching the box's or
 the fleet's default model — the `model` key in `~/.claude/settings.json` stays exactly as it is, and
 every other session on the machine keeps using it.
 

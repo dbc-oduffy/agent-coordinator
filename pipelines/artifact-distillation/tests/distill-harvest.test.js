@@ -1463,8 +1463,8 @@ test('3-Esc: a nonzero unresolvable-contradiction count triggers a real escalati
     crossClusterCandidates: [],
     contradictionResults: [{ cluster_tag: 'c1', unresolvable_contradictions: 2, contradiction_refs: [{ claim_id: 'claim-1' }] }],
     agentImpl: (brief, opts) => {
-      if (opts.label === 'esc-3esc') return { resolutions: [{ claim_id: 'claim-1', winner: 'src-a', rationale: 'temporal' }] };
-      if (opts.label === 'esc-3esc-fidelity') return { fidelity_verdict: 'PASS' };
+      if (opts.label === 'opus-3esc') return { resolutions: [{ claim_id: 'claim-1', winner: 'src-a', rationale: 'temporal' }] };
+      if (opts.label === 'opus-3esc-fidelity') return { fidelity_verdict: 'PASS' };
       throw new Error(`unexpected agent label: ${opts.label}`);
     },
     parallelImpl: defaultParallelImpl,
@@ -1480,7 +1480,7 @@ test('3-Esc: a nonzero cross-cluster candidate count alone triggers escalation, 
     totalUnresolvableContradictions: 0,
     crossClusterCandidates: [{ claim_id: 'c1' }],
     contradictionResults: [],
-    agentImpl: (brief, opts) => (opts.label === 'esc-3esc' ? { resolutions: [] } : { fidelity_verdict: 'PASS' }),
+    agentImpl: (brief, opts) => (opts.label === 'opus-3esc' ? { resolutions: [] } : { fidelity_verdict: 'PASS' }),
     parallelImpl: defaultParallelImpl,
   });
   assert.equal(opusEscalation.triggered, true);
@@ -2745,8 +2745,7 @@ test('planTriage: phase runs between load and scan with one haiku op-relay agent
   assert.ok(at < LIVE_CODE.indexOf("phase('scan')"));
   const call = LIVE_CODE.slice(at, LIVE_CODE.indexOf("phase('scan')"));
   assert.equal((call.match(/agent\(/g) || []).length, 1);
-  assert.match(call, /agentType: 'coordinator:lean-shell'/);
-  assert.doesNotMatch(call, /model:/);
+  assert.match(call, /agentType: DISTILL_WRITER_TYPE[^}]*model: 'haiku'/);
   assert.match(call, /halted: 'all-plans-triaged-out'/);
   assert.ok((LIVE_CODE.match(/plan_triage: PLAN_TRIAGE_REPORT/g) || []).length >= 3, 'every return carries the triage report');
   assert.ok(fs.existsSync(path.join(__dirname, '..', 'agent-prompts', 'plan-triage.md')));
@@ -3246,8 +3245,7 @@ test('meaning words: the singularizer keeps -us/-ss/-is words whole and still pa
 test('meaning homing is wired ahead of consolidateClusters with a modeled agent call', () => {
   const at = SOURCE.indexOf('await homeByMeaning(');
   assert.ok(at > 0 && at < SOURCE.indexOf('const allClusters = PREPARED_CLUSTERS'));
-  assert.match(SOURCE.slice(at, at + 400), /agent\(brief, \{[\s\S]*agentType: 'coordinator:lean-shell'/);
-  assert.doesNotMatch(SOURCE.slice(at, at + 400), /model:/);
+  assert.match(SOURCE.slice(at, at + 400), /agent\(brief, \{[\s\S]*model: 'haiku'/);
   assert.match(SOURCE, /meaningHomes: MEANING_HOMES/);
 });
 

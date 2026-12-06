@@ -13,6 +13,7 @@ import importlib.util
 import json
 import os
 import platform
+import re
 import struct
 import subprocess
 import shutil
@@ -20,21 +21,19 @@ import socket
 import sys
 import tempfile
 import uuid
-from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from types import ModuleType
 
-TURN_TIMEOUT = 600
+ENDPOINT_PROBE_SECONDS = 15
 NO_REPLY = "[unimatrix-peer-codex] no reply before timeout"
-STRANDED = "[unimatrix-peer-codex] queued item stranded"
-STRAND_GRACE_SECONDS = 30  # a drained queue starts the next item at once; this long after a turn ends, it was dropped
 TURN_BOUNDARY_EVENTS = ("task_complete", "turn_complete", "turn_aborted")
 RECORDED_BINARY = "codex-binary.path"
 FACE_PRIME = "Reply with the single word READY. Do not use tools."
 CONTROL_SOCKET = Path("app-server-control") / "app-server-control.sock"
+NATIVE_SLOT_PROMPT_LIMIT = 1000  # codex_tui send_message_to_thread accepts at most 1000 UTF-8 bytes of prompt
 
 
 def socket_path():
@@ -46,6 +45,7 @@ class RpcError(RuntimeError):
     def __init__(self, method, error):
         super().__init__(f"{method}: {error}")
         self.code = error.get("code") if isinstance(error, dict) else None
+        self.message = error.get("message") if isinstance(error, dict) else None
 
 
 class WsClient:
@@ -57,12 +57,15 @@ class WsClient:
         self.proc = None
         self.rid = 0
 
-    async def call(self, method, params, timeout=TURN_TIMEOUT) -> dict:
-        """One JSON-RPC request; returns its result, raises RuntimeError on an error reply."""
+    async def call(self, method, params, timeout=None) -> dict:
+        """One JSON-RPC request; returns its result, raises RuntimeError on an error reply.
+
+        `timeout=None` waits without a wall bound: a closed socket or dead child raises ConnectionError.
+        """
         self.rid += 1
         await self.send(json.dumps({"id": self.rid, "method": method, "params": params}))
         while True:
-            msg = json.loads(await asyncio.wait_for(self.recv(), timeout=timeout))
+            msg = json.loads(await self.recv() if timeout is None else await asyncio.wait_for(self.recv(), timeout))
             if msg.get("id") == self.rid:
                 if "error" in msg:
                     raise RpcError(method, msg["error"])
@@ -175,7 +178,22 @@ class StdioClient(WsClient):
         await self.writer.drain()
 
     async def recv(self) -> str:
-        """Next non-blank stdout line; raises ConnectionError when the child's stdout closes."""
+        """Read the next response until either stdout closes or the app-server exits."""
+        read = asyncio.create_task(self._read_message())
+        from _unimatrix.turn_liveness import await_until_dead
+
+        exited = asyncio.create_task(await_until_dead(lambda: None, lambda: self.proc.returncode is None))
+        try:
+            await asyncio.wait((read, exited), return_when=asyncio.FIRST_COMPLETED)
+            if read.done():
+                return read.result()
+            raise ConnectionError("app-server stdio child exited")
+        finally:
+            read.cancel()
+            exited.cancel()
+            await asyncio.gather(read, exited, return_exceptions=True)
+
+    async def _read_message(self) -> str:
         while True:
             line = await self.reader.readline()
             if not line:
@@ -413,26 +431,42 @@ def exec_env() -> dict:
     return env
 
 
-async def exec_turn(thread_id, text, timeout=TURN_TIMEOUT) -> str:
+async def exec_turn(thread_id, text, timeout=None) -> str:
     """Headless one-shot turn: exactly one `codex exec` spawn, final agent message returned.
 
     Resumes the thread when its rollout exists, else runs a fresh one-shot. The prompt goes on
-    stdin and the reply is read from --output-last-message. A timeout returns NO_REPLY; a
-    non-zero exit raises RuntimeError.
+    stdin and the reply is read from --output-last-message. The wait ends when the child exits;
+    an explicit `timeout` returns NO_REPLY when it passes; a non-zero exit raises RuntimeError.
     """
     resume = not thread_id.startswith("-") and rollout_path(thread_id) is not None
     with tempfile.TemporaryDirectory(prefix="unimatrix-codex-exec-") as scratch:
         out = Path(scratch) / "last-message.txt"
         argv = [codex_binary(), "exec"] + (["resume"] if resume else []) + [
             "--skip-git-repo-check", "-o", str(out)] + ([thread_id] if resume else []) + ["-"]
-        try:
-            proc = await asyncio.to_thread(
-                subprocess.run, argv, input=text, capture_output=True, text=True, encoding="utf-8",
-                timeout=timeout, env=exec_env(), creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-        except subprocess.TimeoutExpired:
+
+        def run_child():
+            # A descendant can inherit stderr. Redirect it to a file so only the Codex child controls when we return.
+            with (Path(scratch) / "stderr.txt").open("w+", encoding="utf-8", errors="replace") as stderr, subprocess.Popen(
+                argv, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=stderr,
+                text=True, encoding="utf-8", env=exec_env(),
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            ) as child:
+                try:
+                    if timeout is None:
+                        child.communicate(text)
+                    else:
+                        child.communicate(text, timeout=timeout)
+                except subprocess.TimeoutExpired:
+                    child.kill()
+                    child.communicate()
+                    return False
+                if child.returncode:
+                    stderr.seek(0)
+                    raise RuntimeError(f"codex exec failed ({child.returncode}): {stderr.read().strip()}")
+                return True
+
+        if not await asyncio.to_thread(run_child):
             return NO_REPLY
-        if proc.returncode != 0:
-            raise RuntimeError(f"codex exec failed ({proc.returncode}): {(proc.stderr or '').strip()}")
         try:
             return out.read_text(encoding="utf-8").strip() or NO_REPLY
         except OSError:
@@ -496,6 +530,174 @@ async def enqueue_native(endpoint, thread_id, text) -> str | None:
             ws.writer.close()
 
 
+async def _running_turn_id(ws, thread_id) -> str | None:
+    result = await asyncio.wait_for(ws.call("thread/turns/list", {
+        "threadId": thread_id, "limit": 1, "sortDirection": "desc", "itemsView": "notLoaded",
+    }), 3)
+    turns = result.get("data") if isinstance(result, dict) else None
+    latest = turns[0] if isinstance(turns, list) and turns and isinstance(turns[0], dict) else {}
+    return latest.get("id") if latest.get("status") == "inProgress" and latest.get("id") else None
+
+
+async def steer_native(endpoint, thread_id, text) -> str | None:
+    """Append `text` to the thread's running turn via turn/steer; return the steered turn id.
+
+    None means steer is unavailable or refused (no socket, no running turn, turn changed under us,
+    method not found); the caller falls back to holding the message. Never raises on a refusal.
+    """
+    if sys.platform == "win32":
+        return None
+    try:
+        if str(uuid.UUID(thread_id)) != thread_id:
+            return None
+    except (AttributeError, ValueError):
+        return None
+    ws = None
+    try:
+        ws = await asyncio.wait_for(WsClient.connect(endpoint, path="/rpc"), 2)
+        await _initialize_native(ws)
+        turn_id = await _running_turn_id(ws, thread_id)
+        if not turn_id:
+            return None
+        result = await asyncio.wait_for(ws.call("turn/steer", {
+            "threadId": thread_id, "expectedTurnId": turn_id,
+            "input": [{"type": "text", "text": text, "text_elements": []}],
+            "clientUserMessageId": str(uuid.uuid4()),
+        }), 5)
+        steered = result.get("turnId") if isinstance(result, dict) else None
+        return steered if isinstance(steered, str) and steered else None
+    except (OSError, EOFError, ValueError, RuntimeError, KeyError, TypeError, asyncio.TimeoutError):
+        return None
+    finally:
+        if ws is not None:
+            ws.writer.close()
+
+
+def _fleet_sender_label(text) -> str | None:
+    """The `[<sender>]` label a router-delivered fleet envelope carries, else None.
+
+    The router matches the same label shape inline at its codex outbox leg; keep both patterns
+    in sync (this module deliberately does not import the router).
+    """
+    match = re.match(r"(?:\[Unimatrix sender role: [^\]\n]*\]\n)?\[([^\]\n]+)\] ", str(text))
+    return match.group(1) if match else None
+
+
+def _roster_module():
+    """The roster sibling, loaded once per process (settings-home resolution only, no router import)."""
+    global _ROSTER
+    if _ROSTER is None:
+        _ROSTER = _sibling("unimatrix-roster")
+    return _ROSTER
+
+
+_ROSTER = None
+
+
+def _native_sender_thread(text, peers_file=None) -> str | None:
+    """Thread id of the codex peer this box's registry names for a fleet envelope's sender label.
+
+    Only a sender that is itself a codex thread on this box can own the TUI registration the
+    native slot delegates through; every other sender keeps the queued-text route.
+    """
+    label = _fleet_sender_label(text)
+    if not label:
+        return None
+    try:
+        if peers_file is None:
+            peers_file = _roster_module().delivery_settings_home() / "unimatrix" / "peers.json"
+        rows = json.loads(Path(peers_file).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    for row in rows if isinstance(rows, list) else ():
+        if isinstance(row, dict) and row.get("name") == label and row.get("vendor") == "codex":
+            target = row.get("target")
+            try:
+                return target if str(uuid.UUID(str(target))) == str(target) else None
+            except (ValueError, TypeError):
+                return None
+    return None
+
+
+async def _sender_tui_registration(ws, thread_id) -> dict | None:
+    """The thread's connected loopback codex_tui registration on this app-server, else None.
+
+    The native slot delegates through the sender's own TUI registration, so a thread without
+    one has no native slot (measured on 0.172.0: mcpServerStatus/list returns no row and
+    mcpServer/tool/call answers `unknown MCP server 'codex_tui'`).
+    """
+    from urllib.parse import urlsplit
+
+    try:
+        reply = await asyncio.wait_for(
+            ws.call("mcpServerStatus/list", {"threadId": thread_id, "serverName": "codex_tui"}), 2)
+        (row,) = reply["data"] if isinstance(reply, dict) else ()
+        origin = urlsplit(row["httpOrigin"]) if isinstance(row.get("httpOrigin"), str) else None
+    except (OSError, EOFError, ValueError, RuntimeError, KeyError, TypeError):
+        return None
+    if (origin is not None and origin.scheme == "http" and origin.port is not None
+            and origin.netloc == f"127.0.0.1:{origin.port}"
+            and row.get("name") == "codex_tui" and row.get("runtimeStatus") == "connected"):
+        return row
+    return None
+
+
+async def _send_message_to_thread(ws, sender_thread, thread_id, text, environment_id=None) -> dict:
+    """Delegate `text` into `thread_id` through the sender TUI's send_message_to_thread tool."""
+    params = {"threadId": sender_thread, "server": "codex_tui", "tool": "send_message_to_thread",
+              "arguments": {"threadId": thread_id, "prompt": text}}
+    if environment_id is not None:
+        params["environmentId"] = environment_id
+    result = await asyncio.wait_for(ws.call("mcpServer/tool/call", params), 5)
+    if not isinstance(result, dict) or result.get("isError"):
+        raise RuntimeError("send_message_to_thread receipt reported an error")
+    return result
+
+
+async def attempt_native_slot(sock, thread_id, text) -> str | None:
+    """Deliver through the sender TUI's native send_message_to_thread slot; None when unavailable.
+
+    Applicable only when the envelope names a sender that is itself a codex thread on this
+    app-server with a connected TUI registration, the receiving thread is not TUI-held and the
+    prompt fits the tool's 1000-byte bound. A proven miss returns None for the fallback route.
+    Once the tool request can have been dispatched, an ambiguous receipt stops delivery.
+    """
+    if sys.platform == "win32" or len(str(text).encode("utf-8")) > NATIVE_SLOT_PROMPT_LIMIT:
+        return None
+    sender = _native_sender_thread(text)
+    if not sender or sender == thread_id:
+        return None
+    ws = None
+    try:
+        try:
+            ws = await asyncio.wait_for(WsClient.connect(sock, path="/rpc"), 2)
+            await _initialize_native(ws)
+            registration = await _sender_tui_registration(ws, sender)
+            if registration is None:
+                return None
+        except (OSError, EOFError, ValueError, RuntimeError, KeyError, TypeError):
+            return None
+        try:
+            result = await _send_message_to_thread(ws, sender, thread_id, text, registration.get("environmentId"))
+            unrecognized = thread_id not in json.dumps(result)
+        except RpcError as exc:
+            if exc.code in (-32601, -32602) or (
+                exc.code == -32603 and exc.message == "unknown MCP server 'codex_tui'"
+            ):
+                return None
+            raise RuntimeError("Native Codex acknowledgement unavailable; delivery is uncertain") from exc
+        except (OSError, EOFError, ValueError, RuntimeError, KeyError, TypeError) as exc:
+            raise RuntimeError("Native Codex acknowledgement unavailable; delivery is uncertain") from exc
+        # An accepted delivery whose receipt no longer names the thread is reported, never
+        # re-delivered: falling back to the socket route here would deliver the envelope twice.
+        kind = "receipt, shape unrecognized, not re-delivered" if unrecognized else "receipt"
+        return (f"native send_message_to_thread {kind}: sender thread {sender}, thread {thread_id}, "
+                + json.dumps(result)[:200])
+    finally:
+        if ws is not None:
+            ws.writer.close()
+
+
 async def _windows_unix_stream(path):
     import ctypes
     import select
@@ -538,19 +740,31 @@ def _unix_peer_pid(ws) -> int:
     return ws.writer.get_extra_info("socket").getsockopt(0, 2)  # Darwin SOL_LOCAL, LOCAL_PEERPID
 
 
-@asynccontextmanager
-async def _verified_daemon(endpoint, daemon):
-    ws = None
-    try:
-        async with asyncio.timeout(0.45):
-            ws = await WsClient.connect(endpoint, path="/rpc")
-            if _unix_peer_pid(ws) != daemon:
-                raise QueueFailed("Codex control socket is owned by a different process")
-            await _initialize_native(ws)
-        yield ws
-    finally:
-        if ws is not None:
-            ws.writer.close()
+class _verified_daemon:
+    """Async context manager yielding a WsClient connected to `endpoint` and verified as owned by `daemon`."""
+
+    def __init__(self, endpoint, daemon) -> None:
+        self.endpoint, self.daemon, self.ws = endpoint, daemon, None
+
+    async def __aenter__(self) -> "WsClient":
+        try:
+            async with asyncio.timeout(0.45):
+                self.ws = await WsClient.connect(self.endpoint, path="/rpc")
+                if _unix_peer_pid(self.ws) != self.daemon:
+                    raise QueueFailed("Codex control socket is owned by a different process")
+                await _initialize_native(self.ws)
+        except BaseException:
+            self._close()
+            raise
+        return self.ws
+
+    async def __aexit__(self, *exc_info) -> bool:
+        self._close()
+        return False
+
+    def _close(self) -> None:
+        if self.ws is not None:
+            self.ws.writer.close()
 
 
 async def _daemon_active_view(ws, thread_id, name, owns_listener) -> bool:
@@ -594,18 +808,50 @@ async def daemon_ready_names(endpoint, daemon, candidates, owns_listener) -> set
     return ready
 
 
-async def queue_turn(thread_id, text, timeout=TURN_TIMEOUT, interval=1.0, on_queued=None, on_echoed=None,
+_DEAD_SOCKET_SPELLINGS = ("refused", "os error 10061", "os error 2", "connection refused", "no such file")
+
+
+def _dead_control_socket(reason) -> bool:
+    """True when a `codex queue` failure means no app-server holds the control socket (nothing was enqueued).
+
+    The bare spellings (refused, missing socket) count only beside a connect failure, so a missing
+    thread or rollout file never reads as a dead daemon.
+    """
+    low = (reason or "").lower()
+    if reason == "no app-server" or low.startswith("error: failed to connect to remote app server"):
+        return True
+    return "connect" in low and any(spelling in low for spelling in _DEAD_SOCKET_SPELLINGS)
+
+
+async def _endpoint_gone(endpoint) -> bool | None:
+    """Report listener absence, presence or an inconclusive control-socket probe."""
+    if not Path(endpoint).is_absolute():
+        return None
+    connect = _windows_unix_stream if sys.platform == "win32" else asyncio.open_unix_connection
+    try:
+        _, writer = await asyncio.wait_for(connect(endpoint), 2)
+    except (FileNotFoundError, ConnectionRefusedError):
+        return True
+    except OSError as exc:
+        if getattr(exc, "winerror", None) in (10061, 2, 3):
+            return True
+        return None
+    except ValueError:
+        return None
+    writer.close()
+    await writer.wait_closed()
+    return False
+
+
+async def queue_turn(thread_id, text, timeout=None, interval=1.0, on_queued=None, on_echoed=None,
                      sock=None) -> str:
     """Queue `text` onto a thread whose TUI holds it (`codex queue`), then read the reply from the rollout.
 
     Seeks the rollout EOF first, waits for the queued message to appear as a user row,
     and returns the first final assistant message after that row (so a turn already in flight
-    when the message was queued is not mistaken for the reply), or NO_REPLY once `timeout`
-    seconds pass. `on_queued` is called once the enqueue succeeds, before the reply wait, so a
-    caller serializing per thread can release its lock and let the next message enqueue.
-    `on_echoed` is called once when the queued text's user row appears. The legacy CLI path returns STRANDED when
-    a turn boundary passed, no turn has started since, and STRAND_GRACE_SECONDS elapsed without
-    the echo: the item never started, so the caller may enqueue it again.
+    when the message was queued is not mistaken for the reply). A witnessed listener loss
+    ends the wait after one last rollout read. `on_queued` fires after enqueue, before waiting
+    for the reply. `on_echoed` fires when the queued text's user row appears.
     """
     try:
         tail = RolloutTail(thread_id)
@@ -617,17 +863,21 @@ async def queue_turn(thread_id, text, timeout=TURN_TIMEOUT, interval=1.0, on_que
         remote = "unix://"
         if sys.platform != "win32" and Path(endpoint).is_absolute() and Path(endpoint) != codex_home() / CONTROL_SOCKET:
             remote += str(endpoint)
+        else:
+            endpoint = codex_home() / CONTROL_SOCKET
         codex = codex_binary()
         argv = [codex, "--remote", remote, "queue", "--thread", thread_id, "--message", text]
         flags = {"capture_output": True, "text": True, "creationflags": getattr(subprocess, "CREATE_NO_WINDOW", 0)}
         proc = await asyncio.to_thread(subprocess.run, argv, **flags)
         reason = (proc.stderr or "").strip()
-        if (proc.returncode != 0 and remote == "unix://" and sys.platform != "win32"
-                and reason.lower().startswith("error: failed to connect to remote app server")):
+        if proc.returncode != 0 and remote == "unix://" and _dead_control_socket(reason):
+            first_reason = reason
             started = await asyncio.to_thread(subprocess.run, [codex, "app-server", "daemon", "start"], **flags)
-            if started.returncode == 0:
-                proc = await asyncio.to_thread(subprocess.run, argv, **flags)
-                reason = (proc.stderr or "").strip()
+            proc = await asyncio.to_thread(subprocess.run, argv, **flags)
+            reason = (proc.stderr or "").strip()
+            if proc.returncode != 0 and _dead_control_socket(reason):
+                raise QueueFailed(f"no live Codex app-server for this box; daemon start {started.returncode}: "
+                                  f"{first_reason}")
         if proc.returncode != 0:
             message = f"codex queue failed ({proc.returncode}): {reason}"
             if (reason == "no app-server" or reason.lower().startswith("error: failed to connect to remote app server")
@@ -639,10 +889,12 @@ async def queue_turn(thread_id, text, timeout=TURN_TIMEOUT, interval=1.0, on_que
     if tail is None:
         return NO_REPLY  # Enqueued once, but no trustworthy pre-enqueue baseline.
     loop = asyncio.get_running_loop()
-    deadline = loop.time() + timeout
+    deadline = None if timeout is None else loop.time() + timeout
+    saw_listener = bool(client_message_id)
+    listener_gone = False
+    next_probe = loop.time()
     echoed = False
     active_turn = None
-    boundary_at = None
     while True:
         try:
             for row in list(tail.rows()):
@@ -659,22 +911,20 @@ async def queue_turn(thread_id, text, timeout=TURN_TIMEOUT, interval=1.0, on_que
                 if event == "task_started" or row.get("type") == "turn_context":
                     if echoed and (not active_turn or turn != active_turn):
                         return NO_REPLY
-                    active_turn, boundary_at = turn, None
+                    active_turn = turn
                     continue
                 if is_turn_boundary(row):
                     if active_turn and turn and turn != active_turn:
                         continue
                     if echoed:
                         return NO_REPLY
-                    boundary_at, active_turn = loop.time(), None
+                    active_turn = None
                     continue
                 is_user = (row.get("type") == "response_item" and payload.get("type") == "message"
                            and payload.get("role") == "user")
                 item = payload.get("item", {}) if event == "item_completed" else {}
                 consumed = isinstance(item, dict) and item.get("type") == "UserMessage"
                 if not echoed:
-                    if is_user or consumed:
-                        boundary_at = None
                     if client_message_id:
                         echoed = bool(consumed and turn and payload.get("thread_id") == thread_id
                                       and item.get("client_id") == client_message_id)
@@ -696,10 +946,15 @@ async def queue_turn(thread_id, text, timeout=TURN_TIMEOUT, interval=1.0, on_que
                     return reply
         except (OSError, ValueError):
             return NO_REPLY
-        if not client_message_id and not echoed and boundary_at is not None and loop.time() - boundary_at >= STRAND_GRACE_SECONDS:
-            return STRANDED
-        if loop.time() >= deadline:
+        if listener_gone or (deadline is not None and loop.time() >= deadline):
             return NO_REPLY
+        if loop.time() >= next_probe:
+            gone = await _endpoint_gone(endpoint)
+            listener_gone = saw_listener and gone is True
+            saw_listener = saw_listener or gone is False
+            next_probe = loop.time() + ENDPOINT_PROBE_SECONDS
+            if listener_gone:
+                continue  # The reply may have been written while the probe was in flight.
         await asyncio.sleep(interval)
 
 
@@ -740,7 +995,7 @@ async def turn_reply(ws, thread_id, text, timeout) -> str:
         return NO_REPLY
     final, deltas = "", {}
     while True:
-        msg = json.loads(await asyncio.wait_for(ws.recv(), timeout=timeout))
+        msg = json.loads(await ws.recv() if timeout is None else await asyncio.wait_for(ws.recv(), timeout))
         method, params = msg.get("method"), msg.get("params") or {}
         if params.get("threadId") != thread_id:
             continue
@@ -757,7 +1012,7 @@ async def turn_reply(ws, thread_id, text, timeout) -> str:
                     final = item.get("text") or "".join(deltas.get(item.get("id"), [])) or final
 
 
-async def stdio_turn(thread_id, text, timeout=TURN_TIMEOUT) -> str:
+async def stdio_turn(thread_id, text, timeout=None) -> str:
     """Windowless headless turn on its own `codex app-server --stdio` child, which registers the thread as a face while it runs.
 
     Resumes the thread when its rollout exists, else starts a fresh thread. Returns the agent's text.
@@ -792,41 +1047,97 @@ async def queue_or_exec(thread_id, text, timeout, on_queued=None, on_echoed=None
         return await exec_turn(thread_id, text, timeout)
 
 
-async def codex_turn(sock, thread_id, text, timeout=TURN_TIMEOUT, tui_held=False, on_queued=None,
+def _private_session_socket(thread_id) -> str | None:
+    try:
+        from coordinator_core.codex_status.session_server import read_record
+    except ImportError:
+        from _unimatrix.hook_roots import HookRootsError, hook_engine_root
+
+        try:
+            root = str(hook_engine_root(__file__))
+        except HookRootsError:
+            return None
+        if root not in sys.path:
+            sys.path.insert(0, root)
+        from coordinator_core.codex_status.session_server import read_record
+
+    record = read_record(thread_id)
+    return record["sock"] if record else None
+
+
+async def _steer_active_turn(sock, thread_id, text) -> str | None:
+    ws = None
+    try:
+        try:
+            async with asyncio.timeout(0.4):
+                ws = await WsClient.connect(sock, path="/rpc")
+                await _initialize_native(ws)
+                listed = await ws.call("thread/turns/list", {
+                    "threadId": thread_id, "limit": 1, "sortDirection": "desc", "itemsView": "summary",
+                })
+        except (OSError, EOFError, ValueError, RuntimeError, TimeoutError):
+            return None
+        turn_id = next(
+            (turn.get("id") for turn in listed.get("data", []) if turn.get("status") == "inProgress"),
+            None,
+        )
+        if not turn_id:
+            return None
+        try:
+            receipt = await asyncio.wait_for(ws.call("turn/steer", {
+                "threadId": thread_id, "expectedTurnId": turn_id,
+                "input": [{"type": "text", "text": text}],
+            }), 0.4)
+        except (OSError, EOFError, ValueError, RuntimeError) as exc:
+            if isinstance(exc, RpcError) and exc.code in (-32601, -32602):
+                return None
+            raise RuntimeError("Codex steering acknowledgement unavailable; delivery is uncertain") from exc
+        if not isinstance(receipt, dict) or receipt.get("turnId") != turn_id:
+            raise RuntimeError("Codex steering receipt did not identify the active turn; delivery is uncertain")
+        return f"[unimatrix-peer-codex] accepted by active turn {turn_id}; application reply pending"
+    finally:
+        if ws is not None:
+            ws.writer.close()
+
+
+async def codex_turn(sock, thread_id, text, timeout=None, tui_held=False, on_queued=None,
                      on_echoed=None) -> str:
     """One user turn into the live thread; returns the agent's text.
 
-    A thread a TUI holds (`tui_held`) is always queued with `codex queue` and read from the
-    rollout. Otherwise the turn goes through the app-server socket, falling back to the queue
-    when the socket is absent or unconnectable, and to a headless `codex exec` one-shot
+    A TUI-held thread with a live private session server accepts local Codex messages into its
+    active turn; idle private sessions and other TUI-held threads use the queue. A thread not held
+    by a TUI is first offered the native send_message_to_thread slot (`attempt_native_slot`) when
+    the sender is a Codex thread with a connected TUI registration on this app-server; every miss
+    keeps the socket route below: the turn goes through the app-server socket, falling back to the
+    queue when the socket is absent or unconnectable, and to a headless `codex exec` one-shot
     (`exec_turn`) when the queue finds no live app-server either.
-    `timeout` bounds each wait for the next server message, not the whole turn.
+    No wall deadline: a closed socket, a dead stdio child or an exited exec ends the wait; an
+    explicit `timeout` bounds each wait for the next server message.
     """
     if tui_held:
+        if sys.platform != "win32" and _native_sender_thread(text):
+            private = _private_session_socket(thread_id)
+            if private:
+                sock = private
+                steered = await _steer_active_turn(sock, thread_id, text)
+                if steered is not None:
+                    if on_queued is not None:
+                        on_queued()
+                    return steered
         return await queue_turn(thread_id, text, timeout, on_queued=on_queued, on_echoed=on_echoed, sock=sock)
     if sys.platform == "win32":
         return await queue_or_exec(thread_id, text, timeout, on_queued=on_queued, on_echoed=on_echoed)
+    native = await attempt_native_slot(sock, thread_id, text)
+    if native is not None:
+        return native
     try:
         ws = await WsClient.connect(sock)
     except OSError:
         return await queue_or_exec(thread_id, text, timeout, on_queued=on_queued, on_echoed=on_echoed, sock=sock)
     try:
-        rid = 0
-
-        async def call(method, params):
-            nonlocal rid
-            rid += 1
-            await ws.send(json.dumps({"id": rid, "method": method, "params": params}))
-            while True:
-                msg = json.loads(await asyncio.wait_for(ws.recv(), timeout=timeout))
-                if msg.get("id") == rid:
-                    if "error" in msg:
-                        raise RuntimeError(f"{method}: {msg['error']}")
-                    return msg["result"]
-
-        await call("initialize", {"clientInfo": {"name": "claude_bridge", "version": "0.1.0"}})
+        await ws.call("initialize", {"clientInfo": {"name": "claude_bridge", "version": "0.1.0"}}, timeout)
         await ws.send(json.dumps({"method": "initialized"}))
-        await call("thread/resume", {"threadId": thread_id, "excludeTurns": True})
+        await ws.call("thread/resume", {"threadId": thread_id, "excludeTurns": True}, timeout)
         return await turn_reply(ws, thread_id, text, timeout)
     finally:
         await ws.close()
@@ -858,6 +1169,13 @@ def register_face(thread_id, holder_pid, peers_file=None, registry_dir=None) -> 
                               holder=hook.codex_holder(holder_pid))
 
 
+async def _prime_face(ws, thread_id) -> None:
+    """Run the priming turn until the app-server completes it or disconnects."""
+    await ws.call("turn/start", {"threadId": thread_id, "input": [{"type": "text", "text": FACE_PRIME}]})
+    while json.loads(await ws.recv()).get("method") != "turn/completed":
+        pass
+
+
 async def start_thread(sock, timeout=30, cwd=None, on_ready=None, hold=False) -> str:
     """Create a thread on the running app-server daemon (initialize, thread/start, one priming turn); returns its id.
 
@@ -875,9 +1193,7 @@ async def start_thread(sock, timeout=30, cwd=None, on_ready=None, hold=False) ->
         await ws.send(json.dumps({"method": "initialized"}))
         thread_id = (await ws.call("thread/start", {"cwd": cwd} if cwd else {}, timeout))["thread"]["id"]
         # A thread is a router face only once its rollout and state row exist, which the first turn writes.
-        await ws.call("turn/start", {"threadId": thread_id, "input": [{"type": "text", "text": FACE_PRIME}]}, timeout)
-        while json.loads(await asyncio.wait_for(ws.recv(), timeout=timeout)).get("method") != "turn/completed":
-            pass
+        await _prime_face(ws, thread_id)
         if ws.proc is not None:
             register_face(thread_id, ws.proc.pid)
         if on_ready:

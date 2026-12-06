@@ -50,7 +50,7 @@ it prints `Session ID:` and `Visited-set:`.
 ## Step 4 — Walk direct_deps and resolve system prerequisites
 
 Python is pre-verified (hard exit if absent). Run
-`python3 -m coordinator_core.ops.setup_chain_walker --coordinator-root "${CLAUDE_PLUGIN_ROOT}"`.
+`python3 -m coordinator_core.ops.setup_chain_walker --coordinator-root "<PLUGIN_ROOT>"`.
 **Never the deprecated `setup.py` forwarder.**
 
 Advisory failures print `[WARN]` and do not block exit 0. A missing/broken engine is the [FAIL]
@@ -60,10 +60,10 @@ hard-fail path — exit 1 (`--preflight`/`--check`) or consent-gate codes 90/91/
 **Override flags** — pass BOTH: `--skip-dep-check` and `--accept-missing-deps-risk`.
 `SV check-override-flags -- $args` exits 93 when exactly one is present, else 0.
 
-Seed the Group EM's home: `"$_py" "${CLAUDE_PLUGIN_ROOT}/bin/group-em-home.py" ensure`
+Seed the Group EM's home: `"$_py" "<PLUGIN_ROOT>/bin/group-em-home.py" ensure`
 (idempotent); exit 3 (home in a checkout) = `[WARN]` row, never move it. Remote
 (`A-GROUP-EM-HOME-IS-A-GIT-REPO-WITH-A-PRIVATE-REMOTE`): `remote_opt_out` = an `[INFO]` row, local git only; detail: wiki.
-Re-check the general-work root with `"$_py" "${CLAUDE_PLUGIN_ROOT}/bin/general-work-root.py" ensure`; exit 3: a `[WARN]` row.
+Re-check the general-work root (`coordinator/bin/general-work-root.py`): `"$_py" "<PLUGIN_ROOT>/bin/general-work-root.py" ensure`; exit 3: a `[WARN]` row.
 
 ## Step 5 — Terminal report
 
@@ -76,6 +76,8 @@ has no Python/binary install phases.` (`--check`: `…: all deps satisfied.`). E
 **Verify project_type.** Run `check-project-type "<repo root>"` (contract `coordinator/docs/wiki/install-playbook-rationale/project-type-declaration-contract.md`). `seedable`/`missing` reruns with `--apply`; `conflict` stops setup with the repair command; show exit 2. Add a `project_type` report row.
 
 ## Step 6 — Live Claude-Code-integration validation
+
+**Non-Claude hosts (Codex, Agy, Grok, Vibe, Muse):** skip Probes 0–2 (Claude marketplace/settings probes); run `setup-chain-walker --check --coordinator-root "<PLUGIN_ROOT>"` and `coordinator-doctor`, plus the host's own verification section in `install/<host>.md` (for Agy: `agy plugin list --json`, `~/.gemini/config/hooks.json`, and `~/.gemini/antigravity-cli/settings.json`). Never instruct a non-Claude session to restart Claude Code.
 
 Batch every **restart-gated** finding into one block before the probe table, if any: "The following
 items require a Claude Code restart to take effect. Restart Claude Code NOW, then re-validate

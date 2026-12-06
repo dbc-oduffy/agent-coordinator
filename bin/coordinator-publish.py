@@ -154,6 +154,38 @@ def _publish_ref_note() -> str:
     return "A published source head is fetchable from origin as refs/heads/publish/<sha>."
 
 
+def _commit_in(repo: Path, ref: str) -> str:
+    """The commit sha `ref` names in `repo`, or "" when it names none there."""
+    proc = subprocess.run(
+        ["git", "-C", str(repo), "rev-parse", "--verify", f"{ref}^{{commit}}"],
+        capture_output=True, text=True, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+    )
+    return proc.stdout.strip() if proc.returncode == 0 else ""
+
+
+def _target_source_dir(own_bin: Path, args: argparse.Namespace) -> Path | None:
+    """The target's own source repo as `percolate-gate branch0-gate` resolves it, or None when
+    there is no target or the gate cannot name one."""
+    if not args.target:
+        return None
+    gate = own_bin / "percolate-gate.py"
+    flags = {"creationflags": getattr(subprocess, "CREATE_NO_WINDOW", 0)}
+    root = args.percolate_root
+    if not root:
+        done = subprocess.run([sys.executable, str(gate), "resolve-root"], capture_output=True, text=True, **flags)
+        root = done.stdout.strip() if done.returncode == 0 else ""
+    if not root:
+        return None
+    done = subprocess.run(
+        [sys.executable, str(gate), "branch0-gate", args.target, "--percolate-root", root],
+        capture_output=True, text=True, **flags,
+    )
+    out = done.stdout.strip()
+    if done.returncode != 0 or not out.startswith("CONFIGURED:"):
+        return None
+    return Path(out[len("CONFIGURED:"):])
+
+
 def _round_commit_clone_bin(own_bin: Path, argv: list[str]) -> Path | None:
     """`coordinator/bin` of a commit clone of this tree at the round's commit (`--commit`/
     `--source-ref`, else HEAD), or None when this tree is already a clone. Any failure to
@@ -168,13 +200,15 @@ def _round_commit_clone_bin(own_bin: Path, argv: list[str]) -> Path | None:
             return None
         args = _parse_guard_args(argv)
         ref = args.commit or args.source_ref or "HEAD"
-        proc = subprocess.run(
-            ["git", "-C", str(own_root), "rev-parse", "--verify", f"{ref}^{{commit}}"],
-            capture_output=True, text=True, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-        )
-        sha = proc.stdout.strip()
-        if proc.returncode != 0 or not sha:
-            raise RuntimeError(f"{ref!r} does not resolve to a commit in {own_root}")
+        sha = _commit_in(own_root, ref)
+        if not sha:
+            source_dir = _target_source_dir(own_bin, args)
+            if source_dir is None or source_dir.resolve() == own_root.resolve() or not _commit_in(source_dir, ref):
+                held = "" if source_dir is None else f" nor in target {args.target!r}'s source repo {source_dir}"
+                raise RuntimeError(f"{ref!r} does not resolve to a commit in {own_root}{held}")
+            sha = _commit_in(own_root, "HEAD")
+            if not sha:
+                raise RuntimeError(f"HEAD does not resolve to a commit in {own_root}")
         clone = cc.materialise_commit_clone(own_root, sha, cc.default_cache_root())
         return clone / "coordinator" / "bin"
     except Exception as _exc:

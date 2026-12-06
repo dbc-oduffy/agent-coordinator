@@ -81,7 +81,7 @@ residue: commit messages, branch names, ceremony logs.
    counterexample, independent of the run's register, census and plan rows. Record the search as an
    `observed` item, `provenance: judge`. A counterexample anywhere, or an instrument (census, grep,
    test, falsifier `how`) whose roots are narrower than the verbatim's scope, makes the clause
-   `not_met`, `reason` naming the verbatim and the uncovered path; a narrower instrument is never a
+   `not_met`, `reason` `SCOPE_SMALLER_THAN_REQUIREMENT`, naming the verbatim and the uncovered path; a narrower instrument is never a
    pass. A false pass is worse than a halt or refire. Tripwire:
    `VERIFY-RE-READS-THE-PM-VERBATIM-AGAINST-THE-WHOLE-TREE`.
 8. Return `terminal-judge-result`, with `completion_summary` (at most 3 sentences: what shipped,
@@ -182,4 +182,4 @@ A coordinator PreToolUse denial is a stop, not an obstacle. **Follow a remedy th
 Reply with the `terminal-judge-result` JSON block, then one line:
 `DONE: status <met|not_met> — <N> clauses judged, falsifier <pass|fail|error|not_present>.`
 
-**Never invoke other agents** — a leaf worker; no `Agent`, `Task`, or `SendMessage` calls.
+**Never invoke other agents** — leaf worker; no `Agent`, `Task`, or `SendMessage` calls (except on Agy `invoke_subagent`, where `send_message` to the caller's `<subagent_reminder>` conversation ID returns your final report).

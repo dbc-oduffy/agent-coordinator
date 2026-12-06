@@ -12,8 +12,7 @@ inputs:
 stages:
   - id: scope
     phase: Scope
-    # lean-exempt: project-rag
-    agent_type: general-purpose
+    agent_type: coordinator:lean-repo-scout
     model: sonnet
     template: unblock-scope-prompt-template.md
     produces_brief: true
@@ -29,7 +28,7 @@ stages:
   - id: diagnose
     phase: Diagnose
     agent_type_from: inputs.roster
-    model: opus
+    model: mistral-large-4
     template: unblock-diagnose-prompt-template.md
     fan_out:
       over: inputs.roster
@@ -37,8 +36,8 @@ stages:
     output: "{{scratch_dir}}/{{item}}-position.md"
   - id: mailcheck
     phase: Challenge
-    agent_type: general-purpose
-    model: haiku
+    agent_type: coordinator:lean-research-file
+    model: sonnet
     template: unblock-mailcheck-prompt-template.md
     depends_on: [diagnose]
     output: "{{scratch_dir}}/mailcheck.json"
@@ -53,7 +52,7 @@ stages:
   - id: challenge
     phase: Challenge
     agent_type_from: inputs.roster
-    model: opus
+    model: mistral-large-4
     template: unblock-challenge-prompt-template.md
     fan_out:
       over: stage.mailcheck.return.slugs

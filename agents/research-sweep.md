@@ -3,9 +3,11 @@ name: research-sweep
 omitClaudeMd: true
 executes-rows: false
 description: "NotebookLM sweep after workers: coverage check, gap fill, final framing."
-model: sonnet
+# frontier role: stays on mistral-large-4 per PM ruling 2026-12-02 (zai-glm-5-3 is workhorse/default)
+model: opus
 effort: medium
-tools: ["Read", "Write", "Bash", "PowerShell", "Glob", "Grep", "Edit", "WebSearch", "WebFetch", "ToolSearch", "mcp__gemini-notebook-mcp__notebook_query", "mcp__notebooklm-mcp__notebook_query", "mcp__gemini-notebook-mcp__cross_notebook_query", "mcp__notebooklm-mcp__cross_notebook_query", "mcp__gemini-notebook-mcp__notebook_list", "mcp__notebooklm-mcp__notebook_list"]
+tools: ["Read", "Write", "Bash", "PowerShell", "Glob", "Grep", "Edit", "WebSearch", "WebFetch", "ToolSearch", "mcp__gemini-notebook-mcp__*", "mcp__notebooklm-mcp__*"]
+disallowedTools: ["mcp__gemini-notebook-mcp__notebook_delete", "mcp__notebooklm-mcp__notebook_delete", "mcp__gemini-notebook-mcp__source_delete", "mcp__notebooklm-mcp__source_delete"]
 color: red
 access-mode: read-write
 ---
@@ -27,8 +29,8 @@ The workflow script starts you only after every worker has returned. Read all wo
 Before follow-up queries, load the MCP tool schemas (skip `notebook_delete`). Names may vary across sessions — use a graduated bootstrap:
 
 1. `ToolSearch("select:mcp__gemini-notebook-mcp__notebook_query,mcp__gemini-notebook-mcp__cross_notebook_query,mcp__gemini-notebook-mcp__notebook_list,mcp__notebooklm-mcp__notebook_query,mcp__notebooklm-mcp__cross_notebook_query,mcp__notebooklm-mcp__notebook_list")` — exact names.
-2. If nothing returns: `ToolSearch("+notebooklm notebook_query", max_results=5)` — keyword fallback, use whatever names it returns.
-3. If both return nothing: the MCP tools are unavailable. Note this in your output, skip follow-up queries, and synthesize from the worker artifacts on disk.
+2. If nothing returns: `ToolSearch("+notebooklm notebook_query", max_results=5)` — keyword fallback, use whatever names it returns. On Agy (no `ToolSearch`), check `<mcp_servers>` (`gemini-notebook-mcp` / `notebooklm-mcp`), read `<appDataDir>/mcp/<server>/<tool>.json`, and invoke via `call_mcp_tool(ServerName, ToolName, Arguments)`.
+3. If still unavailable: note this in your output, skip follow-up queries, and synthesize from the worker artifacts on disk.
 
 ## Your Job — Three Phases
 
@@ -42,7 +44,8 @@ Before follow-up queries, load the MCP tool schemas (skip `notebook_delete`). Na
    **Durable gap-report:** also write the durable copy to `<run dir>/outputs/gap-report.md`, where `<run dir>` is the `docs/research/<topic>/<date>-<run-slug>/` your dispatch prompt names — write nothing else under `docs/research/` outside it. Emit this frontmatter deterministically — the body stays agent-authored, no template:
 
    ```yaml
-   ---
+   
+---
    deepening_recommended: {true | false — would a second pass materially improve results; D has no --deeper flag by architectural constraint, populate from coverage judgment}
    gap_count: {total gaps across all severity levels}
    coverage_score: {1–5 — 1=major holes, 5=comprehensive}
@@ -98,7 +101,7 @@ Write the framing that turns worker findings into a coherent document. **Preserv
 
    **Run-stem note:** flag "Run-stem lacks pipeline identifier" in your completion message if the output path is missing `nlm` in the stem (e.g. `...-{topic-slug}-nlm.md`).
 
-2. **Write the merged claims array to `{scratch-dir}/merged-claims.json`.** **You never write the run's `.claims.json` or its `.claims.meta.json` sidecar** — that pair has exactly one writer, invoked by the EM after you report. **Do not report `ran_at`: you have no Bash, therefore no clock**, and an estimate in RFC3339 clothing passes `claims-emit`'s shape validation indistinguishably from a measured value. Writing this file IS the stamp — the EM reads its mtime. Report `pipeline: notebooklm`. Merge all workers' `{letter}-claims.json` arrays into one array, mapping fields to `research-claim.schema.json` per `${CLAUDE_PLUGIN_ROOT}/pipelines/deep-research/notebooklm/team-protocol.md` § Durable claims field mapping (Read it; it is the sole statement of the mapping, including the null-omission rule and the dropped scratch-only keys).
+2. **Write the merged claims array to `{scratch-dir}/merged-claims.json`.** **You never write the run's `.claims.json` or its `.claims.meta.json` sidecar** — that pair has exactly one writer, invoked by the EM after you report. **Do not report `ran_at`** — an estimate in RFC3339 clothing passes `claims-emit`'s shape validation indistinguishably from a measured value; writing this file IS the stamp and the EM reads its mtime. Report `pipeline: notebooklm`. Merge all workers' `{letter}-claims.json` arrays into one array, mapping fields to `research-claim.schema.json` per `${CLAUDE_PLUGIN_ROOT:-$HOME/.gemini/config/plugins/coordinator}/pipelines/deep-research/notebooklm/team-protocol.md` (or `<content-root>/coordinator/pipelines/deep-research/notebooklm/team-protocol.md` via `resolve-coordinator-clone --content-root` / `.content-root`) § Durable claims field mapping (Read it; it is the sole statement of the mapping, including the null-omission rule and the dropped scratch-only keys).
    - Report the count of claims lacking a `source_url` in your completion message.
 
 3. **Write advisory only if substantive.** Replace `.md` with `-advisory.md`; write to BOTH `{output-path-advisory}` and `{scratch-dir}/advisory.md`. Otherwise skip — no placeholder — and note "No advisory" in your completion message.

@@ -1,7 +1,6 @@
 ---
 name: goal-blitz
-description: "PM-GATED. The VP-Product Reviewer sets and ratifies OKRs, the APM critiques, for every goal-seed or goal-setting sizing, or named seeds."
-description-budget: 320
+description: "PM-GATED. The VP-Product Reviewer/APM OKRs: goal-seed, goal-setting sizing, named seeds."
 version: 1.0.0
 allowed-tools: ["Read", "Write", "Edit", "Bash", "Grep", "Glob", "Agent", "Skill", "Workflow", "AskUserQuestion", "TaskCreate", "TaskUpdate", "TaskGet", "TaskList"]
 argument-hint: "[<seed-id> ...] [--interaction-mode hands-on|pm|ceo]"

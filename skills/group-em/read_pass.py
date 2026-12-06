@@ -4,10 +4,11 @@ baton `gem-13`).
 PURPOSE. This is the Group EM read pass: it lists the other sessions running
 against this repo, classifies each with `gem-11`'s `receiver-state.json`
 reader where that reader has a verdict, falls back to `claude agents --json`
+(or non-Claude `session.peer_roster` / `unimatrix-send --list` rows)
 status plus a bounded transcript-tail read otherwise, and returns a bounded
 candidate roster for a human to look at. It is the composition point named in
 this stub's own frontmatter -- gem-11's reader meets `claude agents --json`
-under one presentation surface.
+and `session.peer_roster` under one presentation surface.
 
 The reader is preferred per peer; the fallback leg fires only on the
 reader's `UNAVAILABLE` verdict. A `PRODUCING` verdict, however it was
@@ -114,20 +115,38 @@ TAIL_MAX_BYTES = 65536
 _PATH_SEP_RE = re.compile(r"[/\\:]")
 
 
+_SESSION_ID_ENV_VARS = (
+    "CLAUDE_CODE_SESSION_ID",
+    "CODEX_SESSION_ID",
+    "CODEX_THREAD_ID",
+    "ANTIGRAVITY_CONVERSATION_ID",
+    "VIBE_SESSION_ID",
+    "COORDINATOR_SESSION_ID",
+)
+
+
 def caller_session_id(env: Optional[Mapping[str, str]] = None) -> Optional[str]:
     """This session's own id, so it can be excluded from its own roster. Never resolved from
     `claude agents --json` itself -- that would require guessing which entry is "us" from shape
     alone. The harness exports it directly."""
     env = os.environ if env is None else env
-    return env.get("CLAUDE_CODE_SESSION_ID")
+    for key in _SESSION_ID_ENV_VARS:
+        val = env.get(key)
+        if isinstance(val, str) and val.strip():
+            return val.strip()
+    for key in _SESSION_ID_ENV_VARS:
+        if key in env:
+            return env[key]
+    return None
 
 
 def fetch_live_agents(
     run: Callable[..., "subprocess.CompletedProcess[str]"] = subprocess.run,
 ) -> list[dict[str, Any]]:
-    """Re-invoke `claude agents --json` fresh. Never cache this list. Returns `[]` on any parse
-    or invocation failure -- a read pass with no peers to show is a legitimate, quiet outcome,
-    not a raised exception."""
+    """Re-invoke `claude agents --json` fresh (use `fetch_peer_roster` alongside it for
+    `session.peer_roster` / `unimatrix-send --list` non-Claude peers). Never cache this list.
+    Returns `[]` on any parse or invocation failure -- a read pass with no peers to show is a
+    legitimate, quiet outcome, not a raised exception."""
     try:
         result = run(
             _CLAUDE_AGENTS_CMD,
@@ -142,6 +161,67 @@ def fetch_live_agents(
     except (ValueError, AttributeError):
         return []
     return data if isinstance(data, list) else []
+
+
+def _peer_session_id(agent: Mapping[str, Any]) -> Any:
+    if "sessionId" in agent and agent.get("sessionId") is not None:
+        return agent.get("sessionId")
+    return agent.get("session_id")
+
+
+def _peer_cwd(agent: Mapping[str, Any]) -> Any:
+    cwd = agent.get("cwd")
+    return cwd if isinstance(cwd, str) and cwd else agent.get("repo")
+
+
+def normalize_peer_roster_row(row: Mapping[str, Any]) -> dict[str, Any]:
+    """Normalize a `session.peer_roster` (or `unimatrix-send --list`) row to the `agents` shape."""
+    out = dict(row)
+    sid = _peer_session_id(row)
+    if not out.get("sessionId") and sid is not None:
+        out["sessionId"] = sid
+    cwd = _peer_cwd(row)
+    if not out.get("cwd") and isinstance(cwd, str) and cwd:
+        out["cwd"] = cwd
+    name = row.get("name") or row.get("address") or row.get("unimatrix_address")
+    if not out.get("name") and isinstance(name, str) and name:
+        out["name"] = name
+    return out
+
+
+def _settings_home(env: Optional[Mapping[str, str]] = None, home: Optional[str] = None) -> str:
+    env = os.environ if env is None else env
+    base = home if home is not None else (env.get("CLAUDE_HOME") or os.path.expanduser("~"))
+    new = os.path.join(base, ".agent-coordinator-settings")
+    legacy = os.path.join(base, ".coordinator-claude-settings")
+    override = env.get("COORDINATOR_SETTINGS_HOME")
+    if override:
+        stale = os.path.exists(new) and os.path.normcase(os.path.normpath(override)) == os.path.normcase(os.path.normpath(legacy))
+        return new if stale else override
+    return legacy if os.path.exists(legacy) and not os.path.exists(new) else new
+
+
+def fetch_peer_roster(
+    repo_root: Optional[str] = None,
+    run: Callable[..., "subprocess.CompletedProcess[str]"] = subprocess.run,
+    env: Optional[Mapping[str, str]] = None,
+    home: Optional[str] = None,
+) -> list[dict[str, Any]]:
+    """Query `coordinator-invoke session.peer_roster` for multi-host peers (Codex, Agy, Grok, Vibe, Muse, Claude)."""
+    invoke = os.path.join(_settings_home(env=env, home=home), "bin", "coordinator-invoke")
+    payload = json.dumps({"repo_root": repo_root} if repo_root else {})
+    try:
+        result = run([invoke, "session.peer_roster", payload], capture_output=True, text=True, check=False)
+    except OSError:
+        return []
+    try:
+        doc = json.loads(result.stdout)
+    except (ValueError, AttributeError):
+        return []
+    rows = (doc.get("result") or doc).get("rows") if isinstance(doc, dict) else None
+    if not isinstance(rows, list):
+        return []
+    return [normalize_peer_roster_row(r) for r in rows if isinstance(r, dict)]
 
 
 def _same_repo(cwd: Any, repo_root: str) -> bool:
@@ -162,10 +242,10 @@ def enumerate_repo_peers(
     inference, only a repo-cwd match plus the caller's own exclusion."""
     peers = []
     for agent in agents:
-        session_id = agent.get("sessionId")
+        session_id = _peer_session_id(agent)
         if exclude_session_id is not None and session_id == exclude_session_id:
             continue
-        if not _same_repo(agent.get("cwd"), repo_root):
+        if not _same_repo(_peer_cwd(agent), repo_root):
             continue
         peers.append(agent)
     return peers
@@ -341,7 +421,9 @@ def classify_peer(
     A peer with no `sessionId` at all cannot be keyed against either the
     reader or a transcript, and is `UNKNOWN` rather than reaching either.
     """
-    session_id = peer.get("sessionId")
+    if peer.get("name") is None and (peer.get("address") or peer.get("unimatrix_address")):
+        peer = {**peer, "name": peer.get("address") or peer.get("unimatrix_address")}
+    session_id = _peer_session_id(peer)
     if not isinstance(session_id, str) or not session_id:
         return {
             "session_id": session_id,
@@ -367,7 +449,7 @@ def classify_peer(
         # literally `busy` is what puts a peer mid-pytest on a nudge list. The tail is the same
         # instrument the fallback leg uses, read only where the answer is in doubt.
         if reader_verdict["verdict"] == STATE_PAUSED and live_status == "idle":
-            cwd = peer.get("cwd") or repo_root
+            cwd = _peer_cwd(peer) or repo_root
             tail = (
                 read_tail(session_id, cwd)
                 if read_tail is not None
@@ -388,7 +470,7 @@ def classify_peer(
     status = peer.get("status")
     tail_lines: list[str] = []
     if status == "idle":
-        cwd = peer.get("cwd") or repo_root
+        cwd = _peer_cwd(peer) or repo_root
         if read_tail is not None:
             tail_lines = read_tail(session_id, cwd)
         else:
@@ -532,7 +614,9 @@ def resolve_addressee(
     candidates = [
         agent
         for agent in agents
-        if isinstance(agent, dict) and agent.get("name") == name and agent.get("sessionId")
+        if isinstance(agent, dict)
+        and name in (agent.get("name"), agent.get("address"), agent.get("unimatrix_address"))
+        and _peer_session_id(agent)
     ]
     # Dedupe by sessionId: two records for the same live session (a harness
     # double-listing artifact) must not trip the ambiguity refusal below --
@@ -541,7 +625,7 @@ def resolve_addressee(
     seen_session_ids: set = set()
     matches = []
     for candidate in candidates:
-        session_id = candidate.get("sessionId")
+        session_id = _peer_session_id(candidate)
         if session_id in seen_session_ids:
             continue
         seen_session_ids.add(session_id)
@@ -566,9 +650,9 @@ def resolve_addressee(
         }
 
     agent = matches[0]
-    session_id = agent.get("sessionId")
+    session_id = _peer_session_id(agent)
 
-    if repo_root is not None and not _same_repo(agent.get("cwd"), repo_root):
+    if repo_root is not None and not _same_repo(_peer_cwd(agent), repo_root):
         # The roster is this repo's peers. A name that now answers from another repo's checkout
         # is a different session by any measure the Group EM's remit recognises.
         return {

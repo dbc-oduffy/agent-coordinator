@@ -1,6 +1,6 @@
 export const meta = {
   name: "bug-blitz",
-  description: "Submit a bug-blitz to the engine: args {targets: \"<red-set dir | failing-tests file | backlog>\", appetite?, limit?, budget_tokens?}. The engine parses the targets, mints the bug rows, and fires the grind. The confirm-green decision is the EM's, never an arg.",
+  description: "Submit a bug-blitz: args {targets: \"<red-set|failing-tests|backlog>\", appetite?, limit?, budget_tokens?}. Engine mints and fires bug rows; confirm-green is the EM's.",
   phases: ["submit"],
 }
 

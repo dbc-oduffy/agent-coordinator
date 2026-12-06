@@ -129,9 +129,8 @@ test('candidates phase: prepared records feed the per-topic map; a missing recor
 
 test('relay sites are gone: no op-relay agent type, exactly three haiku sites (plan triage, the nugget scan, the meaning-match homing)', () => {
   assert.ok(!/coordinator:op-relay/.test(SOURCE));
-  assert.ok(!/\bmodel:/.test(SOURCE), 'no model key on any agent() call');
-  assert.equal((SOURCE.match(/agentType: 'coordinator:lean-shell'/g) || []).length, 3);
-  const scan = SOURCE.slice(SOURCE.indexOf('agent(scanBriefFor(batch)'), SOURCE.indexOf("agentType: 'coordinator:lean-shell'", SOURCE.indexOf('agent(scanBriefFor(batch)')) + 200);
+  assert.equal((SOURCE.match(/model: 'haiku'/g) || []).length, 3);
+  const scan = SOURCE.slice(SOURCE.indexOf('agent(scanBriefFor(batch)'), SOURCE.indexOf("model: 'haiku'", SOURCE.indexOf('agent(scanBriefFor(batch)')) + 20);
   assert.ok(/phase: 'scan'/.test(scan), 'the scan wave is a haiku site');
   assert.ok(/phase: 'plan-triage'/.test(SOURCE.slice(SOURCE.indexOf("phase('plan-triage')"), SOURCE.indexOf("phase('scan')"))), 'plan triage is a haiku site');
   const homing = SOURCE.slice(SOURCE.indexOf('(brief, label) => agent(brief, {'), SOURCE.indexOf("phase('homing')") + 900);
@@ -400,11 +399,11 @@ test('promote: the manifest carries the raw synth returns for finalize\'s splice
   assert.ok(!/halted: 'promote-failed'/.test(SOURCE), 'a failed promote halts in the driver, not here');
 });
 
-test('escalation runs on the distill-writer type with no model key', () => {
+test('escalation runs on the distill-writer type with the opus tier', () => {
   const m = SOURCE.match(/agent\(escalationBrief, \{[^}]*\}/);
   assert.ok(m);
   assert.ok(/agentType: 'coordinator:distill-writer'/.test(m[0]));
-  assert.ok(!/model:/.test(m[0]));
+  assert.ok(/model: 'opus'/.test(m[0]));
 });
 
 const provHelpers = new Function(`

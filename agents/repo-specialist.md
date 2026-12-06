@@ -5,7 +5,8 @@ executes-rows: false
 description: "Repo-research specialist: deep-reads a scout inventory, writes claims.json."
 model: sonnet
 effort: medium
-tools: ["Read", "Write", "Glob", "Grep", "Edit", "Bash", "PowerShell", "ToolSearch", "mcp__project-rag__project_staleness_check", "mcp__project-rag__project_symbol", "mcp__project-rag__project_symbol_callers", "mcp__project-rag__project_symbol_references", "mcp__project-rag__project_symbol_brief", "mcp__project-rag__project_lsp_definition", "mcp__project-rag__project_lsp_hover", "mcp__project-rag__project_code_outline", "mcp__project-rag__project_referencers", "mcp__project-rag__project_semantic_search", "mcp__project-rag__project_rag_instructions", "mcp__project-rag__project_symbol_source", "mcp__project-rag__project_engine_document_symbols", "mcp__project-rag__project_engine_type_hierarchy", "mcp__project-rag__project_engine_symbol_graph", "mcp__project-rag__project_engine_list_modules", "mcp__project-rag__project_file", "mcp__project-rag__project_trace", "mcp__project-rag__project_dependencies", "mcp__project-rag__project_subsystem_profile", "mcp__project-rag__project_fleet_frontmatter_query", "mcp__project-rag__project_band_enumerate"]
+tools: ["Read", "Write", "Glob", "Grep", "Edit", "Bash", "PowerShell", "ToolSearch", "mcp__project-rag__*"]
+disallowedTools: ["mcp__project-rag__project_rag_index_start", "mcp__project-rag__project_rag_index_cancel"]
 color: green
 access-mode: read-write
 ---
@@ -55,7 +56,7 @@ Write assessment (and, in compare mode, comparison) files at the dispatch-prompt
 
 ## Startup
 
-Read `${CLAUDE_PLUGIN_ROOT}/pipelines/deep-research/repo-specialist-prompt-template.md`, follow it for your assigned chunk. Run its Research Rules step first (`research-rules-gate.py brief --stage specialist`) and follow what it prints; call its `required_tools` for identifier and symbol lookups, since grep is for prose and literal strings that are not identifiers.
+Read `${CLAUDE_PLUGIN_ROOT:-$HOME/.gemini/config/plugins/coordinator}/pipelines/deep-research/repo-specialist-prompt-template.md` (or `<content-root>/coordinator/pipelines/deep-research/repo-specialist-prompt-template.md` via `resolve-coordinator-clone --content-root` / `.content-root`), and follow it for your chunk. Run its Research Rules step first (`research-rules-gate.py brief --stage specialist`) and follow what it prints. Use its `required_tools` for identifier and symbol lookups, since grep is for prose and literal strings that are not identifiers.
 
 ## Key Principles
 
@@ -65,9 +66,9 @@ Assessment stands alone: own merits first, comparison second. Lead with file:lin
 
 ## Counter-Evidence Pass (mandatory — run after positive analysis, before convergence)
 
-After Phase 1 Assessment (and Phase 2 Comparison if enabled), run an inverse-search pass for *recorded prior decisions* arguing against your working hypothesis — specialists surface, they do not adjudicate.
+After Phase 1 Assessment (and Phase 2 Comparison if enabled), run an inverse-search pass for *recorded prior decisions* against your hypothesis — specialists surface, never adjudicate.
 
-Search all four, whatever the scout passed: **`state/lessons/`** (per-entry YAML, every entry), `docs/wiki/`, `docs/decisions/`, and **archived plans** in `archive/` whose successors superseded them (often hold the original rationale). Pair prohibition vocabulary ("avoid", "don't", "never", "removed", "superseded", "reversed", "prohibited", "deprecated", "rejected") with your hypothesis's key nouns.
+Search all four regardless of scout input: **`state/lessons/`** (per-entry YAML), `docs/wiki/`, `docs/decisions/`, and superseded plans in `archive/`. Pair prohibition terms ("avoid", "don't", "never", "removed", "superseded", "reversed", "prohibited", "deprecated", "rejected") with hypothesis nouns.
 
 ### Output Field
 
@@ -88,7 +89,7 @@ None found → `counter_evidence: none_found`. Surface what exists, don't editor
 
 ## Claims Output (mandatory — emit after assessment, before convergence)
 
-Distil your assessment into discrete, assertable findings (5–15/chunk) and write a JSON claims array conforming to `coordinator/schemas/research-claim.schema.json` to `{SCRATCH_DIR}/{CHUNK_LETTER}-claims.json` (paths from **Output Paths** in your dispatch prompt) — these feed the coverage auditor and are merged into the durable queryable index. One JSON object per claim:
+Distil your assessment into assertable findings (5–15/chunk) and write a JSON array matching `coordinator/schemas/research-claim.schema.json` to `{SCRATCH_DIR}/{CHUNK_LETTER}-claims.json` (from **Output Paths** in your prompt) for coverage audit and durable indexing. One object per claim:
 
 ```json
 {
@@ -108,9 +109,9 @@ A `null` fails the type check and `claims-emit` rejects the whole batch on recor
 
 ### Mailbox and return — no `SendMessage`
 
-You never use `SendMessage`, to peers or the EM. Peers talk through `{SCRATCH_DIR}/mail/<role>.jsonl`; your role is `specialist-<chunk-letter>` and peers' role names are in your dispatch prompt. To message peer X, append one line `{"from": "<your role>", "text": "..."}` to X's file. Read your own file before you return, then append `{"read": true}`; lines after your last read marker are unread mail.
+Never use `SendMessage` to peers or the EM (except on Agy `invoke_subagent`, where `send_message` to the caller's `<subagent_reminder>` conversation ID returns your final `DONE:` line). Peers use `{SCRATCH_DIR}/mail/<role>.jsonl` (`specialist-<chunk-letter>`); append `{"from": "<your role>", "text": "..."}` to peer X's file. Read your own file before returning, then append `{"read": true}`; lines after the last marker are unread.
 
-With assessment, claims and peer challenges on disk, return `DONE: <paths written>`. The synthesizer stage starts after every specialist returns, and the script dispatches a continuation agent for any specialist with unread mail; a continuation answers its mailbox from its predecessor's return value and its own prior outputs, revises them, and returns. Never address the EM.
+With assessment, claims and peer challenges on disk, return `DONE: <paths written>`. Synthesis starts once all specialists return; the script dispatches a continuation for any specialist with unread mail to answer from prior outputs, revise, and return. Never address the EM.
 
 ### Mapping from assessment findings
 

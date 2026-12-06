@@ -34,7 +34,9 @@ Then run the rules step for your stage:
 
 `<python>` is the interpreter resolved per `resolve-coordinator-bin.md` § Portability (`python3`, else `python`). On PowerShell run `python (Join-Path "<plugin-root>" "pipelines\deep-research\research-rules-gate.py") brief --stage specialist --brief {{brief}}` instead.
 
-Treat every printed rule as part of this brief; `rules: none` means none. If the root does not resolve or the script errors, proceed with no added rules and name the failure in your return. When the step prints `required_tools:`, call those tools by name (load each through ToolSearch if it is deferred) for every identifier and symbol lookup in your chunk; grep is for prose and literal strings that are not identifiers.
+Treat every printed rule as part of this brief; `rules: none` means none. If the root does not resolve or the script errors, proceed with no added rules and name the failure in your return. When the step prints `required_tools:`, call those tools by name for every identifier and symbol lookup in your chunk; grep is for prose and literal strings that are not identifiers.
+
+**MCP discovery.** On Agy, find the server and tool names in `<mcp_servers>`, read the schema with `read_file("<appDataDir>/mcp/<serverName>/<toolName>.json")`, and invoke `call_mcp_tool(ServerName="<serverName>", ToolName="<toolName>", Arguments={...})`. On Claude and Codex, use ToolSearch if the tool is deferred.
 
 **Clock.** Run `date +%s` as your first action; that is your start time.
 
@@ -45,7 +47,7 @@ return value is one line: `DONE: <paths written>`.
 
 ## Code Intelligence
 
-**Project-rag.** When your working directory is in a repo with project-rag (a `.project-rag` directory at or above it; a studied clone does not count), make at least one project-rag call (`mcp__project-rag__*`; load it through ToolSearch if it is deferred) before you search or read code another way, and before you return even when your stage asks no code question. When a project-rag call fails with `routed_deadline`, retry the same call once, then a narrower query; if it still fails, write the line `search_gap: <tool> <query> routed_deadline` to your assessment. A Read or wiki answer never stands in for the failed call without that line; only after it may you continue with Grep and Read. In a repo without project-rag, use Grep (where your tools include it) and Read.
+**Project-rag.** When your working directory is in a repo with project-rag (a `.project-rag` directory at or above it; a studied clone does not count), make at least one project-rag call (`mcp__project-rag__*`, using MCP discovery above) before you search or read code another way, and before you return even when your stage asks no code question. When a project-rag call fails with `routed_deadline`, retry the same call once, then a narrower query; if it still fails, write the line `search_gap: <tool> <query> routed_deadline` to your assessment. A Read or wiki answer never stands in for the failed call without that line; only after it may you continue with Grep and Read. In a repo without project-rag, use Grep (where your tools include it) and Read.
 
 ## Critical — Disk-First Protocol (read BEFORE acting)
 

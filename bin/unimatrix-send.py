@@ -7,6 +7,7 @@ the sender, never with plain text to the human at the keyboard.
     unimatrix-send.py --to <peer-name> 'Reviewed the plan: two issues, ...'
     unimatrix-send.py --list
     unimatrix-send.py --gem
+    unimatrix-send.py --status <msg-id>
 
 The sender is identified from the shell this runs in: CODEX_THREAD_ID (Codex),
 ANTIGRAVITY_CONVERSATION_ID (agy), the enrolled Muse shell owner, VIBE_SESSION_ID,
@@ -25,6 +26,7 @@ import os
 import re
 import sys
 import time
+import uuid
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -33,6 +35,8 @@ if TYPE_CHECKING:
     from types import ModuleType
 
 HERE = Path(__file__).resolve().parent
+# Must match the refusal text built in unimatrix-peer-router.py `_native_receipt`.
+NO_NATIVE_RECEIPT = "returned no native receipt"
 
 
 def _router() -> "ModuleType":
@@ -79,7 +83,7 @@ def _session_entries():
 # bridge writes its deliveries row only after that leg, so a shorter wait reports a cold leg as undelivered.
 RELAY_SETTLE_SECONDS = 35
 # A mirror row may lack its host (`unimatrixRemote`) yet still carry the far-socket field or a box label.
-_MIRROR_FIELDS = ("unimatrixRemote", "macSocketPath", "unimatrixBox")
+_MIRROR_FIELDS = ("unimatrixRemote", "macSocketPath", "unimatrixMirror")
 
 
 def _core_module(subname):
@@ -95,10 +99,12 @@ def _mirror_name(name, entries=None) -> str:
     """The live mirror entry's own name when `name` is that name or its far name, else ''.
 
     trap: the bridge keys its deliveries.jsonl row on the mirror's own name, never the bare far name.
+    trap: `unimatrixBox` is the box label every local session carries; it marks a mirror only beside `unimatrixFarName`.
     `entries` is a prior `_session_entries()` snapshot; None reads the sessions dir now."""
     contract = _core_module("protocol")
     return next((e["name"] for e in (_session_entries() if entries is None else entries)
-                 if any(e.get(f) for f in _MIRROR_FIELDS) and name in contract.mirror_addresses(e)), "")
+                 if (any(e.get(f) for f in _MIRROR_FIELDS) or (e.get("unimatrixBox") and e.get("unimatrixFarName")))
+                 and name in contract.mirror_addresses(e)), "")
 
 
 def _print_gem() -> int:
@@ -170,16 +176,31 @@ def relay_outcome(name, since, receipt, wait=None, sleep=time.sleep, now=time.mo
         sleep(0.25)
 
 
+def _missing_evidence(mirror_name, receipt) -> str:
+    """Which evidence the far-ack wait lacked: the reply's identifiers, or a deliveries.jsonl row for the mirror name."""
+    msg_id, digest = receipt.get("msg_id"), receipt.get("wire_digest")
+    if not msg_id and not digest:
+        return "no receipt: the router reply carried neither a msg_id nor a wire digest to match"
+    if not digest:
+        return (f"no wire digest in the router reply, and no matching deliveries.jsonl row for mirror name "
+                f"{mirror_name} with msg_id {msg_id}")
+    return f"no matching deliveries.jsonl row for mirror name {mirror_name} with the wire digest"
+
+
 def enqueue_state(outcome) -> str:
     """`enqueued`, `not enqueued` or `unknown` for whether the receiver took the message, from the bridge's row.
 
-    No row, or a failed row flagged unconfirmed (the ssh leg broke after the write may have happened), is
+    No row, a failed row flagged unconfirmed (the ssh leg broke after the write may have happened), or a
+    failed row whose far router found no native receipt in the leg's reply (the leg may have taken it), is
     `unknown`; any other failed row is a refusal or a pre-write failure, so `not enqueued`."""
     if outcome is None:
         return "unknown"
     if outcome.get("ok"):
         return "enqueued"
-    if outcome.get("unconfirmed") or "unconfirmed" in str(outcome.get("error", "")):
+    error = str(outcome.get("error", ""))
+    if NO_NATIVE_RECEIPT in error or _core_module("delivery_reason").delivery_unconfirmed(
+        error, marked=bool(outcome.get("unconfirmed")), legacy_relay=True,
+    ):
         return "unknown"
     return "not enqueued"
 
@@ -202,19 +223,22 @@ def _reached_note(resp):
     return f" (reached {reached} on {box})" if isinstance(box, str) and box else f" (reached {reached})"
 
 
-_MUSE_ROUTE = re.compile(r"muse-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(?:\.|$)", re.IGNORECASE)
+_MUSE_ROUTE = re.compile(
+    r"muse-[0-9a-f]{8}(?:-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})?(?:\.|$)", re.IGNORECASE)
 
 
 def _muse_target(resp) -> bool:
-    """True when the reply carries a Muse delivery state or vendor, or names a `muse-<session uuid>` route, so its receipt is worded by delivery state."""
+    """True when the reply carries a Muse delivery state or vendor, or names a `muse-<session uuid or 8-hex prefix>` route, so its receipt is worded by delivery state."""
     named = (resp.get("reached"), resp.get("resolved_to"))
     return (resp.get("delivery_state") is not None or resp.get("vendor") == "muse"
             or any(isinstance(n, str) and _MUSE_ROUTE.match(n) for n in named))
 
 
-def _muse_state(resp) -> str:
-    """The Muse delivery state the receipt carries, or a plain statement that none was reported; never 'reached'."""
+def _muse_state(resp, outcome=None) -> str:
+    """The Muse delivery state the receipt (or, failing that, the far relay's row) carries, or a plain statement that none was reported; never 'reached'."""
     state = resp.get("delivery_state")
+    if not (isinstance(state, str) and state) and isinstance(outcome, dict):
+        state = outcome.get("delivery_state")
     if isinstance(state, str) and state:
         return state
     return ("delivery state not reported by the receiving box (native push or next-turn queue); "
@@ -233,6 +257,16 @@ def _age(seconds) -> str:
     return f"{s}s" if s < 60 else f"{s // 60}m{s % 60:02d}s" if s < 3600 else f"{s // 3600}h{s % 3600 // 60:02d}m"
 
 
+def held_line(to, resp) -> str:
+    """The sender's `held for` line, with the router's `deliver_by` time when it stated one."""
+    by = resp.get("deliver_by")
+    when = (f", delivers by {time.strftime('%H:%M:%S', time.localtime(by))} (next turn start)"
+            if isinstance(by, (int, float)) else "")
+    outcomes = resp.get("outcomes")
+    failed = f"; {len(outcomes)} earlier undelivered ({', '.join(sorted(set(outcomes.values())))})" if outcomes else ""
+    return f"held for {to}: {resp.get('pending', 0)} pending, oldest {_age(resp.get('oldest_age_s') or 0)}{when}{failed}"
+
+
 def _pending_cell(pending) -> str:
     """`N, oldest <age>` from a router `codex_pending` entry; `-` when the peer is not Codex or the router sent none."""
     if not isinstance(pending, dict) or not isinstance(pending.get("pending"), int):
@@ -241,10 +275,37 @@ def _pending_cell(pending) -> str:
     return f"{n}, oldest {_age(pending.get('oldest_age_s') or 0)}" if n else "0"
 
 
+_SHOW_ROLES = False
+
+
+def _role_cell(name, vendor) -> str:
+    """`em`/`agent` from session_role for a this-box agy row whose leg record names a conversation; `-` when no host evidence is on disk."""
+    if vendor != "agy":
+        return "-"
+    home = _sibling("unimatrix-roster.py", "unimatrix_roster_send").delivery_settings_home() / "unimatrix" / "agy-legs"
+    try:
+        for f in sorted(os.listdir(home)):
+            if not f.endswith(".json"):
+                continue
+            try:
+                with open(home / f, encoding="utf-8") as fh:
+                    rec = json.load(fh)
+            except (OSError, ValueError):
+                continue
+            if isinstance(rec, dict) and rec.get("name") == name:
+                role = _core_module("session_role")
+                conv = rec.get("conversation") or f[:-len(".json")]
+                return role.classify("agy", role.evidence_for("agy", {"conversationId": conv}))
+    except Exception:
+        return "-"
+    return "-"
+
+
 def _print_rows(rows) -> None:
-    print("NAME\tBOX\tTHIS-BOX\tVENDOR\tSTATE\tALIVE\tPENDING")
+    print("NAME\tBOX\tTHIS-BOX\tVENDOR\tSTATE\tALIVE\tPENDING" + ("\tROLE" if _SHOW_ROLES else ""))
     for name, box, this_box, vendor, state, alive, pending in rows:
-        print(f"{name}\t{box}\t{this_box}\t{vendor}\t{state}\t{alive}\t{pending}")
+        print(f"{name}\t{box}\t{this_box}\t{vendor}\t{state}\t{alive}\t{pending}"
+              + (f"\t{_role_cell(name, vendor)}" if _SHOW_ROLES else ""))
 
 
 def _agy_alive(name) -> str:
@@ -279,9 +340,42 @@ def _agy_alive(name) -> str:
     return "-"
 
 
+def _agy_leg_served(name, row) -> bool:
+    """True for a this-box pending agy row whose leg record is hook-active (`proc.agy_pending_served`), or whose row says so."""
+    if row.get("leg_served") is True:
+        return True
+    proc = _core_module("proc")
+    home = _sibling("unimatrix-roster.py", "unimatrix_roster_send").delivery_settings_home()
+    try:
+        files = sorted(os.listdir(home / "unimatrix" / "agy-legs"))
+    except OSError:
+        return False
+    for f in files:
+        if not f.endswith(".json"):
+            continue
+        try:
+            with open(home / "unimatrix" / "agy-legs" / f, encoding="utf-8") as fh:
+                rec = json.load(fh)
+        except (OSError, ValueError):
+            continue
+        if isinstance(rec, dict) and rec.get("name") == name:
+            return proc.agy_pending_served({"conversation": f[:-len(".json")], **rec}, home)
+    return False
+
+
+def _grok_queued_only(name, row, owner) -> bool:
+    """True for a Grok row this box owns with no accepting agent-mail listener: mail queues in its inbox, not delivered live."""
+    if row.get("vendor") != "grok" or row.get("this_box") is not True or row.get("box") != owner:
+        return False
+    return _sibling("unimatrix-roster.py", "unimatrix_roster_send").grok_name_listening(name) is False
+
+
 LEGEND = ("STATE ready: the router holds the peer's leg and queues the text to its spool or turn hook, read at "
-          "the peer's next turn; session: a registered Claude session reached over its own socket as a next-priority "
-          "user message. ALIVE yes/no/unknown is process evidence on disk, never a read receipt.")
+          "the peer's next turn; queued-only: a Grok session with no listener, mail waits in its inbox; "
+          "session: a registered Claude session reached over its own socket as a next-priority "
+          "user message. ALIVE yes/no/unknown is process evidence on disk, never a read receipt; unverified: a far "
+          "Mistral row with no fresh origin liveness stamp, not a live session; unreachable: an off-box row whose "
+          "own recent send missed with no registration, so a send returns unreachable naming a relay route.")
 
 
 def _host_session_id(provider, prefix, name) -> "tuple[str, bool]":
@@ -314,8 +408,13 @@ def _read_json(path) -> dict:
     return d if isinstance(d, dict) else {}
 
 
-def _vibe_alive(name) -> str:
+def _vibe_alive(name, target=None) -> str:
+    """ALIVE for a Vibe row: probed by the router row's target sid when it carries one, else by the name."""
     sid, ended = _host_session_id("mistral", "vibe", name)
+    if isinstance(target, str) and target:
+        sid = target
+        ended = ended or "ended_at" in _read_json(_core_module("paths").settings_home() / "host-sessions"
+                                                  / "mistral" / f"{sid}.json")
     if not sid:
         return "unknown"
     vibe = _core_module("adapters.vibe")
@@ -359,13 +458,16 @@ def _claude_alive(name) -> str:
     return "yes" if _core_module("proc").pid_alive(pid) else "no"
 
 
-def _far_alive(name) -> str:
-    """`yes` for a far row whose mirror entry carries a fresh relay liveness stamp here, else `unknown`."""
+def _far_alive(name, vendor=None) -> str:
+    """`yes` for a far row whose mirror entry carries a fresh relay liveness stamp here, else `unknown` (`unverified` for a Mistral row)."""
     entry = _claude_entry(name)
-    return "yes" if entry and _core_module("protocol").far_liveness_fresh(entry) else "unknown"
+    if entry and _core_module("protocol").far_liveness_fresh(entry):
+        return "yes"
+    return "unverified" if vendor in _ROW_TARGET_PROBE_VENDORS else "unknown"
 
 
-_ALIVE_PROBES = {"claude": _claude_alive, "vibe": _vibe_alive, "muse": _muse_alive}
+_ROW_TARGET_PROBE_VENDORS = ("vibe", "mistral")
+_ALIVE_PROBES = {"claude": _claude_alive, "muse": _muse_alive}
 
 
 def _alive_cell(row) -> str:
@@ -377,11 +479,15 @@ def _alive_cell(row) -> str:
         return "-"
     if vendor == "agy" and row.get("this_box") is True:
         return _agy_alive(name)
-    if vendor in _ALIVE_PROBES:
+    if vendor in _ALIVE_PROBES or vendor in _ROW_TARGET_PROBE_VENDORS:
         try:
-            return _far_alive(name) if row.get("this_box") is False else _ALIVE_PROBES[vendor](name)
+            if row.get("this_box") is False:
+                return _far_alive(name, vendor)
+            if vendor in _ROW_TARGET_PROBE_VENDORS:
+                return _vibe_alive(name, row.get("target"))
+            return _ALIVE_PROBES[vendor](name)
         except Exception:
-            return "unknown"
+            return "unverified" if vendor in _ROW_TARGET_PROBE_VENDORS and row.get("this_box") is False else "unknown"
     return "-"
 
 
@@ -411,6 +517,128 @@ def _member_ip_hosts():
     return out
 
 
+def _owning_box(name, box, local_box) -> str:
+    """The stamped box, except that a row with no box or this box's own stamped on a `...-on-<other>` name belongs to `<other>`.
+
+    invariant: a name's `-on-<box>` suffix is minted on the owning box, so such a name stamped with this box is mislabelled."""
+    stamped = box if isinstance(box, str) and box not in ("", "-") else ""
+    if stamped and stamped != local_box:
+        return stamped
+    owner = _core_module("paths").box_id(str(name).split(".")[0].rpartition("-on-")[2]) if "-on-" in str(name) else ""
+    return owner if owner and owner != local_box else (stamped or box)
+
+
+MISS_RECENCY_SECONDS = 15 * 60
+
+
+def _miss_marker(name) -> Path:
+    """The per-name file recording the last off-box send miss for `name`."""
+    home = _sibling("unimatrix-roster.py", "unimatrix_roster_send").delivery_settings_home() / "unimatrix"
+    return home / "send-misses" / (hashlib.sha256(name.encode("utf-8")).hexdigest()[:24] + ".json")
+
+
+def _record_send_miss(name) -> None:
+    """Stamp that a send to `name` just missed; best effort, never raises."""
+    try:
+        path = _miss_marker(name)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps({"name": name, "at": time.time()}), encoding="utf-8")
+    except Exception:
+        pass
+
+
+def _recent_send_miss(name) -> bool:
+    """True when a send to this exact `name` missed within `MISS_RECENCY_SECONDS`."""
+    try:
+        rec = json.loads(_miss_marker(name).read_text(encoding="utf-8"))
+        return rec.get("name") == name and 0 <= time.time() - float(rec.get("at", 0)) <= MISS_RECENCY_SECONDS
+    except Exception:
+        return False
+
+
+def _clear_send_miss(name) -> None:
+    """Drop the recorded send miss for `name` after a send the router accepted; best effort, never raises."""
+    try:
+        _miss_marker(name).unlink(missing_ok=True)
+    except Exception:
+        pass
+
+
+def _listed_unreachable(name, row, owner, local, peers, entries) -> bool:
+    """True for a listed off-box row with positive evidence its own send fails: a recent recorded send miss for this exact name.
+
+    `entries` is a zero-argument callable returning one `_session_entries()` snapshot shared across the listing.
+    invariant: an unprobed or merely unregistered far row keeps `session`; only `this_box: false` rows with a real owning box qualify."""
+    return (row.get("this_box") is False and row.get("mirror_only") is not True
+            and owner not in ("", "-", local) and name not in peers and row.get("stale") is not True
+            and _recent_send_miss(name)
+            and not _mirror_name(name, entries()))
+
+
+def _relay_route() -> str:
+    """The command that reaches the Group EM: `--to <address>` for one live holder, else `--gem`."""
+    found = _core_module("gem_holder").resolve(_session_entries())
+    cands = found.get("candidates") or []
+    if found.get("state") == "live" and len(cands) == 1:
+        c = cands[0]
+        return f"unimatrix-send.py --to {c['address'] or c['name']} '<message>'"
+    return "unimatrix-send.py --gem"
+
+
+def _typed_off_box_miss(r, ctl, to, error) -> str:
+    """The `unreachable:` line for a send miss on a name the router lists as owned by another box; '' keeps `undelivered:`."""
+    try:
+        listing = r.request_line(ctl, {"op": "list", "as": "cli"})
+        if not isinstance(listing, dict) or to not in (listing.get("reachable") or []):
+            return ""
+        row = next((x for x in listing.get("agents", []) if isinstance(x, dict) and x.get("name") == to), {})
+        local = _sibling("unimatrix-peer-contract.py", "unimatrix_peer_contract_send").local_box()
+        owner = _owning_box(to, row.get("box", "-"), local)
+        if not owner or owner in ("-", local):
+            return ""
+        route = _relay_route()
+        _record_send_miss(to)
+        return f"unreachable: {to}: {error}; relay route: {route}"
+    except Exception:
+        return ""
+
+
+def _down_bridges() -> list:
+    """`(box, remote, why)` per signed member (or configured far-box alias when no snapshot is stored) whose bridge is down.
+
+    Down is the link-state record reading `down`, or the autolink bridge supervisor not alive; [] when membership is unreadable."""
+    try:
+        al = _sibling("unimatrix-autolink.py", "unimatrix_autolink_send")
+        roster = _sibling("unimatrix-roster.py", "unimatrix_roster_send")
+        doctor = _sibling("unimatrix-doctor.py", "unimatrix_doctor_send")
+        status, targets, _, _, _ = al.split_members(roster)
+        if status == "none":
+            targets = {alias: alias for alias in al.far_boxes_status(roster)[0]}
+        elif status != "ok":
+            return []
+        down = []
+        for remote, box in sorted(targets.items(), key=lambda kv: kv[1].lower()):
+            state = al.read_record(roster.link_state_path(remote))
+            if state.get("state") == "down":
+                down.append((box, remote, f"link down since {state.get('since') or 'unknown'}"
+                             + (f": {state['reason']}" if state.get("reason") else "")))
+            elif not al.supervisor_live(roster, doctor.supervisor_record(al, roster, remote).get("bridge") or {}):
+                down.append((box, remote, "bridge supervisor is not running"))
+        return down
+    except Exception:
+        return []
+
+
+def _print_down_bridges() -> None:
+    for box, remote, why in _down_bridges():
+        print(f"bridge to {box} is down ({remote}): {why}; its agents are not listed; "
+              f"run {_doctor_command()} for the link diagnosis")
+
+
+def _doctor_command() -> str:
+    return f"{sys.executable} {HERE / 'unimatrix-doctor.py'}"
+
+
 def _list_from_sessions() -> None:
     c = _sibling("unimatrix-peer-contract.py", "unimatrix_peer_contract_send")
     box = c.local_box()
@@ -420,7 +648,10 @@ def _list_from_sessions() -> None:
         for r in rows:
             if c.is_ip_literal(r["box"]):
                 r["box"] = c.box_id(r["box"], ip_hosts)
+    for r in rows:
+        r["box"] = _owning_box(r["name"], r["box"], box)
     _print_rows([(r["name"], r["box"], _yes_no(r["box"] == box), r["vendor"], "local record", "-", "-") for r in rows])
+    _print_down_bridges()
     print("When the router is reachable, use unimatrix-send.py --to <listed-name> <message>.")
 
 
@@ -456,7 +687,46 @@ def _muse_sender(env, parent_of=None) -> str:
     return ""
 
 
-def own_target(env: "_Environ[str]" = os.environ, grok=None):
+def _muse_ancestor_root(parent_of=None) -> str:
+    """The Muse session id whose registered process is the nearest ancestor of this shell, else ''.
+
+    For a Muse-descended shell with no MUSE_* var. Costs one directory read, and none when the registry is absent;
+    a record counts only when `_registered_pid` accepts it and it was written after that process began."""
+    try:
+        muse = _core_module("adapters.muse")
+        root = muse._native_record("x").parent
+        if not root.is_dir():
+            return ""
+        import psutil
+        proto = _core_module("protocol")
+        by_pid = {}
+        for rec in sorted(root.glob("*.json")):
+            if not proto.canonical_session_uuid(rec.stem):
+                continue
+            pid = muse._registered_pid(rec, rec.stem)
+            if not pid or pid in by_pid:
+                continue
+            try:
+                if rec.stat().st_mtime >= psutil.Process(pid).create_time() - 1:
+                    by_pid[pid] = rec.stem
+            except (OSError, psutil.Error):
+                continue
+        if not by_pid:
+            return ""
+        step = parent_of or muse.proc.parent_pid
+        pid = os.getpid()
+        for _ in range(24):
+            if pid in by_pid:
+                return by_pid[pid]
+            if pid is None or pid <= 1:
+                return ""
+            pid = step(pid)
+    except (OSError, ValueError, ImportError):
+        pass
+    return ""
+
+
+def own_target(env: "_Environ[str]" = os.environ, grok=None, parent_of=None) -> str:
     """Native sender session ID; the router verifies its live registry binding."""
     if env.get("MUSE_SESSION_ID") or env.get("MUSE_THREAD_ID"):
         muse = _muse_sender(env)
@@ -466,6 +736,8 @@ def own_target(env: "_Environ[str]" = os.environ, grok=None):
     vibe = _core_module("adapters.vibe").live_sender(env)
     if env.get("VIBE_SESSION_ID") and env["VIBE_SESSION_ID"] != vibe:
         raise ValueError("no matching live Vibe root owns this shell")
+    if not vibe and (ancestor := _muse_ancestor_root(parent_of)):
+        return ancestor
     return (vibe or env.get("CODEX_THREAD_ID") or env.get("ANTIGRAVITY_CONVERSATION_ID")
             or env.get("UNIMATRIX_GROK_SESSION_ID") or env.get("CLAUDE_SESSION_ID")
             or env.get("CLAUDE_CODE_SESSION_ID") or env.get("GROK_SESSION_ID")
@@ -492,6 +764,13 @@ def own_session_name(entries=None, parent_of=None, start=None, max_depth: int = 
     return ""
 
 
+def _parent_binding(env, entries) -> "tuple[str, str]":
+    """(roster name, session id) of the one live row carrying the launching session id a headless worker inherits, else ('', id or '')."""
+    parent = env.get("COORDINATOR_PARENT_SESSION_ID") or ""
+    rows = [e["name"] for e in entries if parent and e.get("sessionId") == parent]
+    return (rows[0], parent) if len(rows) == 1 else ("", parent)
+
+
 def _vibe_route(target) -> str:
     """The roster route name of the live Vibe root `target` that owns this shell, else ''."""
     try:
@@ -503,21 +782,68 @@ def _vibe_route(target) -> str:
     return ""
 
 
+def _muse_route(target, parent_of=None) -> str:
+    """The roster route name of the Muse root `target` that owns this shell, else ''."""
+    try:
+        if target and (_muse_sender(os.environ, parent_of) == target or _muse_ancestor_root(parent_of) == target):
+            return _core_module("adapters.muse").roster_row(target)["name"]
+    except (OSError, ValueError, KeyError):
+        pass
+    return ""
+
+
 def _unreachable_why(e, ctl) -> str:
     """The OSError text; a missing/refused endpoint (WinError 2 on a named pipe, ENOENT/ECONNREFUSED on a socket) is named as the router not running."""
     if isinstance(e, (FileNotFoundError, ConnectionRefusedError)):
-        return f"{e}; no router is listening on {ctl}, start unimatrix-peer-router.py"
+        return f"{e}; router not running on this box: no router is listening on {ctl}"
     return str(e)
+
+
+def _router_start_command() -> str:
+    return f"{sys.executable} {HERE / 'unimatrix-peer-router.py'}"
+
+
+def _vibe_shaped_reply(resp) -> bool:
+    """True for a `{"queued": True, "msg_id": <uuid4>}` reply with no agy `spooled` or muse `delivers_on` marker (the Vibe spool's shape)."""
+    mid = resp.get("msg_id")
+    if not isinstance(mid, str) or "spooled" in resp or "delivers_on" in resp:
+        return False
+    try:
+        return str(uuid.UUID(mid)) == mid.lower()
+    except ValueError:
+        return False
+
+
+def _print_status(msg_id) -> int:
+    """Print `queued`, `drained at <time>` or `not found` for a Vibe message id; exit 1 only for `not found`."""
+    st = _core_module("adapters.vibe").message_status(msg_id)
+    if st["state"] == "queued":
+        print(f"queued, unread (in the spool of session {st['session']}; the leg has not drained it)")
+        return 0
+    if st["state"] == "drained":
+        print(f"drained at {st.get('drained_at') or 'unknown time'}")
+        return 0
+    print("not found")
+    return 1
 
 
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(prog="unimatrix-send.py", description=__doc__.split("\n\n")[0])
     p.add_argument("--to", help="name of the agent to message (see --list)")
     p.add_argument("--list", action="store_true", help="list the agents you can message")
+    p.add_argument("--roles", action="store_true", help="with --list, add a ROLE column (em or agent, from session_role)")
     p.add_argument("--gem", action="store_true", help="name the live Group EM and the command that reaches it")
+    p.add_argument("--status", metavar="MSG_ID", help="delivery state of a message id sent to a Vibe session")
     p.add_argument("--endpoint-dir", default=None)
     p.add_argument("text", nargs="*")
     a = p.parse_args(argv)
+    global _SHOW_ROLES
+    _SHOW_ROLES = bool(a.roles and a.list)
+    if a.status is not None:
+        clash = [n for n, v in (("message text", a.text), ("--to", a.to), ("--list", a.list), ("--gem", a.gem)) if v]
+        if clash:
+            p.error("--status takes no text, --to, --list or --gem; got " + ", ".join(clash))
+        return _print_status(a.status)
     if a.gem:
         clash = [n for n, v in (("message text", a.text), ("--to", a.to), ("--list", a.list)) if v]
         if clash:
@@ -541,8 +867,10 @@ def main(argv=None) -> int:
             print(f"undelivered: {a.to}: {exc}", file=sys.stderr)
             return 1
         req = {"op": "send", "to": a.to, "text": " ".join(a.text), "as_target": target, "as": "cli"}
-        if me := (own_session_name() or _vibe_route(target)):
+        if me := (own_session_name() or _vibe_route(target) or _muse_route(target)):
             req["as_session"] = me
+        elif os.environ.get("COORDINATOR_PARENT_SESSION_ID") and (inherited := _parent_binding(os.environ, _session_entries())[0]):
+            req["as_session"], req["as_target"] = inherited, os.environ["COORDINATOR_PARENT_SESSION_ID"]
     else:
         p.error("give --to NAME and the message text, or --list")
     try:
@@ -555,18 +883,37 @@ def main(argv=None) -> int:
             _list_from_sessions()
             return 0
         print(f"unimatrix router not reachable: {why}", file=sys.stderr)
-        print("Claude Code users can also reach registered sessions and bridged mirrors with SendMessage.",
-              file=sys.stderr)
+        if isinstance(e, (FileNotFoundError, ConnectionRefusedError)):
+            print(f"start it with: {_router_start_command()}", file=sys.stderr)
+        print(f"diagnose with: {_doctor_command()}", file=sys.stderr)
         return 1
     if not resp.get("ok"):
+        error = str(resp.get("error", "failed"))
+        if not a.list and _core_module("delivery_reason").delivery_unconfirmed(
+            error, marked=resp.get("unconfirmed") is True,
+        ):
+            detail = error.removeprefix("delivery failed: ")
+            print(f"delivery unconfirmed: {a.to}: {detail}; check before resending", file=sys.stderr)
+            return 0
+        if resp.get("miss") is True and not a.list \
+                and (typed := _typed_off_box_miss(r, ctl, a.to, error)):
+            print(typed, file=sys.stderr)
+            return 1
         prefix = "" if a.list else f"undelivered: {a.to}: "
-        print(prefix + resp.get("error", "failed"), file=sys.stderr)
-        nearest = [n for n in resp.get("nearest") or () if isinstance(n, str) and n]
-        if nearest:
-            print("nearest live: " + ", ".join(nearest), file=sys.stderr)
-        elif resp.get("peers"):
+        print(prefix + error, file=sys.stderr)
+        if (parent := os.environ.get("COORDINATOR_PARENT_SESSION_ID")) and not a.list \
+                and "no unique live sender binding" in str(resp.get("error", "")):
+            body = json.dumps({"phase": "REQUEST", "session_id": parent, "declared_peak_mb": "<MB>"}, separators=(",", ":"))
+            print(f"next: coordinator-invoke groupem.admission_post '{body}' (replace \"<MB>\" with the integer peak)", file=sys.stderr)
+            return 1
+        same_stem = [n for n in resp.get("same_stem") or () if isinstance(n, str) and n]
+        if same_stem:
+            print("live sessions sharing its stem (pick one with --to): " + ", ".join(same_stem), file=sys.stderr)
+        elif "same_stem" not in resp and resp.get("peers"):
             print("agents: " + ", ".join(resp["peers"]), file=sys.stderr)
         return 1
+    if not a.list:
+        _clear_send_miss(a.to)
     if a.list:
         reachable = resp.get("reachable")
         if not isinstance(reachable, list):
@@ -575,14 +922,28 @@ def main(argv=None) -> int:
         agents = {row.get("name"): row for row in resp.get("agents", []) if isinstance(row, dict)}
         peers = set(resp.get("peers", []))
         pend = resp.get("codex_pending") if isinstance(resp.get("codex_pending"), dict) else {}
-        _print_rows([(name, agents.get(name, {}).get("box", "-"), _yes_no(agents.get(name, {}).get("this_box")),
+        local = _sibling("unimatrix-peer-contract.py", "unimatrix_peer_contract_send").local_box()
+        snapshot = []
+
+        def entries() -> list:
+            snapshot or snapshot.append(_session_entries())
+            return snapshot[0]
+        owners = {name: _owning_box(name, agents.get(name, {}).get("box", "-"), local) for name in reachable}
+        _print_rows([(name, owners[name],
+                      _yes_no(agents.get(name, {}).get("this_box")) if owners[name] == agents.get(name, {}).get("box", "-")
+                      else _yes_no(False),
                       agents.get(name, {}).get("vendor", "-"),
                       "stale" if agents.get(name, {}).get("stale") is True
+                      else "live" if agents.get(name, {}).get("leg_mode") == "pending" and _agy_leg_served(name, agents[name])
                       else "pending" if agents.get(name, {}).get("leg_mode") == "pending"
+                      else "session" if agents.get(name, {}).get("vendor") == "mistral"  # STATE shows the row kind; the ALIVE column carries liveness
+                      else "unreachable" if _listed_unreachable(name, agents.get(name, {}), owners[name], local, peers, entries)
+                      else "queued-only" if name in peers and _grok_queued_only(name, agents.get(name, {}), owners[name])
                       else "ready" if name in peers
                       else "mirror-only" if agents.get(name, {}).get("mirror_only") is True else "session",
                       _alive_cell({"name": name, **agents.get(name, {})}),
                       _pending_cell(pend.get(name))) for name in reachable])
+        _print_down_bridges()
         print(LEGEND)
         print("Send with unimatrix-send.py --to <listed-name> <message>.")
     elif resp.get("queued") is True:
@@ -590,9 +951,19 @@ def main(argv=None) -> int:
         if resp.get("delivers_on") == "next-prompt":
             path = resp.get("custody") if isinstance(resp.get("custody"), str) and resp["custody"] else ""
             note = f" (delivers on the leg's next prompt; custody {path or 'not written'})"
-        print(f"queued for {a.to}: {resp.get('msg_id') or 'awaiting consumption'}{note}")
+        vibe_state = _core_module("adapters.vibe").message_status(resp.get("msg_id"))
+        if vibe_state["state"] == "drained":
+            print(f"drained for {a.to}: {resp['msg_id']} at {vibe_state.get('drained_at') or 'unknown time'}")
+        elif vibe_state["state"] == "queued":
+            print(f"queued, unread for {a.to}: {resp['msg_id']}")
+        elif _vibe_shaped_reply(resp):
+            print(f"queued, unread for {a.to}: {resp['msg_id']} (no spool or journal row found; the leg has not confirmed reading it)")
+        else:
+            print(f"queued for {a.to}: {resp.get('msg_id') or 'awaiting consumption'}{note}")
+    elif resp.get("injected") is True:
+        print(f"injected for {a.to}: {resp.get('msg_id')}")
     elif resp.get("held") is True:
-        print(f"held for {a.to}: {resp.get('pending', 0)} pending, oldest {_age(resp.get('oldest_age_s') or 0)}")
+        print(held_line(a.to, resp))
     elif resp.get("user_message_chunk") is True:
         print(f"user_message_chunk {resp.get('session_id')}")
     elif resp.get("reply"):
@@ -606,7 +977,8 @@ def main(argv=None) -> int:
             to_mirror_name = resp["reached"]
         outcome = relay_outcome(to_mirror_name, started, resp) if to_mirror_name else {"ok": True}
         if outcome is None:
-            print(f"unconfirmed: {shown}: no far ingest ack within {RELAY_SETTLE_SECONDS}s; receiver enqueue: "
+            print(f"unconfirmed: {shown}: no far ingest ack within {RELAY_SETTLE_SECONDS}s "
+                  f"({_missing_evidence(to_mirror_name, resp)}); receiver enqueue: "
                   "unknown (a cold leg can outlast this wait). Ask the receiving box's relay: "
                   f"`receipts {shown.partition('.')[0]} {started - 60:.0f}` lists a row per message it enqueued "
                   f"for comparison with wire digest {resp.get('wire_digest') or 'unavailable'}; verify before resending",
@@ -614,11 +986,13 @@ def main(argv=None) -> int:
             return 1
         elif not outcome.get("ok"):
             state = enqueue_state(outcome)
-            status = "unconfirmed" if state == "unknown" else "undelivered"
-            print(f"{status}: {shown}: {outcome.get('error', 'far relay refused')}"
-                  + _route_note(outcome) + f"; receiver enqueue: {state}",
+            status = "delivery unconfirmed" if state == "unknown" else "undelivered"
+            error = str(outcome.get("error", "far relay refused"))
+            print(f"{status}: {shown}: {error}"
+                  + _route_note(outcome) + f"; receiver enqueue: {state}"
+                  + ("; the leg may have taken it, so a retry may duplicate" if state == "unknown" else ""),
                   file=sys.stderr)
-            return 1
+            return 0 if _core_module("delivery_reason").delivery_unconfirmed(error) else 1
         elif outcome.get("side") == "mirror-out":
             print(f"mirrored, not delivered: {shown}: the relay's mirror socket forwarded it onto the push channel; "
                   "no session has confirmed reading it, so check the reply or resend")
@@ -631,8 +1005,9 @@ def main(argv=None) -> int:
                   + _route_note(outcome), file=sys.stderr)
             return 1
         elif to_mirror_name:
-            print(f"delivered to {shown}" + ("" if _muse_target(resp) else _reached_note(resp))
-                  + (f": {_muse_state(resp)}" if _muse_target(resp) else "") + _route_note(outcome) + _advisory_note(outcome))
+            muse = _muse_target(resp) or outcome.get("delivery_state") is not None
+            print(f"delivered to {shown}" + ("" if muse else _reached_note(resp))
+                  + (f": {_muse_state(resp, outcome)}" if muse else "") + _route_note(outcome) + _advisory_note(outcome))
         elif _muse_target(resp):
             print(f"sent to {shown}: {_muse_state(resp)}" + _advisory_note(outcome))
         else:
@@ -644,4 +1019,9 @@ def main(argv=None) -> int:
 
 
 if __name__ == "__main__":
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(encoding="utf-8", errors="replace")
+        except (AttributeError, ValueError):
+            pass
     sys.exit(main())

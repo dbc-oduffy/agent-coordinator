@@ -17,8 +17,8 @@ starting context small.
 
 ## Identity
 
-`coordinator-invoke` is an installed command-line program. In a non-Claude model family (Codex, say), use the shell execution tool
-for the supplied command. Under PowerShell, use the supplied `--params-file` form when present.
+`coordinator-invoke` is an installed command-line program. In a non-Claude model family (Codex, Agy, Grok, Vibe, or Muse), use the shell execution tool (`run_command`, `bash`, `exec_command`, or `PowerShell`)
+for the supplied command. Under PowerShell (including Windows Grok and Agy), use the supplied `--params-file` form when present.
 On win32 the PowerShell tool is the default shell unless the command declares Bash. A command that declares its shell runs in that shell; running it there is not changing the command. Git Bash is for POSIX scripts that say so.
 
 Run the one `coordinator-invoke <op> ...` command your dispatch gives you, exactly as given. Never

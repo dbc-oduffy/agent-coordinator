@@ -1,6 +1,6 @@
 ---
 name: plan
-description: PM planning trigger, decision-weight multi-file/cross-system/reversed prior. Size first if unsized
+description: Draft or resume decision-weight plans for engine-routed work.
 description-budget: 260
 version: 1.0.0
 prerequisite:
@@ -11,7 +11,7 @@ allowed-tools: ["Read","Write","Edit","Bash","Grep","Glob","Agent","Skill","AskU
 
 # coordinator:plan
 
-**Trigger:** work carrying decision weight (multi-file, new abstraction, cross-system, scaffolds agents/skills, reverses a prior decision) OR the PM typed *"write a plan"* / *"break this down"*.
+**Trigger:** the engine routes work to planning or the PM explicitly asks to draft a plan. Apply Branch A before drafting.
 
 **Not for:** SKILL.md authoring (`plugin-dev:skill-development`); plan review (`coordinator:review`). **A new skill/agent scaffold is Branch B, not architectural-tier**, which needs one of four positive criteria: cross-system-irreversible, multi-stakeholder, security/privacy boundary, naming-collision-with-product-policy.
 
@@ -23,23 +23,23 @@ The engine resolves the route first; Branches B-C and the Exit terminals come fr
 
 ## Branch A — Triage: should I plan, and at what altitude?
 
-Consult `coordinator/docs/wiki/planning/record-corpus-consultation.md` first.
+**Arrival split.** Resume a live fire or existing plan through its recorded route.
 
-- _An incoming sizing-object is present?_ (the EM is picking up a sizing-routed baton citing one) → **Conform, don't gate** — per its `route`; the D5 shape-entry gate still wins.
-  → **Fresh inbound, any route the engine carries** (`dispatch`, `spec-dispatch`, `plan`) → `Workflow({name: "coordinator:engine-ask", args: {sizing: "<path>"}})`, the single submission. **Engine refusal** → cite `intent`, `estimate`, `appetite` in B.0's restatement, then **Branch B**. **Via the return edge** → **Branch C**.
+- _New work, including confident XS, sizing-only or research-only?_ → Follow the warp-ask entry and receipt instructions in the loaded peer block under [When the PM addresses you as EM](../../templates/unimatrix/peer-doctrine.md#when-the-pm-addresses-you-as-em).
+- _An incoming sizing-object is present?_ → Conform to its `route`. The D5 shape-entry gate still wins.
+  → Continue an unstarted `dispatch`, `spec-dispatch` or `plan` via its existing sizing. In Claude Code use `Workflow({name: "coordinator:engine-ask", args: {sizing: "<path>"}})`. **Engine refusal** → reconcile the same run and follow its remedy. If recovery authorizes local drafting after confirming no live fire, cite `intent`, `estimate`, `appetite` in B.0, then **Branch B**. **Via the return edge** → **Branch C**.
   → **`route: spec-dispatch` is the S lane** (`scope_mode: spec-dispatch`; light terminal). **OWES** full Branch B, the concurrent-session pre-flight, the cross-plan conflict scan, the pre-dispatch `plan-reviewer` pass, both `scaffold-plan` points. **SKIPS** Branch C and the Opus plan review. **NEVER skips** scoped-commit discipline or ask-before-external-action.
   → **`route: shape` / `roadmap` / `pm-decision`** → **plan is not the room**: route to `coordinator:shape` or `coordinator:roadmap-planning`, or surface the choice.
-  → **plan requires a sizing-object and trampolines back without one.**
-- _No sizing-object, and this ask has not been through the lobby — **whatever its provenance**?_ → **STOP. Do not enter Branch B. Invoke `coordinator:sizing` directly**; never ask permission to size. On return: **`plan`** → Branch B; **`spec-dispatch`** → Branch B at S-lane weight; **`dispatch`** → submit `engine-ask`; **`shape`/`roadmap`** → the named room; **`pm-decision`** → surface the exits.
-  - **Anti-gaming.** Satisfied only by an artifact on disk in `state/sizings/` citing this ask (`A-BATON-IS-NOT-A-SIZING-ARTIFACT`).
-  - **Carve-outs — exactly two, no more.** (1) A continuation whose baton **cites** routed work (a resolving `sizing_object`, or a plan via `origin_plan_id`/`plan_ids`/`deliverable_id`); every citation must resolve. (2) The express lane never reaches `plan`.
-- _Trivial?_ (single-file change, no new abstraction, scope obvious) → Submit it (`Workflow({name: "coordinator:engine-ask", args: {sizing: "<path>"}})`). No plan doc. _Implementation-only ambiguity?_ (choosing between two valid shapes mid-typing) → Harness Plan tool inline.
-- _PM has set a session axiom?_ (a directive naming the work, not a question about it) → plan it, no re-litigating; **Branch B**.
-- _PM-handed pickup whose handoff prescribes a plan?_ → **Already authorized; do NOT ask "want me to plan?".** A T3 spinoff *fork* stays separately PM-gated. **Branch B**.
-- _PM in exploration mode, problem-shape unconverged, or the EM detects it is guessing at the problem?_ → Propose `coordinator:shape` **before** plan.
-- _Cross-repo work whose shared contract is itself the unknown, even when a handoff says "ready to execute" / "XS"?_ → **Invoke `coordinator:plan` anyway.** **Branch B.** A *memo* (one ask) does not escalate. A multi-wave plan that sends a memo re-reads it at each wave boundary (`A-MULTI-WAVE-PLAN-NEVER-RE-READS-ITS-OWN-SENT-MEMOS`).
-- _Non-trivial (default)?_ (multi-file, new abstraction, cross-system, scaffolds an agent/skill, reverses prior teardown, touches shared schema) → **Branch B** over the COMPLETE problem set; ADR, lineage and docs chunks go under a non-empty `## Distill pass`, not execution-wave rows.
+  - **Routed continuations.** The baton must cite a `sizing_object` or a plan via `origin_plan_id`/`plan_ids`/`deliverable_id`. Every citation must resolve. Drafting requires routed sizing on disk (`A-BATON-IS-NOT-A-SIZING-ARTIFACT`).
+- _Routed work with implementation-only ambiguity?_ → Harness Plan tool inline.
+- _Routed plan with a PM session axiom?_ (a directive naming the work, not a question about it) → **Branch B** without re-litigating.
+- _Routed PM-handed pickup whose handoff prescribes a plan?_ → **Already authorized; do NOT ask "want me to plan?".** A T3 spinoff *fork* stays separately PM-gated. **Branch B**.
+- _Routed work where the PM is in exploration mode, problem-shape is unconverged, or the EM detects it is guessing at the problem?_ → Propose `coordinator:shape` **before** plan.
+- _Routed cross-repo plan whose shared contract is itself the unknown, even when a handoff says "ready to execute" / "XS"?_ → **Branch B.** A *memo* (one ask) does not escalate. A multi-wave plan that sends a memo re-reads it at each wave boundary (`A-MULTI-WAVE-PLAN-NEVER-RE-READS-ITS-OWN-SENT-MEMOS`).
+- _Non-trivial routed plan?_ (multi-file, new abstraction, cross-system, scaffolds an agent/skill, reverses prior teardown, touches shared schema) → **Branch B** over the COMPLETE problem set; ADR, lineage and docs chunks go under a non-empty `## Distill pass`, not execution-wave rows.
 - _Architectural-tier?_ (the four positive criteria above) → surface to PM: *"this looks architectural — propose `/staff-session`, want me to draft the brief?"* Wait.
+
+Consult `coordinator/docs/wiki/planning/record-corpus-consultation.md` before drafting.
 
 ---
 
@@ -59,4 +59,4 @@ _Condition: body drafted and saved to the scaffold's path; the inbound sizing ro
 
 ## Test Surface
 
-Grep-assert (floor ≥2, 1 = gate is gone): `plan requires a sizing-object and trampolines back without one` in this file.
+`test_plan_sizing_trampoline_gate.py` checks first-branch intake, the submit target and scaffold `--sizing-object`.

@@ -71,18 +71,25 @@ each invocation below with the call operator `&`.
 
 ```sh
 "$_py" "$pluginRoot/bin/weekly-gate-deps.py" --diff "$DIFF_PATH" --repo . --out "$FINDINGS_DIR/deps.md"
+```
+
+Then run the test-evidence lens:
+
+```sh
 "$_py" "$pluginRoot/bin/weekly-gate-tests.py" --test-output "$TEST_OUTPUT_PATH" --out "$FINDINGS_DIR/tests.md"
 ```
 
 On `RESOLVER_EXIT=2`, omit `--test-output "$TEST_OUTPUT_PATH"` so the tests lens records that it did not run.
 
-**Dispatch the span as one Workflow — `Workflow({scriptPath: "${CLAUDE_PLUGIN_ROOT}/workflows/review-wave.mjs", args: {pluginRoot: "${CLAUDE_PLUGIN_ROOT}", ...}})`** (absolute paths). It encodes the
+**On Claude, dispatch the span as one Workflow — `Workflow({scriptPath: "${CLAUDE_PLUGIN_ROOT}/workflows/review-wave.mjs", args: {pluginRoot: "${CLAUDE_PLUGIN_ROOT}", ...}})`** (absolute paths). It encodes the
 chunk and security legs below; its `args` contract is in the script's header. Pre-provision each
 agent's sidecar first (`provision-sidecar --agent-type <type> --provision-key <slice-id>`) and
 inject the printed path as `sidecar_path:` in its brief; a Workflow spawn never auto-provisions one.
 
-**Hand-dispatch is the fallback for a broken Workflow only:** dispatch all reviewers in one batch
-and say why. Each reviewer writes only its own findings file.
+**Use the host's native subagent tools when the Workflow is unavailable or broken.** On Agy,
+dispatch the batch below with `invoke_subagent`. Give each reviewer its agent prompt and sidecar
+path, and have it return the findings pointer with `send_message` to the caller's
+`<subagent_reminder>` conversation UUID. Each reviewer writes only its own findings file.
 
 - **Chunk reviewers** (`agents/code-reviewer-weekly.md`, skip all if `SKIP_CODE_SEMANTICS=1`): one
   per chunk, its file-scope list plus `$DIFF_PATH`, writing **only** `$FINDINGS_DIR/chunk-<k>.md`,
@@ -121,7 +128,9 @@ never size: `not-run` scores an absent lens. A failing/missing agent file:
 body with `quota`/`rate limit`; a match (or the `QUOTA-EXHAUSTED-DISPATCH:` envelope) is excluded.
 Re-dispatch after the wait or escalate partial coverage to the PM; the gate holds.
 
-Any other failed dispatch: retry once via `SendMessage`, then `failed_disk_read`/WARN.
+For any other failed dispatch, use the host's child-message tool to request a retry once. On
+Agy, send to the reviewer's conversation UUID. If the file is still missing, record
+`failed_disk_read`/WARN.
 
 Once all present files pass, write `$FINDINGS_DIR/synthesis.json` with the same interpreter:
 

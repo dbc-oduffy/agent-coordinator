@@ -19,7 +19,7 @@ shortlist).
 
 **Compare `roster_considered` (entry's enumerated count) against the room, never `len(roster)`:**
 smaller than the sessions you know are running is `unknown`, never quiet (remit § The roster is
-not the population). Two settling reads: `claude agents --json`, and `python3 -m
+not the population). Settling reads: `claude agents --json` (plus `coordinator-invoke session.peer_roster` / `unimatrix-send --list` across non-Claude hosts), and `python3 -m
 coordinator_core.group_em.idle_report --repo-root <root> --group-em-session-id <your sid>`
 (omitting the id degrades offer-log suppression silently).
 
@@ -34,7 +34,7 @@ Tripwire: `A-SECOND-WRITER-TO-A-REWRITTEN-FILE-LOSES-ROWS-SILENTLY`.
    the entry op**; `build_send_digest` arms cooldowns as it emits.
 2. Present it (`suppressed`: held; `truncated`: next wake; `unrecorded`: cooldown write failed).
 3. **Per entry you intend to message, declare both gates in prose before sending:**
-   - **GATE 1 (owner live?).** Owner live on the box → `SendMessage`; a memo only for an owner
+   - **GATE 1 (owner live?).** Owner live on the box → `SendMessage` (on Agy, `unimatrix-send --to <peer>`; `send_message` is subagent-only); a memo only for an owner
      with no live session, or as its record.
    - **GATE 2 (receiver).** Cheaper to them now than later? No instrument; judge from the peer.
    - **Either gate unclear → `SendMessage`.**

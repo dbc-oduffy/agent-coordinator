@@ -45,7 +45,9 @@ Then run the rules step for your stage:
 
 `<python>` is the interpreter resolved per `resolve-coordinator-bin.md` § Portability (`python3`, else `python`). On PowerShell run `python (Join-Path "<plugin-root>" "pipelines\deep-research\research-rules-gate.py") brief --stage scout --brief {{brief}}` instead.
 
-Treat every printed rule as part of this brief; `rules: none` means none. If the root does not resolve or the script errors, proceed with no added rules and name the failure in your return. When the step prints `required_tools:`, call those tools by name (load each through ToolSearch if it is deferred) for every identifier and symbol lookup in your chunk; grep is for prose and literal strings that are not identifiers. When it also prints `repo:`, pass that `repo` argument on every one of those calls. A chunk finished with zero calls to them (on that repo) fails the run's tool gate.
+Treat every printed rule as part of this brief; `rules: none` means none. If the root does not resolve or the script errors, proceed with no added rules and name the failure in your return. When the step prints `required_tools:`, call those tools by name for every identifier and symbol lookup in your chunk; grep is for prose and literal strings that are not identifiers. When it also prints `repo:`, pass that `repo` argument on every one of those calls. A chunk finished with zero calls to them (on that repo) fails the run's tool gate.
+
+**MCP discovery.** On Agy, find the server and tool names in `<mcp_servers>`, read the schema with `read_file("<appDataDir>/mcp/<serverName>/<toolName>.json")`, and invoke `call_mcp_tool(ServerName="<serverName>", ToolName="<toolName>", Arguments={...})`. On Claude and Codex, use ToolSearch if the tool is deferred.
 
 **Recovery run.** If `{{scratch_dir}}/<chunk>-inventory.md` already exists for your chunk letter
 when you start, a previous scout left it missing or short: you are a recovery run. Overwrite it,

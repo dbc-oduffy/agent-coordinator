@@ -251,7 +251,7 @@ callers in the central loop must catch and degrade gracefully.
 > new durable, per-machine value under `~/.claude` (a config file, a cache, a registry entry),
 > read this section.
 > `~/.claude` is resettable/synced ground; the durable home is settings-home
-> (`coordinator/templates/bin/coordinator-settings-home` — `_coordinator_settings_home()`), registry mechanics in
+> (the installed engine’s `coordinator-settings-home` resolver), registry mechanics in
 > `machine-local-registry.md`. This is the doctrine-decays-unless-greppable cross-ref that stops
 > the recurrence.
 

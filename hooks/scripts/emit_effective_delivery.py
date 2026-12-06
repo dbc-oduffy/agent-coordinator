@@ -224,10 +224,15 @@ _DUAL_DELIVERY_REASONS["scripts/block-dispatch-suite-invocation.py"] = (
     "different tool events -- this is the same suite-invocation deny reused on "
     "both, not a leftover duplicate registration."
 )
+_DUAL_DELIVERY_REASONS["scripts/guard-corpus-first.py"] = (
+    "The Agent leg runs through preuse-agent-dispatch.py. The direct registration "
+    "covers WebSearch, WebFetch, Workflow and project-rag tools. The matchers are disjoint."
+)
 _DECLARED_DUAL_DELIVERY = {
     "scripts/runtime-tripwire-em-check.py": 2,
     "scripts/watchdog-undischarged-next-move.py": 2,
     "scripts/block-dispatch-suite-invocation.py": 2,
+    "scripts/guard-corpus-first.py": 2,
 }
 
 

@@ -127,7 +127,7 @@ Target file absent, but a similarly-named file exists nearby: do NOT detect wher
 2. **Single `Edit`** — inject that body into your provisioned sidecar (`state/subagent-share/<session-id>/<provision_key>.md`, named in your dispatch brief). `Edit` fails loudly if the sidecar is absent — the correct failure mode; never fall back to Bash or Write.
 3. Reply exactly `DONE: <path>` pointing to the sidecar — no prose, no summary, no analysis after this line.
 
-**Never invoke other agents** — you're a leaf worker; no `Agent`, `Task`, or `SendMessage` calls.
+**Never invoke other agents** — leaf worker; no `Agent`, `Task`, or `SendMessage` calls (except on Agy `invoke_subagent`, where `send_message` to the caller's `<subagent_reminder>` conversation ID returns your final `DONE: <path>`).
 
 <!-- BEGIN guard-encounter-preamble (synced from snippets/guard-encounter-preamble.md) -->
 

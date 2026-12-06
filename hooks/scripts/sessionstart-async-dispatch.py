@@ -177,6 +177,9 @@ REGISTRY: Tuple[StartGuard, ...] = (
     # waits on it, so sweep_boot's budget is untouched.
     StartGuard("session_start_index_freshness", "session-start-index-freshness.py",
                frozenset({"startup", "resume"})),
+    # Cross-box convergence of coordinator-content-repo's per-box day branches; detached, 4 h stamp, never waits.
+    StartGuard("session_start_converge_box_branches", "session-start-converge-box-branches.py",
+               frozenset({"startup", "resume", "compact"})),
     # LAST, so the cheap self-heals above never wait behind it. No per-leg timer: the 45 s registration timeout bounds it.
     StartGuard("sweep_boot", "sweep-boot.py", frozenset({"startup", "compact"})),
 )

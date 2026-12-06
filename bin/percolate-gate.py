@@ -153,7 +153,7 @@ import re
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Callable, List, NamedTuple, Optional, Tuple
+from typing import Callable, Iterator, List, NamedTuple, Optional, Tuple
 
 _BIN_DIR = Path(__file__).resolve().parent
 _LIB_DIR = _BIN_DIR.parent / "lib"
@@ -333,6 +333,34 @@ def _missing_target_entry_guidance(target: str, all_rows: List[List[str]]) -> Li
     return ["registered: " + ", ".join(known)]
 
 
+@contextlib.contextmanager
+def _portable_at_ref(setup_dir: Path, ref: Optional[str]) -> Iterator[Optional[Path]]:
+    """`setup/publish-targets.portable` as committed at `ref`; None without a ref or when unreadable there.
+
+    invariant: publish.py reads the row set at `--source-ref`
+    (`_committed_portable_targets_file`); a gate reading the working copy
+    refuses a target the ref renamed and admits one it removed."""
+    if not ref:
+        yield None
+        return
+    import subprocess  # noqa: PLC0415
+    import tempfile  # noqa: PLC0415
+
+    result = subprocess.run(
+        ["git", "--no-optional-locks", "show", f"{ref}:./publish-targets.portable"],
+        cwd=str(setup_dir),
+        capture_output=True,
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+    )
+    if result.returncode != 0:
+        yield None
+        return
+    with tempfile.TemporaryDirectory(prefix="percolate-gate-ref-") as tmp:
+        portable = Path(tmp) / "publish-targets.portable"
+        portable.write_bytes(result.stdout)
+        yield portable
+
+
 def _cmd_branch0_gate(args: argparse.Namespace) -> int:
     _bootstrap_engine()
     from percolate.targets import TargetsError, load_targets  # noqa: E402
@@ -342,25 +370,29 @@ def _cmd_branch0_gate(args: argparse.Namespace) -> int:
     reasons: List[str] = []
     source_dir: Optional[Path] = None
 
-    try:
-        rows = load_targets(setup_dir, target_filter=target)
-    except TargetsError:
-        reasons.append("MISSING_TARGETS")
-    else:
-        match = next(
-            (row.split("|") for row in rows if row.split("|", 1)[0] == target), None
-        )
-        if match is None:
-            reasons.append("MISSING_TARGET_ENTRY")
-            try:
-                all_rows = [row.split("|") for row in load_targets(setup_dir)]
-            except TargetsError:
-                all_rows = []
-            reasons.extend(_missing_target_entry_guidance(target, all_rows))
+    with _portable_at_ref(setup_dir, args.source_ref) as portable:
+        try:
+            rows = load_targets(setup_dir, target_filter=target, portable_targets_file=portable)
+        except TargetsError:
+            reasons.append("MISSING_TARGETS")
         else:
-            source_dir = Path(match[2])
-            if not (source_dir / ".percolate-ignore").is_file():
-                reasons.append("MISSING_IGNORE")
+            match = next(
+                (row.split("|") for row in rows if row.split("|", 1)[0] == target), None
+            )
+            if match is None:
+                reasons.append("MISSING_TARGET_ENTRY")
+                try:
+                    all_rows = [
+                        row.split("|")
+                        for row in load_targets(setup_dir, portable_targets_file=portable)
+                    ]
+                except TargetsError:
+                    all_rows = []
+                reasons.extend(_missing_target_entry_guidance(target, all_rows))
+            else:
+                source_dir = Path(match[2])
+                if not (source_dir / ".percolate-ignore").is_file():
+                    reasons.append("MISSING_IGNORE")
 
     if reasons:
         for reason in reasons:
@@ -1295,7 +1327,8 @@ def _cmd_list_targets(args: argparse.Namespace) -> int:
 
     setup_dir = Path(args.percolate_root) / "setup"
     try:
-        rows = load_targets(setup_dir, target_filter=args.target)
+        with _portable_at_ref(setup_dir, args.source_ref) as portable:
+            rows = load_targets(setup_dir, target_filter=args.target, portable_targets_file=portable)
     except TargetsError as exc:
         print(exc.message, file=sys.stderr)
         return 1
@@ -1721,6 +1754,7 @@ def _build_parser() -> argparse.ArgumentParser:
     p_branch0.add_argument("target")
     p_branch0.add_argument("--percolate-root", required=True)
     p_branch0.add_argument("--agent-klabauter-root", required=False)
+    p_branch0.add_argument("--source-ref", required=False)
     p_branch0.set_defaults(func=_cmd_branch0_gate)
 
     p_scan = sub.add_parser("scan-secrets")
@@ -1767,6 +1801,7 @@ def _build_parser() -> argparse.ArgumentParser:
     p_list = sub.add_parser("list-targets")
     p_list.add_argument("--percolate-root", required=True)
     p_list.add_argument("--target", required=False)
+    p_list.add_argument("--source-ref", required=False)
     p_list.set_defaults(func=_cmd_list_targets)
 
     p_coverage = sub.add_parser("coverage-drift")

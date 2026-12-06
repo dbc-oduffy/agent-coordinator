@@ -4,12 +4,9 @@
 Bare `grok` is unchanged. `coordinator-grok` and `grok-coordinator` stay the
 parent, default to `grok --dangerously-skip-permissions`, and drop a leading
 `--coordinator` so a wrapper can pass that flag through. When the child
-appears in active_sessions.json, this process writes the resumable marker
-and holds that session's agent inbox until the child exits. Mail that
-already says `From agent <name>, not the PM.` is submitted with `grok -p`
-(an argv, not the TUI, and no Enter). A failed submit stays on the spool
-for the Stop hook, which feeds it as a block reason. Unannounced text is
-never submitted as a turn.
+appears in active_sessions.json, this process holds that session's agent
+inbox until the child exits. Mail waits on the shown spool for the live
+session to read; no `grok -p` resume and no keystrokes are spawned for it.
 
 `grok-coordinator -p TEXT` and `--single TEXT` run one headless turn.
 JSON output supplies the session to mark. That path does not listen.
@@ -291,7 +288,10 @@ def register_host_binding(session_id: str) -> bool:
 
 
 def _hold_inbox(mod, child_pid: int, stop: threading.Event) -> None:
-    """Mark the child, then listen until it exits. Mail waits on the shown spool."""
+    """Bind the child's host row, then listen until it exits.
+
+    Mail waits on the shown spool; the live root is never marked resumable.
+    """
     home = mod.grok_home()
     registry = home / "active_sessions.json"
     while not stop.is_set():
@@ -303,14 +303,10 @@ def _hold_inbox(mod, child_pid: int, stop: threading.Event) -> None:
             home, r.get("cwd") or os.getcwd(), r["session_id"]))
         if row is not None:
             session_id = row["session_id"]
-            cwd = row.get("cwd") or os.getcwd()
-            mod.mark_resumable(home, session_id, cwd)
             register_host_binding(session_id)
 
-            def _on_text(text, sid=session_id, work=cwd):
-                if mod.submit_peer_turn(sid, work, text) is None:
-                    return
-                mod.append_shown(home, sid, "UNIMATRIX-AGENT-MAIL " + text.replace("\r", " ").replace("\n", "\\n"))
+            def _on_text(text, sid=session_id) -> None:
+                mod.append_shown(home, sid, mod.shown_line(text))
 
             inbox = mod.AgentInbox(home, session_id, on_line=None)
             inbox.on_text = _on_text
@@ -433,48 +429,7 @@ def _inherit_redirected_stdio() -> dict[str, int]:
     }
 
 
-def _run_with_status_bar(mod, argv: list[str], enroll: bool) -> int | None:
-    """POSIX interactive launch on a one-row-shorter pty with the status bar on the last row; None keeps the plain launch."""
-    if os.name == "nt":
-        return None
-    bin_dir = str(Path(__file__).resolve().parent)
-    if bin_dir not in sys.path:
-        sys.path.insert(0, bin_dir)
-    try:
-        from _unimatrix import pty_bar, status_bar_line
-    except ImportError:
-        return None
-    stop = threading.Event()
-    watchers: list[threading.Thread] = []
-
-    def on_start(proc) -> None:
-        if enroll:
-            watcher = threading.Thread(target=_hold_inbox, args=(mod, proc.pid, stop), daemon=True)
-            watchers.append(watcher)
-            watcher.start()
-
-    def roster_name(session_id: str) -> str:
-        """The name the roster lists for this session: the adapter's peer_name over the cwd of its active_sessions row; "" when no row."""
-        rows = json.loads((Path(mod.grok_home()) / "active_sessions.json").read_text(encoding="utf-8"))
-        for row in rows if isinstance(rows, list) else ():
-            if isinstance(row, dict) and row.get("session_id") == session_id and isinstance(row.get("cwd"), str) and row["cwd"]:
-                return mod.peer_name(session_id, row["cwd"])
-        return ""
-
-    pty_bar.drop_owned()
-    try:
-        return pty_bar.run_with_bar(
-            argv, lambda pid: status_bar_line.line_for_pid("grok", pid, render=roster_name), on_start=on_start)
-    finally:
-        stop.set()
-        for watcher in watchers:
-            watcher.join(timeout=2)
-
-
 def _run_interactive(mod, argv: list[str], enroll: bool) -> int:
-    barred = _run_with_status_bar(mod, argv, enroll)
-    if barred is not None:
-        return barred
     stdio = _inherit_redirected_stdio()
     child = subprocess.Popen(argv, **stdio)
     job = bind_kill_on_close(child.pid)  # the handle must outlive this call: closing it kills grok

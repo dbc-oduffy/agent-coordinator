@@ -7,7 +7,9 @@ payloads, never mentions of a tool name in text.
 ## Path
 
 `<settings_home>/state/rag-call-ledger.jsonl`, where `settings_home` is
-`$COORDINATOR_SETTINGS_HOME` when set and non-empty, else `~/.coordinator-claude-settings`.
+`$COORDINATOR_SETTINGS_HOME` when set and non-empty, else `<base>/.agent-coordinator-settings` when
+it exists or neither directory exists, else `<base>/.coordinator-claude-settings` when legacy exists
+alone (`<base>` is `$CLAUDE_HOME` when set and non-empty, else `~`).
 
 ## Row
 

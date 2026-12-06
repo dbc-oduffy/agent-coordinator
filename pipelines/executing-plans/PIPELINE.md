@@ -19,7 +19,10 @@ Load plan, review critically, execute tasks in batches, report for review betwee
 4. If no concerns: Create task list (TaskCreate) and proceed.
 
 <!-- BEGIN task-tool-availability (synced from snippets/task-tool-availability.md) -->
-`TaskCreate` absent from this session's surface (`ToolSearch("select:TaskCreate")` returns nothing) → fall back to `coordinator-tasks-mirror` for the same flight-recorder role; do not assume either state without checking. When Task* is unavailable, dispatch the phases in order, waiting on each completion notification — that is the ordering a `blockedBy` chain would otherwise express.
+`TaskCreate` absent from this session's surface (`ToolSearch("select:TaskCreate")` returns nothing, or on hosts without `ToolSearch`/`TaskCreate` such as Agy)
+→ fall back to `coordinator-tasks-mirror` for the same flight-recorder role; do not assume either
+state without checking. When Task* is unavailable, dispatch the phases in order, waiting on each
+completion notification — that is the ordering a `blockedBy` chain would otherwise express.
 <!-- END task-tool-availability -->
 
 ### Step 2: Execute Through the Entire Plan

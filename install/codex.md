@@ -21,10 +21,19 @@ setup. Use the shell commands below for installation and dependency verification
 
 ### The settings home
 
-The install lands in the **settings home**, `~/.coordinator-claude-settings` (or
-`$COORDINATOR_SETTINGS_HOME`): `bin/` (resolver and CLI forwarders), `machine-local/` (registry),
-`coordinator-claude/` (plugin copy), `state/`. Confirm a write with
-`ls -lt "$(dirname "$(machine-local dir)")/bin" | head` — fresh mtimes mean this install wrote it
+The **settings home** contains `bin/`, `machine-local/`, the plugin copy and `state/`.
+The cutover-capable engine uses `~/.agent-coordinator-settings` for fresh installs.
+Existing `~/.coordinator-claude-settings` installs use the installed engine's
+`python -m coordinator_core.install.settings_home_cutover check` before migration.
+Run from the published engine root with its enrolled Python. Record the engine revision,
+check output and exit code (0 moved with no owned blockers, 3 unmoved or neither
+directory exists, 1 owned blocker or incomplete scan). Review the holder list even
+when check exits 0.
+Never create the destination manually. Its presence changes peer routing immediately.
+In the Group EM's quiet window, resolve any reported holders and run the same module
+with `apply`. Afterward require check exit 0, ready peer routes, a fresh session launch
+and a warm engine response. Record the `undo --dry-run` output and retain the journal
+for recovery with `undo`.
 Every run rebuilds `install-receipt.json` from that run's resolution journal, so its writer
 list names this run's writers. If the rebuild fails, the install prints an `[ADVISORY]` line
 and the receipt on disk may be from an earlier run.
@@ -97,8 +106,8 @@ use for setup.
 From the resolved published engine, run
 `python3 lib/install/coordinator_install.py --plan` for a read-only capability check.
 If its JSON omits `codex_runtime`, this engine cannot enroll the Codex profile.
-Verify that the decision offers
-`enrol` and `skip` (default) and the plan reports top-level `engine_channel`. Choose
+Verify that the decision offers `enrol` and `skip`, and read `default` from the
+decision for the current plan. Check the top-level `engine_channel`. Choose
 `enrol` and supply its normal step consent when authorized to change the native
 Codex profile. `skip` leaves existing configuration in place. The selected step runs
 after the engine and substrate; a failed or unconsented configuration is incomplete.
@@ -155,19 +164,26 @@ by the installed integration (a hand-launched companion does not count). Windows
 Linux are each unverified until observed, and zero appears only when observed.
 
 **Configured in:** `[tui].status_line` (footer) and `[tui].terminal_title`, each an array of item
-ids, in `$CODEX_HOME/config.toml` (default `~/.codex/config.toml`). The runtime step above
-installs the footer.
+ids, in `$CODEX_HOME/config.toml` (default `~/.codex/config.toml`). The installer sets the footer
+to `["thread-name"]`. The title hook writes the canonical line into the thread name. The installer
+adds `thread-name` to the title while keeping the existing title entries.
+
+The installer saves the prior footer in `.coordinator-status-line.json` beside the config.
+Host-scoped uninstall restores it if the managed footer is still in use. If you changed the
+footer after enrollment, uninstall reports `retained-customized` and keeps your current list.
 
 | Field | Observed in a running macOS session | Must show |
 |---|---|---|
-| Unimatrix name | The exact alias bound to the session UUID appeared after registration. | The registered name in the `thread-name` footer item. |
-| Context before compact | `unknown` | Context before compaction when its threshold is known. The native `context-remaining` item measures the context window. |
+| Unimatrix name | The exact alias bound to the session UUID appeared after registration. | The registered name, first in the canonical line. |
+| Context before compact | `unknown` | The pre-compaction budget gauge when the compaction limit is known, else `▱▱▱▱▱ –`. |
 | Session spend | An estimate followed by `+ [coverage incomplete]`. | Estimated spend with partial coverage marked `+`. |
 
 For first-launch verification, start bare `codex` and finish one normal turn.
 Compare the footer with the independently registered address for the same UUID.
-In the installed `Fleet peers` instructions, run the `unimatrix-send.py --list`
-command. Check the exact footer alias in the `NAME` column and its `BOX`.
+Run the peer-list command exactly as shown in the installed `Fleet peers`
+instructions. Check the exact footer alias in the `NAME` column and its `BOX`.
+If the peer list has your session but the footer lacks its name, record a
+display failure. If the peer list lacks the session, check registration first.
 Use the same installed command with `--to <peer-name> "Please return <nonce> to <footer-alias>"`,
 substituting a listed peer, a fresh nonce, and your displayed alias. Confirm the
 nonce appears in the peer's conversation. Verify the peer replies through Unimatrix
@@ -192,13 +208,20 @@ absolute path there (`/opt/homebrew/bin/python3`), or it gets the `/usr/bin` stu
 cannot: it needs sudo); on a box with no developer tools, `xcode-select --install`.
 
 **macOS PATH.** In `~/.zprofile` (login shells) and `~/.zshenv` (non-login shells, GUI and
-launchd-spawned tools, an agent's Bash tool), put Homebrew first:
+launchd-spawned tools, an agent's Bash or `run_command` tool), put Homebrew and `<settings-home>/bin` first:
 
 ```bash
-export PATH="/opt/homebrew/bin:$PATH"
+export PATH="/opt/homebrew/bin:${COORDINATOR_SETTINGS_HOME:-$HOME/.agent-coordinator-settings}/bin:$PATH"
 ```
 
-A pyenv shim or version directory earlier on PATH shadows it; remove that line.
+A pyenv shim or version directory earlier on PATH shadows it; remove that line. On Linux, export
+a `PATH` that includes `<settings-home>/bin` in the login profile your shell reads (for Bash,
+the first available of `~/.bash_profile`, `~/.bash_login`, and `~/.profile`) and in
+`~/.bashrc` for interactive non-login Bash. An ordinary non-interactive `bash -c` takes its
+`PATH` from the launching process. On Windows, persist
+`<settings-home>\bin` in the user `Path` with
+`[Environment]::SetEnvironmentVariable('Path', "$HOME\.agent-coordinator-settings\bin;" + [Environment]::GetEnvironmentVariable('Path', 'User'), 'User')`
+and open a fresh shell.
 
 **Linux:** the distro `python3` (3.11+), with `git`, `pip` and `gh` from the distro. Debian and
 Ubuntu, then Fedora and RHEL:
@@ -325,7 +348,8 @@ codex mcp add gemini-notebook-mcp --env NLM_AUTH_STORAGE=file -- "<absolute path
 
 The browser sign-in is the human's: `nlm login --storage file` (never the Keychain-backed
 `protected` mode), run by absolute path or from a new terminal (§ Commands you hand the human).
-Verify with `<plugin-root>/pipelines/deep-research/notebooklm/nlm-preflight.py`.
+Verify with `python3 "<plugin-root>/pipelines/deep-research/notebooklm/nlm-preflight.py"`
+(Windows: `python "<plugin-root>/pipelines/deep-research/notebooklm/nlm-preflight.py"`).
 
 ### Commands you hand the human
 
@@ -370,10 +394,11 @@ the plugin root, even if a command text names one.
 exists. Both commands are read-only:
 
 ```bash
-"${COORDINATOR_SETTINGS_HOME:-$HOME/.coordinator-claude-settings}/bin/machine-local" get repos.agent_klabauter
+"${COORDINATOR_SETTINGS_HOME:-$HOME/.agent-coordinator-settings}/bin/machine-local" get repos.agent_klabauter
 ```
 
-PowerShell: `& "$(if ($env:COORDINATOR_SETTINGS_HOME) { $env:COORDINATOR_SETTINGS_HOME } else { "$HOME\.coordinator-claude-settings" })\bin\machine-local" get repos.agent_klabauter`.
+PowerShell: `& "$(if ($env:COORDINATOR_SETTINGS_HOME) { $env:COORDINATOR_SETTINGS_HOME } else { "$HOME\.agent-coordinator-settings" })\bin\machine-local" get repos.agent_klabauter`.
+(When upgrading an existing legacy box before the § The settings home cutover, probe `.coordinator-claude-settings` instead.)
 A printed engine path means a prior install registered an engine: reuse it, and let `--plan` report
 the host's runtime decision (`codex_runtime`, `agy_runtime`, `grok_runtime`, `muse_runtime` or
 `vibe_runtime`, each `enrol` or `skip`). No output, a missing `machine-local` or a nonzero exit
@@ -420,8 +445,9 @@ report each home's action line to the human.
 
 One install covers every agent family on the box. Follow one playbook end to end, then add
 only the other families' Step 5 legs; never re-run the shared legs or the questionnaire per
-host. A family is **detected** when its CLI answers `--version` in the shell: `claude`,
-`codex`, `agy`, `grok`, `muse`, `vibe`.
+host. Every supported family is wired whether or not its CLI is on the box yet, so a family
+installed later works with no rerun. A family is **detected** when its CLI answers
+`--version` in the shell: `claude`, `codex`, `agy`, `grok`, `muse`, `vibe`.
 
 **Shared legs, run once:**
 
@@ -430,9 +456,11 @@ host. A family is **detected** when its CLI answers `--version` in the shell: `c
 3. **Engine** (Step 3).
 
 **The questionnaire, asked once** (Step 2, "Ask the human once"): add one host question for
-each detected family to that single message. The host decision ids, verbatim, are
+every host decision the `--plan` output carries, detected or not, to that single message,
+with `enrol` as the recommended answer. The host decision ids, verbatim, are
 `codex_runtime`, `agy_runtime`, `grok_runtime`, `muse_runtime` and `vibe_runtime`; each is
-answered `enrol` or `skip`. Vibe's host key
+answered `enrol` or `skip`. An `enrol` for an absent CLI is staged by the installer and
+enrolled when the CLI appears; only `skip` leaves a family unwired. Vibe's host key
 is `mistral`. `--answers` takes the decision ids plus `consent` and `plan_id`; any other key
 is refused. Claude Code has no decision: its leg is the plugin install of Step 1d. A
 decision the `--plan` output omits means that engine revision cannot enrol the family: record
@@ -440,7 +468,8 @@ it as unavailable and still run the family's Step 5 leg.
 
 **Host legs, one per detected family:** run each family's Step 1d where its playbook has a
 plugin install (Claude Code, Grok), then its Step 5 leg, activation and verifier from its own
-playbook:
+playbook. A family enrolled but not yet detected needs no leg now; report it as staged, not
+as not-done:
 
 - Claude Code: [Step 5 — Unimatrix cross-box messaging](claude-code.md#step-5--unimatrix-cross-box-messaging)
 - Codex: [Step 5 — Configure the host](codex.md#step-5--configure-the-host)
@@ -502,12 +531,21 @@ and Step 2 fails on its first command with an unset root otherwise. The order is
 **Look before you clone:**
 
 ```bash
-# 1. Already registered?
-"${COORDINATOR_SETTINGS_HOME:-$HOME/.coordinator-claude-settings}/bin/machine-local" \
+# 1. Already registered? (Use .coordinator-claude-settings only on an unmigrated legacy box.)
+"${COORDINATOR_SETTINGS_HOME:-$HOME/.agent-coordinator-settings}/bin/machine-local" \
     get repos.agent_klabauter 2>/dev/null
-# Set this to the absolute coordinator clone path selected in Step 1a.
+# Set this to the absolute coordinator clone path selected in Step 1a (e.g. "$PWD").
 coordinator_clone="<absolute coordinator clone path>"
 ls -d "$(dirname "$coordinator_clone")/agent-klabauter" ~/agent-klabauter 2>/dev/null
+```
+
+PowerShell:
+
+```powershell
+$settingsHome = if ($env:COORDINATOR_SETTINGS_HOME) { $env:COORDINATOR_SETTINGS_HOME } else { "$HOME\.agent-coordinator-settings" }
+& "$settingsHome\bin\machine-local" get repos.agent_klabauter 2>$null
+$coordinatorClone = "<absolute coordinator clone path>"   # e.g. $PWD.Path in the clone
+Get-ChildItem -Directory (Join-Path (Split-Path -Parent $coordinatorClone) "agent-klabauter"), "$HOME\agent-klabauter" -ErrorAction SilentlyContinue
 ```
 
 Confirm each candidate with `git -C <path> remote -v` (expect `dbc-oduffy/agent-klabauter`). One
@@ -521,16 +559,21 @@ git clone https://github.com/dbc-oduffy/agent-klabauter \
     "$(dirname "$coordinator_clone")/agent-klabauter"
 ```
 
+PowerShell: `git clone https://github.com/dbc-oduffy/agent-klabauter (Join-Path (Split-Path -Parent $coordinatorClone) "agent-klabauter")`.
+
 Register the absolute path of the engine clone you verified. An existing clone may be
 anywhere on disk. If the registry already names that clone, keep the entry.
 
 ```bash
 engine_clone="<absolute path of verified engine clone>"
-registry="${COORDINATOR_SETTINGS_HOME:-$HOME/.coordinator-claude-settings}/bin/machine-local"
+registry="${COORDINATOR_SETTINGS_HOME:-$HOME/.agent-coordinator-settings}/bin/machine-local"
 "$registry" set repos.agent_klabauter "$engine_clone"
 ```
 
-Read the existing channel with `"$registry" get engine.target`. Preserve a configured
+PowerShell: `& "$settingsHome\bin\machine-local" set repos.agent_klabauter "<absolute path of verified engine clone>"`
+(use `.coordinator-claude-settings` only when upgrading an existing legacy box before cutover).
+
+Read the existing channel with `"$registry" get engine.target` (PowerShell: `& "$settingsHome\bin\machine-local" get engine.target`). Preserve a configured
 channel. On a fresh public installation, set the channel with `"$registry" set engine.target main`.
 
 **Both keys, always.** Without `engine.target` the ladder does not trust the registered engine and
@@ -539,7 +582,10 @@ falls through to any sibling engine checkout it can find.
 > **If `machine-local` does not exist yet** (expected on a cold box; Phase 3 deposits it, so that
 > remedy is circular), hand-write the one durable route — a registry entry in
 > `<settings-home>/machine-local/registry.local.toml` (`<settings-home>` is
-> `${COORDINATOR_SETTINGS_HOME:-$HOME/.coordinator-claude-settings}`; create the dir if absent):
+> `${COORDINATOR_SETTINGS_HOME:-$HOME/.agent-coordinator-settings}` on POSIX or
+> `$(if ($env:COORDINATOR_SETTINGS_HOME) { $env:COORDINATOR_SETTINGS_HOME } else { "$HOME\.agent-coordinator-settings" })`
+> in PowerShell; create `<settings-home>/machine-local` if absent — use `.coordinator-claude-settings`
+> only when upgrading an existing legacy box before cutover, never create `.coordinator-claude-settings` on a fresh box):
 >
 > ```toml
 > [repos]
@@ -659,8 +705,10 @@ cold run remains required before claiming this sequence runtime-verified.
 1. **Confirm the resolver is live** by absolute path (a bare `command -v machine-local` miss is
    ambiguous):
    ```bash
-   "${COORDINATOR_SETTINGS_HOME:-$HOME/.coordinator-claude-settings}/bin/machine-local" get repos.agent_klabauter
+   "${COORDINATOR_SETTINGS_HOME:-$HOME/.agent-coordinator-settings}/bin/machine-local" get repos.agent_klabauter
    ```
+   PowerShell: `& "$(if ($env:COORDINATOR_SETTINGS_HOME) { $env:COORDINATOR_SETTINGS_HOME } else { "$HOME\.agent-coordinator-settings" })\bin\machine-local" get repos.agent_klabauter`
+   (use `.coordinator-claude-settings` only on an unmigrated legacy box).
    Expect the Step 1e path. **Do not use `machine-local keys` as the check** — it prints a fatal
    malformed-registry error yet exits 0. `get` exits 2 correctly.
 2. **Windows:** disable the Python App Execution Alias stubs first and check Smart App Control
@@ -723,6 +771,8 @@ From a shell in the plugin root (the directory containing
 setup-chain-walker --check --coordinator-root "$PWD"
 ```
 
+PowerShell: `setup-chain-walker --check --coordinator-root $PWD.Path`.
+
 The check is read-only. Exit 0 with `all deps satisfied` confirms the engine dependency.
 For a failure, use the dependency name and path in the output to correct the install,
 then repeat the check. Use the host configuration and fresh-session checks in this guide
@@ -740,7 +790,8 @@ the verified Claude range.
 
 **Install the host CLI first.** With it absent the installer reports `governance verification
 FAILED: codex not on PATH` and exits 5 (or defers, § Pre-installing before the host CLI lands).
-Codex: `npm i -g @openai/codex`. agy on Windows: `winget install Google.AntigravityCLI`. Open a
+Codex: `npm i -g @openai/codex`. agy on Windows: `winget install -e --id Google.AntigravityCLI`
+(PowerShell fallback: `irm https://antigravity.google/cli/install.ps1 | iex`). Open a
 new terminal so PATH sees it, then re-run.
 
 ### Install and remove
@@ -781,8 +832,9 @@ of the global instructions loaded by Codex. For example, to read
 ### The managed block
 
 The block is managed: edits inside it are overwritten on the next install and removed on
-uninstall; text outside it is never touched. The installer resolves the engine root once and bakes
-it into each hook command as `--engine-root`.
+uninstall; text outside it is never touched. Installed hook commands bake no `--engine-root`
+path; each hook script resolves the engine root at run time from the settings home
+(`_unimatrix/hook_roots.py`).
 
 ### Trust step
 
@@ -958,6 +1010,11 @@ Start `codex` with no `--profile` and no `-c` overrides, from a new session afte
 Record the failed check and the installed build before retrying. For a missing footer
 or ID, check the effective `[tui].status_line` and the lifecycle hook route for the loaded
 thread before deciding which installer or runtime step needs repair.
+
+If the first turn reports a token refresh failure while `codex login status` reports
+signed in, record the server shown by `/status`. Where `codex-coordinator` is installed,
+repeat the harmless probe through that launcher in the same checkout. A registered alias
+verifies peer binding. Require a completed model response to verify sign-in on that route.
 
 On Windows, if the installed PowerShell command resolves to `codex-coordinator.exe`,
 also verify that default coordinator launch. Match the native thread and shared app-server

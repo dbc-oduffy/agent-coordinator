@@ -156,11 +156,10 @@ verification, `pending`, empty `tried_and_abandoned`); hibernate-only tail tasks
 "Hibernate PC").
 
 <!-- BEGIN task-tool-availability (synced from snippets/task-tool-availability.md) -->
-`TaskCreate` absent from this session's surface
-(`ToolSearch("select:TaskCreate")` returns nothing) → fall back to `coordinator-tasks-mirror` for
-the same flight-recorder role; do not assume either state without checking. When Task* is
-unavailable, dispatch the phases in order, waiting on each completion notification — that is the
-ordering a `blockedBy` chain would otherwise express.
+`TaskCreate` absent from this session's surface (`ToolSearch("select:TaskCreate")` returns nothing, or on hosts without `ToolSearch`/`TaskCreate` such as Agy)
+→ fall back to `coordinator-tasks-mirror` for the same flight-recorder role; do not assume either
+state without checking. When Task* is unavailable, dispatch the phases in order, waiting on each
+completion notification — that is the ordering a `blockedBy` chain would otherwise express.
 <!-- END task-tool-availability -->
 
 Update `tried_and_abandoned` before any new approach; read it back after compaction before retrying
@@ -185,7 +184,7 @@ Proceeding.
 ## Phase 5: Execute
 
 Default: ONE background Workflow for the whole run, carrying the Phase 2 DAG across every wave —
-executors, verifiers, and the one terminal commit alike. `model: 'sonnet'` on every `agent()` whose `subagent_type` is UNPINNED — never alongside a
+executors, verifiers, and the one terminal commit alike. `model: 'zai-glm-5-3'` on every `agent()` whose `subagent_type` is UNPINNED — never alongside a
 `coordinator:*` type, whose pin guard refuses the override.
 Width is the spine's DAG; admission is by measured load
 (`coordinator_core/ops/dispatch_emit/admission.py :: await_admission`), not a count. **No

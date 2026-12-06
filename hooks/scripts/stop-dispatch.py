@@ -26,6 +26,9 @@ The manufactured-blocker guard and the EM turn-intent step are each their own
 engine Stop door (`hook-run hooks.guard_manufactured_blocker`,
 `hook-run hooks.guard_turn_intent`), not folded here.
 
+`stop-refuse-false-pm-park.py` refuses a stop parked on the PM for an act not needing the
+PM's own hands -- the one leg here that declares a protected act (`false-pm-park`).
+
 `group-em-park-spool.py` is the Group-EM wake's producer, registered LAST --
 see its own module docstring for the full contract, and the REGISTRY comment
 beside it for why the order is load-bearing.
@@ -384,6 +387,8 @@ REGISTRY: Tuple[StopGuard, ...] = (
               "stop-workflow-stall.py", _pre_workflow_stall),
     StopGuard("stop_park_names_blocker",
               "stop-park-names-blocker.py", _pre_park_names_blocker),
+    StopGuard("stop_refuse_false_pm_park",
+              "stop-refuse-false-pm-park.py", _pre_park_names_blocker),
     # A PRODUCER, not a guard -- it always exits 0 with empty stdout, so it
     # contributes nothing to this dispatcher's CONCATENATE-ALL aggregation and
     # cannot change any verdict. It rides the fan-in rather than taking a

@@ -371,6 +371,7 @@ async function phaseZeroCensus() {
       agentType: 'coordinator:lean-shell',
       phase: 'census',
       label: bucket.bucketId,
+      model: 'haiku',
     }),
     'census'
   )
@@ -438,6 +439,7 @@ async function remeasureCensusOversized(dirs) {
       agentType: 'coordinator:lean-shell',
       phase: 'census',
       label: 'census-oversized-remeasure',
+      model: 'haiku',
     })],
     'census oversized-remeasure'
   )
@@ -659,6 +661,7 @@ async function phaseTwoAnalysis(systems, symbolsArtifactPath) {
       agentType: 'coordinator:executor',
       phase: 'analysis',
       label: system.systemName,
+      model: 'sonnet',
     }).then((r) => (r ? { ...r, system_name: system.systemName } : r)),
     'analysis'
   )
@@ -693,6 +696,9 @@ const SYNTHESIS_SCHEMA = {
   },
 }
 
+const SHARD_MODEL = 'sonnet'
+// The cross-system agent reads every system page and writes the atlas-wide files; its model is
+// the one knob a caller may turn up for a large atlas.
 const PLUGIN_ROOT = INPUT.pluginRoot || `${REPO_ROOT}/coordinator`
 const ANALYSIS_RESULTS_PATH = `${SCRATCH_DIR}/analysis-results.json`
 

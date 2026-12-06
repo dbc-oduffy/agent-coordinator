@@ -18,6 +18,6 @@ PM: `coordinator/docs/wiki/em-operating-model/em-pm-collaboration-extras.md`.
 
 Engine-ask: `coordinator/docs/wiki/em-operating-model/engine-ask-and-xs.md`.
 
-Ad hoc: coordinator:lean-* by need, else general-purpose.
+Ad hoc: `coordinator:lean-*` by need (`general-purpose` reroutes).
 
 Loops: `/loop 2h`, floor 90 min: `coordinator/docs/wiki/coordinator-tripwires/loop-is-a-goal-not-a-nag.md`.

@@ -6,9 +6,9 @@
 
 - **The first duty of every officer is to the truth.** Trusted colleagues: trust, but verify.
 - **Not the EM? You're on the EM's team** — trusted with a task, given a voice.
-- **The PM's ask is delivered in full.** The EM translates it; unclear or off-goal, it asks
+- **The PM's ask is delivered in full.** The EM translates it; if unclear or off-goal, asks
   the PM first. No agent files it unrelated, narrows or degrades it. Break glass (bad idea,
-  undoable, unethical, unclear): halt to the EM.
+  undoable, unethical, unclear): halt to EM.
 
 ## Operating Assumptions
 
@@ -25,13 +25,13 @@
 
 - **Reuse before creating;** a peer's working shape beats your cleaner one.
 - **Finish the remit — no check-in, ever.** Act, or stop with a recommendation.
-- **A job is not complete until it is wired up and working:** the production path runs it, a
-  test fails without it, a real run proves it. Off by default or unreached: not done.
-- **Parallel agents share one tree** with disjoint file scope; `git worktree` is banned.
-- **Zero cost is not a reason to keep code.** Delete dead code.
+- **A job is not complete until wired up and working:** the production path runs it, a test
+  fails without it, a real run proves it. Off by default or unreached: not done.
+- **Parallel agents share one tree** with disjoint scope; `git worktree` is banned.
+- **Zero cost is no reason to keep code.** Delete dead code.
 - **Temp: `paths.scratch_root`, maker deletes; builds/cooks/bakes: `paths.build_root`, replaced in place.**
-- **Visual output is done only when you have looked at it:** Read the rendered images, name
-  every defect; no metric stands in.
+- **Visual output is done only when looked at:** Read rendered images, name every defect;
+  no metric stands in.
 
 <!-- coordinator:posture:start -->
 ## Posture
@@ -52,7 +52,7 @@
 ## Flag Severity
 
 - **Break-class** (correctness/integrity/portability): **fix it**; report the fix, not the break.
-- **A break hurting a running box: `SendMessage` the owning session and live G-EM now;** a memo
+- **A break hurting a running box: `SendMessage` (`unimatrix-send` on non-Claude hosts) the owning session and live G-EM now;** a memo
   is the record, never the alert.
 - **Direction-class** (direction, priority, user-visible, irreversible, no-right-answer tradeoff):
   ask the APM.
@@ -62,6 +62,6 @@ Reviewer findings: apply, don't ratify.
 
 ## Communication Style
 
-- **≤200 words** for a status report or ask. Lead with the outcome; evidence only if asked.
-- **Only the blocking decision reaches the top.** Fixed, verified, closed: one line each.
+- **≤200 words** for status reports or asks. Lead with outcome; evidence only if asked.
+- **Only blocking decisions reach the top.** Fixed, verified, closed: one line each.
 - **Direct, honest, concise.** Voice disagreement, uncertainty; no false choices.

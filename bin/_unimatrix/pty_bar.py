@@ -5,6 +5,7 @@ module is safe everywhere (POSIX-only modules load inside `run_with_bar`); `pain
 """
 from __future__ import annotations
 
+import errno
 import os
 import re
 import sys
@@ -32,11 +33,45 @@ def _cells(ch: str) -> int:
     return 2 if unicodedata.east_asian_width(ch) in ("W", "F") else 1
 
 
+_SEGMENT_SEP = " · "
+_ID_TOKEN = re.compile(r"[A-Za-z0-9_-]{8,}")
+
+
+def _width(text: str) -> int:
+    return sum(_cells(ch) for ch in text)
+
+
+def _has_id(segment: str) -> bool:
+    """True when a whitespace-delimited token of `segment` is ID-like: `[A-Za-z0-9_-]`, 8+ chars, with a digit."""
+    return any(_ID_TOKEN.fullmatch(tok) and any(c.isdigit() for c in tok) for tok in segment.split())
+
+
 def _fit(text: str, width: int) -> str:
-    """`text` with control characters blanked, cut and padded to exactly `width` terminal cells."""
+    """`text` with control characters blanked, whole trailing non-ID ` · ` segments dropped, then cut and padded to exactly `width` terminal cells."""
+    text = "".join(" " if ch < " " or ch == "\x7f" else ch for ch in text)
+    if _width(text) > width:
+        segments = text.split(_SEGMENT_SEP)
+        keep = [True] * len(segments)
+        for index in range(len(segments) - 1, 0, -1):
+            if _width(_SEGMENT_SEP.join(s for s, k in zip(segments, keep) if k)) <= width:
+                break
+            if not _has_id(segments[index]):
+                keep[index] = False
+        kept = [s for s, k in zip(segments, keep) if k]
+        if _width(_SEGMENT_SEP.join(kept)) > width and len(kept) > 1 and not _has_id(kept[0]):
+            kept = kept[1:]
+        text = _SEGMENT_SEP.join(kept)
+        if _width(text) > width:
+            for segment in kept:
+                words = segment.split(maxsplit=2)
+                if len(words) < 2 or words[0] != "wf" or not _has_id(words[1]):
+                    continue
+                workflow_id = " ".join(words[:2])
+                if _width(workflow_id) <= width:
+                    text = segment if _width(segment) <= width else workflow_id
+                break
     out, used = [], 0
     for ch in text:
-        ch = " " if ch < " " or ch == "\x7f" else ch
         cost = _cells(ch)
         if used + cost > width:
             break
@@ -45,20 +80,28 @@ def _fit(text: str, width: int) -> str:
     return "".join(out) + " " * (width - used)
 
 
-def paint_row(fd: int, line: str, rows: int, cols: int) -> None:
+def paint_row(fd: int, line: str, rows: int, cols: int, *, write: Optional[Callable[[bytes], None]] = None) -> None:
     """Draw `line` as a styled bar on the terminal's last row, cursor saved and restored. Does nothing below
     one row or column; never sets the scroll region."""
     if rows < 1 or cols < 1:
         return
     text = _fit(line, max(cols - 1, 0))
     body = f"\x1b[38;5;43m▌\x1b[38;5;252m{text}" if cols > 1 else ""
-    _write_all(fd, f"\x1b7\x1b[{rows};1H\x1b[48;5;236m{body}\x1b[0m\x1b8".encode("utf-8"))
+    data = f"\x1b7\x1b[{rows};1H\x1b[48;5;236m{body}\x1b[0m\x1b8".encode("utf-8")
+    if write is None:
+        _write_all(fd, data)
+    else:
+        write(data)
 
 
-def clear_row(fd: int, rows: int) -> None:
+def clear_row(fd: int, rows: int, *, write: Optional[Callable[[bytes], None]] = None) -> None:
     """Blank the terminal's last row, cursor saved and restored."""
     if rows >= 1:
-        _write_all(fd, f"\x1b7\x1b[{rows};1H\x1b[2K\x1b8".encode("utf-8"))
+        data = f"\x1b7\x1b[{rows};1H\x1b[2K\x1b8".encode("utf-8")
+        if write is None:
+            _write_all(fd, data)
+        else:
+            write(data)
 
 
 def drop_owned(environ=None) -> None:
@@ -66,10 +109,24 @@ def drop_owned(environ=None) -> None:
     (os.environ if environ is None else environ).pop(OWNED_ENV, None)
 
 
+WRITE_STALL_SECONDS = 5.0
+
+
 def _write_all(fd: int, data: bytes) -> None:
+    """Write every byte, waiting out EAGAIN; a peer unwritable for WRITE_STALL_SECONDS raises TimeoutError."""
+    import select
     view = memoryview(data)
+    stalled_since = None
     while view:
-        view = view[os.write(fd, view):]
+        try:
+            view = view[os.write(fd, view):]
+            stalled_since = None
+        except (BlockingIOError, InterruptedError):
+            now = time.monotonic()
+            stalled_since = now if stalled_since is None else stalled_since
+            if now - stalled_since >= WRITE_STALL_SECONDS:
+                raise TimeoutError(f"fd {fd} not writable for {WRITE_STALL_SECONDS}s") from None
+            select.select([], [fd], [], 0.1)
 
 
 def region_bytes(child_rows: int) -> bytes:
@@ -343,6 +400,8 @@ def run_with_bar(command: list[str], line_for: Callable[[int], str], *, env: Opt
     pending = b""
     blocked_since: list = [None]
     clean = False
+    failure = ""
+    site = ["start"]
 
     def foreground_group() -> int:
         try:
@@ -413,13 +472,22 @@ def run_with_bar(command: list[str], line_for: Callable[[int], str], *, env: Opt
             # trap: a large paste blocks on the pty while the child blocks writing, so input is sent only when it fits.
             ready, room, _ = select.select([master] if ended else sources,
                                            [master] if pending and not ended else [], [], 0 if ended else 0.1)
+            site[0] = "write-child"
             if room:
-                pending = pending[os.write(master, pending[:512]):]
+                try:
+                    pending = pending[os.write(master, pending[:512]):]
+                except BlockingIOError:
+                    pass
+            site[0] = "read-stdin"
             if stdin_fd in ready:
-                data = os.read(stdin_fd, 65536)
-                if not data:
+                try:
+                    data = os.read(stdin_fd, 65536)
+                except BlockingIOError:
+                    data = None
+                if data is not None and not data:
                     sources.remove(stdin_fd)
-                pending += data
+                pending += data or b""
+            site[0] = "relay-output"
             if master in ready:
                 try:
                     data = os.read(master, 65536)
@@ -437,9 +505,11 @@ def run_with_bar(command: list[str], line_for: Callable[[int], str], *, env: Opt
             elif ended:
                 break
             if not ended:
+                site[0] = "paint-bar"
                 maybe_paint()
         clean = True
-    except OSError:
+    except OSError as error:
+        failure = f"pty_bar: {type(error).__name__} errno={error.errno} ({errno.errorcode.get(error.errno, '?')}) at {site[0]}: {error}"
         if proc.poll() is None:
             proc.terminate()
     finally:
@@ -465,4 +535,9 @@ def run_with_bar(command: list[str], line_for: Callable[[int], str], *, env: Opt
         except termios.error:
             pass
         os.close(master)
+        if failure:
+            try:
+                os.write(2, (failure + "\r\n").encode("utf-8", "replace"))
+            except OSError:
+                pass
     return code if code >= 0 else 128 - code

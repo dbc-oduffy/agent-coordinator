@@ -13,7 +13,7 @@ stages:
   - id: round1-plan
     phase: Round 1
     agent_type_from: inputs.roster
-    model: opus
+    model: mistral-large-4
     template: planner-prompt-template.md
     fan_out:
       over: inputs.roster
@@ -24,7 +24,7 @@ stages:
   - id: round1-review
     phase: Round 1
     agent_type_from: inputs.roster
-    model: opus
+    model: mistral-large-4
     template: reviewer-prompt-template.md
     fan_out:
       over: inputs.roster
@@ -34,8 +34,8 @@ stages:
     output: "{{scratch_dir}}/{{item}}-position.md"
   - id: mailcheck
     phase: Rebuttal
-    agent_type: general-purpose
-    model: haiku
+    agent_type: coordinator:lean-research-file
+    model: sonnet
     template: mailcheck-prompt-template.md
     depends_on: [round1-plan, round1-review]
     output: "{{scratch_dir}}/mailcheck.json"
@@ -50,7 +50,7 @@ stages:
   - id: rebuttal
     phase: Rebuttal
     agent_type_from: inputs.roster
-    model: opus
+    model: mistral-large-4
     template: continuation-prompt-template.md
     fan_out:
       over: stage.mailcheck.return.slugs

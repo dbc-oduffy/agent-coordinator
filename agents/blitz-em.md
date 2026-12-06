@@ -2,6 +2,7 @@
 name: blitz-em
 executes-rows: false
 description: "Personas are Opus-only. EM judgment in a plan-blitz wave: interrogates sizings."
+# frontier role: stays on mistral-large-4 per PM ruling 2026-12-02 (zai-glm-5-3 is workhorse/default)
 model: opus
 effort: low
 color: cyan

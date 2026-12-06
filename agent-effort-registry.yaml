@@ -165,6 +165,12 @@ bands:
       on `opus`.
 
 agents:
+  lean-research-shell: {model: sonnet, effort: low, band: retrieval}
+  lean-research-file: {model: sonnet, effort: low, band: retrieval}
+  lean-repo-scout: {model: sonnet, effort: low, band: scout}
+  lean-notebooklm-preflight: {model: sonnet, effort: low, band: retrieval}
+  lean-web-researcher: {model: sonnet, effort: low, band: retrieval}
+  lean-web-editor: {model: sonnet, effort: low, band: execution}
   atlassian-worker:      {model: sonnet, effort: low,    band: retrieval}
   drive-worker:          {model: sonnet, effort: low,    band: retrieval}
   queue-grind-op-runner: {model: haiku,  effort: low,    band: retrieval}

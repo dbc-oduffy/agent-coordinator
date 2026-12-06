@@ -10,7 +10,7 @@ version: 1.0.0
 /coordinator:eval-output <path-to-research-output>
 
 ## Process
-Dispatch a Sonnet agent (model: sonnet, tools: Read, WebFetch, Write) with the rubric
+Dispatch a workhorse agent (model: zai-glm-5-3, tools: Read, WebFetch, Write) with the rubric
 (`${CLAUDE_PLUGIN_ROOT}/pipelines/deep-research/eval-rubric.md`) and the research output at the
 provided path: sample 3-5 cited URLs via WebFetch to verify citation accuracy, score each of the
 5 criteria with a 0.0-1.0 score and 2-3 sentence justification, and give an overall

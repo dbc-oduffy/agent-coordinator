@@ -20,14 +20,14 @@ Domain plugins register additional reviewers by providing a `routing.md` file at
 
 ### docs-checker
 - **Signals:** A niche or version-sensitive external system the plan writes against (an API surface, an SDK, an engine), where a wrong signature is expensive
-- **Model:** sonnet
+- **Model:** zai-glm-5-3
 - **Agent file:** `agents/docs-checker.md`
 
 ## Universal Reviewers
 
 ### the Staff Engineer (staff-eng)
 - **Signals:** Architectural change, new subsystem, cross-cutting (many files, new pattern), backend, security, other/unmatched
-- **Model:** opus
+- **Model:** mistral-large-4
 - **Effort:** Medium (escalates to High for architectural changes)
 - **Backstop:** the Director of Engineering
 - **Agent file:** `agents/staff-eng.md`
@@ -35,7 +35,7 @@ Domain plugins register additional reviewers by providing a `routing.md` file at
 ### the Director of Engineering (eng-director)
 - **Signals (standalone primary):** Cross-team / cross-repo seams (consumer ↔ producer, plugin ↔ host, app ↔ shared library), generic-substrate / consumer-leak risk on producer-side surfaces, architecturally-ambitious plans where director-altitude authority is wanted, any review the PM directs to the Director of Engineering solo
 - **Signals (backstop):** Chained after the Staff Engineer on High-effort reviews to challenge under-ambition or under-authority; this is one of the Director of Engineering's roles, not their identity
-- **Model:** opus
+- **Model:** mistral-large-4
 - **Effort:** Medium (escalates to High when issuing cross-team directives or resolving architectural ambition)
 - **Backstop:** None (terminal — the Director of Engineering is the Director of Engineering)
 - **Agent file:** `agents/eng-director.md`
@@ -46,7 +46,7 @@ Domain plugins register additional reviewers by providing a `routing.md` file at
 
 ### Angelique (apm)
 - **Trigger:** SIZE-gated, not subject-matter-signal-gated — fires on the plan's own sizing_object (frontmatter citation -> estimate.tshirt), at **XL and above**, dispatched by plan-blitz's size ladder (M and L are the Staff Engineer alone; XL and above add Angelique and the Director of Engineering). Not a `review-signals.json` entry.
-- **Model:** opus
+- **Model:** mistral-large-4
 - **Effort:** Low
 - **Backstop:** None — they challenge, they do not gate (`blocking_verdicts` for `coordinator:apm` is `null`, matching `coordinator:docs-checker`)
 - **Agent file:** `agents/apm.md`
@@ -58,21 +58,21 @@ These reviewers are always registered in the coordinator routing table. They are
 
 ### the Data Science Reviewer (staff-data-sci)
 - **Signals:** ML/AI pipeline, model serving, RAG, statistical analysis, data modeling, feature engineering, LLM fine-tuning, data preprocessing, experiment design
-- **Model:** opus
+- **Model:** mistral-large-4
 - **Effort:** High
 - **Backstop:** the Staff Engineer
 - **Agent file:** `agents/staff-data-sci.md`
 
 ### the Front-End Reviewer (senior-front-end)
 - **Signals:** Front-end, CSS, UI components, design tokens, component library, styling, responsive design, web accessibility
-- **Model:** opus
+- **Model:** mistral-large-4
 - **Effort:** Medium (escalates to High when combined with architecture)
 - **Backstop:** the UX Reviewer
 - **Agent file:** `agents/senior-front-end.md`
 
 ### the UX Reviewer (staff-ux)
 - **Signals:** UX flow, user-facing feature, trust/clarity assessment, onboarding, user interaction, form design, error states
-- **Model:** opus
+- **Model:** mistral-large-4
 - **Effort:** Low (escalates to Medium for full flow reviews)
 - **Backstop:** the Staff Engineer
 - **Agent file:** `agents/staff-ux.md`
@@ -94,7 +94,7 @@ Domain plugins MUST provide `routing.md` at the plugin root with this structure:
 
 ### [Reviewer Name] ([agent-name])
 - **Signals:** [what triggers this reviewer]
-- **Model:** [inherit | opus | sonnet]
+- **Model:** [inherit | mistral-large-4 | zai-glm-5-3]
 - **Effort:** [low | medium | high]
 - **Backstop:** [name — must exist in coordinator or same plugin]
 - **Agent file:** `agents/[filename].md`

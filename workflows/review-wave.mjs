@@ -89,6 +89,7 @@ export const meta = {
 
 
 const PLUGIN_ROOT = (typeof args.pluginRoot === 'string' && args.pluginRoot.trim()) ? args.pluginRoot.trim() : '<plugin-root>'
+
 const pluginPath = (rel) => PLUGIN_ROOT + '/' + rel
 const OBJECTIVE_RULE = 'When state/warp/<run_id>/objective.json exists, read it first and carry its axes; never report "unknown".'
 
@@ -218,10 +219,12 @@ function familyLandPrompt(outputPath, findingsDir) {
   return [
     'You are a relay dispatched by a review-wave Workflow. Do NOT review anything.',
     'Copy the file ' + outputPath + ' (a findings report produced by another reviewer) byte for byte to exactly ONE path: ' + out,
-    'Use a shell copy, not a re-typed Write: cp "' + outputPath + '" "' + out + '", then cmp "' + outputPath + '" "' + out + '".',
+    'Use a shell copy, not a re-typed Write — run this cross-OS Python one-liner (`python3` on POSIX, `python` on Windows pwsh):',
+    '  python -c "import pathlib,shutil,sys; s,d=map(pathlib.Path,sys.argv[1:3]); assert s.is_file() and s.stat().st_size>0; d.parent.mkdir(parents=True,exist_ok=True); shutil.copyfile(s,d); assert s.read_bytes()==d.read_bytes(); print(d.stat().st_size)" "' + outputPath + '" "' + out + '"',
+    '(equivalent to POSIX cp "' + outputPath + '" "' + out + '", cmp "' + outputPath + '" "' + out + '", and byte count).',
     'Do NOT write to any other path. Do NOT commit, stage, or push. Do NOT invoke any other agent.',
-    'If the source file is missing or empty, or cmp reports a difference, reply BLOCKED: <reason>.',
-    'Otherwise take the byte count N from wc -c < "' + out + '" and reply exactly:',
+    'If the source file is missing or empty, or the byte-equality check fails, reply BLOCKED: <reason>.',
+    'Otherwise take the printed byte count N and reply exactly:',
     'LANDED: ' + out + ' N bytes',
     'with N replaced by that number — nothing else.',
   ].join('\n')
@@ -302,6 +305,7 @@ const chunkThunks = args.skipCodeSemantics
   : args.chunks.map(chunk => () =>
       agent(chunkPrompt(chunk, args.diffPatchPath, args.findingsDir), {
         agentType: 'coordinator:code-reviewer-weekly',
+        model: 'sonnet',
         phase: 'Review',
         label: 'chunk:' + chunk.id,
       })
@@ -314,6 +318,7 @@ const securityThunk = () => agent(securityWorkerPrompt(
   args.findingsDir, 'security.md'
 ), {
   agentType: 'coordinator:security-audit-worker',
+  model: 'sonnet',
   phase: 'Review',
   label: 'security-audit-worker',
 })
@@ -324,6 +329,7 @@ const familyThunks = FAMILY_BINDING && !args.skipCodeSemantics
       try {
         raw = await agent(familyRunnerPrompt(FAMILY_BINDING, REVIEW_FAMILY, args.diffPatchPath, args.findingsDir), {
           agentType: 'coordinator:family-stage-runner',
+          model: 'sonnet',
           phase: 'Review',
           label: 'chunk:' + FAMILY_LEG_ID,
         })
@@ -340,6 +346,7 @@ const familyThunks = FAMILY_BINDING && !args.skipCodeSemantics
             // the land step runs cp/cmp/wc, so it needs a shell; code-reviewer-weekly has none
             const landed = await agent(familyLandPrompt(FAMILY_EXPECTED_REPORT(args.findingsDir), args.findingsDir), {
               agentType: 'coordinator:lean-editor',
+              model: 'sonnet',
               phase: 'Review',
               label: 'chunk:' + FAMILY_LEG_ID + '-land',
             })
@@ -357,6 +364,7 @@ const familyThunks = FAMILY_BINDING && !args.skipCodeSemantics
       try {
         fallbackRaw = await agent(familyFallbackPrompt(args.diffPatchPath, args.findingsDir, REVIEW_FAMILY), {
           agentType: 'coordinator:code-reviewer-weekly',
+          model: 'sonnet',
           phase: 'Review',
           label: 'chunk:' + FAMILY_LEG_ID + '-claude-fallback',
         })

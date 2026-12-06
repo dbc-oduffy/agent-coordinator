@@ -38,7 +38,7 @@ import threading
 import time
 from pathlib import Path
 from types import ModuleType
-from contextvars import ContextVar
+import contextvars
 
 IS_WIN = sys.platform == "win32"
 LOOPBACK = "localhost"
@@ -49,13 +49,17 @@ BOX_FIELD = "unimatrixBox"  # the peer contract's mirror-row box stamp
 
 log = None
 cfg = None
-_shared_route = ContextVar("unimatrix_shared_route", default=None)
+_shared_route = contextvars.ContextVar("unimatrix_shared_route", default=None)
 bound_ino = None  # inode of the endpoint socket this bridge bound (unix only)
 
 
 def settings_home() -> Path:
-    env = os.environ.get("COORDINATOR_SETTINGS_HOME")
-    return Path(env) if env and env.strip() else Path.home() / ".coordinator-claude-settings"
+    env, base = os.environ.get("COORDINATOR_SETTINGS_HOME"), Path.home()
+    new, legacy = base / ".agent-coordinator-settings", base / ".coordinator-claude-settings"
+    if env and env.strip():
+        stale = new.exists() and os.path.normcase(os.path.normpath(env)) == os.path.normcase(os.path.normpath(str(legacy)))
+        return new if stale else Path(env)
+    return legacy if legacy.exists() and not new.exists() else new
 
 
 def default_key():
@@ -302,7 +306,7 @@ def notify_sender(line, target, error) -> None:
     """
     reason = reason_of(error)
     tag = f" [reason: {reason}]" if reason else ""
-    if "unconfirmed" in error:
+    if _delivery_reason().delivery_unconfirmed(error, legacy_relay=True):
         _tell_sender(line, f"Delivery unconfirmed: your message to {target} may have reached the far box ({error}). Do not resend blindly.{tag}")
         return
     _tell_sender(line, f"Delivery failed: your message to {target} did not reach the far box ({error}). It was not delivered.{tag}")
@@ -414,7 +418,9 @@ def _target_of(mine) -> tuple:
     """(far pid, far session id, delivery-row target) for a mirror entry; the target leads with the mirror's name."""
     far_pid = str(mine.get("farPid") or os.path.basename(mine[FAR_SOCKET_FIELD]).removesuffix(".sock"))
     far_sid = mine.get("sessionId")
-    return far_pid, far_sid, f"{mine.get('name') or far_pid} (pid {far_pid}, session {far_sid})"
+    host = mine.get("hostPid")
+    shown_pid = host if type(host) is int and host > 0 else far_pid
+    return far_pid, far_sid, f"{mine.get('name') or far_pid} (pid {shown_pid}, session {far_sid})"
 
 
 _VERDICT = None
@@ -785,7 +791,7 @@ def _record_outcome(line, target, ts, ms, error, box="unknown", transport="none"
         row["injected"], row["reached_session"] = True, reached_session
     if error:
         row["error"] = error
-        if "unconfirmed" in error:
+        if _delivery_reason().delivery_unconfirmed(error, legacy_relay=True):
             row["unconfirmed"] = True
     record_delivery(row)
     shown = f"{ref} ({target})" if ref else target

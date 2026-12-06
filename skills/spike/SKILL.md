@@ -28,13 +28,11 @@ outcome: viable or not-viable."
 
 ## Invoke Gating — Structural, Not Self-Classified
 
-One invocation surface, two entry paths — the gate is a structural signal, never a runtime
-self-classification:
+Submit a fresh spike ask verbatim through the engine front door ([When the PM addresses you as EM](../../templates/unimatrix/peer-doctrine.md#when-the-pm-addresses-you-as-em) on Codex or Agy, or `Workflow({name: "coordinator:engine-ask", args: {ask: "<PM verbatim>"}})` on Claude Code); the engine routes by intent.
 
-- **Research-door entry (default).** The PM says 'spike', or the EM sizes
-  `research.value_class: spike`. The EM's sizing is the authority
-  (`A-RESEARCH-RUNS-ON-THE-EMS-SIZING-NEVER-A-PM-GATE`). A bare `/spike <mechanism>` with no structural
-  signal present is ALWAYS this variant.
+For routed or explicitly invoked spike execution, one invocation surface carries two entry paths — the gate is a structural signal, never a runtime self-classification:
+
+- **Research-door entry (default).** The engine routes `research.value_class: spike` (`A-RESEARCH-RUNS-ON-THE-EMS-SIZING-NEVER-A-PM-GATE`), or the PM explicitly invokes `/spike <mechanism>`. A bare `/spike <mechanism>` with no structural signal present is ALWAYS this variant.
 - **Plan-trampoline.** EM-reachable, no PM round-trip — only when `coordinator:plan` Branch B
   substrate verification carries an explicit `trampoline: true`-style signal on an unproven
   mechanism gate (`coordinator/skills/plan/SKILL.md`, the eighth verification dimension). Absence
@@ -42,8 +40,12 @@ self-classification:
 
 ## Both Halves Required
 
-Web research plus local empirical study. Dispatch `coordinator:spike-worker` for the empirical
-half; it carries the contract (probes, verdict schema, destructive-action prohibition).
+Web research plus local empirical study. For research-door sizing, use
+`emit-dispatch-workflow --from-sizing <path>` on an engine build that supports the spike
+segment. The workflow dispatches research and empirical stages to `coordinator:spike-worker`,
+then synthesizes the verdict. Follow the returned `research.close` action to land the verdict
+and trail. An installed build that refuses the spike segment leaves the sizing open for a
+supported engine. Plan-trampoline rows keep their existing dispatch path.
 
 A web-only investigation is `/research` wearing a spike costume — dispatch research instead, or
 finish the empirical half before declaring a verdict.
@@ -98,10 +100,4 @@ exists and produces a verdict record gating whether/how one gets drafted.
 Carried by `coordinator:spike-worker`; nothing destructive runs outside the spike's own
 scratch/probe directory, and none is requested mid-run.
 
-## Out of Scope
-
-Retrofitting historical spikes into verdict records. Editing the `/research` or `/dogfood` skill
-bodies. A generic pipeline-graph engine — the shape→spike→plan edges are wired point-to-point. A
-central gating-registry file. A new `deployment_state` enum value for the trampoline path. A new
-primary manifest docType beyond the verdict-record schema. Discovery-surface registration
-(`/workstream-start`, pipeline-graph cross-refs) is a separate concern.
+The shape→spike→plan routes are explicit. Apply the verdict contract to new spikes.

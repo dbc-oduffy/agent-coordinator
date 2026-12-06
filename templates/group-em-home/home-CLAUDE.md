@@ -47,10 +47,10 @@ of the fleet: it holds no product code, and its git history records only its own
 This home keeps no repo map of its own. The machine-local registry is the map, and it is
 exhaustive.
 
-- `machine-local keys | grep '^repos\.'` lists every fleet repo; `machine-local get repos.<key>`
+- `machine-local keys | grep '^repos\.'` (PowerShell: `machine-local keys | Select-String '^repos\.'`) lists every fleet repo; `machine-local get repos.<key>`
   gives its path. Never hardcode a path.
 - Each repo's own `AGENTS.md` says what it owns. Read it before routing an ask there.
-- `claude agents --json` shows which sessions are live, and in which repo.
+- `unimatrix-send --list` / `coordinator-invoke session.peer_roster '{}'` (and `claude agents --json` on Claude) show which sessions are live, on which host family, and in which repo.
 - Doctrine and the coordinator plugin source live in `repos.content_root`. The control-plane
   engine ships as `repos.agent_klabauter`; route engine asks to the EM of
   its authoring checkout, which `machine-local keys` lists.
@@ -97,7 +97,7 @@ Name repos through `machine-local get repos.<key>`, never a path.
 
 1. **The G-EM authors no fixes in fleet repos.** At its altitude it lacks each repo's
    particulars and does not go Rambo. Work in a repo goes to that repo's EM: message a live
-   session, or start one (the fleet's session app, or headless `claude -p`), else memo it; a crash-recovery baton
+   session (`SendMessage` or `unimatrix-send`), or start one (the fleet's session app, `headless-em-launch <family> --cwd <repo> -- ...`, or headless `claude -p`), else memo it; a crash-recovery baton
    takes only the start-a-session route, never a memo. Only when the PM asks the G-EM directly
    to do such work does it act in the repo, on that ask's assent alone: scoped pathspec commits
    only, no destructive git ops, never a sibling's tests left red.

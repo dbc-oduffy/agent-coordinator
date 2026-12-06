@@ -127,10 +127,13 @@ def _box_blocks(
     repo_root: str, session_id: str, payload: dict, reentry: bool = False
 ) -> list[str]:
     """The box-wide additions to the entry context: the owed notice sends and the box specs.
-    Fail-open per block. `reentry` is accepted for the SessionStart caller and unused."""
+    Fail-open per block. A `reentry` (compact, resume, clear of the sitting holder) owes no
+    notice: the holder sent it at entry, and later sessions read the holder from their own
+    SessionStart line. Its recipient list names every live session, so a re-render on each
+    compaction refills the context it just freed."""
     blocks: list[str] = []
     try:
-        notice_mod = _load_box_notice()
+        notice_mod = None if reentry else _load_box_notice()
         if notice_mod is not None:
             away = frozenset(
                 p.get("session_id")

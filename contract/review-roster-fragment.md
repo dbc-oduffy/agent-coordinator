@@ -11,7 +11,7 @@ does not select a roster; every plan is reviewed, at every t-shirt size.
 forwards it to plan-blitz as `parallelReview`. `tiers` maps each t-shirt size XS..XXL to
 `reviewers`, ordered `{agentType, model}` entries: the first is the lead; the block is the only
 source of reviewer models bar a forwarded `parallelReview` model, which overrides it per agent type. At XL and XXL only, one further entry carries `role: second-lead` and
-`brief: lead`: a separate read of the plan on sonnet (`coordinator:plan-reviewer`), dispatched
+`brief: lead`: a separate read of the plan on zai-glm-5-3 (`coordinator:plan-reviewer`), dispatched
 with the lead's review brief and in the same parallel wave, with the lead's output withheld from
 it (plan-blitz's default path; its chatty wave dispatches the entry as an ordinary applying reviewer, untagged). Its findings are tagged `second-lead` and go through adjudication into the merged revise;
 no tier below XL has the entry.

@@ -692,21 +692,11 @@ def main(argv: Optional[list[str]] = None) -> int:
 
     try:
         live_path = _resolve_live_targets_path()
-    except ImportError as exc:
-        print(
-            "verify-publish-targets-portable-sync.py: "
-            f"coordinator_core.percolate.runtime_root not importable: {exc}",
-            file=sys.stderr,
-        )
-        if rot_findings:
-            _report_rot_findings(rot_findings)
-        return 1
-    except RuntimeError as exc:
-        print(
-            "verify-publish-targets-portable-sync.py: engine-root resolution "
-            f"failed: {exc}",
-            file=sys.stderr,
-        )
+    except (ImportError, RuntimeError) as exc:
+        import lib  # noqa: F401 — bootstraps coordinator/bin/lib onto sys.path
+        from engine_failure import EFFECT_NOT_RUN, message
+
+        print(message("verify-publish-targets-portable-sync.py", exc, effect=EFFECT_NOT_RUN), file=sys.stderr)
         if rot_findings:
             _report_rot_findings(rot_findings)
         return 1

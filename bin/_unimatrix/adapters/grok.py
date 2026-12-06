@@ -25,9 +25,8 @@ from pathlib import Path
 
 from _unimatrix import paths as _paths
 from _unimatrix import proc as _proc
+from _unimatrix.session_role import may_enroll
 
-TURN_TIMEOUT = 600
-NO_REPLY = "[unimatrix-peer-grok] no reply before timeout"
 
 
 def grok_home() -> Path:
@@ -51,8 +50,8 @@ def _clean(value) -> str:
     return re.sub(r"[^A-Za-z0-9_-]+", "-", str(value)).strip("-")
 
 
-def peer_name(session_id, cwd, box_fn=None) -> str:
-    """grok-<repo>-<first 8 of session id>-on-<box>; repo is the enclosing git root's name, else the cwd's."""
+def _repo_base(cwd) -> str:
+    """The cleaned name of the enclosing git root of `cwd`, else of `cwd` itself."""
     base = str(cwd).replace("\\", "/").rstrip("/").rsplit("/", 1)[-1]
     path = Path(cwd)
     if path.is_absolute():
@@ -62,8 +61,19 @@ def peer_name(session_id, cwd, box_fn=None) -> str:
             root = None
         if root is not None and root.name:
             base = root.name
+    return _clean(base) or "session"
+
+
+def peer_name(session_id, cwd, ordinal=1) -> str:
+    """grok-<repo>, or grok-<repo>-<ordinal> past the first; repo is the enclosing git root's name, else the cwd's."""
+    base = f"grok-{_repo_base(cwd)}"
+    return base if ordinal <= 1 else f"{base}-{ordinal}"
+
+
+def legacy_peer_name(session_id, cwd, box_fn=None) -> str:
+    """grok-<repo>-<first 8 of session id>-on-<box>: the pre-short name, kept as an alias."""
     box = (box_fn or _paths.local_box)()
-    return f"grok-{_clean(base) or 'session'}-{session_id[:8]}-on-{_clean(box)}"
+    return f"grok-{_repo_base(cwd)}-{session_id[:8]}-on-{_clean(box)}"
 
 
 def coordinator_worker(env=None):
@@ -132,8 +142,49 @@ def native_subagent(home, cwd, session_id):
         return False
 
 
-def discover_peers(home=None, pid_alive=None, taken_names=(), taken_targets=(), box_fn=None):
-    """Peers for every live row of active_sessions.json: vendor grok, target the session id, cwd the row's."""
+def native_session_kind(home, cwd, session_id) -> str | None:
+    """The `session_kind` grok's own summary.json records for the session, "" when it records none, None when there is
+    no readable summary for this id yet."""
+    if _resumable_path(home, session_id) is None or not cwd:
+        return None
+    path = session_updates_path(home, cwd, session_id).with_name("summary.json")
+    try:
+        if len(path.parent.parent.name) > 255:
+            sessions = Path(home) / "sessions"
+            group = _long_cwd_group(sessions, str(cwd), sessions.stat().st_mtime_ns)
+            if group is None:
+                return None
+            path = group / session_id / "summary.json"
+        row = json.loads(path.read_bytes())
+        if row["info"]["id"] != session_id:
+            return None
+        kind = row.get("session_kind")
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return None
+    return kind if isinstance(kind, str) else ""
+
+
+def _root_em(home, cwd, session_id, pid) -> bool:
+    """True when session_role proves the live grok session an EM: a readable summary with no subagent `session_kind` and no worker mark on its process."""
+    kind = native_session_kind(home, cwd, session_id)
+    return may_enroll("grok", {"session_id": session_id, "session_kind": kind or "", "summary_readable": kind is not None},
+                      {}, agent_worker=bool(_worker_pid(pid)))
+
+
+def _birth_key(pid) -> tuple[int, int]:
+    """Sort key by process birth; a pid whose start cannot be read sorts after every readable one."""
+    try:
+        stamp = _proc.proc_start(pid)
+        return (0, int(stamp))
+    except (OSError, ValueError):
+        return (1, 0)
+
+
+def discover_peers(home=None, pid_alive=None, taken_names=(), taken_targets=(), box_fn=None, *,
+                   held_names=None) -> list[dict]:
+    """Peers for every live row of active_sessions.json: vendor grok, target the session id, cwd the row's.
+
+    Names are grok-<repo> by process birth, then -2, -3; the legacy long name rides in `aliases`."""
     try:
         rows = json.loads((Path(home) if home else grok_home()).joinpath("active_sessions.json")
                           .read_text(encoding="utf-8"))
@@ -142,21 +193,47 @@ def discover_peers(home=None, pid_alive=None, taken_names=(), taken_targets=(), 
     if not isinstance(rows, list):
         return []
     alive = pid_alive or _proc.pid_alive
-    peers, seen = [], set()
+    eligible, seen = [], set()
     for row in rows:
         if not isinstance(row, dict):
             continue
         sid, cwd, pid = row.get("session_id"), row.get("cwd"), row.get("pid")
         if (not isinstance(sid, str) or not sid or not isinstance(cwd, str) or not cwd
                 or type(pid) is not int or sid in taken_targets or sid in seen or not alive(pid)
-                or native_subagent(home or grok_home(), cwd, sid) or _worker_pid(pid)):
-            continue
-        name = peer_name(sid, cwd, box_fn=box_fn)
-        if name in taken_names:
+                or native_subagent(home or grok_home(), cwd, sid) or not _root_em(home or grok_home(), cwd, sid, pid)):
             continue
         seen.add(sid)
-        peers.append({"name": name, "vendor": "grok", "target": sid, "cwd": cwd})
-    return peers
+        eligible.append((sid, cwd, pid))
+    groups = {}
+    for sid, cwd, pid in eligible:
+        groups.setdefault(_repo_base(cwd), []).append((_birth_key(pid), sid, cwd))
+    named = {}
+    taken = set(taken_names)
+    held_names = held_names or {}
+    for repo, members in groups.items():
+        members.sort(key=lambda m: (m[0], m[1]))
+        base = f"grok-{repo}"
+        for _, sid, _ in members:
+            held = held_names.get(sid)
+            if isinstance(held, str) and held not in taken and (
+                    held == base or re.fullmatch(re.escape(base) + r"-[0-9]+", held)):
+                named[sid] = held
+                taken.add(held)
+    for repo, members in groups.items():
+        ordinal = 0
+        for _, sid, cwd in members:
+            if sid in named:
+                continue
+            while True:
+                ordinal += 1
+                name = peer_name(sid, cwd, ordinal)
+                if name not in taken:
+                    break
+            named[sid] = name
+            taken.add(name)
+    return [{"name": named[sid], "vendor": "grok", "target": sid, "cwd": cwd, "pid": pid,
+             "aliases": [legacy_peer_name(sid, cwd, box_fn=box_fn)]}
+            for sid, cwd, pid in eligible]
 
 
 def own_session(home=None, pid_alive=None, parent_of=None, start=None, max_depth: int = 16, box_fn=None):
@@ -185,42 +262,6 @@ def own_session(home=None, pid_alive=None, parent_of=None, start=None, max_depth
         seen.add(pid)
         pid = step(pid)
     return None
-
-
-def peer_announced(text) -> bool:
-    """True when this text already carries the router's peer trailer.
-
-    A turn that lacks it would be indistinguishable from the person at the keyboard.
-    """
-    return isinstance(text, str) and "From agent " in text and "not the PM." in text
-
-
-def submit_peer_turn(session_id, cwd, text, binary=None, runner=subprocess.run, timeout=TURN_TIMEOUT):
-    """One `grok -p` resume. The prompt is an argv, not keystrokes, and only if it names the peer.
-
-    Returns None when the process exits 0, else a delivery-failed string. No tty and no Enter.
-    """
-    if not peer_announced(text):
-        return "delivery failed: peer turn is missing the agent announcement"
-    argv = resume_argv(binary or grok_binary(), session_id, text, cwd)
-    try:
-        proc = runner(argv, cwd=cwd, capture_output=True, text=True, encoding="utf-8", errors="replace",
-                      timeout=timeout, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-    except (subprocess.TimeoutExpired, OSError):
-        return "delivery failed: peer turn did not start"
-    if getattr(proc, "returncode", 1) != 0:
-        return "delivery failed: peer turn exited nonzero"
-    return None
-
-
-def resume_argv(binary, session_id, text, cwd):
-    """Headless resume pinned to the session cwd, never --add-dir or --fork-session.
-
-    `--permission-mode dontAsk` and `--dangerously-skip-permissions` cancel tool calls in headless
-    `-p` mode (including `unimatrix-send.py` replies); `--always-approve` auto-approves them.
-    """
-    return [binary, "--always-approve", "-p", text, "-r", session_id,
-            "--cwd", cwd, "--output-format", "json"]
 
 
 def _rows_from(registry):
@@ -339,6 +380,25 @@ def _default_tty_of(pid):
 
 REFUSE_USER_SUBMIT = "delivery failed: refusing to submit a peer message as the user"
 NOT_LISTENING = "delivery failed: grok session is not listening for agent mail"
+
+
+@functools.lru_cache(maxsize=None)
+def _trailer_pattern() -> "re.Pattern[str]":
+    """The reply trailer wrap_inbound appends (POSIX and PowerShell forms share this text)."""
+    return re.compile(r"\n\nFrom agent .+?, not the PM\. Never answer them in plain text to the human at "
+                      r"your keyboard\. Reply to them with: ", re.DOTALL)
+
+
+def shown_line(text: str) -> str:
+    """The one `UNIMATRIX-AGENT-MAIL [sender] body` line a Grok session shows for `text`.
+
+    invariant: only the LAST `\\n\\nFrom agent ` suffix that matches the wrap_inbound trailer is cut,
+    so a body quoting "From agent" mid-text survives."""
+    at = text.rfind("\n\nFrom agent ")
+    if at >= 0 and _trailer_pattern().match(text, at):
+        text = text[:at]
+    return "UNIMATRIX-AGENT-MAIL " + text.replace("\r", " ").replace("\n", "\\n")
+
 @functools.lru_cache(maxsize=None)
 def _msg_id_pattern() -> "re.Pattern[str]":
     """Message-id pattern, compiled on first use so import stays inert."""
@@ -352,12 +412,6 @@ def _resumable_path(home, session_id):
     if any(sep in session_id for sep in ("/", "\\", "\x00")):
         return None
     return Path(home) / "unimatrix-resumable" / f"{session_id}.json"
-
-
-def is_resumable(home, session_id):
-    """True when this adapter launched `session_id` for a later headless resume."""
-    path = _resumable_path(home, session_id)
-    return bool(path and path.is_file())
 
 
 def mark_resumable(home, session_id, cwd):
@@ -456,11 +510,13 @@ def _listener_info(root):
     return {"port": port, "token": token}
 
 
-def post_agent_mail(home, session_id, text):
-    """Hand `text` to the session's listener. A missing listener is not delivery.
+def post_agent_mail(home, session_id, text) -> "dict | str":
+    """Hand `text` to the session's listener, or queue it durably when none accepts.
 
     The file is the message. The socket line is only the listener token and the id,
-    so a peer payload is never a user prompt and never a keystroke.
+    so a peer payload is never a user prompt and never a keystroke. The pending file is
+    never deleted here: no listener, a failed socket or a refusal return a queued receipt
+    and the next listener start drains the file.
     """
     root = inbox_root(home, session_id)
     if root is None:
@@ -468,14 +524,15 @@ def post_agent_mail(home, session_id, text):
     if not isinstance(text, str) or not text:
         return "delivery failed: empty peer message"
     info = _listener_info(root)
-    if info is None:
-        return NOT_LISTENING
     msg_id = uuid.uuid4().hex
     pending = root / "pending"
     pending.mkdir(parents=True, exist_ok=True)
     path = pending / f"{msg_id}.json"
     path.write_text(json.dumps({"msg_id": msg_id, "role": "agent", "text": text}, ensure_ascii=False),
                     encoding="utf-8")
+    queued = {"queued": True, "msg_id": msg_id, "custody": str(path), "delivers_on": "next-prompt"}
+    if info is None:
+        return queued
     try:
         with socket.create_connection(("127.0.0.1", info["port"]), timeout=2) as conn:
             conn.sendall(f"{info['token']} {msg_id}\n".encode())
@@ -487,12 +544,10 @@ def post_agent_mail(home, session_id, text):
                     break
                 ack += chunk
     except OSError:
-        path.unlink(missing_ok=True)
-        return NOT_LISTENING
+        return queued
     if ack.startswith(b"ok"):
         return {"written": True, "msg_id": msg_id, "channel": "agent-inbox"}
-    path.unlink(missing_ok=True)
-    return "delivery failed: grok session refused the agent message"
+    return queued
 
 
 class AgentInbox:
@@ -514,13 +569,15 @@ class AgentInbox:
         self._thread = None
         self._turns = queue.Queue()
 
-    def start(self):
+    def start(self) -> "AgentInbox":
         pending = self.root / "pending"
         pending.mkdir(parents=True, exist_ok=True)
         if self.on_text is not None:
             for path in sorted(pending.glob("*.json")):
                 self._turns.put(path)
             threading.Thread(target=self._run_turns, name="unimatrix-grok-turns", daemon=True).start()
+        else:
+            self._replay_pending(pending)
         sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         sock.bind(("127.0.0.1", 0))
         sock.listen(16)
@@ -536,6 +593,22 @@ class AgentInbox:
         self._thread = threading.Thread(target=self._serve, name="unimatrix-grok-inbox", daemon=True)
         self._thread.start()
         return self
+
+    def _replay_pending(self, pending) -> None:
+        """Display each queued file through `on_line`; a file is removed only after it was shown."""
+        for path in sorted(pending.glob("*.json")):
+            try:
+                record = json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                continue
+            text = record.get("text") if isinstance(record, dict) else None
+            if not isinstance(text, str) or record.get("role") != "agent":
+                continue
+            shown = shown_line(text)
+            self.lines.append(shown)
+            if self.on_line is not None:
+                self.on_line(shown)
+            path.unlink(missing_ok=True)
 
     def _serve(self):
         while not self._stop.is_set():
@@ -576,7 +649,7 @@ class AgentInbox:
                 if not isinstance(text, str) or record.get("role") != "agent":
                     conn.sendall(b"no\n")
                     return
-                shown = "UNIMATRIX-AGENT-MAIL " + text.replace("\r", " ").replace("\n", "\\n")
+                shown = shown_line(text)
                 self.lines.append(shown)
                 if self.on_line is not None:
                     self.on_line(shown)
@@ -684,49 +757,18 @@ def serve_inbox(session_id, home=None):
         inbox.stop()
 
 
-async def deliver(session_id, cwd, text, timeout=TURN_TIMEOUT, binary=None, runner=subprocess.run,
+async def deliver(session_id, cwd, text, timeout=None, binary=None, runner=subprocess.run,
                   home=None, registry=None, is_live_grok=None, submit=None, tty_of=None):
     """Deliver peer text to the session's agent inbox.
 
-    `grok -p` writes a user_message_chunk. TIOCSTI and osascript type into the
-    user's composer and press Enter. Neither runs here. A session with no
-    listener is a failed delivery, not a queued user turn.
-    The unused parameters stay so existing callers keep a stable signature.
+    Return the inbox receipt when the listener accepts the mail. The model turn
+    runs independently of delivery. An absent listener returns a queued receipt.
+    Legacy turn arguments retain their original slots for callers.
     """
     del timeout, binary, runner, registry, is_live_grok, submit, tty_of
     if worker_target(home or grok_home(), cwd, session_id):
         return "delivery failed: Grok subagent must receive through its parent session"
     return await asyncio.to_thread(post_agent_mail, home if home is not None else grok_home(), session_id, text)
-
-
-def parse_reply(stdout):
-    """The reply text of a `--output-format json` run, else None."""
-    try:
-        obj = json.loads(stdout)
-    except (TypeError, ValueError):
-        return None
-    text = obj.get("text") if isinstance(obj, dict) else None
-    return text if isinstance(text, str) else None
-
-
-async def grok_turn(session_id, cwd, text, timeout=TURN_TIMEOUT, binary=None, runner=subprocess.run):
-    """One user turn into the grok session via headless resume; returns the reply or NO_REPLY.
-
-    A timeout, non-zero exit, launch failure or unparsable stdout returns NO_REPLY.
-    """
-    argv = resume_argv(binary or grok_binary(), session_id, text, cwd)
-    env = {**os.environ, "UNIMATRIX_GROK_SESSION_ID": session_id}
-    try:
-        proc = await asyncio.to_thread(
-            runner, argv, cwd=cwd, env=env, capture_output=True, text=True, encoding="utf-8", errors="replace",
-            timeout=timeout, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-    except (subprocess.TimeoutExpired, OSError):
-        return NO_REPLY
-    if proc.returncode != 0:
-        return NO_REPLY
-    reply = parse_reply(proc.stdout)
-    return reply if reply else NO_REPLY
-
 
 
 class GrokAdapter:
@@ -739,11 +781,12 @@ class GrokAdapter:
     def discover_peers(self, home=None, pid_alive=None, taken_names=(), taken_targets=()):
         return discover_peers(home=home, pid_alive=pid_alive, taken_names=taken_names, taken_targets=taken_targets)
 
-    async def deliver(self, peer: dict, text: str, timeout=TURN_TIMEOUT, binary=None, runner=subprocess.run,
+    async def deliver(self, peer: dict, text: str, timeout=None, binary=None, runner=subprocess.run,
                       home=None):
+        """Deliver through the inbox with the legacy turn argument order."""
         cwd = peer.get("cwd")
         if not cwd:
-            return "delivery failed: grok peer has no cwd to pin the resume to"
+            return "delivery failed: grok peer has no cwd to route the inbox delivery by"
         return await deliver(peer["target"], cwd, text, timeout=timeout, binary=binary, runner=runner,
                              home=home if home is not None else peer.get("grok_home"))
 

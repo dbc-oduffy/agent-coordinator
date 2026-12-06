@@ -9,7 +9,8 @@ HEAD 6bcbb8b7) that already merges both legs' `run()` calls under one
 `asyncio.gather(..., return_exceptions=True)` -- see that op's own module
 docstring for the merge contract and the isolation guarantee. This shim is
 PLUMBING ONLY (transport-seam carve-out): parse stdin, build the UNION
-of both legs' flat-scalar params, relay to the engine, relay its stdout.
+of both legs' flat-scalar params, preserve the Agent result for the sidecar
+handler, relay to the engine, and relay its stdout.
 
 Both existing scripts (agent-completion-log.py, track-dispatched-agents.py)
 STAY registered -- this fold is ADDITIVE, not a migration. `track-dispatched-
@@ -117,6 +118,8 @@ def main() -> int:
 
     params = {
         "session_id": payload.get("session_id", ""),
+        "tool_input": tool_input,
+        "tool_response": tool_response,
         "description": tool_input.get("description", ""),
         "subagent_type": tool_input.get("subagent_type", ""),
         "name": tool_input.get("name", ""),

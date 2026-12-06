@@ -20,8 +20,9 @@ from _git_root_walk import git_root_walk  # noqa: E402
 
 #: box-degrading: filling the disk, runaway processes, a true whole-filesystem scan, destroying
 #: data or git history. irreversible-external: push or PR to a non-owned remote, p4 submit,
-#: mail, release, publish into a mirror.
-PROTECTED_ACTS = frozenset({"box-degrading", "irreversible-external"})
+#: mail, release, publish into a mirror. false-pm-park: ending a turn parked on the PM for an act
+#: that does not need the PM's own hands.
+PROTECTED_ACTS = frozenset({"box-degrading", "irreversible-external", "false-pm-park"})
 
 FRICTION_LOG_RELPATH = Path(".coordinator-local") / "hook-friction.jsonl"
 

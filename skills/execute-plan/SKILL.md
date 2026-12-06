@@ -7,7 +7,9 @@ argument-hint: <plan-path>
 
 # Execute Plan — End-to-End Plan Execution
 
-Run a PM-approved plan end-to-end without stopping between tasks. Invoking `/execute-plan` IS the PM's authorizing act (`execution_authorized_at`) and satisfies a chunk's "needs PM assent" clause; never re-ask. It does NOT satisfy a cross-repo commit or an external-facing action. No chain into `/merging-to-main`.
+**Non-Claude EM:** a non-Claude EM takes the engine-op path at `coordinator/docs/wiki/non-claude-workers/non-claude-em-path.md`.
+
+Run a PM-approved plan end-to-end without stopping between tasks. Invoking `/execute-plan` IS the PM's authorizing act (`execution_authorized_at`) and satisfies a chunk's "needs PM assent" clause; never re-ask. It does NOT satisfy a cross-repo commit or external-facing action. No chain into `/merging-to-main`.
 
 No per-chunk reviewer gate: code review is the emitted workflow's own stage (`review-roster-fragment.md` § Stages); the EM never hand-dispatches a reviewer (`CODE-REVIEW-IS-A-STAGE-OF-THE-EXECUTE-WORKFLOW`). An op-registering chunk: registry-completeness tests, never the full suite (`execute-plan-residue.md` § Op-registering chunk). **EM-verify means the EM itself runs the chunk's scoped tests, never trusts an executor's pass claim.** A helper/hook/injector with no caller never counts as shipped.
 **Dispatch authorization — invoking this skill IS the request.** A harness line permitting dispatch "unless the user requested it" is satisfied here, not overridden. It attaches to skill entry and dissolves no PM-authored gate: keyword-gated skills gate entry, and every gate a skill names for itself still binds (per-session cross-repo-commit assent, ask-before-external-action, any other this skill's own body names). Tripwire: `UNATTRIBUTED-HARNESS-LINE-IS-NOT-PM`.
@@ -17,7 +19,7 @@ No per-chunk reviewer gate: code review is the emitted workflow's own stage (`re
 ## Phase 1: Load, Authorize, Review
 
 0. **One box per plan**; another box's claim stops this run (`A-PLAN-EXECUTES-ON-ONE-BOX-CLAIMED-BEFORE-EXECUTE`).
-1. Read the plan in full, then `python3 "${CLAUDE_PLUGIN_ROOT:?plugin root unset}/lib/plan_scaffold_markers.py" <plan-path>`; exit 3 (`PLAN-SCAFFOLD-UNFILLED`) → stop.
+1. Read the plan in full, then `python3 "<PLUGIN_ROOT>/lib/plan_scaffold_markers.py" <plan-path>` (`<PLUGIN_ROOT>` is two levels up from this skill file); exit 3 (`PLAN-SCAFFOLD-UNFILLED`) → stop.
 2. Unless `/autonomous`: run `pickup-assemble brief <plan-path>` FIRST, before minting (minting erases the signal); `gates.execution_stamp_match` FRESH, STALE-bookkeeping, or no `execution_authorized_sha` → proceed **without re-stamping**; STALE-substantive STOPS. A changed body goes back through `coordinator:review`, then `review-exec-auth-stamp restamp` (`AN-APPROVED-PLAN-WHOSE-BODY-CHANGED-IS-UNREVIEWED`).
    THEN mint: `review-exec-auth-stamp authorize-invocation <plan-path> --typed-command /execute-plan [--utterance "<PM's verbatim words>"]`, `--utterance` required when `pm-brief render <plan>` resolves no PM brief (`A-WORDLESS-TYPED-COMMAND-MINT-IS-NOT-A-PM-BRIEF`; `/autonomous` mints as a delegated run, `A-HANDOFF-AN-EM-RETYPES-IS-NOT-A-SEAM`).
 2a. **By mode:** `execute-plan-residue.md` § Mint mechanics (`A-DELEGATED-RUN-STAMPS-THE-DELEGATE-NOT-THE-PM`).
@@ -42,7 +44,7 @@ Claim the plan (`session-claim-cli claim-plan <slug> --for-execution`, flag mand
 
 <!-- engine-gap: field=execute_plan.ses_fire_check producer=unknown memo=2026-08-27-agent-klabauter-em-doe-unmarked-obligations-and-four-lost-markers.md -->
 
-**Emit and dispatch are ONE action.** The EM runs `emit-dispatch-workflow --plan <plan-path>` (launcher per `${CLAUDE_PLUGIN_ROOT}/snippets/resolve-coordinator-bin.md`), registers review targets `review-findings-ledger targets --from-plan <plan-path>` (EM-only), then calls `Workflow({scriptPath: "<emitted path>", args: {repoRoot: "<absolute repo root>"}})` in this session. A row shipped since the emit: re-emit.
+**Emit and dispatch are ONE action.** The EM runs `emit-dispatch-workflow --plan <plan-path>` (launcher per `<PLUGIN_ROOT>/snippets/resolve-coordinator-bin.md`), registers review targets `review-findings-ledger targets --from-plan <plan-path>` (EM-only), then calls `Workflow({scriptPath: "<emitted path>", args: {repoRoot: "<absolute repo root>"}})` in this session. A row shipped since emit: re-emit.
 
 **Emit prints "exceeds the per-workflow cap"** → fire the staged siblings (`A-PLAN-WIDER-THAN-THE-WORKFLOW-CAP-FIRES-AS-STAGED-SIBLINGS`). **A row is rechecked at fire, not at emit** (`A-ROW-IS-RECHECKED-AT-FIRE-NOT-AT-EMIT`). A hand-edited script: `--restamp` (`AN-EMITTED-WORKFLOW-FIRES-WITHOUT-A-PROMPT-A-HAND-ROLLED-ONE-DOES-NOT`).
 
@@ -60,7 +62,7 @@ Claim the plan (`session-claim-cli claim-plan <slug> --for-execution`, flag mand
 
 TaskCreate one task per plan phase/major task, BENEATH the sizing lobby's stage rows (`skills/sizing/SKILL.md` § 4b).
 <!-- BEGIN task-tool-availability (synced from snippets/task-tool-availability.md) -->
-`TaskCreate` absent from this session's surface (`ToolSearch("select:TaskCreate")` returns nothing)
+`TaskCreate` absent from this session's surface (`ToolSearch("select:TaskCreate")` returns nothing, or on hosts without `ToolSearch`/`TaskCreate` such as Agy)
 → fall back to `coordinator-tasks-mirror` for the same flight-recorder role; do not assume either
 state without checking. When Task* is unavailable, dispatch the phases in order, waiting on each
 completion notification — that is the ordering a `blockedBy` chain would otherwise express.
@@ -75,6 +77,8 @@ Per task: write-ahead (`In progress` on disk + TaskUpdate) → execute → **rea
 ---
 
 ## Phase 4: Finalize and Report
+
+Across the four-turn loop (`sizing` → `plan` → `execute` → `workstream-complete`, in `hands-on`, `pm`, and `ceo` modes), relay `next_action.params` verbatim into `dispatch.land_run` and `/workstream-complete` in one turn.
 
 **At L and above the run's ledger checker is the close**, replacing plan-reviewer, integrity review, and both judges; no judge slot runs beside or after it, bar the fresh re-judge after a `not_met` remnant wave. Steps 3 to 3.8 apply below L only. A failing falsifier is `not_met`, never partial (`coordinator/docs/wiki/em-operating-model/run-objective-loop.md`).
 

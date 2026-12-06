@@ -673,6 +673,8 @@ def _run_boot_sweep(root: Optional[str]) -> None:
     try:
         result = subprocess.run(
             [sys.executable, target] + sys.argv[1:],
+            capture_output=True,
+            text=True,
             timeout=_ENGINE_SWEEP_TIMEOUT_S,
             **no_console_spawn_kwargs(),
         )
@@ -684,6 +686,11 @@ def _run_boot_sweep(root: Optional[str]) -> None:
         _record_failure(root, f"failed to exec engine sweep-boot.py — {exc}")
         print("0")
         return
+
+    if isinstance(getattr(result, "stdout", None), str) and result.stdout:
+        sys.stdout.write(result.stdout)
+    if isinstance(getattr(result, "stderr", None), str) and result.stderr:
+        sys.stderr.write(result.stderr)
 
     if result.returncode != 0:
         # Fail-open per this module's own stated

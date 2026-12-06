@@ -21,10 +21,19 @@ verifier to check the engine dependency and the host checks to verify native beh
 
 ### The settings home
 
-The install lands in the **settings home**, `~/.coordinator-claude-settings` (or
-`$COORDINATOR_SETTINGS_HOME`): `bin/` (resolver and CLI forwarders), `machine-local/` (registry),
-`coordinator-claude/` (plugin copy), `state/`. Confirm a write with
-`ls -lt "$(dirname "$(machine-local dir)")/bin" | head` — fresh mtimes mean this install wrote it
+The **settings home** contains `bin/`, `machine-local/`, the plugin copy and `state/`.
+The cutover-capable engine uses `~/.agent-coordinator-settings` for fresh installs.
+Existing `~/.coordinator-claude-settings` installs use the installed engine's
+`python -m coordinator_core.install.settings_home_cutover check` before migration.
+Run from the published engine root with its enrolled Python. Record the engine revision,
+check output and exit code (0 moved with no owned blockers, 3 unmoved or neither
+directory exists, 1 owned blocker or incomplete scan). Review the holder list even
+when check exits 0.
+Never create the destination manually. Its presence changes peer routing immediately.
+In the Group EM's quiet window, resolve any reported holders and run the same module
+with `apply`. Afterward require check exit 0, ready peer routes, a fresh session launch
+and a warm engine response. Record the `undo --dry-run` output and retain the journal
+for recovery with `undo`.
 Every run rebuilds `install-receipt.json` from that run's resolution journal, so its writer
 list names this run's writers. If the rebuild fails, the install prints an `[ADVISORY]` line
 and the receipt on disk may be from an earlier run.
@@ -135,13 +144,20 @@ absolute path there (`/opt/homebrew/bin/python3`), or it gets the `/usr/bin` stu
 cannot: it needs sudo); on a box with no developer tools, `xcode-select --install`.
 
 **macOS PATH.** In `~/.zprofile` (login shells) and `~/.zshenv` (non-login shells, GUI and
-launchd-spawned tools, an agent's Bash tool), put Homebrew first:
+launchd-spawned tools, an agent's Bash or `run_command` tool), put Homebrew and `<settings-home>/bin` first:
 
 ```bash
-export PATH="/opt/homebrew/bin:$PATH"
+export PATH="/opt/homebrew/bin:${COORDINATOR_SETTINGS_HOME:-$HOME/.agent-coordinator-settings}/bin:$PATH"
 ```
 
-A pyenv shim or version directory earlier on PATH shadows it; remove that line.
+A pyenv shim or version directory earlier on PATH shadows it; remove that line. On Linux, export
+a `PATH` that includes `<settings-home>/bin` in the login profile your shell reads (for Bash,
+the first available of `~/.bash_profile`, `~/.bash_login`, and `~/.profile`) and in
+`~/.bashrc` for interactive non-login Bash. An ordinary non-interactive `bash -c` takes its
+`PATH` from the launching process. On Windows, persist
+`<settings-home>\bin` in the user `Path` with
+`[Environment]::SetEnvironmentVariable('Path', "$HOME\.agent-coordinator-settings\bin;" + [Environment]::GetEnvironmentVariable('Path', 'User'), 'User')`
+and open a fresh shell.
 
 **Linux:** the distro `python3` (3.11+), with `git`, `pip` and `gh` from the distro. Debian and
 Ubuntu, then Fedora and RHEL:
@@ -268,7 +284,8 @@ muse mcp add gemini-notebook-mcp --user -e NLM_AUTH_STORAGE=file -- "<absolute p
 
 The browser sign-in is the human's: `nlm login --storage file` (never the Keychain-backed
 `protected` mode), run by absolute path or from a new terminal (§ Commands you hand the human).
-Verify with `<plugin-root>/pipelines/deep-research/notebooklm/nlm-preflight.py`.
+Verify with `python3 "<plugin-root>/pipelines/deep-research/notebooklm/nlm-preflight.py"`
+(Windows: `python "<plugin-root>/pipelines/deep-research/notebooklm/nlm-preflight.py"`).
 
 ### Commands you hand the human
 
@@ -313,10 +330,11 @@ the plugin root, even if a command text names one.
 exists. Both commands are read-only:
 
 ```bash
-"${COORDINATOR_SETTINGS_HOME:-$HOME/.coordinator-claude-settings}/bin/machine-local" get repos.agent_klabauter
+"${COORDINATOR_SETTINGS_HOME:-$HOME/.agent-coordinator-settings}/bin/machine-local" get repos.agent_klabauter
 ```
 
-PowerShell: `& "$(if ($env:COORDINATOR_SETTINGS_HOME) { $env:COORDINATOR_SETTINGS_HOME } else { "$HOME\.coordinator-claude-settings" })\bin\machine-local" get repos.agent_klabauter`.
+PowerShell: `& "$(if ($env:COORDINATOR_SETTINGS_HOME) { $env:COORDINATOR_SETTINGS_HOME } else { "$HOME\.agent-coordinator-settings" })\bin\machine-local" get repos.agent_klabauter`.
+(When upgrading an existing legacy box before the § The settings home cutover, probe `.coordinator-claude-settings` instead.)
 A printed engine path means a prior install registered an engine: reuse it, and let `--plan` report
 the host's runtime decision (`codex_runtime`, `agy_runtime`, `grok_runtime`, `muse_runtime` or
 `vibe_runtime`, each `enrol` or `skip`). No output, a missing `machine-local` or a nonzero exit
@@ -374,8 +392,9 @@ report each home's action line to the human.
 
 One install covers every agent family on the box. Follow one playbook end to end, then add
 only the other families' Step 5 legs; never re-run the shared legs or the questionnaire per
-host. A family is **detected** when its CLI answers `--version` in the shell: `claude`,
-`codex`, `agy`, `grok`, `muse`, `vibe`.
+host. Every supported family is wired whether or not its CLI is on the box yet, so a family
+installed later works with no rerun. A family is **detected** when its CLI answers
+`--version` in the shell: `claude`, `codex`, `agy`, `grok`, `muse`, `vibe`.
 
 **Shared legs, run once:**
 
@@ -384,9 +403,11 @@ host. A family is **detected** when its CLI answers `--version` in the shell: `c
 3. **Engine** (Step 3).
 
 **The questionnaire, asked once** (Step 2, "Ask the human once"): add one host question for
-each detected family to that single message. The host decision ids, verbatim, are
+every host decision the `--plan` output carries, detected or not, to that single message,
+with `enrol` as the recommended answer. The host decision ids, verbatim, are
 `codex_runtime`, `agy_runtime`, `grok_runtime`, `muse_runtime` and `vibe_runtime`; each is
-answered `enrol` or `skip`. Vibe's host key
+answered `enrol` or `skip`. An `enrol` for an absent CLI is staged by the installer and
+enrolled when the CLI appears; only `skip` leaves a family unwired. Vibe's host key
 is `mistral`. `--answers` takes the decision ids plus `consent` and `plan_id`; any other key
 is refused. Claude Code has no decision: its leg is the plugin install of Step 1d. A
 decision the `--plan` output omits means that engine revision cannot enrol the family: record
@@ -394,7 +415,8 @@ it as unavailable and still run the family's Step 5 leg.
 
 **Host legs, one per detected family:** run each family's Step 1d where its playbook has a
 plugin install (Claude Code, Grok), then its Step 5 leg, activation and verifier from its own
-playbook:
+playbook. A family enrolled but not yet detected needs no leg now; report it as staged, not
+as not-done:
 
 - Claude Code: [Step 5 — Unimatrix cross-box messaging](claude-code.md#step-5--unimatrix-cross-box-messaging)
 - Codex: [Step 5 — Configure the host](codex.md#step-5--configure-the-host)
@@ -456,12 +478,21 @@ and Step 2 fails on its first command with an unset root otherwise. The order is
 **Look before you clone:**
 
 ```bash
-# 1. Already registered?
-"${COORDINATOR_SETTINGS_HOME:-$HOME/.coordinator-claude-settings}/bin/machine-local" \
+# 1. Already registered? (Use .coordinator-claude-settings only on an unmigrated legacy box.)
+"${COORDINATOR_SETTINGS_HOME:-$HOME/.agent-coordinator-settings}/bin/machine-local" \
     get repos.agent_klabauter 2>/dev/null
-# Set this to the absolute coordinator clone path selected in Step 1a.
+# Set this to the absolute coordinator clone path selected in Step 1a (e.g. "$PWD").
 coordinator_clone="<absolute coordinator clone path>"
 ls -d "$(dirname "$coordinator_clone")/agent-klabauter" ~/agent-klabauter 2>/dev/null
+```
+
+PowerShell:
+
+```powershell
+$settingsHome = if ($env:COORDINATOR_SETTINGS_HOME) { $env:COORDINATOR_SETTINGS_HOME } else { "$HOME\.agent-coordinator-settings" }
+& "$settingsHome\bin\machine-local" get repos.agent_klabauter 2>$null
+$coordinatorClone = "<absolute coordinator clone path>"   # e.g. $PWD.Path in the clone
+Get-ChildItem -Directory (Join-Path (Split-Path -Parent $coordinatorClone) "agent-klabauter"), "$HOME\agent-klabauter" -ErrorAction SilentlyContinue
 ```
 
 Confirm each candidate with `git -C <path> remote -v` (expect `dbc-oduffy/agent-klabauter`). One
@@ -475,16 +506,21 @@ git clone https://github.com/dbc-oduffy/agent-klabauter \
     "$(dirname "$coordinator_clone")/agent-klabauter"
 ```
 
+PowerShell: `git clone https://github.com/dbc-oduffy/agent-klabauter (Join-Path (Split-Path -Parent $coordinatorClone) "agent-klabauter")`.
+
 Register the absolute path of the engine clone you verified. An existing clone may be
 anywhere on disk. If the registry already names that clone, keep the entry.
 
 ```bash
 engine_clone="<absolute path of verified engine clone>"
-registry="${COORDINATOR_SETTINGS_HOME:-$HOME/.coordinator-claude-settings}/bin/machine-local"
+registry="${COORDINATOR_SETTINGS_HOME:-$HOME/.agent-coordinator-settings}/bin/machine-local"
 "$registry" set repos.agent_klabauter "$engine_clone"
 ```
 
-Read the existing channel with `"$registry" get engine.target`. Preserve a configured
+PowerShell: `& "$settingsHome\bin\machine-local" set repos.agent_klabauter "<absolute path of verified engine clone>"`
+(use `.coordinator-claude-settings` only when upgrading an existing legacy box before cutover).
+
+Read the existing channel with `"$registry" get engine.target` (PowerShell: `& "$settingsHome\bin\machine-local" get engine.target`). Preserve a configured
 channel. On a fresh public installation, set the channel with `"$registry" set engine.target main`.
 
 **Both keys, always.** Without `engine.target` the ladder does not trust the registered engine and
@@ -493,7 +529,10 @@ falls through to any sibling engine checkout it can find.
 > **If `machine-local` does not exist yet** (expected on a cold box; Phase 3 deposits it, so that
 > remedy is circular), hand-write the one durable route — a registry entry in
 > `<settings-home>/machine-local/registry.local.toml` (`<settings-home>` is
-> `${COORDINATOR_SETTINGS_HOME:-$HOME/.coordinator-claude-settings}`; create the dir if absent):
+> `${COORDINATOR_SETTINGS_HOME:-$HOME/.agent-coordinator-settings}` on POSIX or
+> `$(if ($env:COORDINATOR_SETTINGS_HOME) { $env:COORDINATOR_SETTINGS_HOME } else { "$HOME\.agent-coordinator-settings" })`
+> in PowerShell; create `<settings-home>/machine-local` if absent — use `.coordinator-claude-settings`
+> only when upgrading an existing legacy box before cutover, never create `.coordinator-claude-settings` on a fresh box):
 >
 > ```toml
 > [repos]
@@ -512,6 +551,13 @@ falls through to any sibling engine checkout it can find.
 > `docs/wiki/install-playbook-rationale.md` § Step 1e.
 
 **Do not run the engine's installer here.** Cloning and registering is all this step does.
+
+### 1e on an existing machine: keep the engine channel
+
+The `engine.target main` above is the cold-box default. On a machine that already has a
+registered engine, `engine.target` is shared fleet routing: do not force it to `main`. Read
+`machine-local get engine.target` and `git -C <klabauter-clone> branch --show-current`, report
+both, and keep the existing channel.
 
 ## Step 2 — Finish the environment from the shell
 
@@ -596,8 +642,10 @@ cold run remains required before claiming this sequence runtime-verified.
 1. **Confirm the resolver is live** by absolute path (a bare `command -v machine-local` miss is
    ambiguous):
    ```bash
-   "${COORDINATOR_SETTINGS_HOME:-$HOME/.coordinator-claude-settings}/bin/machine-local" get repos.agent_klabauter
+   "${COORDINATOR_SETTINGS_HOME:-$HOME/.agent-coordinator-settings}/bin/machine-local" get repos.agent_klabauter
    ```
+   PowerShell: `& "$(if ($env:COORDINATOR_SETTINGS_HOME) { $env:COORDINATOR_SETTINGS_HOME } else { "$HOME\.agent-coordinator-settings" })\bin\machine-local" get repos.agent_klabauter`
+   (use `.coordinator-claude-settings` only on an unmigrated legacy box).
    Expect the Step 1e path. **Do not use `machine-local keys` as the check** — it prints a fatal
    malformed-registry error yet exits 0. `get` exits 2 correctly.
 2. **Windows:** disable the Python App Execution Alias stubs first and check Smart App Control
@@ -661,6 +709,8 @@ setup-chain-walker --check --coordinator-root "$PWD"
 ```bash
 python setup/check_host_integration.py --host muse
 ```
+
+PowerShell: `setup-chain-walker --check --coordinator-root $PWD.Path`, then `python setup/check_host_integration.py --host muse`.
 
 Both checks are read-only. Exit 0 with `all deps satisfied` confirms the engine dependency;
 `check_host_integration.py` confirms the Muse host leg landed (rules file, hooks, skills, status line).
@@ -871,6 +921,12 @@ host is governed.
 
 **With the host CLI absent:** `.mcp.json` is a file in the checkout, so it can be written before
 `muse` lands; the live `project_file` check needs the CLI.
+
+### Step 6 does not apply to a publish-mirror checkout
+
+A publish-mirror checkout such as `agent-coordinator` is not enrolled in project-rag. When the
+registration command prints `Skipping source registration`, that is the verdict, even if
+`registry entry written` follows it. Do not treat the later line as a registration.
 
 ## Verifying your install
 

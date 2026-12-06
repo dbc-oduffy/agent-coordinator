@@ -34,7 +34,7 @@ def seed_delivers_block() -> bool:
 def render_context(payload, role, ue_route=None) -> str:
     """Return the EM payload for role em always; other roles get the doctrine block only when the seed is missing."""
     if role == "em" or not seed_delivers_block():
-        return _codex().render_context(payload, role, ue_route)
+        return _codex().render_context(payload, role, ue_route, codex_host=False)
     if role not in ("worker", "workflow-agent", "reviewer"):
         return "Coordinator role is unknown. Follow the assigned task; do not infer EM or top-level workflow authority."
     return f"Coordinator audience: {role}. Use live-peers for exact live identities and route/ACK evidence."

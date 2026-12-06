@@ -37,7 +37,6 @@ export const meta = {
 }
 
 // BEGIN workflow-shared (synced from workflows/_shared/fanout-helpers.mjs)
-// Model tiers. The tier is the agentType's definition `model:`; a call names an agentType and no model literal.
 // Haiku legs are schema-bound read-only legs on the leg-register floor.
 const TIER = {HAIKU: 'haiku', SONNET: 'sonnet', OPUS: 'opus'}
 // Split items into batches of at most maxPerAgent (default 10); one batch is one agent's work.
@@ -142,7 +141,7 @@ const RETURN_TLDR_SCHEMA = {"type":"object","additionalProperties":false,
   "decisions":{"type":"array","maxItems":5,"items":{"type":"object","additionalProperties":false,
     "required":["item","anchor"],
     "properties":{"item":{"type":"string","maxLength":200},"anchor":{"type":"string","maxLength":240}}}},
-  "counts":{"type":"object","maxProperties":12,"additionalProperties":{"type":"integer","minimum":0}},
+  "counts":{"type":"object","maxProperties":16,"additionalProperties":{"type":"integer","minimum":0}},
   "sidecar":{"type":["string","null"],"maxLength":240}}}
 /* END RETURN_TLDR_SCHEMA */
 
@@ -404,7 +403,7 @@ ${NO_GOAL_WRITE_RULE}
 ${MID_RUN_DIRECTION_RULE}
 ${REPO_ROOT_RULE}
 ${TRAIL_RULE(draftPath)}`,
-    { effort: 'high', agentType: 'coordinator:vp-product',
+    { model: 'opus', effort: 'high', /* opus-justified: the VP-Product Reviewer authors and integrates the OKR; opus-ruling: G-EM-2026-10-27-R3 */ agentType: 'coordinator:vp-product',
       label: `vp-product:draft:${seedId}`,
       phase: 'Draft',
       schema: DRAFT_SCHEMA,
@@ -425,7 +424,7 @@ Do not edit the draft.
 ${PROVISION_CLI_RULE}
 ${REPO_ROOT_RULE}
 ${TRAIL_RULE(critiquePathFor(seedId))}`,
-    { agentType: 'coordinator:lean-editor',
+    { model: 'sonnet', agentType: 'coordinator:lean-editor',
       label: `apm:critique:${seedId}`,
       phase: 'Critique',
       schema: CRITIQUE_SCHEMA,
@@ -471,7 +470,7 @@ ${NO_GOAL_WRITE_RULE}
 ${MID_RUN_DIRECTION_RULE}
 ${REPO_ROOT_RULE}
 ${TRAIL_RULE(integratePathFor(seedId))}`,
-    { effort: 'high', agentType: 'coordinator:vp-product',
+    { model: 'opus', effort: 'high', /* opus-justified: the VP-Product Reviewer authors and integrates the OKR; opus-ruling: G-EM-2026-10-27-R3 */ agentType: 'coordinator:vp-product',
       label: `vp-product:integrate:${seedId}`,
       phase: 'Integrate',
       schema: INTEGRATE_SCHEMA,
@@ -522,7 +521,7 @@ also enforced after you answer, and your disagreement is recorded rather than ac
 ${REPO_ROOT_RULE}
 ${TRAIL_RULE(readinessPathFor())}`,
     // Sonnet wearing the blitz-em ROLE_CONTRACT (blitz-em is Opus-only); REJECT/REFRAME readies are overridden after.
-    { agentType: 'coordinator:group-em-assistant',
+    { model: 'sonnet', agentType: 'coordinator:group-em-assistant',
       label: 'readiness:goal-blitz',
       phase: 'Readiness gate',
       schema: READINESS_SCHEMA,

@@ -352,15 +352,25 @@ def _main_impl() -> int:
 
     # --- Step 3: SESSION_ID extraction ---
     session_id = ""
-    v = payload.get("session_id")
+    v = payload.get("session_id") or payload.get("conversationId")
     if isinstance(v, str) and v:
         session_id = v
     if not session_id:
-        m = re.search(r'"session_id"\s*:\s*"([^"]*)"', hook_input_raw)
+        m = re.search(r'"(?:session_id|conversationId)"\s*:\s*"([^"]*)"', hook_input_raw)
         if m:
             session_id = m.group(1)
     if not session_id:
-        session_id = os.environ.get("CLAUDE_CODE_SESSION_ID", "")
+        for env_key in (
+            "CLAUDE_CODE_SESSION_ID",
+            "ANTIGRAVITY_CONVERSATION_ID",
+            "CODEX_SESSION_ID",
+            "VIBE_SESSION_ID",
+            "COORDINATOR_SESSION_ID",
+        ):
+            val = os.environ.get(env_key, "")
+            if val:
+                session_id = val
+                break
     if not session_id:
         return 0
     # The PID lock, the dispatch file, and every sentinel below live under

@@ -18,8 +18,9 @@ succeed, then run the default setup verifier. Existing installs start with Step 
 
 One install covers every agent family on the box. Follow one playbook end to end, then add
 only the other families' Step 5 legs; never re-run the shared legs or the questionnaire per
-host. A family is **detected** when its CLI answers `--version` in the shell: `claude`,
-`codex`, `agy`, `grok`, `muse`, `vibe`.
+host. Every supported family is wired whether or not its CLI is on the box yet, so a family
+installed later works with no rerun. A family is **detected** when its CLI answers
+`--version` in the shell: `claude`, `codex`, `agy`, `grok`, `muse`, `vibe`.
 
 **Shared legs, run once:**
 
@@ -28,9 +29,11 @@ host. A family is **detected** when its CLI answers `--version` in the shell: `c
 3. **Engine** (Step 3).
 
 **The questionnaire, asked once** (Step 2, "Ask the human once"): add one host question for
-each detected family to that single message. The host decision ids, verbatim, are
+every host decision the `--plan` output carries, detected or not, to that single message,
+with `enrol` as the recommended answer. The host decision ids, verbatim, are
 `codex_runtime`, `agy_runtime`, `grok_runtime`, `muse_runtime` and `vibe_runtime`; each is
-answered `enrol` or `skip`. Vibe's host key
+answered `enrol` or `skip`. An `enrol` for an absent CLI is staged by the installer and
+enrolled when the CLI appears; only `skip` leaves a family unwired. Vibe's host key
 is `mistral`. `--answers` takes the decision ids plus `consent` and `plan_id`; any other key
 is refused. Claude Code has no decision: its leg is the plugin install of Step 1d. A
 decision the `--plan` output omits means that engine revision cannot enrol the family: record
@@ -38,7 +41,8 @@ it as unavailable and still run the family's Step 5 leg.
 
 **Host legs, one per detected family:** run each family's Step 1d where its playbook has a
 plugin install (Claude Code, Grok), then its Step 5 leg, activation and verifier from its own
-playbook:
+playbook. A family enrolled but not yet detected needs no leg now; report it as staged, not
+as not-done:
 
 - Claude Code: [Step 5 — Unimatrix cross-box messaging](install/claude-code.md#step-5--unimatrix-cross-box-messaging)
 - Codex: [Step 5 — Configure the host](install/codex.md#step-5--configure-the-host)

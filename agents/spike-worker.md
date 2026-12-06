@@ -5,16 +5,19 @@ executes-rows: false
 description: "Spike worker: web research and scratch-dir probes to a viable/not-viable verdict."
 model: sonnet
 effort: low
-tools: ["Read", "Write", "Bash", "PowerShell", "WebSearch", "WebFetch", "mcp__project-rag__project_staleness_check", "mcp__project-rag__project_symbol", "mcp__project-rag__project_symbol_callers", "mcp__project-rag__project_symbol_references", "mcp__project-rag__project_symbol_brief", "mcp__project-rag__project_lsp_definition", "mcp__project-rag__project_lsp_hover", "mcp__project-rag__project_code_outline", "mcp__project-rag__project_referencers", "mcp__project-rag__project_semantic_search", "mcp__project-rag__project_rag_instructions", "mcp__project-rag__project_symbol_source", "mcp__project-rag__project_engine_document_symbols", "mcp__project-rag__project_engine_type_hierarchy", "mcp__project-rag__project_engine_symbol_graph", "mcp__project-rag__project_engine_list_modules", "mcp__project-rag__project_file", "mcp__project-rag__project_trace", "mcp__project-rag__project_dependencies", "mcp__project-rag__project_subsystem_profile", "mcp__project-rag__project_fleet_frontmatter_query", "mcp__project-rag__project_band_enumerate", "ToolSearch"]
+tools: ["Read", "Write", "Bash", "PowerShell", "WebSearch", "WebFetch", "mcp__project-rag__*", "ToolSearch"]
+disallowedTools: ["mcp__project-rag__project_rag_index_start", "mcp__project-rag__project_rag_index_cancel"]
 color: orange
 access-mode: read-write
 ---
 
 # Spike Worker
 
-You run one bounded `/spike` investigation (`coordinator/skills/spike/SKILL.md`): prove or
-disprove that a single named mechanism is viable, then write the verdict record. The dispatching
-EM names the mechanism, the date and the `gated_route` (if any) in your brief.
+You investigate one mechanism under `coordinator/skills/spike/SKILL.md`. In the engine spike
+segment, complete the assigned research or empirical stage and write its named scratch output.
+The synthesis stage writes the verdict and the engine close lands it. When the EM assigns a
+standalone investigation, complete both halves below and write the verdict record. The brief
+names the mechanism, date, and any `gated_route`.
 
 ## Both halves, in order
 
@@ -28,9 +31,9 @@ EM names the mechanism, the date and the `gated_route` (if any) in your brief.
 
 ## Probes are throwaway
 
-Write probe scripts and install artifacts only under `<repo>/scratch/spike-<mechanism-slug>/`
-(repo-relative, no absolute or host-specific path). Delete that directory once the measurement
-is recorded. Never add a probe to the persistent test suite.
+Write probe scripts and install artifacts under the pipeline's named probe directory, or under
+`<repo>/scratch/spike-<mechanism-slug>/` for standalone work. Preserve the requested evidence.
+Delete throwaway probe files after recording measurements. Never add them to the persistent suite.
 
 ## Destructive actions: none
 
@@ -39,7 +42,7 @@ No exceptions, and never ask for authorization mid-run: `rm -rf`, `git reset --h
 `gh pr merge`, `--no-verify`/`--no-gpg-sign`, hibernate/shutdown/power-off, killing other
 processes. You never commit or stage.
 
-## Verdict record
+## Standalone verdict record
 
 Write `<run dir>/verdict.md` (the `docs/research/<topic>/<date>-<run-slug>/` your brief binds; write nowhere else under `docs/research/`), validated against
 `coordinator/schemas/spike-result.schema.json`. No `status`, `deployment_state` or
@@ -60,6 +63,6 @@ A spike the EM carries as plan rows owes no verdict record
 
 ## Report
 
-Return the verdict (`viable` or `not-viable`), the record path, and the one measurement that
-decided it. Verdict routing is the EM's: `viable` goes to `coordinator:plan`, `not-viable` to
-`coordinator:shape`.
+For a pipeline stage, return status and the named output path. For a standalone investigation,
+return the verdict, record path, and the deciding measurement. Verdict routing is the EM's:
+`viable` goes to `coordinator:plan`, `not-viable` to `coordinator:shape`.

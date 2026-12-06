@@ -8,6 +8,7 @@ from __future__ import annotations
 from types import ModuleType
 
 import importlib.util
+import json
 from pathlib import Path
 
 _SCRIPTS = Path(__file__).resolve().parent
@@ -22,21 +23,26 @@ _EDIT_TOOLS = (
     "notebook_edit",
 )
 _PATH_KEYS = ("path", "targetfile", "absolutepath", "filepath", "file_path")
-_TEXT_KEYS = ("replacement", "replacementcontent", "content")
+_TEXT_KEYS = ("replacement", "replacementcontent", "content", "codecontent")
 _XS_CHANGED_LINES = 30
 _NON_CODE_SUFFIXES = {".md", ".txt", ".json", ".yaml", ".yml", ".toml", ".csv"}
 _ROUTE_LINE = (
     "[em-code-dispatch nudge] Hand edit beyond the XS lane. Route it as an engine ask: "
-    "engine_ask.submit with `executor: headless`, then workflow.revise for changes. "
-    "See tripwire A-DENIED-XS-EDIT-RE-SIZES-NEVER-HANDS-OFF."
+    "write ask, ask_source: pm, and session_id to .coordinator-local/em-submit.json (omitting caller and backend) "
+    "and run coordinator-invoke engine_ask.submit --params-file .coordinator-local/em-submit.json, "
+    "then workflow.revise for changes. See tripwire A-DENIED-XS-EDIT-RE-SIZES-NEVER-HANDS-OFF."
 )
 
 
-def _codex() -> ModuleType:
-    spec = importlib.util.spec_from_file_location("agy_codex_adapter", _SCRIPTS / "codex-session-context.py")
+def _load(name, path) -> ModuleType:
+    spec = importlib.util.spec_from_file_location(name, path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
+
+
+def _codex() -> ModuleType:
+    return _load("agy_codex_adapter", _SCRIPTS / "codex-session-context.py")
 
 
 def normalize(payload) -> dict:
@@ -60,7 +66,7 @@ def seed_delivers_block() -> bool:
 def render_context(payload, role, ue_route=None) -> str:
     """Return the EM payload for role em always; other roles get the doctrine block only when the seed is missing."""
     if role == "em" or not seed_delivers_block():
-        return _codex().render_context(normalize(payload), role, ue_route)
+        return _codex().render_context(normalize(payload), role, ue_route, codex_host=False)
     if role not in ("em", "worker", "workflow-agent", "reviewer"):
         return "Coordinator role is unknown. Follow the assigned task; do not infer EM or top-level workflow authority."
     return f"Coordinator audience: {role}. Use live-peers for exact live identities and route/ACK evidence."
@@ -76,9 +82,18 @@ def _extract_path(args) -> str:
 
 
 def _changed_lines(args) -> int:
-    # edit_file carries Replacement, write_file/write_to_file carry Content,
+    # edit_file carries Replacement or Edits[{Replacement}], write_file/write_to_file carry Content,
     # replace_file_content carries ReplacementContent, multi_replace carries ReplacementChunks.
     lowered = {str(k).lower(): v for k, v in args.items()}
+    edits = lowered.get("edits")
+    if isinstance(edits, list):
+        total = 0
+        for edit in edits:
+            if isinstance(edit, dict):
+                txt = edit.get("Replacement") if "Replacement" in edit else edit.get("replacement")
+                if isinstance(txt, str) and txt:
+                    total += txt.count("\n") + 1
+        return total
     chunks = lowered.get("replacementchunks")
     if isinstance(chunks, list):
         total = 0
@@ -102,12 +117,70 @@ def _is_product_code(path) -> bool:
     return Path(path.replace("\\", "/")).suffix.lower() not in _NON_CODE_SUFFIXES and not parts & {"scratch", "tmp"}
 
 
+def _normalize_post_tool_use(payload) -> dict:
+    normalized = normalize(payload)
+    call = normalized.get("toolCall")
+    call = call if isinstance(call, dict) else {}
+    tool_name = normalized.get("tool_name")
+    if not isinstance(tool_name, str) or not tool_name:
+        tool_name = call.get("name")
+    args = normalized.get("tool_input")
+    if not isinstance(args, dict):
+        args = call.get("args") if isinstance(call.get("args"), dict) else {}
+    if tool_name == "call_mcp_tool":
+        server = args.get("ServerName") or args.get("serverName") or args.get("server_name")
+        mcp_tool = args.get("ToolName") or args.get("toolName") or args.get("tool_name")
+        if server in ("project-rag", "project_rag") and isinstance(mcp_tool, str) and mcp_tool:
+            tool_name = mcp_tool if mcp_tool.startswith("mcp__") else f"mcp__project-rag__{mcp_tool}"
+            inner = args.get("Arguments") if "Arguments" in args else args.get("arguments")
+            if isinstance(inner, str):
+                try:
+                    parsed = json.loads(inner)
+                    inner = parsed if isinstance(parsed, dict) else None
+                except ValueError:
+                    inner = None
+            if isinstance(inner, dict):
+                args = inner
+            else:
+                args = {
+                    k: v
+                    for k, v in args.items()
+                    if k not in ("ServerName", "serverName", "server_name", "ToolName", "toolName", "tool_name", "Arguments", "arguments")
+                }
+    if isinstance(tool_name, str) and tool_name:
+        normalized["tool_name"] = tool_name
+    if isinstance(args, dict):
+        normalized["tool_input"] = args
+    has_response = False
+    response = None
+    for src in (normalized, call):
+        for key in ("tool_response", "result", "toolResult"):
+            if key in src:
+                response = src[key]
+                has_response = True
+                break
+        if has_response:
+            break
+    if (isinstance(response, dict) and response.get("isError") is True) or normalized.get("isError") is True:
+        normalized.pop("tool_response", None)
+        normalized["error"] = response if has_response else normalized.get("error", "")
+    elif has_response and "error" not in normalized:
+        normalized["tool_response"] = response
+    return normalized
+
+
 def event_advisory(payload, role) -> str:
-    """Return the routing line for an EM hand edit of product code beyond the XS line budget.
+    """Return the PreToolUse EM XS routing line or the PostToolUse project-rag gap banner.
 
     Agy's payload carries no event name; the host wrapper must set `hook_event_name` before calling.
     """
-    if role != "em" or payload.get("hook_event_name") != "PreToolUse":
+    event = payload.get("hook_event_name")
+    if event == "PostToolUse":
+        checker = _load("agy_project_rag_abort_banner", _SCRIPTS / "project_rag_abort_banner.py")
+        # invariant: Claude settings registrations do not run in Agy, so never stand down here.
+        checker.example_game_repo_banner_registered = lambda cwd: False
+        return checker.banner_for(_normalize_post_tool_use(payload))
+    if role != "em" or event != "PreToolUse":
         return ""
     call = payload.get("toolCall")
     if not isinstance(call, dict) or call.get("name") not in _EDIT_TOOLS:

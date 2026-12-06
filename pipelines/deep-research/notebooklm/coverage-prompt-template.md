@@ -31,16 +31,16 @@ frontmatter, never the markdown metadata section, and never construct notebook i
 
 Input universe: each claim object in `{letter}-claims.json` with a non-null `id` field.
 
-**Project-rag.** When your working directory is in a repo with project-rag (a `.project-rag` directory at or above it; a studied clone does not count), make at least one project-rag call (`mcp__project-rag__*`; load it through ToolSearch if it is deferred) before you search or read code another way, and before you return even when your stage asks no code question. A failed call counts as an attempt: report it as a gap and continue with Grep and Read. In a repo without project-rag, use Grep (where your tools include it) and Read.
+**Project-rag.** When your working directory is in a repo with project-rag (a `.project-rag` directory at or above it; a studied clone does not count), make at least one project-rag call (`mcp__project-rag__*`; load it through ToolSearch if it is deferred (or on Agy, read `<appDataDir>/mcp/project-rag/<tool>.json` and call `call_mcp_tool`)) before you search or read code another way, and before you return even when your stage asks no code question. A failed call counts as an attempt: report it as a gap and continue with Grep and Read. In a repo without project-rag, use Grep (where your tools include it) and Read.
 
 ## Notebook access
 
 The on-disk claims files are a lossy extraction of the notebooks. For a load-bearing check, query
 the notebooks for claims you cannot locate in the synthesis.
 
-1. `ToolSearch("select:mcp__gemini-notebook-mcp__notebook_query,mcp__gemini-notebook-mcp__cross_notebook_query")`
-2. If that returns nothing: `ToolSearch("+notebooklm notebook_query", max_results=5)`
-3. If both return nothing, degrade gracefully to a claims-only check and put this verbatim in the
+1. On Agy, check `<mcp_servers>` for `gemini-notebook-mcp`, `read_file("<appDataDir>/mcp/gemini-notebook-mcp/<tool>.json")` for `notebook_query` and `cross_notebook_query`, and invoke them via `call_mcp_tool`. On Claude, run `ToolSearch("select:mcp__gemini-notebook-mcp__notebook_query,mcp__gemini-notebook-mcp__cross_notebook_query")`.
+2. On Claude, if that returns nothing: `ToolSearch("+notebooklm notebook_query", max_results=5)`.
+3. If unavailable on the active host, degrade gracefully to a claims-only check and put this verbatim in the
    sidecar header:
    > DEGRADED: notebooklm MCP tools unavailable. Coverage audit based on on-disk claims.json only.
    > Notebook queries were not run. A re-audit with MCP tools available may surface additional gaps.

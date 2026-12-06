@@ -64,7 +64,7 @@ def main(stdin_text: str | None = None) -> int:
         if not rag_present(payload.get("cwd")):
             return 0
         out: dict = {"hookEventName": "PreToolUse", "additionalContext": hint_text(sym)}
-        session_id = payload.get("session_id")
+        session_id = payload.get("session_id") or payload.get("conversationId")
         if (
             payload.get("tool_name") == "Grep"
             and is_code_question_agent(payload.get("agent_type"))
@@ -88,12 +88,12 @@ def main(stdin_text: str | None = None) -> int:
                 from _protected_act import advise_and_record, protected_act_for
 
                 if protected_act_for("preuse-search-rag-hint") is None:
-                    advise_and_record("preuse-search-rag-hint", deny_text(sym, payload.get("cwd")), "PreToolUse")
+                    advise_and_record("preuse-search-rag-hint", deny_text(sym, payload.get("cwd"), payload), "PreToolUse")
                     return 0
                 out = {
                     "hookEventName": "PreToolUse",
                     "permissionDecision": "deny",
-                    "permissionDecisionReason": deny_text(sym, payload.get("cwd")),
+                    "permissionDecisionReason": deny_text(sym, payload.get("cwd"), payload),
                 }
         sys.stdout.write(json.dumps({"hookSpecificOutput": out}))
     except Exception as exc:

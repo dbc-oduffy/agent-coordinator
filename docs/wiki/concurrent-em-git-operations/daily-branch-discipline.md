@@ -379,6 +379,22 @@ Fix: a branch guard was added at the top of the sweep block. If the current bran
 
 This failure mode is not hookable at the PreToolUse layer (the script runs at SessionStart, not from a Bash tool call). The guard lives in the script itself.
 
+## Cross-box convergence (coordinator-content-repo)
+
+Every box loads doctrine from its own day branch, and the only inbound flow to that branch was
+`origin/main`, which moves only on a PM merge. So a fix landed on one box reached no other box
+(2026-12-04: Gipsy and the Mac mini both lacked machine-a's statusline and hook-dispatcher fixes).
+The async SessionStart leg `session-start-converge-box-branches.py` now starts
+`_converge_box_branches.py` detached, at most once per 4 h per box, from a coordinator-content-repo git
+checkout. In a bare mirror under the settings home it folds every day-shaped
+`<owner>/<box>/<date>` branch committed in the last 7 days, plus `origin/main`, into one
+integration commit, then moves each box's latest branch to it: fast-forward where the box has
+nothing newer, else a true merge. It never forces a push and never touches a working tree. The
+box takes the result on its next auto-push via the push ladder. A conflicting source stays out
+of the integration and is named in `<settings-home>/cache/box-branch-converge/<repo>-last-report.json`.
+Opt out per box with `COORDINATOR_BOX_CONVERGE=0`. Named workstreams (`<owner>/<box>/<name>/<date>`)
+are neither targets nor sources.
+
 ## "Shipped" definition — branch tip ≠ origin/main
 
 `check-shipped-on-main.py <commit>` is the authoritative gate. Branch-tip is not shipping. PR-merged-from-this-branch is shipping IFF no further commits landed on the source branch after the merge. Run it before any handoff/doc/lessons/memory update asserts shipping. CLAUDE.md § Verification Before Done is the doctrine surface; this script is the enforcement.

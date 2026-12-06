@@ -27,9 +27,8 @@ into the current branch; merge to main is separate."
 **On a PowerShell host, use the `.exe` launcher through the call operator** (Shape W), never the
 `${...}` POSIX-shell form. Ladder and shapes: `${CLAUDE_PLUGIN_ROOT}/snippets/resolve-coordinator-bin.md`.
 
-**On a Mistral Vibe host, `consolidate-assemble` is not an MCP tool** — `search_tool_functions` will
-not surface it (canonical rule: `snippets/resolve-coordinator-bin.md` § Mistral Vibe host). It is a
-bin on PATH at `~/.coordinator-claude-settings/bin/consolidate-assemble`; invoke it through `bash`.
+**On Mistral Vibe and Agy hosts, `consolidate-assemble` is not an MCP tool** — Vibe's `search_tool_functions` and Agy's `<mcp_servers>` / `call_mcp_tool` will
+not surface it (canonical rule: `snippets/resolve-coordinator-bin.md` § Mistral Vibe and Agy hosts). Resolve it under `<settings_home>/bin/consolidate-assemble` per `snippets/resolve-coordinator-bin.md` (`COORDINATOR_SETTINGS_HOME`, else `~/.agent-coordinator-settings`, falling back to legacy `~/.coordinator-claude-settings`; `.exe` via Shape W on Windows PowerShell) and invoke it through `bash` (Vibe) or `run_command` (Agy).
 Before the first `brief`, abort any in-progress merge, so a leftover conflict does not surface
 mid-absorb.
 

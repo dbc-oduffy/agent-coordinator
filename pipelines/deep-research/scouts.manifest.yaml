@@ -15,8 +15,8 @@ inputs:
 stages:
   - id: probe
     phase: Probe
-    agent_type: general-purpose
-    model: haiku
+    agent_type: coordinator:lean-research-shell
+    model: sonnet
     template: scouts-probe-prompt-template.md
     fan_out:
       over: inputs.probes
@@ -37,7 +37,7 @@ stages:
     output: "{{scratch_dir}}/digest-{{item}}.md"
   - id: grounding
     phase: Grounding
-    agent_type: general-purpose
+    agent_type: coordinator:lean-web-researcher
     model: sonnet
     template: scouts-grounding-prompt-template.md
     depends_on: [scout]

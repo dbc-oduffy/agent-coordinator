@@ -51,6 +51,10 @@ own run-report — the only remaining writer of `integrated_from`.
 
 ## Re-verify the applied fixes, then give the verdict on the fixed artifact
 
+When a reviewer role's test gate routes pytest to `coordinator:test-runner`, give the
+EM the targeted test command and the evidence it should collect. The EM routes the test
+through the test-runner and returns its result to the reviewer.
+
 After the last edit, re-read every hunk you applied and judge the artifact as it now stands. This
 is a judgment pass: `review-findings-ledger verify` checks only that each ledger row's `after` text
 landed. A fix that fails the re-read is re-edited, not reported. `BLOCKED` after fixing names a
@@ -74,8 +78,9 @@ independent judge, that requirement still applies and the re-verify does not sat
     comparison is in-process and CRLF-normalised.
   - `em-rejected` with a non-empty `reason`.
   - `suspended`, under a premise verdict.
-  - `handed-to-em`, a finding a ruling-only brief forbids applying, or one the dispatch's scope
-    excludes (a scope-deferred finding); counted as `handed_to_em` in the stamp. A scope-deferred
+  - `handed-to-em`, a finding a report-only or ruling-only brief forbids applying, or one the
+    dispatch's scope excludes. A report-only review can return `REQUIRES_CHANGES` with these
+    rows, counted as `handed_to_em` in the stamp. A scope-deferred
     finding is never `em-rejected` (reads as a merit rejection) nor `suspended` (premise verdicts only).
 
   On a pass, `verify` stamps `findings_ledger: {rows, applied, em_rejected, suspended,

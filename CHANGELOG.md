@@ -4,6 +4,16 @@ All notable changes to agent-coordinator are documented here.
 
 ## [Unreleased]
 
+## [0.1.5] — 2026-12-05
+
+- **Status line & peer parity:** unified `<settings-home>/bin/statusline` across Claude, Codex, Grok, Agy, and Vibe with pre-compaction context-gauge percentage, shared `bin/lib` mirror sync from `agent-klabauter` (`738d89780e`), and top-level conversation filtering so subagents never enroll as Unimatrix peers.
+- **Codex & Agy host workflows:** omitting `session_id`/`caller`/`backend` in Agy `em-submit.json` for automatic engine resolution, Codex skill/pickup catalog verification, host-scoped `--uninstall --hosts <host>` documentation, and post-compaction agent-listing bloat reduction.
+
+## [0.1.4] — 2026-12-04
+
+- **Antigravity (`agy`) & multi-OS parity:** lazy MCP schema loading (`<appDataDir>/mcp/<server>/<tool>.json` + `call_mcp_tool`), `$ANTIGRAVITY_CONVERSATION_ID` / `$COORDINATOR_SESSION_ID` identity routing, `ConversationService` status and workflow inspection, Gemini 4 model-tier guards, Windows `pwsh` `--params-file` and background-task guidance, `--host agy` integration checks, and updated `install/agy.md` + `project-rag` stdio reconnect-shim instructions.
+- **Schemas & roles:** re-vendored `plan-tasks` 3.27.0 (`scratch_outputs`, `artifact_outputs`, `box_requires`), dedicated `lean-*` research roles, and six-family parity acceptance coverage.
+
 ## [0.1.3] — 2026-12-02
 
 - **Grok:** a session start delivers the EM payload. A hand edit past the small-change lane still gets the engine reminder.

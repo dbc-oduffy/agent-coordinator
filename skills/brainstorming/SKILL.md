@@ -1,6 +1,6 @@
 ---
 name: brainstorming
-description: Vague or multi-subsystem asks into requirements. Size first.
+description: Explore ambiguous designs when routed by the engine or invoked by the PM.
 description-budget: 135
 version: 1.0.0
 allowed-tools: ["Read","Write","Edit","Bash","Grep","Glob","Agent","Skill","AskUserQuestion","TaskCreate","TaskUpdate","TaskGet","TaskList"]
@@ -14,9 +14,8 @@ that feeds `coordinator:plan`.
 
 **Announce at start:** "Using brainstorming to explore the design before we plan implementation."
 
-**When NOT to invoke:** a well-scoped next step on a known shape goes straight to
-`coordinator:plan`, or just do it if trivial. Brainstorming is for genuine ambiguity in shape —
-if the request would take 2+ rounds of "what is this even?" clarifying questions, it applies.
+Submit fresh work via [engine ask](../../docs/wiki/planning/sizing-lobby.md#one-front-door-for-sizing-research-build-and-mixed-asks).
+Use brainstorming on routed work or at the PM's request when the design needs exploration.
 
 **vs. `coordinator:shape`:** siblings, not twins. Brainstorming is for *not knowing what to
 build* (produces a solution artifact). `shape` is for *converging on a problem the PM already
@@ -49,7 +48,7 @@ Explore project context → clarify intent with the PM (loop until clear) → pr
 
 **Code lookup: project-rag first.** Whenever project-rag's CLI, MCP tools or registry entry is present it is the primary path: engine facts and symbol questions (definitions, callers, members) go to its tools before Grep/Glob; Grep is for literal text. Grep/Read stays available (never a prohibition); a project-rag shortfall is reported to project-rag as a gap, not silently routed around.
 
-First action, when `mcp__project-rag__*` tools are present (they arrive deferred): `ToolSearch("select:mcp__project-rag__project_staleness_check,mcp__project-rag__project_symbol_brief,mcp__project-rag__project_lsp_definition,mcp__project-rag__project_lsp_hover,mcp__project-rag__project_code_outline,mcp__project-rag__project_symbol,mcp__project-rag__project_rag_instructions")`
+First action, when `mcp__project-rag__*` tools are present (they arrive deferred): `ToolSearch("select:mcp__project-rag__project_staleness_check,mcp__project-rag__project_symbol_brief,mcp__project_rag__project_lsp_definition,mcp__project-rag__project_lsp_hover,mcp__project-rag__project_code_outline,mcp__project-rag__project_symbol,mcp__project-rag__project_rag_instructions")`; on Agy (no `ToolSearch`), when `# project-rag` appears under `<mcp_servers>`, read `<appDataDir>/mcp/project-rag/<tool>.json` and invoke via `call_mcp_tool(ServerName="project-rag", ToolName="<tool>", Arguments={...})`.
 Then `project_staleness_check(repo=<repos.* key>)`.
 Pass `repo=<repos.* key>` on every project-rag call; its key is a `repos.` row of `machine-local keys`. An answer from the wrong repo is a miss.
 Shape -> tool: symbol `project_symbol_brief(symbol_name=X, lsp=true)` first; type/location `project_lsp_definition`/`project_lsp_hover(file=, line=, name=)`; a file's symbols `project_code_outline(file=)`; exact-name identity `project_symbol(symbol_name=X)`; else `project_rag_instructions`.

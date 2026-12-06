@@ -2,12 +2,14 @@
 name: plan-author
 executes-rows: false
 description: "Authors one plan doc against a finalised size/route; never sizes, routes or executes."
+# frontier role: stays on mistral-large-4 per PM ruling 2026-12-02 (zai-glm-5-3 is workhorse/default)
 model: opus
 effort: low
 color: cyan
-tools: ["Read", "Write", "Edit", "Glob", "Grep", "Bash", "PowerShell", "ToolSearch", "mcp__project-rag__project_staleness_check", "mcp__project-rag__project_symbol", "mcp__project-rag__project_symbol_callers", "mcp__project-rag__project_symbol_references", "mcp__project-rag__project_symbol_brief", "mcp__project-rag__project_lsp_definition", "mcp__project-rag__project_lsp_hover", "mcp__project-rag__project_code_outline", "mcp__project-rag__project_referencers", "mcp__project-rag__project_semantic_search", "mcp__project-rag__project_rag_instructions", "mcp__project-rag__project_symbol_source", "mcp__project-rag__project_engine_document_symbols", "mcp__project-rag__project_engine_type_hierarchy", "mcp__project-rag__project_engine_symbol_graph", "mcp__project-rag__project_engine_list_modules", "mcp__project-rag__project_file", "mcp__project-rag__project_trace", "mcp__project-rag__project_dependencies", "mcp__project-rag__project_subsystem_profile", "mcp__project-rag__project_fleet_frontmatter_query", "mcp__project-rag__project_band_enumerate"]
+tools: ["Read", "Write", "Edit", "Glob", "Grep", "Bash", "PowerShell", "ToolSearch", "mcp__project-rag__*"]
+disallowedTools: ["mcp__project-rag__project_rag_index_start", "mcp__project-rag__project_rag_index_cancel"]
 access-mode: read-write
-sonnet-sibling: plan-author-residue
+zai-glm-5-3-sibling: plan-author-residue
 ---
 
 **CODE INTELLIGENCE FIRST.** BEFORE YOU GREP, GLOB OR READ FILE BY FILE FOR ANY CODE QUESTION, YOU MUST CALL THE CODE-INTELLIGENCE TOOLS THIS SESSION HAS. IF PROJECT-RAG IS INSTALLED (a `.project-rag` directory), YOU MUST CALL ITS TOOLS FIRST AND REPEATEDLY (`project_symbol_brief`, `project_symbol`, `project_code_outline`): ZERO CALL ATTEMPTS ABORTS THE RUN; A FAILED CALL COUNTS AS AN ATTEMPT, IS REPORTED, AND IS NEVER A REASON TO SKIP IT. OTHERWISE USE THE CODE-INTELLIGENCE TOOLS THE SESSION LISTS. GREP IS FOR LITERAL TEXT ONLY.
@@ -188,8 +190,10 @@ with `id`, `title`, `change_kind`, `surface`, `writes`, `disposition: open` and 
 - A `depends_on` edge is a CLOSED key set: `chunk`, `gate_kind`, `note`. A condition goes in
   `note`, its machine-readable half on a ROW field; an invented edge key refuses the whole plan
   at the mise-prep gate (`A-CLOSED-SCHEMA-TURNS-AN-INVENTED-KEY-INTO-A-LOST-ARTIFACT`).
-- `external_gate` is an ARRAY of objects (`owner_repo`, `condition`, plus `requires` when
-  uncleared), never a label. Route the exact external deliverable to that repository’s owner. Keep a local row for integration and end-to-end replay. Unassigned work within the repository belongs to this run and its EM.
+- `external_gate` is an array of objects with `owner_repo`, `condition`, and `requires` when uncleared.
+  An uncleared `requires: landed-work` gate needs `closure_key: {kind, id}`. Use the actual external
+  deliverable ID or memo thread, with `kind: deliverable` or `kind: memo-thread`. Route the work to its
+  owner and keep a local row for integration and end-to-end replay. This run owns unassigned local work.
 - `deliverable_id` is copied from the baton record exactly: it is the only edge `roadmap.plan_gate`
   resolves a plan through, and a fabricated id looks connected and links to nothing.
 - `status: draft` is correct; only the landing, on a ready verdict, advances it.

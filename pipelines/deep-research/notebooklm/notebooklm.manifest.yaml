@@ -10,7 +10,7 @@ inputs:
 stages:
   - id: scope
     phase: Scope
-    agent_type: general-purpose
+    agent_type: coordinator:lean-research-shell
     model: sonnet
     template: scope-prompt-template.md
     produces_brief: true
@@ -36,8 +36,8 @@ stages:
     output: "{{scratch_dir}}/sources.md"
   - id: source-gate
     phase: Scout
-    agent_type: general-purpose
-    model: haiku
+    agent_type: coordinator:lean-research-shell
+    model: sonnet
     effort: low
     template: source-gate-prompt-template.md
     web_caller: false
@@ -77,8 +77,8 @@ stages:
     output: "{{scratch_dir}}/{{item}}-summary.md"
   - id: claims-gate
     phase: Workers
-    agent_type: general-purpose
-    model: haiku
+    agent_type: coordinator:lean-research-shell
+    model: sonnet
     effort: low
     template: claims-gate-prompt-template.md
     web_caller: false

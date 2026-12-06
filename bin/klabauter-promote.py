@@ -196,9 +196,12 @@ def _check_source_head_not_wip(dest: str, percolate_root: str) -> Optional[str]:
     unresolvable sha.
     """
     _bootstrap_engine()
-    _repo_root = str(_BIN_DIR.parent.parent)
-    if _repo_root not in sys.path:
-        sys.path.insert(0, _repo_root)
+    if str(_BIN_DIR) not in sys.path:
+        sys.path.insert(0, str(_BIN_DIR))
+    import lib  # noqa: F401 -- bootstraps coordinator/bin/lib onto sys.path
+    import cc_invoke
+
+    cc_invoke.ensure_engine_on_path(__file__)
     from coordinator_core.git.git_state import published_stamp
 
     prefix = "klabauter-promote: predicate 4 (source-head not WIP)"

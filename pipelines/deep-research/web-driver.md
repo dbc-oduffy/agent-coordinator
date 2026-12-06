@@ -56,7 +56,7 @@ The specialist prompt template is `${CLAUDE_PLUGIN_ROOT}/pipelines/deep-research
 
 ### Opus Sweep
 
-The script dispatches the sweep after the rebuttal stage returns, as `agent(prompt, { model: 'opus', agentType: 'coordinator:research-synthesizer', label: 'sweep', phase: 'Sweep', schema })`.
+The script dispatches the sweep after the rebuttal stage returns, as `agent(prompt, { model: 'mistral-large-4', agentType: 'coordinator:research-synthesizer', label: 'sweep', phase: 'Sweep', schema })`.
 
 **Sweep prompt fields and verbatim instruction:** see `${CLAUDE_PLUGIN_ROOT}/pipelines/deep-research/web-research-internals.md` § Sweep Prompt Contents.
 

@@ -42,7 +42,7 @@ The step edits no page.
 
 ## Narrative on listed pages
 
-One Sonnet agent (`model: "sonnet"`) takes the listed pages in turn; a split is the EM's call,
+One Sonnet agent (`model: "zai-glm-5-3"`) takes the listed pages in turn; a split is the EM's call,
 named in Phase 14. Its brief carries only: each listed page's path, and per page each plan's
 `path`, `commit_sha`, `tshirt` and `preview`. It reads the page and the previews, edits the page
 where the previews show the page's cited behaviour changed, and stops. It does not read plans,

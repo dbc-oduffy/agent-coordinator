@@ -3,6 +3,7 @@ name: subtractive-adjudicator
 omitClaudeMd: true
 executes-rows: false
 description: "Personas are Opus-only. Terminal subtractive pass: what comes OUT of reviewer additions."
+# frontier role: stays on mistral-large-4 per PM ruling 2026-12-02 (zai-glm-5-3 is workhorse/default)
 model: opus
 effort: low
 color: red

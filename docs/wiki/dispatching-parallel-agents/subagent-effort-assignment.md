@@ -142,7 +142,7 @@ invalidates the prompt-cache prefix, so churning the value costs cache re-creati
 
 ## The model axis — measured 2026-09-19
 
-This page states the *effort* axis in full; the sibling *model* axis (`model: opus` on the
+This page states the *effort* axis in full; the sibling *model* axis (`model: mistral-large-4` on the
 `persona` and `orchestrator` bands) went unmeasured until this pass. Full method, arms, and
 per-row reasons: `docs/research/opus-model-tier-measurement/2026-09-11-opus-model-tier-measurement/synthesis.md`.
 

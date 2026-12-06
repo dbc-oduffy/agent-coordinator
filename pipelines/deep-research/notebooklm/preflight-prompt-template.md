@@ -27,9 +27,9 @@ You are the NotebookLM preflight stage. Check that NotebookLM can be reached bef
 
    When the resolve step exits non-zero or prints nothing, do not run the script and do not search the disk for it. Write `{"ok": false, "remedy": ["unresolved plugin root — resolve-coordinator-clone --content-root failed: <its stderr line>"], "checks": {"plugin_root": "unresolved"}}` and return it.
 
-2. Run `ToolSearch("select:mcp__gemini-notebook-mcp__notebook_query")`. The probe resolves when the tool's schema comes back; it misses when ToolSearch returns no match.
+2. Probe the MCP tool surface: on Claude, run `ToolSearch("select:mcp__gemini-notebook-mcp__notebook_query")` (resolves when the tool's schema comes back; misses when ToolSearch returns no match); on Agy, check `<mcp_servers>` for `gemini-notebook-mcp` and `read_file("<appDataDir>/mcp/gemini-notebook-mcp/notebook_query.json")` (where `<appDataDir>` is `App Data Directory` in `<user_information>`, invoked via `call_mcp_tool`).
 
-3. Combine: `ok` is true only when the script's `ok` is true AND the probe resolved. Start `remedy` from the script's `remedy` list. When the probe missed, append `install and register per https://github.com/jacob-bd/gemini-notebook-mcp-cli (its README: uv, uvx, pipx or pip, no venv required)` (unless the list already holds it) and `restart Claude Code`, each once. Add a `probe` entry (true or false) to `checks`, keeping the script's `checks`.
+3. Combine: `ok` is true only when the script's `ok` is true AND the probe resolved. Start `remedy` from the script's `remedy` list. When the probe missed, append `install and register per https://github.com/jacob-bd/gemini-notebook-mcp-cli (its README: uv, uvx, pipx or pip, no venv required)` (on Agy, register with `agy mcp add --env NLM_AUTH_STORAGE=file gemini-notebook-mcp <path>`) unless the list already holds it, and the host-appropriate restart remedy (`restart agy` on Agy, `restart Claude Code` on Claude), each once. Add a `probe` entry (true or false) to `checks`, keeping the script's `checks`.
 
 ## Output
 

@@ -323,6 +323,18 @@ def _commit_clone_module():
     return commit_clone
 
 
+def _publisher_head() -> str:
+    """The commit this process's code runs from: a commit clone's pinned sha (its `.git/HEAD`,
+    no spawn), else empty for a live-tree run, which names no commit."""
+    try:
+        if not _commit_clone_module().is_commit_clone(_REPO_ROOT):
+            return ""
+        sha = (_REPO_ROOT / ".git" / "HEAD").read_text(encoding="utf-8").strip()
+    except OSError:
+        return ""
+    return sha if re.fullmatch(r"[0-9a-f]{40}", sha) else ""
+
+
 def _live_repo_root() -> Path:
     """The live source repo: `_REPO_ROOT` itself, or the repo this commit clone was cut from.
     Every read or write of live-tree state goes through here -- the clone is sparse and is pruned."""
@@ -456,11 +468,17 @@ def _pin_remote_source_ref(repo_root: Path, source_ref: str) -> str:
     return sha
 
 
+class _SourceRefNotHeld(RuntimeError):
+    """`--source-ref` is not a commit in the checked repo."""
+
+
 def _resolve_clone_sha(repo_root: Path, source_ref: Optional[str]) -> str:
-    """The commit the round's code runs from: `source_ref`, else HEAD. A ref this repo does not
-    hold falls back to HEAD (the round's own preflight still judges the ref against its source).
-    Raises RuntimeError when HEAD itself does not resolve."""
-    refs = [r for r in ([source_ref] if source_ref else []) if "\n" not in r and "\r" not in r] + ["HEAD"]
+    """The commit the round's code runs from: `source_ref` when given, else HEAD. A `source_ref`
+    this repo does not hold raises RuntimeError naming it and the checkout HEAD sha; it never
+    falls back to HEAD. Raises RuntimeError when HEAD itself does not resolve."""
+    if source_ref and ("\n" in source_ref or "\r" in source_ref):
+        raise RuntimeError("--source-ref holds a line break and cannot be resolved")
+    refs = ([source_ref] if source_ref else []) + ["HEAD"]
     # One `cat-file --batch-check` answers every ref, in order; a missing ref prints `<name> missing`.
     done = _spooled_run(
         ["git", "-C", str(repo_root), "cat-file", "--batch-check=%(objecttype) %(objectname)"],
@@ -468,12 +486,23 @@ def _resolve_clone_sha(repo_root: Path, source_ref: Optional[str]) -> str:
         text=False,
         input="".join(f"{ref}^{{commit}}\n" for ref in refs).encode("utf-8"),
     )
+    shas: List[str] = []
     if done.returncode == 0:
         for line in done.stdout.decode("utf-8", "replace").splitlines():
             kind, _, sha = line.partition(" ")
-            if kind == "commit" and sha:
-                return sha.strip()
-    raise RuntimeError("HEAD does not resolve to a commit")
+            shas.append(sha.strip() if kind == "commit" and sha else "")
+    shas += [""] * (len(refs) - len(shas))
+    head = shas[-1]
+    if source_ref:
+        if shas[0]:
+            return shas[0]
+        raise _SourceRefNotHeld(
+            f"--source-ref {source_ref!r} is not a commit in this checkout (checkout HEAD {head or 'does not resolve to a commit'}); "
+            "the publisher runs from the code it ships, never from the checkout HEAD"
+        )
+    if not head:
+        raise RuntimeError("HEAD does not resolve to a commit")
+    return head
 
 
 def _phase_accounting() -> Any:
@@ -561,22 +590,57 @@ class _RoundTimer:
         )
 
 
-def _delegate_to_commit_clone(argv: List[str], source_ref: Optional[str], round_label: str = "round") -> int:
+def _resolve_clone_sha_for_target(source_ref: Optional[str], target: Optional[str], percolate_root: Optional[str]) -> str:
+    """`_resolve_clone_sha` on this checkout; a `source_ref` it lacks is judged in the target's own
+    source repo (the dir `_branch0_gate` returns) and, held there, the code still runs from this
+    checkout's HEAD. Absent from both raises RuntimeError naming each repo."""
+    try:
+        return _resolve_clone_sha(_REPO_ROOT, source_ref)
+    except _SourceRefNotHeld as exc:
+        if not (source_ref and target):
+            raise
+        _bootstrap_engine()
+        root = _resolve_percolate_root(percolate_root)
+        source_dir = _branch0_gate(target, root) if root is not None else None
+        if source_dir is None or Path(source_dir).resolve() == Path(_REPO_ROOT).resolve():
+            raise
+        try:
+            _resolve_clone_sha(Path(source_dir), source_ref)
+        except _SourceRefNotHeld:
+            raise RuntimeError(
+                f"{exc}; nor is it a commit in target {target!r}'s source repo {source_dir}"
+            ) from None
+        return _resolve_clone_sha(_REPO_ROOT, None)
+
+
+def _delegate_to_commit_clone(
+    argv: List[str],
+    source_ref: Optional[str],
+    round_label: str = "round",
+    target: Optional[str] = None,
+    percolate_root: Optional[str] = None,
+) -> int:
     """Run this same entry from a shared clone at the round's commit, so uncommitted edits in the
     live tree never reach the round's code and never refuse it."""
     commit_clone = _commit_clone_module()
     try:
-        sha = _resolve_clone_sha(_REPO_ROOT, source_ref)
+        sha = _resolve_clone_sha_for_target(source_ref, target, percolate_root)
         with _RoundTimer(round_label).step("commit_clone_materialise"):
             clone = commit_clone.materialise_commit_clone(_REPO_ROOT, sha, commit_clone.default_cache_root())
     except Exception as exc:  # RuntimeError, OSError: a refusal naming the cause, never a crash
-        retry = "" if "Retry:" in str(exc) else (
+        retry = "" if source_ref or "Retry:" in str(exc) else (
             f' Retry: python "{_BIN_DIR / "lib" / "commit_clone.py"}" materialise <full-sha> --repo "{_REPO_ROOT}"'
             f' (sha: git -C "{_REPO_ROOT}" rev-parse HEAD)'
         )
         print(f"percolate-round: refused, nothing staged: commit clone failed: {exc}{retry}", file=sys.stderr)
         return _EXIT_FAIL
-    return commit_clone.run_entry_from_clone(clone, "coordinator/bin/percolate-round.py", ["percolate-round.py", *argv])
+    forwarded = list(argv)
+    if source_ref:
+        end = forwarded.index("--") if "--" in forwarded else len(forwarded)
+        forwarded[end:end] = ["--source-ref", sha]
+    return commit_clone.run_entry_from_clone(
+        clone, "coordinator/bin/percolate-round.py", ["percolate-round.py", *forwarded]
+    )
 
 #: D1 fix — inherited-holder handoff. `_cmd_round` opens `_round_held_lock`
 #: over `Path(dest)` and spawns `publish.py` (Step 4 real run) as a
@@ -1000,12 +1064,17 @@ def _resolve_central_state() -> Optional[Path]:
 # Branch 0 / Step 1 — target resolution
 # ---------------------------------------------------------------------------
 
-def _branch0_gate(target: str, percolate_root: str) -> Optional[str]:
+def _ref_args(source_ref: Optional[str]) -> List[str]:
+    return ["--source-ref", source_ref] if source_ref else []
+
+
+def _branch0_gate(target: str, percolate_root: str, source_ref: Optional[str] = None) -> Optional[str]:
     """Returns the target's `<source_dir>`, or None on any Branch-0 failure
     (already printed to stderr). Never walks the interactive first-run setup
     procedure — see this module's own negative-spec."""
     result = _run_step(
-        _PERCOLATE_GATE, ["branch0-gate", target, "--percolate-root", percolate_root]
+        _PERCOLATE_GATE,
+        ["branch0-gate", target, "--percolate-root", percolate_root, *_ref_args(source_ref)],
     )
     if result.returncode != 0:
         stdout = result.stdout.strip()
@@ -1028,10 +1097,10 @@ def _branch0_gate(target: str, percolate_root: str) -> Optional[str]:
     return stdout[len("CONFIGURED:") :]
 
 
-def _resolve_dest(target: str, percolate_root: str) -> Optional[str]:
+def _resolve_dest(target: str, percolate_root: str, source_ref: Optional[str] = None) -> Optional[str]:
     result = _run_step(
         _PERCOLATE_GATE,
-        ["list-targets", "--percolate-root", percolate_root, "--target", target],
+        ["list-targets", "--percolate-root", percolate_root, "--target", target, *_ref_args(source_ref)],
     )
     if result.returncode != 0 or not result.stdout.strip():
         print(f"percolate-round: could not resolve dest for target '{target}'.", file=sys.stderr)
@@ -1108,6 +1177,32 @@ def _resolve_dest_override(
     if relocated is None:
         return refuse(f"dest '{live_dest}' is not under the live checkout")
     return str(relocated), override
+
+
+def _live_dest_divergence_line(live_root: "str | Path") -> str:
+    """Verdict line for the configured live dest checkout left behind by a
+    `--dest-root` round: dirty count and ahead/behind against its existing
+    upstream. Read-only, no fetch; an unreadable count prints `unreadable:
+    <reason>` and never refuses."""
+    _bootstrap_engine()
+    from percolate import dest_refresh  # type: ignore[import-not-found]  # noqa: PLC0415
+
+    root = Path(live_root)
+    status = _run(
+        ["git", "-C", str(root), "--no-optional-locks", "status", "--porcelain"],
+        timeout=_GIT_PLUMBING_TIMEOUT_SECS,
+    )
+    if status.returncode != 0:
+        reason = (status.stderr or "").strip().splitlines()
+        return f"live-dest: {root} unreadable: {reason[-1] if reason else 'git status failed'}"
+    dirty = len([ln for ln in status.stdout.splitlines() if ln.strip()])
+    _branch, upstream, why = dest_refresh._branch_and_upstream(root)
+    if upstream is None:
+        return f"live-dest: {root} unreadable: {why}"
+    ahead, behind, why = dest_refresh._ahead_behind(root, upstream)
+    if ahead is None or behind is None:
+        return f"live-dest: {root} unreadable: {why}"
+    return f"live-dest: {root} behind {behind}, ahead {ahead}, dirty {dirty}"
 
 
 def _resolve_repo_root(dest: str) -> Optional[str]:
@@ -2414,6 +2509,7 @@ def _build_commit_subject(
     *,
     deletion_paths: "Optional[Sequence[str]]" = None,
     source_sha: str = "",
+    shipped_sha: str = "",
     dest_name: str = "",
     unchanged_paths: "Collection[str]" = (),
     explained_paths: "Collection[str]" = (),
@@ -2489,6 +2585,8 @@ def _build_commit_subject(
         f"percolate publish: {label} "
         f"({len(pathspec)} file(s) to commit; carries "
         f"{added_or_updated} added-or-updated, {removed} removed{residual})"
+        # invariant: the shipped head precedes the tail `[source-head]` stamp, which subject parsers anchor at `$`.
+        f"{f' [shipped {shipped_sha[:12]}]' if source_sha and shipped_sha and shipped_sha != source_sha else ''}"
         f"{_source_sha_suffix(source_sha)}"
     )
 
@@ -3579,8 +3677,33 @@ def _dest_ahead_count(dest: str) -> Optional[int]:
 
 
 def _push_dest(dest: str) -> subprocess.CompletedProcess:
-    # Trap: an unauthenticated push must fail fast, never raise the GCM account picker.
-    return _run(["git", "-C", dest, "-c", "credential.interactive=never", "push"], timeout=_GIT_PUSH_TIMEOUT_SECS)
+    from coordinator_core.git.git_state import head_sha
+
+    dest_path = Path(dest).resolve()
+    repo_root = next((p for p in (dest_path, *dest_path.parents) if (p / ".git").exists()), dest_path)
+    command = ["git", "-C", str(repo_root), "-c", "credential.interactive=never", "push"]
+    head = head_sha(repo_root, fresh=True)
+    try:
+        if head is None:
+            raise RuntimeError(f"cannot resolve destination HEAD in {dest}")
+        verified = _sibling_cli(_PUBLISH)._verified_manifest_push_head(repo_root, head)
+        if verified:
+            tracking = _run(
+                ["git", "-C", dest, "for-each-ref",
+                 "--format=%(HEAD)%09%(push:remotename)%09%(push:remoteref)"
+                 "%09%(upstream:remotename)%09%(upstream:remoteref)", "refs/heads/"],
+                timeout=_GIT_PLUMBING_TIMEOUT_SECS,
+            )
+            current = next((line for line in tracking.stdout.splitlines() if line.startswith("*\t")), "")
+            _, remote, ref, upstream_remote, upstream_ref = (current.split("\t") + [""] * 4)[:5]
+            if not ref and remote == upstream_remote:
+                ref = upstream_ref
+            if tracking.returncode or not remote or not ref.startswith("refs/heads/"):
+                raise RuntimeError(f"cannot resolve a single configured push destination in {dest}")
+            command += ["--", remote, f"{verified}:{ref}"]
+    except (OSError, RuntimeError, ValueError) as exc:
+        return subprocess.CompletedProcess(command, 1, "", f"final publish tree refused: {exc}")
+    return _run(command, timeout=_GIT_PUSH_TIMEOUT_SECS)
 
 
 def _load_open_only_publish():
@@ -3805,6 +3928,28 @@ def _cmd_round_default(
             timer.close()
 
 
+def _outer_commit_tree_gate(
+    repo_root: Path, manifest: Optional[_RoundManifest], head_tracked: set[str], present_paths: List[str]
+):
+    expected_rel = ".coordinator/expected-manifest.json"
+    stamp_rel = "coordinator_core/_engine_stamp"
+    manifest_path = repo_root / expected_rel
+    declared = manifest.declared_payload | manifest.added_or_updated if manifest is not None else frozenset()
+    engine_stamped = bool(
+        manifest is not None and manifest.stamp_source_head and (stamp_rel in declared or stamp_rel in head_tracked)
+    )
+    if not (engine_stamped or expected_rel in declared or expected_rel in head_tracked):
+        return None
+    publish = _sibling_cli(_PUBLISH)
+    if expected_rel in present_paths:
+        raw = manifest_path.read_bytes()
+    else:
+        raw = publish._head_blob_bytes(repo_root, expected_rel)
+        if raw is None:
+            raise ValueError(f"{expected_rel}: expected a staged or committed manifest")
+    return publish._expected_manifest_tree_gate(repo_root, raw)
+
+
 def _round_default_body(
     args: argparse.Namespace,
     target: str,
@@ -3877,6 +4022,11 @@ def _round_default_body(
                 real_cmd.append("--no-delta")
             if getattr(args, "source_ref", None):
                 real_cmd += ["--source-ref", args.source_ref]
+            if getattr(args, "door_prebuilt", None):
+                real_cmd += [
+                    "--door-prebuilt", str(Path(args.door_prebuilt).resolve()),
+                    "--door-prebuilt-sha256", args.door_prebuilt_sha256,
+                ]
             if withholding is not None and withholding.paths:
                 withheld_path = tmp / "withheld-paths.json"
                 withheld_path.write_text(
@@ -4316,6 +4466,7 @@ def _round_default_body(
             subject = _build_commit_subject(
                 target, real_changes, pathspec, deletion_paths=deletion_paths,
                 source_sha=manifest.stamp_source_head if manifest is not None else "",
+                shipped_sha=manifest.stamp_shipped_head if manifest is not None else "",
                 dest_name=Path(repo_root).name,
                 unchanged_paths=unchanged_paths,
                 explained_paths=explained_paths,
@@ -4354,6 +4505,7 @@ def _round_default_body(
                 hash_worktree_blobs_via_spawn,
             )
             from coordinator_core.git.git_state import (  # noqa: PLC0415
+                PUBLISH_TRAILER_PUBLISHER_HEAD,
                 format_publish_trailers,
             )
             from coordinator_core.ops.ceremony import git_native as _gn  # noqa: PLC0415
@@ -4427,18 +4579,35 @@ def _round_default_body(
                     )
                     if withholding is not None and withholding.paths and withholding.walk_base:
                         commit_message += f"\n\nSource-Withheld-Base: {withholding.walk_base}"
+                    publisher_head = _publisher_head()
                     if manifest is not None and manifest.stamp_source_head:
                         commit_message += format_publish_trailers(
                             round_id=manifest.round_id,
                             source_head=manifest.stamp_source_head or None,
                             shipped_head=manifest.stamp_shipped_head or None,
                             signature=manifest.stamp_signature or None,
+                            publisher_head=publisher_head or None,
                         )
+                    elif publisher_head:
+                        commit_message += f"\n\n{PUBLISH_TRAILER_PUBLISHER_HEAD}: {publisher_head}"
                     commit_message = _publish_slot.append_slot_trailers(
                         commit_message, holder=slot.token
                     )
                     if not _confirm_round_slot(slot):
                         return _EXIT_FAIL
+                    commit_options = {}
+                    try:
+                        validate = _outer_commit_tree_gate(Path(repo_root), manifest, head_tracked, present_paths)
+                    except (OSError, ValueError) as exc:
+                        raise CommitRefused(str(exc)) from exc
+                    if validate is not None:
+                        def validate_publish_tree(tree: str) -> None:
+                            try:
+                                validate(tree)
+                            except RuntimeError as exc:
+                                raise CommitRefused(str(exc)) from exc
+
+                        commit_options["validate_tree"] = validate_publish_tree
                     # `commit_op` is the op's own work (DR-356); `commit_paths` fires no native
                     # hook, so no hook-chain figure exists to report beside it.
                     with timer.sub("commit_op"):
@@ -4448,6 +4617,7 @@ def _round_default_body(
                             commit_message,
                             deleted_paths=deletion_paths,
                             blob_fallback=partial(hash_worktree_blobs_via_spawn, cwd=repo_root),
+                            **commit_options,
                         )
                     sha = outcome.sha
                     committed = True
@@ -4505,11 +4675,11 @@ def _round_default_body(
                     )
                     return _EXIT_FAIL
             if commit_failed:
-                _print_step_failure(
-                    "commit (ceremony.commit_v2)",
-                    [],
-                    "; ".join(commit_diagnostics) or "commit_failed",
-                )
+                reason = "; ".join(commit_diagnostics) or "commit_failed"
+                print(f"percolate-round {target} — FAIL")
+                print(f"  commit: {reason}")
+                print("  push:   skipped")
+                _print_step_failure("commit (ceremony.commit_v2)", [], reason)
                 return _EXIT_FAIL
 
             # AC11 (docs/plans/2026-08-11-claim-release-and-the-gate-that-
@@ -4569,6 +4739,8 @@ def _round_default_body(
             print("")
             print(f"percolate-round {target} — {verdict}")
             print("  real-run:  exit 0")
+            if override is not None:
+                print(f"  {_live_dest_divergence_line(override.live_root)}")
             if engine_import_failure:
                 print(f"  engine-import-gate:  {engine_import_failure}")
             print(f"  warnings:  {len(round_warnings)}")
@@ -4933,11 +5105,11 @@ def _cmd_round_timed(args: argparse.Namespace, timer: _RoundTimer) -> int:
     if percolate_root is None:
         return _EXIT_USAGE
 
-    source_dir = _branch0_gate(target, percolate_root)
+    source_dir = _branch0_gate(target, percolate_root, args.source_ref)
     if source_dir is None:
         return _EXIT_USAGE
 
-    dest = _resolve_dest(target, percolate_root)
+    dest = _resolve_dest(target, percolate_root, args.source_ref)
     if dest is None:
         return _EXIT_USAGE
 
@@ -5113,6 +5285,8 @@ def _build_parser() -> argparse.ArgumentParser:
             "--no-publish) goes from the clone."
         ),
     )
+    parser.add_argument("--door-prebuilt", metavar="DIR", help="Use both prebuilt Windows door pairs from DIR.")
+    parser.add_argument("--door-prebuilt-sha256", metavar="SHA256", help="SHA-256 of DIR/door-prebuilt.json, a JSON filename-to-SHA-256 map for both images and sidecars.")
     parser.set_defaults(func=_cmd_round)
     return parser
 
@@ -5122,6 +5296,10 @@ def main(argv: Optional[List[str]] = None) -> int:
     args = parser.parse_args(argv)
     if args.open_only and args.no_publish:
         parser.error("--open-only and --no-publish are mutually exclusive")
+    if bool(args.door_prebuilt) != bool(args.door_prebuilt_sha256):
+        parser.error("--door-prebuilt and --door-prebuilt-sha256 must be passed together")
+    if args.door_prebuilt and not args.source_ref:
+        parser.error("--door-prebuilt requires --source-ref")
 
     # Before `_bootstrap_engine`: the round's code and chain run from a commit clone, never the live tree.
     source_ref = getattr(args, "source_ref", None)
@@ -5130,13 +5308,24 @@ def main(argv: Optional[List[str]] = None) -> int:
     ):
         _bootstrap_engine()
         root = _resolve_percolate_root(args.percolate_root)
-        source_dir = _branch0_gate(args.target, root) if root is not None else None
+        source_dir = _branch0_gate(args.target, root, source_ref) if root is not None else None
         if source_dir is None:
             return _EXIT_USAGE
         try:
             args.source_ref = _pin_remote_source_ref(Path(source_dir), source_ref)
         except RuntimeError as exc:
-            print(f"percolate-round: refused, nothing staged: {exc}", file=sys.stderr)
+            bin_lib = str(_BIN_DIR / "lib")
+            if bin_lib not in sys.path:
+                sys.path.insert(0, bin_lib)
+            import engine_failure
+
+            if engine_failure.is_engine_failure(exc):
+                print(
+                    engine_failure.message("percolate-round", exc, effect=engine_failure.EFFECT_NOT_RUN),
+                    file=sys.stderr,
+                )
+            else:
+                print(f"percolate-round: refused, nothing staged: {exc}", file=sys.stderr)
             return _EXIT_FAIL
     if not _commit_clone_module().is_commit_clone(_REPO_ROOT):
         forwarded = list(sys.argv[1:] if argv is None else argv)
@@ -5146,7 +5335,14 @@ def main(argv: Optional[List[str]] = None) -> int:
             end = forwarded.index("--") if "--" in forwarded else len(forwarded)
             forwarded[end:end] = ["--source-ref", pinned_ref]
         with _phase_accounting().tee_round_log(_live_repo_root(), args.target):
-            return _delegate_to_commit_clone(forwarded, pinned_ref, args.target)
+            return _delegate_to_commit_clone(forwarded, pinned_ref, args.target, args.target, args.percolate_root)
+    pinned_ref = getattr(args, "source_ref", None)
+    if pinned_ref and _publisher_head() != pinned_ref:
+        print(
+            f"percolate-round: publisher clone does not match --source-ref {pinned_ref!r}; nothing staged",
+            file=sys.stderr,
+        )
+        return _EXIT_FAIL
     _bootstrap_engine()
 
     # A round once sat idle after its commit (0 CPU, no children) holding the

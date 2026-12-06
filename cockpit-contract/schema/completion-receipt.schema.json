@@ -258,10 +258,14 @@
       "type": "object",
       "properties": {
         "tokens": {
-          "type": "integer"
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
         },
         "agents": {
-          "type": "integer"
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
         },
         "usd": {
           "type": "number"
@@ -530,5 +534,5 @@
     "provenance"
   ],
   "additionalProperties": false,
-  "version": "4.16.0"
+  "version": "4.17.0"
 }

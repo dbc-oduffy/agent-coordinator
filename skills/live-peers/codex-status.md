@@ -1,18 +1,16 @@
 # Inspect a Coordinator workflow from Codex
 
-Use the fire ID returned by submission. From the repository where you submitted it, run this in PowerShell:
+Run from the submitting repository with the returned fire ID.
+If you only have a session ID, use the [repository run inventory](../../docs/wiki/non-claude-workers/codex-status.md#check-a-workflow-while-codex-is-open) in the DoE checkout to recover the run ID and recorded stage. Get the executor's fire ID from the submit receipt.
 
-~~~powershell
-$params = @{fire_id = '<fire ID>'} | ConvertTo-Json -Compress
-$fire = (coordinator-invoke workflow.fire_status $params | ConvertFrom-Json).result
-$fire | Select-Object fire_id, state, exit_code, outcome, landing
-if ($fire.journal_path) {
-    Get-Content -LiteralPath $fire.journal_path | ForEach-Object { $_ | ConvertFrom-Json } |
-        Where-Object { $_.type -eq 'event' -and $_.phase } |
-        Select-Object -Last 1 at, event, phase, label
-}
-~~~
+Use the [exact-fire status commands](../../docs/wiki/non-claude-workers/codex-status.md#read-an-exact-fire)
+for macOS, Linux or PowerShell. Keep stdout when the launcher exits nonzero. A terminal
+failed workflow and an unknown fire can both exit 1. Confirm the returned ID, whether it
+was found and its state before you use the outcome. The last phased event in the journal
+shows the most recently recorded activity.
 
-Use the last phase to see what the driver was doing. For a terminal result, read the exit code and outcome together. For a code delivery, inspect the reported landing. A failed run can have a final journal entry recording completion of its failure handler.
+Verify terminal exit code, outcome and landing. A failed roadmap can return a fan-out commit SHA from `workflow.fire_wait`. On refire, inspect that commit and reconcile existing child records before dispatch.
 
-The Codex footer can show the registered peer alias through the built-in thread-name item. After starting a new thread, complete a turn and compare the displayed alias with the ready peer roster. Use the fire status command for workflow progress even when the footer shows that Codex itself is working.
+`workflow.fire_wait` waits for exit or timeout. After an interrupted wait, check the same fire ID.
+
+After the first turn, compare the footer's thread name with the ready peer roster. Use fire status for workflow progress.

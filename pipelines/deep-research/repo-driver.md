@@ -81,7 +81,7 @@ If `--survey` is set and the EM judges a holistic overview is warranted:
 3. **Dispatch the survey agent:**
    ```
    Agent(
-     model: "opus",
+     model: "mistral-large-4",
      prompt: <filled survey prompt>
    )
    ```
@@ -136,12 +136,12 @@ The stage templates are filled by the engine from `repo.manifest.yaml`, not by t
 
 #### Scouts (model scales with repo size)
 
-**Scout model selection — the tier picks the VEHICLE, not a `model:` parameter.** `coordinator:repo-scout` pins `model: haiku` and the engine-plane guard `enforce_agent_model_pin` hard-rejects any dispatch that passes `model:` alongside it. **Never pass `model:` to `coordinator:repo-scout`** — the dispatch is refused outright, and it is refused identically on the Step 5.5 recovery path, when a failed run can least afford it. Scaling up means dispatching a *different agent* carrying the same scout template — the manifest's `scout-haiku` and `scout-sonnet` stages, selected by the `sonnet_scouts` flag:
+**Scout model selection — the tier picks the VEHICLE, not a `model:` parameter.** `coordinator:repo-scout` pins `model: zai-glm-5-3` and the engine-plane guard `enforce_agent_model_pin` hard-rejects any dispatch that passes `model:` alongside it. **Never pass `model:` to `coordinator:repo-scout`** — the dispatch is refused outright, and it is refused identically on the Step 5.5 recovery path, when a failed run can least afford it. Scaling up means dispatching a *different agent* carrying the same scout template — the manifest's `scout-haiku` and `scout-sonnet` stages, selected by the `sonnet_scouts` flag:
 
 | Tier | Manifest stage | Ceiling |
 |------|----------------|---------|
 | Haiku (default) | `scout-haiku`: `coordinator:repo-scout`, **no `model`**; scout keys `1` and `2` | 5 min |
-| Sonnet (escalated) | `scout-sonnet`: `general-purpose`, `model: sonnet`; scout keys `A`…`D` | 8–12 min |
+| Sonnet (escalated) | `scout-sonnet`: `general-purpose`, `model: zai-glm-5-3`; scout keys `A`…`D` | 8–12 min |
 
 Haiku scouts reliably inventory small chunks but fail at large scope — silently, and with confabulated DONE messages (empirically 2/2 Haiku scouts failed on a ~2500-file repo at ~250 files/chunk, 2026-06-27; see Step 5.5). Derive the tier from the Step 3 estimates:
 
@@ -158,13 +158,13 @@ The scout template is `${CLAUDE_PLUGIN_ROOT}/pipelines/deep-research/repo-scout-
 
 The synthesizer template is `${CLAUDE_PLUGIN_ROOT}/pipelines/deep-research/repo-synthesizer-prompt-template.md`. It reads the brief's `Repository`, `Output path`, `Advisory path`, `Claims path`, `Gap analysis path` and `Comparison` fields, so those must be set in Step 3. Its fidelity-relay passes are selected by the brief's `Deepest mode` field and by whether the specialists' relay lines are in the synthesizer mailbox; nothing is dropped by hand.
 
-The synthesizer runs as `{ agentType: 'coordinator:research-synthesizer' }`. Its return value is the run's completion message to the EM.
+The synthesizer runs as `{ agentType: 'coordinator:research-synthesizer', model: 'mistral-large-4' }`. Its return value is the run's completion message to the EM.
 
 ### Phase B: Atlas Sketch (only if `--deepest`)
 
 **If NOT `--deepest`:** Skip this phase.
 
-**If `--deepest`:** The stage starts after the Step 5.5 gate (and any recovery) returns — the script's ordering is the wait. It dispatches a Haiku atlas-sketch agent (`coordinator:repo-scout`, `model: 'haiku'`) using `pipelines/repo-atlas-sketch-prompt-template.md`; the prompt requires it to verify the 3 sketch artifacts exist in `{scratch-dir}/` before returning. On failure the script logs and the specialists fall back to `--deeper` mode (repomap only).
+**If `--deepest`:** The stage starts after the Step 5.5 gate (and any recovery) returns — the script's ordering is the wait. It dispatches a Haiku atlas-sketch agent (`coordinator:repo-scout`, `model: 'zai-glm-5-3'`) using `pipelines/repo-atlas-sketch-prompt-template.md`; the prompt requires it to verify the 3 sketch artifacts exist in `{scratch-dir}/` before returning. On failure the script logs and the specialists fall back to `--deeper` mode (repomap only).
 
 The sketch reads the brief's Chunks table (the System and Description columns) and `Repomap` field. **Verification details:** see `${CLAUDE_PLUGIN_ROOT}/pipelines/deep-research/repo-research-internals.md` § Phase B.
 
@@ -178,7 +178,7 @@ The specialist template is `${CLAUDE_PLUGIN_ROOT}/pipelines/deep-research/repo-s
 - `Deepest mode` — true only on `--deepest`; the specialist reads the atlas sketch files if they exist
 - `Survey` — true only when a survey was produced, and `{scratch-dir}/survey.md` exists
 
-All four run in one fan-out as `{ agentType: 'coordinator:repo-specialist', model: 'sonnet' }`. Specialists start their own clock, so the EM's Step 1 timestamp does not apply to them.
+All four run in one fan-out as `{ agentType: 'coordinator:repo-specialist', model: 'zai-glm-5-3' }`. Specialists start their own clock, so the EM's Step 1 timestamp does not apply to them.
 
 ## Step 5.5 — Scout Completion Gate (hard, disk-first)
 
@@ -196,7 +196,7 @@ and returns the chunk letters whose inventories the CLI reports missing or short
 
 **GATE FAIL (any file missing or <30 lines):** a returned scout with no/stub disk output is a **false completion**. The script recovers in this preference order, with no EM involvement:
 
-**Preferred recovery — Sonnet escalation (per coordinator "never re-Haiku" doctrine).** Coordinator CLAUDE.md § "Scouts and Disk-First Verification": *"Haiku TEXT-ONLY on a write-capable worker: escalate or self-execute, never re-Haiku (~30% recurrence)."* The manifest's `rescout` stage redispatches each missing chunk: `agentType: 'general-purpose'`, `model: 'sonnet'`, the filled scout prompt with the Variant B preamble. **Never pass `model: 'sonnet'` to `coordinator:repo-scout`** — that agent pins Haiku and the engine-plane pin guard refuses the call, which would strand this recovery at exactly the moment it is needed (see Phase A's tier table). Apply the same breadth-scoping (record/contract-bearing files first) and a size-derived ceiling (8–12 min). When the Sonnet scouts return, the script re-runs the gate on the failed paths.
+**Preferred recovery — Sonnet escalation (per coordinator "never re-Haiku" doctrine).** Coordinator CLAUDE.md § "Scouts and Disk-First Verification": *"Haiku TEXT-ONLY on a write-capable worker: escalate or self-execute, never re-Haiku (~30% recurrence)."* The manifest's `rescout` stage redispatches each missing chunk: `agentType: 'general-purpose'`, `model: 'zai-glm-5-3'`, the filled scout prompt with the Variant B preamble. **Never pass `model: 'zai-glm-5-3'` to `coordinator:repo-scout`** — that agent pins Haiku and the engine-plane pin guard refuses the call, which would strand this recovery at exactly the moment it is needed (see Phase A's tier table). Apply the same breadth-scoping (record/contract-bearing files first) and a size-derived ceiling (8–12 min). When the Sonnet scouts return, the script re-runs the gate on the failed paths.
 
 **Fallback — stub (only when the Sonnet redispatch also fails, or the scouts already ran on Sonnet).** The manifest's `stub` stage writes a stub inventory for each still-missing chunk at the expected path. A stub is a structured file list pulled from `scope.md`'s chunk definitions, prefixed with:
    ```markdown

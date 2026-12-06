@@ -22,11 +22,21 @@ STATE_OK = "ok"
 STATE_DOWN = "down"
 
 
+def _settings_home() -> Path:
+    env = os.environ.get("COORDINATOR_SETTINGS_HOME")
+    if env:
+        return Path(env)
+    base = Path(os.environ.get("CLAUDE_HOME") or Path.home())
+    new = base / ".agent-coordinator-settings"
+    if new.exists():
+        return new
+    legacy = base / ".coordinator-claude-settings"
+    return legacy if legacy.exists() else new
+
+
 def ledger_path() -> Path:
     """Return `<settings_home>/state/rag-call-ledger.jsonl`."""
-    env = os.environ.get("COORDINATOR_SETTINGS_HOME")
-    home = Path(env) if env else Path.home() / ".coordinator-claude-settings"
-    return home.joinpath(*LEDGER_REL)
+    return _settings_home().joinpath(*LEDGER_REL)
 
 
 def is_rag_tool(tool_name: object) -> bool:

@@ -15,7 +15,7 @@ Run commands in the receiving repo with the artifact path and your registered se
 
 **Only when the prompt supplied no brief**, run `coordinator-invoke ceremony.pickup --params-file <file>` with `artifact_path`, `session_id` and `phase: "brief"`, then `ceremony.result` on its `result.run_id`; resolve `result.pending_actions` and rerun with `phase: "apply"`.
 
-Use the brief's routing; execute outstanding unconditional directives; action each memo before moving it from the inbox.
+After reconciliation, apply [Notes](#notes) before dispatching or executing a directive. Action each memo before moving it from the inbox.
 
 ---
 
@@ -52,13 +52,17 @@ Use the brief's routing; execute outstanding unconditional directives; action ea
 
 Resolve every `judgment_points` entry before its gated directive proceeds.
 
-**Recreate carried tasks from `harness_task_directives`, in list order** (`CARRIED-TASKS-ARE-RECREATED-AT-PICKUP`): every `TaskCreate` first, mapping each `old_id` to the returned id, then each `TaskUpdate` with `old_id` and every `addBlockedBy` id rewritten through that map. A harness without the Task API skips them.
+**Recreate `harness_task_directives` in order** (`CARRIED-TASKS-ARE-RECREATED-AT-PICKUP`).
+Create tasks first, then update with returned IDs replacing every `old_id` and `addBlockedBy` ID. Skip if the Task API is absent.
 
-The claim is a **mutual-exclusion check** firing at **brief**; the `apply` claim directive is a second, idempotent grab. Before committing, reconcile any commit since the claim touching your files.
+The claim is a **mutual-exclusion check** at **brief**. The `apply` claim is idempotent.
+Before committing, reconcile intervening changes to your files.
 
 **A brief that stands down ends the pickup.** `directives: []` plus a foreign holder in `gates.claim`/`gates.claim_grant`: stop before the body — no reading, disposition, or outward send; reconcile with the holder or drop.
 
 **A claim held by THIS session is not contention** — read `gates.claim_grant.held_by_self` and `directives[].already_satisfied`, not a raw `claimed_by`; a dead session in frontmatter: `archive-stamp-cli claim-handoff`.
+
+On an XS submit nudge, follow the claimed run's recorded next action. Leave foreign staged params untouched. Size an unsized baton after claim.
 
 **A baton lives at `state/handoffs/YYYY-MM/<file>.md`**; pickup never moves, copies or re-creates one elsewhere.
 
@@ -108,9 +112,9 @@ Decide from the `kind`-disposition judgment point. Read the full memo before act
 
 ## Notes
 
-**Dispatch is the fast path.** With no plan in play, dispatch an executor by default (EM-inline is gated by the dispatch-economics checklist). **Do not ask whether to dispatch**; it dissolves no gate this body names.
+**Read `sizing_disposition.value` after reconciliation.** Resume a live fire, plan or resolved sizing through the brief. For new `unsized` work, including confident XS, sizing-only or research-only, follow the warp-ask entry and receipt instructions in the loaded peer block under [When the PM addresses you as EM](../../templates/unimatrix/peer-doctrine.md#when-the-pm-addresses-you-as-em). Keep the claim and provenance. A relayed ask stays relayed.
 
-**A handoff prescribing a plan, spike or plan execution is authorized** — invoke `/plan`, `/spike` or `/execute-plan`, never "want me to…?". **Authorized is not routed:** read `sizing_disposition.value` off the brief; `execution`/`sized` stand; `unsized`: `plan` trampolines it to `coordinator:sizing`.
+**Execute routed directives** without asking whether to dispatch. For an authorized executor leg, apply the dispatch-economics checklist to EM-inline work.
 
 **Pickup mutates frontmatter in place and commits — it never moves a file.**
 

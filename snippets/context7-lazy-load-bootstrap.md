@@ -16,4 +16,4 @@
 <!-- {kind, sidecar_path, subagent_type} and this block needs none of them; the closed placeholder -->
 <!-- set is enforced by coordinator/tests/test_contract_blocks.py. -->
 
-**Lazy-loaded** — bootstrap: `ToolSearch("select:mcp__plugin_context7_context7__resolve-library-id,mcp__plugin_context7_context7__query-docs")` (snake_case fallback if empty).
+**Lazy-loaded** — bootstrap: `ToolSearch("select:mcp__plugin_context7_context7__resolve-library-id,mcp__plugin_context7_context7__query-docs")` (snake_case fallback if empty; on Agy without `ToolSearch`, read `<appDataDir>/mcp/<context7-server>/<tool>.json` and call `call_mcp_tool`).

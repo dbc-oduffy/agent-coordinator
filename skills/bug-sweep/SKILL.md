@@ -13,11 +13,11 @@ review (`daily-code-health`), architectural debt (`weekly-architecture-audit`), 
 
 ## Phase 0: Scope and Pattern Selection (YOU do this)
 
-1. `bug-sweep-probes detect-stack [path]` → `language_files`, `test_dirs`, `config_files`.
-2. **`DOCS_VERIFY`** — compiled/opinionated stack → `true` (enables Track C, makes Phase 3.5
-   mandatory); TS/JS/Python → `false`. Calibration: wiki.
-3. Select Pattern Library patterns per stack (universal always apply).
-4. Define 3-6 search chunks by directory/system (architecture atlas, else `DIRECTORY.md`).
+- `bug-sweep-probes detect-stack [path]` → `language_files`, `test_dirs`, `config_files`.
+- **`DOCS_VERIFY`** — compiled/opinionated stack → `true` (enables Track C, makes Phase 3.5
+  mandatory); TS/JS/Python → `false`. Calibration: wiki.
+- Select Pattern Library patterns per stack (universal always apply).
+- Define 3-6 search chunks by directory/system (architecture atlas, else `DIRECTORY.md`).
 5. Hot-zone rank: `query-completions --since "30d" --where "nature=bugfix" --format json` by
    path-prefix; hot chunks first, a bugfix in the last 7 days deprioritizes. Record to
    `state/bug-sweep/{run-id}/hot-zone-ranking.md`; skip on empty.

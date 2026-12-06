@@ -164,21 +164,19 @@ launcher, so it holds for both. Use `--body-file` where the CLI has it (`cross-r
 scaffold the record and fill the body with Edit. Tripwire:
 `A-CMD-SHIM-EATS-EVERY-LINE-BUT-THE-FIRST`.
 
-### Mistral Vibe host — POSIX bash tool, discovery trap (rungs 1-3 apply unchanged)
+### Mistral Vibe and Agy hosts — tool-list discovery trap and bulky stdout
 
-A Vibe session is a POSIX host whose shell tool is `bash`, so Shapes A and B are the invocation
-forms — no Vibe-specific spelling exists and none should be invented. The Vibe-specific trap is
-**discovery**: coordinator CLIs are settings-home bins, not MCP tools, so a Vibe session's tool
-search (`search_tool_functions`) will never list them. "Not in the tool list" is not "CLI
-missing" — take the launcher path from the ladder and call it through the bash tool. Treat the
+On Vibe (`bash` tool) and Agy (`run_command` tool: Shapes A and B on POSIX `zsh`/`bash`, **Shape W** on Windows `pwsh`), no host-specific CLI spelling exists and none should be invented. The shared trap is
+**discovery**: coordinator CLIs are settings-home bins, not MCP tools, so Vibe's tool
+search (`search_tool_functions`) and Agy's `<mcp_servers>` / `call_mcp_tool` list will never show them. "Not in the MCP/tool list" is not "CLI
+missing" — take the launcher path from the ladder and call it through `bash` (Vibe) or `run_command` (Agy). Treat the
 search miss exactly like the missing-launcher misreading § The door warns about: resolve the
 path, never hunt for a second mechanism.
 
-**Bulky output is a context-window hazard on Vibe.** Ceremony CLIs can print one huge JSON
+**Bulky output is a context-window hazard on Vibe and Agy.** Ceremony CLIs can print one huge JSON
 document (measured 2026-12-01: a single `consolidate-assemble brief --json` at ~534k characters,
-truncated on arrival). Never let it enter the transcript raw — pipe through `python3 -c`/`jq` and
-read only the fields the ceremony needs (`directives`, `judgment_points`, `gates`). Dogfooding
-record: `state/friction/2026-12-01-consolidate-git-vibe-session-friction-log.md`.
+truncated on arrival in Vibe and spilled to `.system_generated/steps/*/output.txt` in Agy). Never let it enter the transcript raw — pipe through `python3 -c` (`python -c` on Windows PowerShell)/`jq` and
+read only the fields the ceremony needs (`directives`, `judgment_points`, `gates`).
 
 ### Shape A — inside a multi-line ```bash fence (POSIX hosts; see rung 0 first)
 

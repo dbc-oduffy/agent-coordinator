@@ -18,6 +18,13 @@ from pathlib import Path
 NOTICE_DIR = "hook-seam-notified"
 
 _SAFE_ID = re.compile(r"[A-Za-z0-9_-]+")
+_SESSION_ENV_KEYS = (
+    "CLAUDE_CODE_SESSION_ID",
+    "ANTIGRAVITY_CONVERSATION_ID",
+    "CODEX_SESSION_ID",
+    "VIBE_SESSION_ID",
+    "COORDINATOR_SESSION_ID",
+)
 
 _TEMPLATE = (
     "Coordinator checks did not run: %s. Your work is unaffected; automatic checks were skipped. %s"
@@ -53,14 +60,20 @@ def message(cause: str, detail: str) -> str:
     return _TEMPLATE % (why % detail, fix)
 
 
-def notify_once(cause: str, detail: str) -> bool:
+def notify_once(cause: str, detail: str, payload: dict | None = None) -> bool:
     """Write the ``systemMessage`` for ``cause`` to stdout the first time this session hits it.
 
     Returns True only when it wrote. Never raises: no session id, an unsafe id, or an unwritable
     record means no notice, never a repeat on every turn and never a failed hook.
     """
     try:
-        session_id = os.environ.get("CLAUDE_CODE_SESSION_ID", "")
+        session_id = (
+            (payload.get("session_id") or payload.get("conversationId") or "")
+            if isinstance(payload, dict)
+            else ""
+        )
+        if not isinstance(session_id, str) or not session_id:
+            session_id = next((os.environ[k] for k in _SESSION_ENV_KEYS if os.environ.get(k)), "")
         if not _SAFE_ID.fullmatch(session_id):
             return False
         flag = flag_path(session_id, cause)

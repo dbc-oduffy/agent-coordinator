@@ -9,8 +9,8 @@ Logic (all silent allow unless stated):
     is "coordinator"; any other prefix is a foreign plugin's persona.
   - `<coordinator dir>/agents/<name>.md` missing, or its frontmatter carries no
     `model:` line (only the first `---` block is read; no YAML load).
-  - Either side maps to no tier family (first of opus|sonnet|haiku found as a
-    lowercase substring), or both map to the same family.
+  - Either side maps to no tier family (first of the frontier/workhorse family tokens found as a
+    lowercase substring; opus maps to the frontier family, sonnet/haiku to the workhorse), or both map to the same family.
   - Different families deny, upgrade and downgrade alike, OR reroute: when the
     pinned agent declares `<passed family>-sibling: <bare-agent-name>` and that
     sibling's own file exists with a `model:` pin in the passed family, the
@@ -48,14 +48,23 @@ _WIKI_ANCHOR = (
 )
 
 _AGENTS_DIR = Path(__file__).resolve().parents[2] / "agents"
-_FAMILIES = ("opus", "sonnet", "haiku")
+_FAMILY_TOKENS = (
+    ("mistral-large-4", "mistral-large-4"), ("opus", "mistral-large-4"),
+    ("gemini-4-carbon", "mistral-large-4"), ("gpt-6.2-sol", "mistral-large-4"),
+    ("grok-4.7-build-fast", "zai-glm-5-3"), ("grok-4.7", "mistral-large-4"),
+    ("zai-glm-5-3", "zai-glm-5-3"), ("sonnet", "zai-glm-5-3"), ("haiku", "zai-glm-5-3"),
+    ("gemini-4-neon", "zai-glm-5-3"), ("gemini-4-hydrogen", "zai-glm-5-3"),
+    ("grok-4.5", "zai-glm-5-3"), ("flash_lite", "zai-glm-5-3"), ("flash", "zai-glm-5-3"),
+)
 
 
 def _family(value: str) -> Optional[str]:
-    low = value.lower()
-    for fam in _FAMILIES:
-        if fam in low:
-            return fam
+    low = value.lower().strip()
+    if low == "pro":
+        return "mistral-large-4"
+    for token, family in _FAMILY_TOKENS:
+        if token in low:
+            return family
     return None
 
 

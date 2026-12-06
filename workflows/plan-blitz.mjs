@@ -128,7 +128,7 @@ const READY_OP = (readyOpArg === undefined || readyOpArg === null) ? null : read
 const READY_OP_REPLY_SCHEMA = (READY_OP && READY_OP.schema) || {}
 
 
-// Byte-for-byte mirror of `coordinator/schemas/return-tldr.schema.json`; re-copy verbatim on edit.
+// Keep these validation keywords in sync with `coordinator/schemas/return-tldr.schema.json`.
 /* BEGIN RETURN_TLDR_SCHEMA */
 const RETURN_TLDR_SCHEMA = {"type":"object","additionalProperties":false,
  "required":["verdict","decisions","counts","sidecar"],
@@ -137,7 +137,7 @@ const RETURN_TLDR_SCHEMA = {"type":"object","additionalProperties":false,
   "decisions":{"type":"array","maxItems":5,"items":{"type":"object","additionalProperties":false,
     "required":["item","anchor"],
     "properties":{"item":{"type":"string","maxLength":200},"anchor":{"type":"string","maxLength":240}}}},
-  "counts":{"type":"object","maxProperties":12,"additionalProperties":{"type":"integer","minimum":0}},
+  "counts":{"type":"object","maxProperties":16,"additionalProperties":{"type":"integer","minimum":0}},
   "sidecar":{"type":["string","null"],"maxLength":240}}}
 /* END RETURN_TLDR_SCHEMA */
 
@@ -486,6 +486,7 @@ function ueAgentFor(role, args) {
 // END ue-agent
 
 const PLUGIN_AGENTS = parsedArgs.pluginAgentsAvailable === true
+
 
 // Types reviewerCall can dispatch; a contributed signal selecting any other type is not registered.
 const REVIEWER_CALL_TYPES = new Set([
@@ -1094,6 +1095,8 @@ ${MID_RUN_DIRECTION_RULE}
 ${NO_EXECUTION_RULE}
 ${REPO_ROOT_RULE}
 ${TRAIL_RULE(sidecarFor(trailDir, baton.id, 'planning-report'))}`,
+    // opus-ruling: G-EM-2026-10-27-R3
+    // opus-justified: authoring a plan is the judgment leg; one agent per baton is one item of real work (ALLOWED_PER_ITEM `plan:`).
     { agentType: 'coordinator:plan-author',
       label: `plan:${baton.id}`,
       phase: 'Plan',
@@ -1150,7 +1153,7 @@ Write only the pre-vet sidecar at the supplied path.
 ${task}
 
 Every project-rag call (\`project_semantic_search\`, \`project_symbol\`, \`project_file\`; load each with
-ToolSearch \`select:mcp__project-rag__<name>\` first) MUST pass \`repo="${RAG_REPO}"\`. If the service rejects
+ToolSearch \`select:mcp__project-rag__<name>\` first (or on Agy, read \`<appDataDir>/mcp/project-rag/<tool>.json\` and call \`call_mcp_tool\`)) MUST pass \`repo="${RAG_REPO}"\`. If the service rejects
 that repository as unknown, stop the lookups and return \`ragOk: false\`, \`escalate: true\` with the reason.
 
 Return the pre-vet schema:
@@ -2372,6 +2375,8 @@ ${REPO_ROOT_RULE}
 ${CLI_RESOLUTION_RULE}
 ${MID_RUN_DIRECTION_RULE}
 ${TRAIL_RULE(sidecarFor(trailDir, waveSlot, 'em-size-review'))}`,
+  // opus-ruling: G-EM-2026-10-27-R3
+  // opus-justified: one agent per wave interrogates every sizing and routes each baton; a routing judgment, not per-item work.
   { agentType: 'coordinator:blitz-em',
     label: `size-review:${waveSlot}`,
     phase: 'Size',
@@ -2491,8 +2496,6 @@ function xsLinker(d) {
   if (supplied) return Promise.resolve(supplied)
   return trackAgent(`xs-link:${d.batonId}`, agent(
     `phase: xs-baton-link
-
-${ROLE_CONTRACTS['blitz-em']}
 
 Baton ${baton.id} — "${baton.title}" is an execution-open XS routed \`dispatch\`. Its sizing object
 ${xsSizingFor(d)} carries no \`baton:\` key naming the record ${baton.path}, and

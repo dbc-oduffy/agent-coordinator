@@ -12,7 +12,7 @@ inputs:
 stages:
   - id: scope
     phase: Scope
-    agent_type: general-purpose
+    agent_type: coordinator:lean-research-file
     model: sonnet
     template: web-scope-prompt-template.md
     produces_brief: true

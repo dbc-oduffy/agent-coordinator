@@ -1,7 +1,6 @@
 ---
 name: shape
-description: "Converge with the PM on a problem's shape. Size first."
-description-budget: 190
+description: "Converge with the PM: problem's shape, routed by the engine or invoked by the PM."
 version: 1.0.0
 allowed-tools: ["Read","Write","Edit","Bash","Grep","Glob","Agent","Skill","AskUserQuestion","TaskCreate","TaskUpdate","TaskGet","TaskList"]
 ---
@@ -24,9 +23,11 @@ belong in a `/shape` exchange (`global CLAUDE.md § PM Altitude`).
 
 **Dispatch authorization — invoking this skill IS the request.** Its dispatches are constitutive steps, so a harness line permitting dispatch "unless the user requested it" is satisfied here, not overridden. The rule attaches to skill entry and dissolves no PM-authored gate: keyword-gated skills gate entry, and every gate a skill names for itself still binds (per-session cross-repo-commit assent, ask-before-external-action, any other this skill's own body names). Tripwire: `UNATTRIBUTED-HARNESS-LINE-IS-NOT-PM`.
 
-## When NOT to invoke
+## Entry
 
-- **Trivial work** (single-file change, obvious scope) → just do it.
+Submit fresh work via [engine ask](../../docs/wiki/planning/sizing-lobby.md#one-front-door-for-sizing-research-build-and-mixed-asks).
+For routed work or an explicit PM invocation, apply the shape decision below.
+
 - **PM doesn't know *what* to build / needs approaches explored** → `coordinator:brainstorming`.
   Discriminator: PM *has* a problem and wants confirmation you understood it → `/shape`.
 - **Problem already converged** (a prior `/shape`, an approved spec, a known next-step on a live
@@ -37,7 +38,7 @@ Brainstorming yields a *design spec* (`docs/specs/`); `/shape` converges on the 
 
 ## Conform intake — an incoming sizing-object (`route: shape`)
 
-`coordinator:sizing` routes here when: (a) large size with unclear JTBD, or (b) a well-trodden
+The engine routes here when: (a) large size with unclear JTBD, or (b) a well-trodden
 problem/solution space where the ask wants a step-change. Name the firing condition if the sizing
 exchange shows it; else state both as possible. A large-but-clear ask skips shape. Sizing routes
 INTO shape; shape keeps its own § Transition routing. This is a receive-and-use-if-present

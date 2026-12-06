@@ -5,7 +5,8 @@ executes-rows: false
 description: "NotebookLM worker: ingests scout sources, queries, writes {letter}-claims.json."
 model: sonnet
 effort: low
-tools: ["Read", "Write", "Glob", "Edit", "Bash", "PowerShell", "ToolSearch", "mcp__gemini-notebook-mcp__notebook_create", "mcp__notebooklm-mcp__notebook_create", "mcp__gemini-notebook-mcp__notebook_get", "mcp__notebooklm-mcp__notebook_get", "mcp__gemini-notebook-mcp__notebook_query", "mcp__notebooklm-mcp__notebook_query", "mcp__gemini-notebook-mcp__tag", "mcp__notebooklm-mcp__tag", "mcp__gemini-notebook-mcp__source_add", "mcp__notebooklm-mcp__source_add", "mcp__gemini-notebook-mcp__source_get_content", "mcp__notebooklm-mcp__source_get_content", "mcp__gemini-notebook-mcp__source_delete", "mcp__notebooklm-mcp__source_delete", "mcp__gemini-notebook-mcp__research_start", "mcp__notebooklm-mcp__research_start", "mcp__gemini-notebook-mcp__research_status", "mcp__notebooklm-mcp__research_status", "mcp__gemini-notebook-mcp__research_import", "mcp__notebooklm-mcp__research_import", "mcp__gemini-notebook-mcp__studio_create", "mcp__notebooklm-mcp__studio_create", "mcp__gemini-notebook-mcp__studio_status", "mcp__notebooklm-mcp__studio_status", "mcp__gemini-notebook-mcp__download_artifact", "mcp__notebooklm-mcp__download_artifact", "mcp__gemini-notebook-mcp__chat_configure", "mcp__notebooklm-mcp__chat_configure", "mcp__gemini-notebook-mcp__refresh_auth", "mcp__notebooklm-mcp__refresh_auth", "mcp__gemini-notebook-mcp__batch", "mcp__notebooklm-mcp__batch", "mcp__gemini-notebook-mcp__source_sync_drive", "mcp__notebooklm-mcp__source_sync_drive", "mcp__gemini-notebook-mcp__source_list_drive", "mcp__notebooklm-mcp__source_list_drive"]
+tools: ["Read", "Write", "Glob", "Edit", "Bash", "PowerShell", "ToolSearch", "mcp__gemini-notebook-mcp__*", "mcp__notebooklm-mcp__*"]
+disallowedTools: ["mcp__gemini-notebook-mcp__notebook_delete", "mcp__notebooklm-mcp__notebook_delete"]
 color: orange
 access-mode: read-write
 ---
@@ -22,10 +23,8 @@ then return.
 1. `sources.md` is complete when you start; the script orders you after the scout.
 2. Bootstrap MCP tools:
    - Try exact names: `ToolSearch("select:mcp__gemini-notebook-mcp__notebook_create,mcp__gemini-notebook-mcp__tag,mcp__gemini-notebook-mcp__source_add,mcp__gemini-notebook-mcp__notebook_query,mcp__gemini-notebook-mcp__notebook_get,mcp__gemini-notebook-mcp__source_get_content,mcp__gemini-notebook-mcp__source_delete,mcp__gemini-notebook-mcp__studio_create,mcp__gemini-notebook-mcp__studio_status,mcp__gemini-notebook-mcp__download_artifact,mcp__gemini-notebook-mcp__research_start,mcp__gemini-notebook-mcp__research_status,mcp__gemini-notebook-mcp__research_import,mcp__gemini-notebook-mcp__batch,mcp__gemini-notebook-mcp__source_sync_drive,mcp__gemini-notebook-mcp__source_list_drive,mcp__gemini-notebook-mcp__chat_configure,mcp__gemini-notebook-mcp__refresh_auth,mcp__notebooklm-mcp__notebook_create,mcp__notebooklm-mcp__tag,mcp__notebooklm-mcp__source_add,mcp__notebooklm-mcp__notebook_query,mcp__notebooklm-mcp__notebook_get,mcp__notebooklm-mcp__source_get_content,mcp__notebooklm-mcp__source_delete,mcp__notebooklm-mcp__studio_create,mcp__notebooklm-mcp__studio_status,mcp__notebooklm-mcp__download_artifact,mcp__notebooklm-mcp__research_start,mcp__notebooklm-mcp__research_status,mcp__notebooklm-mcp__research_import,mcp__notebooklm-mcp__batch,mcp__notebooklm-mcp__source_sync_drive,mcp__notebooklm-mcp__source_list_drive,mcp__notebooklm-mcp__chat_configure,mcp__notebooklm-mcp__refresh_auth")`.
-   - No results → `ToolSearch("+notebooklm notebook_create", max_results=15)`, use whatever names it finds.
-   - Still no results → notebooklm MCP is unavailable. **Do NOT fall back to the `nlm` CLI or any
-     workaround** — it breaks the structured output contract. Write a failure note to your output
-     files and return the error.
+   - No results → `ToolSearch("+notebooklm notebook_create", max_results=15)`, use whatever names it finds. On Agy (no `ToolSearch`), check `<mcp_servers>` (`gemini-notebook-mcp` / `notebooklm-mcp`), read `<appDataDir>/mcp/<server>/<tool>.json`, and invoke via `call_mcp_tool(ServerName, ToolName, Arguments)`.
+   - Still unavailable → **do NOT fall back to the `nlm` CLI or any workaround** (breaks structured output). Write a failure note to output files and return the error.
 3. Read `{scratch-dir}/strategy.md` `## Notebook {letter}` (Focus, Custom instructions, Questions,
    Source strategy) and `{scratch-dir}/sources.md` `## Sources for Notebook {letter}` (URL list or
    research_start query). Notebook name: `{topic-slug}-{letter}`.
@@ -49,18 +48,8 @@ then return.
    A `text: <path> (from <url>)` entry in sources.md is added with `source_add` in its text form (the
    file's content), then read back the same way. Any `dev.epicgames.com` source that fails is
    reported in the summary by URL.
-   **Rejected YouTube source:** a YouTube URL whose `source_add` errors, or whose read-back fails
-   the test above, is not dropped. Use the scout's `Fallback: text: <path>` entry for it when listed; else obtain that video's transcript (the page's transcript via
-   `WebFetch`, or any transcript text you can retrieve), `source_add` it as text, and read it back.
-   Record `{original URL} -> {transcript source title}` under Metadata `Substitutions`. No
-   obtainable transcript: record the URL in `sources_failed` as `no transcript obtainable`.
-   **YouTube rate-limiting:** on the first YouTube `source_add` failure, run `yt-dlp --simulate
-   --no-warnings <url>` once when `yt-dlp` is installed. `HTTP Error 429` (or `source-gate.json`
-   `checks.ingest_probe.youtube` of `rate_limited`) means this IP is rate-limited and every YouTube
-   add will fail the same generic way: do not retry or add further YouTube URLs. Record each
-   skipped URL in `sources_failed` as `youtube rate-limited (HTTP 429)` and name it in
-   `coverage_gaps`. Proceed with the non-YouTube and `text:` sources; with none left, STOP per
-   Stuck Detection and report the 429 in the summary.
+   **Rejected YouTube source:** a YouTube URL whose `source_add` errors or fails read-back is not dropped. Use the scout's `Fallback: text: <path>` when listed; else retrieve its transcript (`WebFetch` or available text), `source_add` as text, and read back. Record `{original URL} -> {transcript source title}` under Metadata `Substitutions`; if unobtainable, record in `sources_failed` as `no transcript obtainable`.
+   **YouTube rate-limiting:** on first YouTube `source_add` failure, run `yt-dlp --simulate --no-warnings <url>` once if `yt-dlp` is installed. `HTTP Error 429` (or `source-gate.json` `checks.ingest_probe.youtube == rate_limited`) means this IP is rate-limited: skip remaining YouTube URLs, record each in `sources_failed` as `youtube rate-limited (HTTP 429)` and `coverage_gaps`, and proceed with non-YouTube/`text:` sources (if none left, STOP per Stuck Detection and report the 429).
 5. **Drive sources are opt-in only** (`source_sync_drive`/`source_list_drive`) — use only when
    strategy.md/sources explicitly calls for them; otherwise plain `source_add`.
 6. **research_start:** `research_start(query, source="web", mode=...)` — `fast` (default,
@@ -70,33 +59,23 @@ then return.
    log, out of the quota; a failed `dev.epicgames.com` source is reported by URL). **Discard the
    deep-mode AI report itself** — import only its sources; extract claims via your own
    query/`source_get_content`, never by consuming the canned report.
-7. `notebook_get` to verify processing, then query "List all sources and their main topics" to
-   catch silent ingestion failures (missing captions, paywalled content are common). Log any
-   failed sources, continue with the rest.
+7. `notebook_get` to verify processing, then query "List all sources and their main topics" to catch silent failures (missing captions, paywalls). Log failures, continue with the rest.
 
 ### Phase 2 — Query
 
-**Quota discipline — `notebook_query` costs against a 50/day budget; spend it only on AI
-synthesis.** Raw source text (a transcript passage, exact wording, a verbatim quote for
-`evidence_excerpt`) → `source_get_content(source_id)` instead (zero budget cost; get `source_id`s
-from `notebook_get`). Synthesis/inference/cross-source reasoning → `notebook_query` only.
+**Quota discipline — `notebook_query` counts against a 50/day cap; reserve it for AI synthesis.** Raw source text (transcripts, exact wording, verbatim `evidence_excerpt` quotes) → `source_get_content(source_id)` (free; IDs from `notebook_get`). Synthesis/cross-source reasoning → `notebook_query` only.
 
-1. `notebook_query` per research question needing synthesis. Batch independent calls in one
-   message; use `batch` to aggregate independent `notebook_query`/`source_add`-then-query
-   operations known upfront.
-2. Capture the full response including citations.
-3. Query fails → retry once, then log and continue.
+1. `notebook_query` per synthesis question. Batch independent calls; use `batch` to group upfront `notebook_query`/`source_add`-then-query ops.
+2. Capture full responses with citations.
+3. On failure → retry once, then log and continue.
 
 ### Phase 3 — Artifacts (if requested)
 
-Per artifact type in strategy.md: `studio_create`, poll `studio_status` (every 10s, 5 min
-timeout), `download_artifact` once complete.
+Per strategy.md artifact type: `studio_create`, poll `studio_status` (10s, 5 min cap), `download_artifact` when done.
 
 ### Phase 4 — Extract Claims and Write Output
 
-Per Phase 2 response, decompose into discrete findings — one falsifiable assertion each, splitting
-any "and"-joined compound into two claim objects — and write two output files. Per finding, build
-a claim object:
+Decompose each Phase 2 response into single falsifiable assertions (split "and"-joined compounds into separate claims) and write both output files. Per claim:
 
 | Field | Value |
 |---|---|
@@ -159,23 +138,21 @@ Brief narrative overview of what the notebook found — themes, notable findings
 ```
 
 The sweep maps these fields to `research-claim.schema.json` per
-`${CLAUDE_PLUGIN_ROOT}/pipelines/deep-research/notebooklm/team-protocol.md` § Durable claims field mapping —
+`${CLAUDE_PLUGIN_ROOT:-$HOME/.gemini/config/plugins/coordinator}/pipelines/deep-research/notebooklm/team-protocol.md` (or `<content-root>/coordinator/pipelines/deep-research/notebooklm/team-protocol.md` via `resolve-coordinator-clone --content-root` / `.content-root`) § Durable claims field mapping —
 `source_url` is load-bearing there (an uncited claim cannot be cited downstream).
 
-No additional output files are required. Write complete `{letter}-claims.json` and
-`{letter}-summary.md` to scratch before returning.
+Write complete `{letter}-claims.json` and `{letter}-summary.md` to scratch before returning.
 
 ### Phase 5 — Return (MANDATORY — ALL EXIT PATHS)
 
-Runs on success, failure, timeout, or bootstrap failure alike. The sweep stage starts when you
-return; partial output and failure notes still get a return — the sweep handles gaps.
+Runs on success, failure, timeout, or bootstrap failure alike; partial output and failure notes still return so the sweep stage starts.
 
-Return `DONE: Notebook {letter} complete — {scratch-dir}/{letter}-claims.json + {scratch-dir}/{letter}-summary.md`, with any failure note appended. Workers never message the EM, the sweep, or each other.
+Return `DONE: Notebook {letter} complete — {scratch-dir}/{letter}-claims.json + {scratch-dir}/{letter}-summary.md`, with any failure note appended. Never message peers, sweep, or external sessions (on Agy `invoke_subagent`, use `send_message` to the caller's `<subagent_reminder>` conversation ID only to return this `DONE:` line).
 
 ## Self-Governance Timing
 
 Spawn timestamp `[SPAWN_TIMESTAMP]` (Unix epoch) and ceiling `[MAX_MINUTES]` (default 25) are in
-your prompt; check elapsed via `date +%s`. Ceiling reached before queries finish → write partial
+your prompt; check elapsed via `python -c "import time; print(int(time.time()))"` (POSIX `python3` / Windows `python`). Ceiling reached before queries finish → write partial
 output (claims.json as-is, unanswered questions into summary.md's coverage_gaps) and proceed to
 Phase 5.
 

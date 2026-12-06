@@ -5,8 +5,8 @@ provenance:
 ---
 # Sizing — the fleet routing lobby
 
-Sizing is the fleet routing lobby: the `sizing` skill and `sizing-object` artifact that classify
-an incoming ask before it reaches planning.
+Sizing is the engine's routing step. The `sizing-object` records the decision. Humans can
+explicitly invoke the `sizing` skill for on-demand discovery of an ask's size and route.
 
 
 Purpose: this is the doctrine home for the `sizing` skill and the `sizing-object` artifact —
@@ -20,9 +20,8 @@ to the pre-planning triage it sits in front of. Read this before touching
 The buildable core landed as one unit, not a staged rollout: a first-class `sizing-object`
 schema (reusing `loe.tshirt`, § below), doc-type registration plus the scaffolder tooling, the
 `sizing` skill body, and the engine-resident `sizing_assemble.route()` hot-path assembler that
-resolves the routing table (§ The route table, below). Together these are what makes sizing the
-EM's computed first move on any PM ask, rather than a doctrine statement with no artifact behind
-it — the discharge-test instance named in § Why it must be ritualized.
+resolves the routing table (§ The route table, below). The engine uses this computed decision to
+route a submitted ask.
 
 ## Why it must be ritualized — the amnesia prosthetic
 
@@ -124,9 +123,18 @@ plan-body's committed figure is the mistake this reconciliation exists to preven
 
 ## Sizing routes; shape is a conditional room, not a rival lobby
 
-The EM's first move on any incoming ask is **sizing** — always, unconditionally. **Shape** is not
-a competing entry point but a room sizing routes *into*, and only under one of two conditions,
-both resolved by the engine (`sizing_assemble.route()`), never left as an EM gut-call:
+For every eligible new Codex or Agy EM ask, including confident XS, sizing-only and
+research-only requests, submit the verbatim PM ask once through **warp-ask** using the
+host's [registered submit command](../coordinator-tripwires/tripwire-registry/non-claude-em-diy-nag-through-shim.md#non-claude-submission-and-reminder)
+and [managed peer instructions](../../templates/unimatrix/peer-doctrine.md#when-the-pm-addresses-you-as-em)
+(positional JSON with `CODEX_SESSION_ID` on ordinary Codex; `.coordinator-local/em-submit.json`
+with `session_id: <agy-conversation-id>` omitting `caller` and `backend` on ordinary Agy).
+Follow the [submit receipt states](../non-claude-workers/external-submit-route.md#read-the-submit-receipt)
+and same-handle `workflow.fire_status` / `workflow.fire_wait` / `warm.request_status`
+monitoring and reconciliation rules there.
+
+The engine sizes and routes the ask with its defaults and can select the XS express lane.
+The engine routes into **shape** under either of two conditions resolved by `sizing_assemble.route()`:
 
 - **(a)** the size is large (plan/roadmap-scale) **and** the JTBD is unclear from the PM's ask, or
 - **(b)** the problem/solution space is recently well-trodden and the ask wants a step-change,
@@ -366,7 +374,7 @@ neither changes the resolved `route` nor populates `xl_exit`. The commit-time co
 standing precedent for this shape: a detent that surfaces a concern without gating the room it
 fires in, ruled advisory-not-blocking for the same shift-left-without-hard-gating reason. It
 shares the "the lobby wins by being cheap, never by refusing entry" principle already load-bearing
-throughout this page (§ The turn-one arrival advisory).
+throughout this page (§ The Claude turn-one arrival advisory).
 
 ## The sizing-object lifecycle — birth is not the whole story
 
@@ -604,8 +612,8 @@ handoff-prescribed / exploration / non-trivial / architectural. It predates sizi
 being deleted by it.
 
 The two operate at **different granularity** and sizing **feeds into** Branch A rather than
-replacing it outright: sizing is the fleet-wide first move on *any* ask, coarser and earlier,
-producing a computed route (express lane / plan / shape / roadmap). Branch A is the
+replacing it outright: sizing computes the route (express lane / plan / shape / roadmap) inside
+the engine. Branch A is the
 finer-grained triage an ask undergoes once it has already been routed toward `coordinator:plan`
 — it decides *how* to plan (which sub-branch, what rigor), not *whether* the ask needed planning
 attention at all. An ask sized as "plan" arrives at Branch A already past the
@@ -688,11 +696,11 @@ conform intake to add.
   briefs adopt a convention of citing a sizing-object directly (giving the hand-authored brief a
   structured intake point it currently lacks).
 
-## The turn-one arrival advisory — how a session ever reaches the lobby door
+## The Claude turn-one arrival advisory
 
-The sections above describe what happens once an ask is inside the lobby. This section covers
-the separate, narrower question of how a session's *first* incoming ask ever gets pointed at the
-lobby door at all, given that sizing is a skill the EM has to think to invoke.
+Claude Code retains a one-time arrival advisory. The
+[engine DIY advisory through the host shim](../coordinator-tripwires/tripwire-registry/non-claude-em-diy-nag-through-shim.md)
+gives Codex and Agy EMs the warp-ask command at eligible DIY boundaries until dispatch.
 
 **The mechanism.** A one-line advisory, composed into the existing `UserPromptSubmit`
 `additionalContext` envelope in `coordinator/hooks/scripts/runtime-tripwire-em-check.py`.
@@ -704,8 +712,8 @@ return and the no-dispatch-file early return — by construction. The composed l
 > coordinator:sizing reads the size of an ask and names the room for it -- worth reaching for on
 > novel engineering work; nothing here waits on it.
 
-The advisory names `coordinator:sizing` as the default first move; nothing about it blocks,
-defers, or intercepts the prompt itself.
+This Claude-only advisory offers `coordinator:sizing` for on-demand discovery. Prompt
+handling continues immediately.
 
 **Turn-one-only, and why.** The PM's ruling was explicit: *this should never be nagging.* The
 advisory fires at most once, ever, per session — on the first qualifying turn, and never again,
@@ -765,20 +773,15 @@ removing it reopens nagging on exactly the sessions the PM's turn-one ruling was
 
 **The git-root scope limit.** The host hook returns before advisory composition when there is no
 git root, and separately short-circuits for subagent sessions. Consequently, an ask arriving in a
-non-git cwd, or inside a subagent, never reaches this mechanism at all — it falls back to the
-skill descriptions alone (see below) as its only arrival signal. This is an accepted gap, not a
-defect: both cases are already outside the surface this envelope instruments.
+non-git cwd, or inside a subagent, is outside the scope of the Claude arrival advisory.
 
-`plan`, `shape` and `brainstorming` defer to sizing in one identical clause in their descriptions
-("Unsized work enters via coordinator:sizing first."); the advisory above reaches the sessions
-that open on a bare ask with no skill invoked.
+## One front door for sizing, research, build and mixed asks
 
-## One front door — research, build and mixed asks
-
-`coordinator:engine-ask` is the one front door for research, build and mixed asks; the EM never
-pre-classifies an ask. The sizing's research block selects the research lane
-(`coordinator/commands/research.md`), and a mixed ask splits into a research run and a build run
-held `after` it until `research.close`.
+Codex uses warp-ask and Claude Code uses the `coordinator:engine-ask` Workflow. On a build
+with adaptive intake, the original ask supplies the intent. A sizing-only ask ends with a
+sizing result. A research-only ask reaches its result through the engine's research lane.
+A mixed ask splits into a research run and a build run held `after` it until `research.close`.
+When the engine writes a sizing, its requirement registertravels with the routed work.
 
 ## Who sizes — a fresh scout, never the EM
 
@@ -1069,16 +1072,16 @@ that sentence makes the accepted sizing the execution authority the turn-3 stamp
 
 ## Research asks — the `research` block is the EM's appetite for results
 
-When the ask is research, the sizing-object carries the optional top-level `research` block
-(`coordinator/schemas/sizing-object.schema.json`). `/research` reads it to pick a run; the EM
-writes it, the PM is never asked. The tier map, close per tier and preflight live in
+For a routed research ask, the optional top-level `research` block
+(`coordinator/schemas/sizing-object.schema.json`) records the inputs to research lane selection.
+The tier map, close per tier and preflight live in
 `coordinator/docs/wiki/skills-corpus/deep-research-pipelines.md`; this section does not restate them.
 
 - **`value_class` (required): `scouts | corpus | unblock | spike`**, read from the PM's phrasing. "Searches so I
   don't spend my own context" is `scouts`; "knowledge for a roadmap" is `corpus`; "unblock us",
   including over our own repos, is `unblock`; a survey or comprehension ask is `corpus` however many
-  targets and however shallow, shallowness being `depth: standard` (`A-SURVEY-IS-CORPUS-NEVER-DEEP`); "spike" is `spike`, the research door's verdict class.
-  Research is its own door beside sizing: `/coordinator:research`. Every class closes on a committed
+  targets and however shallow, shallowness being `depth: standard` (`A-SURVEY-IS-CORPUS-NEVER-DEEP`); "spike" is `spike`, the research verdict class.
+  Every class closes on a committed
   artifact and trail (`A-RESEARCH-CLOSES-ON-A-COMMITTED-ARTIFACT-AND-TRAIL`).
 - **`research.appetite`: `small | medium | large`** shifts the tier one notch: small one notch down,
   medium as classed, large one notch up. It is the EM's appetite for results, not the PM's budget. The

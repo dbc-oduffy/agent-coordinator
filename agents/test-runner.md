@@ -7,7 +7,9 @@ model: haiku
 effort: low
 color: green
 access-mode: read-write
-tools: ["Read", "Bash", "PowerShell", "Edit", "ToolSearch", "mcp__project-rag__project_symbol_brief", "mcp__project-rag__project_symbol", "mcp__project-rag__project_lsp_definition", "mcp__project-rag__project_lsp_hover", "mcp__project-rag__project_code_outline", "mcp__project-rag__project_semantic_search"]
+tools: ["Read", "Bash", "PowerShell", "Edit", "ToolSearch", "mcp__project-rag__*"]
+
+disallowedTools: ["mcp__project-rag__project_rag_index_start", "mcp__project-rag__project_rag_index_cancel"]
 ---
 
 <!-- No `Grep`/`Glob` by scope, not absence: search and file location go through Bash. -->

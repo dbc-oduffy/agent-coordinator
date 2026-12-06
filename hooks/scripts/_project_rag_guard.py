@@ -29,11 +29,28 @@ def is_code_question_agent(agent_type: Any) -> bool:
     return name in CODE_QUESTION_AGENTS or (name.endswith("-reviewer") and len(name) > len("-reviewer"))
 
 
-def deny_text(symbol: str, cwd: Any = None) -> str:
-    """The Grep refusal for `symbol`: names the ToolSearch select string and the lookup tools to call first."""
+_AGY_LOADER = (
+    'Read <appDataDir>/mcp/project-rag/<tool>.json and use '
+    'call_mcp_tool(ServerName="project-rag", ToolName="<tool>", Arguments={...})'
+)
+
+
+def is_agy_session(payload: Any = None) -> bool:
+    if os.environ.get("ANTIGRAVITY_CONVERSATION_ID"):
+        return True
+    return isinstance(payload, dict) and bool(payload.get("conversationId"))
+
+
+def agy_loader(payload: Any = None) -> str:
+    return _AGY_LOADER if is_agy_session(payload) else ""
+
+
+def deny_text(symbol: str, cwd: Any = None, payload: Any = None) -> str:
+    """The Grep refusal for `symbol`: names the MCP loader route and the lookup tools to call first."""
+    loader = agy_loader(payload) or f'ToolSearch("{select_string(cwd)}")'
     return (
         f"[guard] RAG-FIRST-GUARD: `{str(symbol)[:60]}` is a code symbol; make one project-rag call before Grep. "
-        f'ToolSearch("{select_string(cwd)}"), then {_BRIEF}(symbol_name="X", lsp=true) or {_SYM}(symbol_name="X"). '
+        f'{loader}, then {_BRIEF}(symbol_name="X", lsp=true) or {_SYM}(symbol_name="X"). '
         f"One attempted call, even a failed one, lifts this refusal. {_GREP}"
     )
 
@@ -91,6 +108,14 @@ def _install_names(cwd: Any = None) -> list[str]:
         plugins = (_read_json(home / ".claude" / "settings.json") or {}).get("enabledPlugins")
         if isinstance(plugins, dict):
             names += [k.split("@")[0] for k, v in plugins.items() if v and isinstance(k, str)]
+        gemini_cfg = home / ".gemini" / "config"
+        names += _mcp_names(_read_json(gemini_cfg / "mcp_config.json"))
+        agy_plugins = gemini_cfg / "plugins"
+        if agy_plugins.is_dir():
+            for p in sorted(agy_plugins.iterdir()):
+                if p.is_dir() and not p.name.startswith("."):
+                    names.append(p.name)
+                    names += _mcp_names(_read_json(p / "mcp_config.json"))
         return names
     except Exception:
         return []
@@ -183,7 +208,7 @@ def duty_text(cwd: Any = None) -> str:
     return _RAG_DUTY
 
 
-def push_text(cwd: Any, agent_type: Any = None) -> str:
+def push_text(cwd: Any, agent_type: Any = None, payload: Any = None) -> str:
     """The SubagentStart code-intelligence push; "" when nothing applies.
 
     project-rag installed: its nudge, led for a code-question agent by an ALL-CAPS MUST and the tier's
@@ -193,10 +218,10 @@ def push_text(cwd: Any, agent_type: Any = None) -> str:
     code_agent = is_code_question_agent(agent_type)
     if rag_present(cwd):
         if not code_agent:
-            return nudge_text(cwd)
+            return nudge_text(cwd, payload)
         return (
             "CODE INTELLIGENCE FIRST: YOU MUST CALL PROJECT-RAG BEFORE ANY GREP, GLOB OR FILE READ FOR A CODE QUESTION. "
-            + duty_text(cwd) + " " + nudge_text(cwd)
+            + duty_text(cwd) + " " + nudge_text(cwd, payload)
         )
     if not code_agent:
         return ""

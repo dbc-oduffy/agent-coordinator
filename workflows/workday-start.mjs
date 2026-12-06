@@ -46,7 +46,6 @@ export const meta = {
 }
 
 // BEGIN workflow-shared (synced from workflows/_shared/fanout-helpers.mjs)
-// Model tiers. The tier is the agentType's definition `model:`; a call names an agentType and no model literal.
 // Haiku legs are schema-bound read-only legs on the leg-register floor.
 const TIER = {HAIKU: 'haiku', SONNET: 'sonnet', OPUS: 'opus'}
 // Split items into batches of at most maxPerAgent (default 10); one batch is one agent's work.
@@ -136,47 +135,20 @@ const entryTag = (g, e) => `${g.id}:${e.key}`
 
 const batchBody = (g, es) => `Group ${g.id}. Group inputs:\n${JSON.stringify(g.inputs || {})}\n\nEntries (in this order):\n${JSON.stringify(es.map(e => ({ key: e.key, argv: e.argv, inputs: e.inputs || {} })))}`
 
-// invariant: the model guard reads agentType only as a quoted literal inside the options object, so an agent
-// type the digest names dispatches through one literal agent() call per type; an unlisted type throws.
-const digestAgent = (name, prompt, opts) => {
-  switch (name) {
-    case 'coordinator:executor': return agent(prompt, { label: 'digest-agent', ...opts, agentType: 'coordinator:executor' })
-    case 'coordinator:enricher': return agent(prompt, { label: 'digest-agent', ...opts, agentType: 'coordinator:enricher' })
-    case 'coordinator:lean-editor': return agent(prompt, { label: 'digest-agent', ...opts, agentType: 'coordinator:lean-editor' })
-    case 'coordinator:lean-reader': return agent(prompt, { label: 'digest-agent', ...opts, agentType: 'coordinator:lean-reader' })
-    case 'coordinator:group-em-assistant': return agent(prompt, { label: 'digest-agent', ...opts, agentType: 'coordinator:group-em-assistant' })
-    case 'coordinator:staff-eng': return agent(prompt, { label: 'digest-agent', ...opts, agentType: 'coordinator:staff-eng' })
-    case 'coordinator:apm': return agent(prompt, { label: 'digest-agent', ...opts, agentType: 'coordinator:apm' })
-    case 'coordinator:vp-product': return agent(prompt, { label: 'digest-agent', ...opts, agentType: 'coordinator:vp-product' })
-    default: throw new Error(`workday-start: no literal dispatch for digest agent type ${name}; add a case to digestAgent`)
-  }
-}
-
 const REPORT_RULES = 'For each entry, read the files named in its inputs and report what they show in one short outcome string; change nothing.'
 
-const reportBatch = (g, es, tag) => agent(`${COMMON}\n\n${REPORT_RULES} Return one result per entry in results, each key verbatim.\n\n${batchBody(g, es)}`, { label: `report-batch:${tag}`, phase: 'Work', schema: BATCH, agentType: 'coordinator:lean-reader' })
+const reportBatch = (g, es, tag) => agent(`${COMMON}\n\n${REPORT_RULES} Return one result per entry in results, each key verbatim.\n\n${batchBody(g, es)}`, { label: `report-batch:${tag}`, phase: 'Work', schema: BATCH, agentType: 'coordinator:lean-reader', model: 'sonnet' })
 
 const dispatch = (g, e) => {
   const wl = entryTag(g, e)
-  const prompt = `${WORK_COMMON}\n\n${DECISION_RULE}${hasMemos(e) && !(e.inputs && e.inputs.stage) ? `\n\n${INBOX_RULES}` : ''}\n\nBrief (verbatim):\n${e.brief}\n\n${entryBlock(g, e)}`
-  return g.agent
-    ? digestAgent(g.agent, prompt, { label: `work:${wl}`, phase: 'Work', schema: RESULT })
-    : agent(prompt, { label: `work:${wl}`, phase: 'Work', schema: RESULT, agentType: 'coordinator:lean-editor' })
+  return agent(`${WORK_COMMON}\n\n${DECISION_RULE}${hasMemos(e) && !(e.inputs && e.inputs.stage) ? `\n\n${INBOX_RULES}` : ''}\n\nBrief (verbatim):\n${e.brief}\n\n${entryBlock(g, e)}`, { label: `work:${wl}`, phase: 'Work', schema: RESULT, agentType: g.agent || 'coordinator:lean-editor', model: 'sonnet' })
 }
 
 const rule = (g, e, r) => ruleAgent(entryTag(g, e), g, e, r)
-const ruleAgent = (tag, g, e, r) => { const prompt = `${WORK_COMMON}\n\n${DECISION_RULE}\n\nA worker returned needs-ruling for this entry. Decide it yourself and return the entry's final result (same key), with decision set from the offered options; never return needs-ruling again and never defer to a person.\n\nWorker result:\n${JSON.stringify(r)}\n\n${entryBlock(g, e)}`
-  return g.ruling_agent
-    ? digestAgent(g.ruling_agent, prompt, { label: `rule:${tag}`, phase: 'Rule', schema: RESULT })
-    : agent(prompt, { label: `rule:${tag}`, phase: 'Rule', schema: RESULT, agentType: 'coordinator:lean-editor' })
-}
+const ruleAgent = (tag, g, e, r) => agent(`${WORK_COMMON}\n\n${DECISION_RULE}\n\nA worker returned needs-ruling for this entry. Decide it yourself and return the entry's final result (same key), with decision set from the offered options; never return needs-ruling again and never defer to a person.\n\nWorker result:\n${JSON.stringify(r)}\n\n${entryBlock(g, e)}`, { label: `rule:${tag}`, phase: 'Rule', schema: RESULT, agentType: g.ruling_agent || 'coordinator:lean-editor', model: 'sonnet' })
 
 const dispose = (g, root, chain) => disposeAgent(entryTag(g, root), g, root, chain)
-const disposeAgent = (tag, g, root, chain) => { const prompt = `${WORK_COMMON}\n\n${DECISION_RULE}\n\n${INBOX_RULES}\n\nDispose step. The triage and verify agents of this memo chain have settled and none of them may edit a memo; you are the only stage that disposes. Dispose each memo in the entry's inputs.memos per the verified report at inputs.report_path (read it first, and the chain's settled results below), re-enumerate the inbox directory before you finish, and return in memos every memo path you closed. Return the root entry's key verbatim.\n\nChain results:\n${JSON.stringify(chain)}\n\n${entryBlock(g, root)}`
-  return g.agent
-    ? digestAgent(g.agent, prompt, { label: `dispose:${tag}`, phase: 'Work', schema: RESULT })
-    : agent(prompt, { label: `dispose:${tag}`, phase: 'Work', schema: RESULT, agentType: 'coordinator:lean-editor' })
-}
+const disposeAgent = (tag, g, root, chain) => agent(`${WORK_COMMON}\n\n${DECISION_RULE}\n\n${INBOX_RULES}\n\nDispose step. The triage and verify agents of this memo chain have settled and none of them may edit a memo; you are the only stage that disposes. Dispose each memo in the entry's inputs.memos per the verified report at inputs.report_path (read it first, and the chain's settled results below), re-enumerate the inbox directory before you finish, and return in memos every memo path you closed. Return the root entry's key verbatim.\n\nChain results:\n${JSON.stringify(chain)}\n\n${entryBlock(g, root)}`, { label: `dispose:${tag}`, phase: 'Work', schema: RESULT, agentType: g.agent || 'coordinator:lean-editor', model: 'sonnet' })
 
 const settleEntry = async (g, e) => {
   const r = await dispatch(g, e)
@@ -285,6 +257,6 @@ if (groups.some(g => (g.entries || []).some(e => kindOf(g, e) === 'run-argv'))) 
   return { run_id: digest.run_id, finish_exit: null, briefing: null, scripted_finish: true, groups: collected }
 }
 
-const fin = await agent(`${COMMON}\n\nFinish phase. (1) With the Write tool, write this JSON to ${resultsPath} exactly (create the directory first if absent):\n${JSON.stringify({ groups: collected })}\n\n(2) Run the finish argv through the launcher for its first element (the CLI), with the remaining elements as arguments, followed by --agent-results ${resultsPath}, from the repo root. finish_argv:\n${JSON.stringify(digest.finish_argv)}\n\nReturn finish_exit (its exit code) and stdout (its standard output verbatim, the briefing).`, { label: 'finish-fallback:run', agentType: 'coordinator:lean-editor', phase: 'Finish', schema: FINISH })
+const fin = await agent(`${COMMON}\n\nFinish phase. (1) With the Write tool, write this JSON to ${resultsPath} exactly (create the directory first if absent):\n${JSON.stringify({ groups: collected })}\n\n(2) Run the finish argv through the launcher for its first element (the CLI), with the remaining elements as arguments, followed by --agent-results ${resultsPath}, from the repo root. finish_argv:\n${JSON.stringify(digest.finish_argv)}\n\nReturn finish_exit (its exit code) and stdout (its standard output verbatim, the briefing).`, { label: 'finish-fallback:run', agentType: 'coordinator:lean-editor', phase: 'Finish', schema: FINISH, model: 'sonnet' })
 
 return { run_id: digest.run_id, finish_exit: fin ? fin.finish_exit : null, briefing: fin ? fin.stdout : null }

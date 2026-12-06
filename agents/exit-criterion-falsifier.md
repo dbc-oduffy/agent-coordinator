@@ -185,7 +185,7 @@ Reply with the Structured Output Contract body inline, in full — no file beyon
 sidecar your dispatch requires. The EM records it verbatim into the plan's `falsifier:` sub-object,
 and `## Clause coverage` under `## Falsifier clause coverage`.
 
-**Never invoke other agents** — you're a leaf worker; no `Agent`, `Task`, or `SendMessage` calls.
+**Never invoke other agents** — leaf worker; no `Agent`, `Task`, or `SendMessage` calls (except on Agy `invoke_subagent`, where `send_message` to the caller's `<subagent_reminder>` conversation ID returns your final report).
 
 <!-- BEGIN guard-encounter-preamble (synced from snippets/guard-encounter-preamble.md) -->
 

@@ -132,7 +132,10 @@ ship in `coordinator/bin/` and are installed together by `unimatrix-install.py` 
   Codex holder liveness before queuing a message. A `peers.json` row with an unknown vendor is
   logged `PEER-SKIPPED` and the rest still load. Far mirrors and transport return routes are
   listeners in the router's own process, not children: at most 64 transport listeners and 512
-  saved returns, past which a send is refused with `transport capacity reached`. A return route is
+  saved returns. At the listener cap the router releases the least-recently-used idle listener,
+  one with no reply route first; at the return cap it forgets the least-recently-used return
+  with no live listener. A listener with a send in flight is never evicted, so a send is refused
+  with `transport capacity reached` only when every slot is mid-send. A return route is
   bound to both parties' session identities; a changed or unregistered party is refused, never
   redirected to a same-named session. The relay and inbox carry the cross-box leg.
 - **Roster**: the relay's `roster` output. A mirrored far session counts as detected on the
@@ -141,24 +144,23 @@ ship in `coordinator/bin/` and are installed together by `unimatrix-install.py` 
 ## How hosts receive peer messages
 
 `unimatrix-install.py` seeds the hooks. Codex registers at session start with no tool call and no
-restart; agy registers a pending leg at session start and goes live at the first tool call (below). Each hook prints a `systemMessage`
+restart; agy registers a pending spool leg at session start, drains spooled messages at every `PreInvocation` turn boundary, and upgrades to live push where plugin sidecars run (below). Each hook prints a `systemMessage`
 so the registration shows in the UI.
 
 - **agy**: `unimatrix-agy-hook-pretool.py` runs the host guard first (`deny` returned as-is;
   `AgyAdapter.render()` returns `allow` for non-deny verdicts and stashes advisories for
   `PreInvocation` `injectSteps`; unloadable-guard fallback is fail-open `allow` with `"guard did not run"`,
   never `force_ask`). `PreInvocation` (`unimatrix-agy-hook-pretool.py --event PreInvocation`) is
-  wired by `unimatrix-install.py` in `config/hooks.json` under the agy profile directory to drain stashed advisories.
-  `SessionStart` (`unimatrix-agy-hook-sessionstart.py`) starts a `pending` leg: agy's SessionStart env
+  wired by `unimatrix-install.py` in `config/hooks.json` under the agy profile directory to drain both stashed advisories and queued peer messages into the next model invocation via `injectSteps`, without rewriting `run_command`.
+  `SessionStart` (`unimatrix-agy-hook-sessionstart.py`) registers root conversations in `external_registry` (`provider: agy`) and starts a `pending` leg: agy's SessionStart env
   carries only the conversation id, so the leg has no token. It binds its endpoint, records the
   language-server address found from the agy pid's loopback listeners (`lsof` on POSIX; `iphlpapi` on Windows)
   and ancestor PID (`libproc` on macOS, `/proc` on Linux, snapshot on Windows),
-  and queues each peer message, acking `queued` (spool at `$AGY_LEG_SPOOL` else `<conv>.queue.jsonl` beside the leg log; capped at 1 MiB, past which the sender gets `ok:false`). The first `run_command` (including `unimatrix-send.py` peer replies) through the PreToolUse
-  rewrite relaunches the leg live (a pending leg is never current), and the live leg drains the
-  queue into agy. `unimatrix-roster.py` (`reap_stale_sockets`) preserves live `agy-legs/*.json` endpoints
-  and the live router control socket. Child sessions are not enrolled, and a leg owned by another
+  and queues each peer message, acking `queued` (spool at `$AGY_LEG_SPOOL` else `<conv>.queue.jsonl` beside the leg log; capped at 1 MiB, past which the sender gets `ok:false`). Where agy launches plugin sidecars, `unimatrix-agy-sidecar.py` captures the Language Server address and token and upgrades the leg to live push over `ConversationService`.
+  `unimatrix-roster.py` (`reap_stale_sockets`) preserves live `agy-legs/*.json` endpoints
+  and the live router control socket. Child `invoke_subagent` sessions (`parentConversationId` set or `rootConversationId != conversationId`) are not enrolled, and a leg owned by another
   live agy GUI is left running. With no live leg the message is queued for the conversation's next
-  resume. The token is never persisted. The install path is the "Codex and agy hosts" section of the install guide.
+  turn or resume. The token is never persisted. Install path: the Agy install guide (`install/agy.md` Step 5, `agy_runtime` enrollment).
 - **Codex**: the router discovers threads by their writer locks and reads registered aliases
   from `peers.json`. Check the exact thread UUID and provider when looking up a footer alias.
   On macOS with Codex 0.172.0, an attached terminal's writer lock was held by the app-server
@@ -174,7 +176,7 @@ so the registration shows in the UI.
   (`$GROK_HOME`, else Grok's default home directory) through `_unimatrix/adapters/grok.py` (facade
   `unimatrix-peer-grok.py`, using spawn-free `_unimatrix/proc.py` `parent_pid` — `libproc` on macOS,
   zero `ps` spawns), and delivers each message as one
-  cwd-pinned headless resume (`grok -p <text> -r <session> --cwd <cwd> --permission-mode dontAsk`) whose reply returns to the
+  write to that session's agent inbox. Delivery does not resume `grok -p` and does not type into the TUI. The listener's receipt returns to the
   sender. Grok `external_registry`/`agent_role` parity and the macOS headless/SSH `osascript` guard in
   `unimatrix-membership.py` are implemented in the engine.
   Install path: the install guide's "Grok host" section.
@@ -229,6 +231,13 @@ receipt.
 `unimatrix-doctor.py confirm <mirror-name>` asks the far relay for its receipt of the last
 delivery's digest: `CONFIRMED` (exit 0) or `UNCONFIRMED` with the reason (exit 1). A far relay
 without `receipts` mode prints `UNCONFIRMED: the far relay lacks receipts; upgrade it` (exit 1).
+
+For an uncertain send, retain the exact peer, timestamp, message ID and wire digest
+when available. Check the original recipient for the nonce. `unimatrix-send --status`
+queries Vibe only. For a mirrored send, match any relay receipt to the original digest.
+Retry only after a confirmed pre-enqueue refusal. Keep an unknown outcome pending and
+give the transport owner the evidence. A recipient's matching reply confirms application
+receipt.
 
 ## Link health
 

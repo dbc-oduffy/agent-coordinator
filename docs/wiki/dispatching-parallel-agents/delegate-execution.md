@@ -60,8 +60,8 @@ Each wave is a checkpoint. Prefer to never batch multiple waves before committin
 
 | Stub character | Model | Rationale |
 |---|---|---|
-| **Any enriched+reviewed stub** | `model: "sonnet"` | The spec IS the Opus judgment. Sonnet follows blueprints reliably. |
-| **Very large + natural seams** — API surfaces with independent endpoints, feature sets with clear boundaries | `model: "sonnet"` with **Opus tech lead** (see below) | Too large for one executor; Opus coordinates, Sonnets type. |
+| **Any enriched+reviewed stub** | `model: "zai-glm-5-3"` | The spec IS the frontier-model judgment. The workhorse follows blueprints reliably. |
+| **Very large + natural seams** — API surfaces with independent endpoints, feature sets with clear boundaries | `model: "zai-glm-5-3"` with **frontier-model tech lead** (see below) | Too large for one executor; the frontier model coordinates, workhorse models type. |
 
 **Dispatched executors are always Sonnet.** No exceptions. The `model` parameter on executor dispatch should never be set to `"opus"`. The hierarchy is: Opus oversees, Sonnet types.
 

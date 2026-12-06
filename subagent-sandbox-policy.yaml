@@ -41,6 +41,12 @@
 
 
 report_sidecar:
+  - coordinator:lean-research-shell
+  - coordinator:lean-research-file
+  - coordinator:lean-repo-scout
+  - coordinator:lean-notebooklm-preflight
+  - coordinator:lean-web-researcher
+  - coordinator:lean-web-editor
   - coordinator:executor
   - coordinator:enricher
   - coordinator:repo-scout
@@ -80,6 +86,12 @@ report_sidecar:
 
 
 report_type_map:
+  coordinator:lean-research-shell: run-report
+  coordinator:lean-research-file: run-report
+  coordinator:lean-repo-scout: run-report
+  coordinator:lean-notebooklm-preflight: run-report
+  coordinator:lean-web-researcher: run-report
+  coordinator:lean-web-editor: run-report
   coordinator:executor: run-report
   coordinator:enricher: run-report
   coordinator:distill-writer: run-report
@@ -212,6 +224,12 @@ report_type_map:
 
 
 dispatch_tier:
+  coordinator:lean-research-shell: review-execution
+  coordinator:lean-research-file: review-execution
+  coordinator:lean-repo-scout: review-execution
+  coordinator:lean-notebooklm-preflight: review-execution
+  coordinator:lean-web-researcher: review-execution
+  coordinator:lean-web-editor: review-execution
   coordinator:executor: review-execution
   coordinator:enricher: review-execution
   coordinator:code-reviewer: review-execution
@@ -307,6 +325,24 @@ dispatch_tier:
 
 
 contract_blocks:
+  coordinator:lean-research-shell:
+    - provisioned-scaffold-precedence
+    - run-report-citizenship
+  coordinator:lean-research-file:
+    - provisioned-scaffold-precedence
+    - run-report-citizenship
+  coordinator:lean-repo-scout:
+    - provisioned-scaffold-precedence
+    - run-report-citizenship
+  coordinator:lean-notebooklm-preflight:
+    - provisioned-scaffold-precedence
+    - run-report-citizenship
+  coordinator:lean-web-researcher:
+    - provisioned-scaffold-precedence
+    - run-report-citizenship
+  coordinator:lean-web-editor:
+    - provisioned-scaffold-precedence
+    - run-report-citizenship
   coordinator:staff-eng:
     - persona-dispatch-contract
     - provisioned-scaffold-precedence

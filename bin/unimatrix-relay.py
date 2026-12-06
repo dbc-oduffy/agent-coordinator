@@ -91,7 +91,7 @@ import stat
 import subprocess
 import sys
 from datetime import datetime, timezone
-from functools import lru_cache
+import functools
 from pathlib import Path
 
 SESS = "~/.claude/sessions"
@@ -152,7 +152,8 @@ def mark_stale(name, state, until, box):
 # Every verb parse_mode accepts; a sender probes this list instead of guessing a far mirror's version.
 CAPABILITIES = ["send-mux-v1", "roster", "source", "specs", "capabilities", "send", "send-batch", "send-to", "send-named",
                 "send-session", "receipts", "inbox-mux", "inbox", "reply-inbox", "mirror-stale",
-                "membership", "grant", "revoke", "keypin", "roster-mirrors", "freshness", "reap-scratch", "inbox-pipe"]
+                "membership", "grant", "revoke", "keypin", "roster-mirrors", "freshness", "reap-scratch", "inbox-pipe",
+                "admission-spool"]
 
 
 def parse_mode(original_command) -> "tuple | None":
@@ -174,6 +175,8 @@ def parse_mode(original_command) -> "tuple | None":
         return "freshness", None
     if cmd == ["reap-scratch"]:
         return "reap-scratch", None
+    if len(cmd) == 2 and cmd[0] == "admission-spool" and cmd[1].isascii() and cmd[1].isdigit():
+        return "admission-spool", int(cmd[1])
     if len(cmd) == 2 and cmd[0] == "send" and cmd[1].isdigit():
         return "send", int(cmd[1])
     if len(cmd) == 2 and cmd[0] == "send-batch" and cmd[1].isdigit():
@@ -465,14 +468,28 @@ def relay_sha():
         return None
 
 
-def _attest_rows(exported_rows, inbox_ids) -> None:
+_SEAT_FACE_FIELDS = ("name", "sessionId", "pid", "messagingSocketPath", "unimatrixRouterPid", "unimatrixRouterStart")
+
+
+def _codex_seat_proof(session_id) -> dict:
+    """The router's registration record for the one face it owns for the native Codex `session_id`, or {} when no router proves it."""
+    try:
+        result = _router_request({"op": "codex-seat-face", "session_id": session_id}, 0.15)
+    except (OSError, ValueError, ImportError):
+        return {}
+    face = result.get("face") if isinstance(result, dict) and result.get("ok") is True else None
+    return face if isinstance(face, dict) and all(face.get(key) for key in _SEAT_FACE_FIELDS) else {}
+
+
+def _attest_rows(exported_rows, inbox_ids, daemon_ids=frozenset()) -> None:
     """Set `unimatrixSenderRole` on every exported row from the engine's box holder, read once and only
     when a non-inbox row exists. A reply-inbox row is "none": its sessionId came from the pushing client.
-    An unreadable holder is "unknown"; a value already on the row is always overwritten."""
+    An unreadable holder is "unknown". Codex rows need a router-owned face or daemon roster proof.
+    Any existing role on a row is overwritten."""
     if not exported_rows:
         return
     module = _core_module("sender_role")
-    holder, read = None, False
+    holder, read, proof = None, False, None
     for exported in exported_rows:
         if id(exported) in inbox_ids:
             role = "none"
@@ -484,7 +501,18 @@ def _attest_rows(exported_rows, inbox_ids) -> None:
                     holder = nomination.box_holder() or {}
                 except Exception:  # noqa: BLE001 - an unreadable holder is "could not verify", not "no role"
                     holder = None
-            role = "unknown" if holder is None else module.attest(exported.get("sessionId"), holder)["role"]
+            if holder is None:
+                role = "unknown"
+            elif exported.get("vendor") != "codex" or id(exported) in daemon_ids:
+                role = module.attest(exported.get("sessionId"), holder)["role"]
+            else:
+                role = "none"
+                sid = holder.get("session_id") if isinstance(holder, dict) and holder.get("live") is True else None
+                if isinstance(sid, str) and sid and exported.get("target") == sid and exported.get("unimatrixRouterPid"):
+                    if proof is None:
+                        proof = _codex_seat_proof(sid)
+                    if proof and all(exported.get(key) == proof[key] for key in _SEAT_FACE_FIELDS):
+                        role = module.attest(sid, holder)["role"]
         exported[module.ROLE_FIELD] = role
 
 
@@ -516,9 +544,10 @@ def roster(mirrors=False) -> None:
         # `key` stays as an empty string for one release so an old receiver indexing row["key"] mints a
         # local token instead of KeyError-ing; a key body never leaves this box.
         rows.append((pid, exported, {"entry": exported, "key_name": key, "key": "", **fields}))
-    for entry in _daemon_entries([e for _, e, _ in rows]):
+    daemon_rows = _daemon_entries([e for _, e, _ in rows])
+    for entry in daemon_rows:
         rows.append((entry["pid"], entry, {"entry": entry, "key_name": "", "key": "", **fields}))
-    _attest_rows([exported for _, exported, _ in rows], inbox_rows)
+    _attest_rows([exported for _, exported, _ in rows], inbox_rows, {id(entry) for entry in daemon_rows})
     holders = {}
     for pid, exported, _ in rows:
         if exported.get("messagingSocketPath") is not None:
@@ -639,7 +668,7 @@ def _name_matches(name, digest):
     return digest in (name_digest(name), name_digest(shown_ref(name) or name))
 
 
-@lru_cache(maxsize=1)
+@functools.lru_cache(maxsize=1)
 def _peer_router():
     return _load_sibling("unimatrix-peer-router.py", "unimatrix_relay_peer_router")
 
@@ -777,8 +806,14 @@ def _session_path(pid, expected_digest=None, expected_name_digest=None, expected
         refuse(f"refusing non-session socket {path}")
     name = _exported_name(target)
     _REACHED.update(pid=pid, name=name if isinstance(name, str) else None, session=target.get("sessionId"),
-                    router_face=bool(target.get("unimatrixRouterPid")))
+                    router_face=bool(target.get("unimatrixRouterPid")), host_pid=_host_pid(target))
     return path
+
+
+def _host_pid(entry) -> "int | None":
+    """The pid the journal reports as injected into: a Grok leg's real `hostPid` when the row carries one, else the row `pid`."""
+    host = entry.get("hostPid") if isinstance(entry, dict) else None
+    return host if type(host) is int and host > 0 else (entry.get("pid") if isinstance(entry, dict) else None)
 
 
 #: The session the last `_session_path` resolved (pid, exported name, sessionId); send-* replies name it.
@@ -1041,6 +1076,30 @@ def require_framed(line) -> None:
         raise FaceRefused(UNFRAMED_REFUSAL)
 
 
+GATE_PROBE_RE = re.compile(r"inbound-gate-probe from \S+ [0-9a-f]{12}")
+_TRANSPORT_HOP_RE = re.compile(r"^\s*\[[^\]\s]+ via Unimatrix transport\]\s*")
+
+
+def is_gate_probe(line) -> bool:
+    """True when `line` is a frame whose whole message body is one `unimatrix-inbound-gate.py` probe
+    (`new_probe`'s text, optionally inside the sender's cross-session wrapper). Such a line is receipted,
+    never delivered; any body with more than the probe text is a real message."""
+    try:
+        frame = json.loads(line)
+        message = frame.get("message") if isinstance(frame, dict) else None
+        content = message.get("content") if isinstance(message, dict) else None
+        if not isinstance(content, str):
+            return False
+        head = _WRAPPER_HEAD_RE.match(content)
+        tail = _WRAPPER_TAIL_RE.search(content, head.end()) if head else None
+        body = content[head.end():tail.start()] if head and tail else content
+        # trap: a router-face transport prefixes the body with its hop marker (unimatrix-peer-router's send).
+        body = _TRANSPORT_HOP_RE.sub("", body, count=1)
+        return GATE_PROBE_RE.fullmatch(body.strip()) is not None
+    except (ValueError, TypeError, AttributeError):
+        return False
+
+
 def _write_line(path, line) -> "str | None":
     """Deliver one message line to the session endpoint `path` (pipe on Windows, unix socket elsewhere).
 
@@ -1144,19 +1203,25 @@ def send_batch(pid, expected_digest=None, expected_name_digest=None, expected_se
                 claimed = protocol.inbound_box(frame)
                 if claimed and protocol.box_id(claimed) != protocol.box_id(_PEER["box"]):
                     raise FaceRefused("sender box differs from authenticated peer")
-                ack = _router_request({"op": "daemon-inbound", "name": reached["name"],
-                                       "router_pid": pid, "session_id": expected_session_id,
-                                       "frame": frame}, FACE_ACK_DEADLINE_S)
-                if (not isinstance(ack, dict) or ack.get("ok") is not True or ack.get("queued") is not True
-                        or not isinstance(ack.get("msg_id"), str) or not ack["msg_id"].strip()):
-                    raise FaceRefused(str(ack.get("error") or "native queue receipt missing")
-                                      if isinstance(ack, dict) else "native queue receipt missing")
-                reply = {"ok": True, "written": True, "queued": True, "injected": False, "msg_id": ack["msg_id"]}
+                if expected_session_id and is_gate_probe(line):
+                    reply = {"ok": True, "written": True, "injected": False, "absorbed": True}
+                else:
+                    ack = _router_request({"op": "daemon-inbound", "name": reached["name"],
+                                           "router_pid": pid, "session_id": expected_session_id,
+                                           "frame": frame}, FACE_ACK_DEADLINE_S)
+                    if (not isinstance(ack, dict) or ack.get("ok") is not True or ack.get("queued") is not True
+                            or not isinstance(ack.get("msg_id"), str) or not ack["msg_id"].strip()):
+                        raise FaceRefused(str(ack.get("error") or "native queue receipt missing")
+                                          if isinstance(ack, dict) else "native queue receipt missing")
+                    reply = {"ok": True, "written": True, "queued": True, "injected": False, "msg_id": ack["msg_id"]}
             else:
                 require_framed(line)
-                advisory = _write_line(path, annotate_sender_role(line))
-                reply = {"ok": True, "written": True,
-                         "injected": _live_inbox_took(path, expected_session_id, reached.get("session"))}
+                if expected_session_id and is_gate_probe(line):
+                    reply = {"ok": True, "written": True, "injected": False, "absorbed": True}
+                else:
+                    advisory = _write_line(path, annotate_sender_role(line))
+                    reply = {"ok": True, "written": True,
+                             "injected": _live_inbox_took(path, expected_session_id, reached.get("session"))}
             if advisory == FLUSH_UNCONFIRMED:
                 reply["advisory"] = "delivered-unconfirmed: write completed, reader had not drained within the flush deadline"
             if expected_session_id:
@@ -1168,7 +1233,7 @@ def send_batch(pid, expected_digest=None, expected_name_digest=None, expected_se
             reply = {"ok": False, "error": str(e)}
         except Exception as e:  # pywintypes.error is not an OSError subclass
             reply = {"ok": False, "error": f"{type(e).__name__}: {e}"}
-        record_delivery({**reply, "pid": pid, "session": reached.get("session") or expected_session_id,
+        record_delivery({**reply, "pid": reached.get("host_pid") or pid, "session": reached.get("session") or expected_session_id,
                          "name": reached.get("name"), "ref": shown_ref(reached.get("name"))})
         if emit is None:
             print(json.dumps(reply), flush=True)
@@ -1447,14 +1512,52 @@ def release_on_sigterm():
         pass  # not the main thread
 
 
+def _nonlocal_bind_enabled(version) -> bool:
+    """True when the Linux `ip_nonlocal_bind` sysctl for this IP version is set, making a bind probe prove nothing."""
+    name = "ipv6" if version == 6 else "ipv4"
+    try:
+        with open(f"/proc/sys/net/{name}/ip_nonlocal_bind") as f:
+            return f.read().strip() == "1"
+    except OSError:
+        return False
+
+
+def _is_own_address(client) -> bool:
+    """True when the IP literal `client` binds locally (a bind probe; no name resolution). Trap: a Linux `ip_nonlocal_bind` sysctl lets a foreign IP bind, so with it set only loopback and this host's own resolved addresses count."""
+    import ipaddress
+    try:
+        ip = ipaddress.ip_address(str(client).split("%")[0])
+    except ValueError:
+        return False
+    if ip.is_loopback:
+        return True
+    if _nonlocal_bind_enabled(ip.version):
+        try:
+            own = {a[4][0].split("%")[0] for a in socket.getaddrinfo(socket.gethostname(), None)}
+        except OSError:
+            return False
+        return str(ip) in own
+    family = socket.AF_INET6 if ip.version == 6 else socket.AF_INET
+    try:
+        with socket.socket(family, socket.SOCK_STREAM) as probe:
+            probe.bind((str(client), 0))
+        return True
+    except OSError:
+        return False
+
+
 def client_box(client) -> "tuple[str | None, str | None]":
     """(box id, label) of the far box the authenticated ssh `client` address belongs to, or (None, None).
 
     Read from this box's own roster rows that name `client` as their far box; never from the pushed
-    payload, which any client can write. With no such row the label is the sanitized client address
-    (box unknown), so a push never registers under a bare name another box's session could share."""
+    payload, which any client can write. A client that is one of this box's own addresses is this box.
+    With no such row the label is the sanitized client address (box unknown), so a push never
+    registers under a bare name another box's session could share."""
     if not client:
         return None, None
+    if _is_own_address(client):
+        own = local_box()
+        return own, own
     for _, d, _ in entries():
         if d.get("unimatrixMirror") or not _row_is_from(d, client):
             continue
@@ -1941,6 +2044,23 @@ def receive_grant():
     except ImportError:
         return _receive_via_door
     return suite_grant.receive_relayed_grant
+
+
+def admission_spool(offset, read=None) -> dict:
+    """The `admission-spool <offset>` mode's reply: this box's admission-spool lines past ``offset``.
+
+    Same reply as the ``groupem.admission_spool_read`` op (``{"ok", "lines", "next_offset"}``); read-only.
+    Never raises; ``{"ok": False, "reason"}`` when the engine cannot run.
+    """
+    try:
+        if read is None:
+            from coordinator_core.group_em.admission_spool import read_since as read
+    except ImportError:
+        return {"ok": False, "reason": "engine_unavailable"}
+    try:
+        return read(int(offset))
+    except Exception as exc:
+        return {"ok": False, "reason": f"admission_spool_failed:{type(exc).__name__}"}
 
 
 def freshness(run=None, box_id=None):
@@ -2986,7 +3106,7 @@ def main() -> None:
     parsed = parse_mode(os.environ.get("SSH_ORIGINAL_COMMAND", ""))
     if parsed is None:
         sys.exit("usage: roster | capabilities | specs | send <pid> | send-batch <pid> | send-to <pid> <digest> | send-named <pid> <digest> <name-digest> | send-session <pid> <digest> <name-digest> <session-id> | receipts <session-id|name|ref|pid> <since> | inbox <name> | inbox-mux | reply-inbox <name> | source | "
-                 "grant <grantee> <note> <ttl> <repo> | revoke <grantee> | keypin <box_id> | freshness | reap-scratch | membership get | membership put; the verb comes from SSH_ORIGINAL_COMMAND")
+                 "grant <grantee> <note> <ttl> <repo> | revoke <grantee> | keypin <box_id> | freshness | reap-scratch | admission-spool <offset> | membership get | membership put; the verb comes from SSH_ORIGINAL_COMMAND")
     mode, arg = parsed
     _PEER["box"] = peer_arg(sys.argv[1:])
     if mode == "membership":
@@ -3018,6 +3138,10 @@ def main() -> None:
         sys.exit(0 if reply.get("ok") is True else 1)
     if mode == "freshness":
         reply = freshness()
+        print(json.dumps(reply))
+        sys.exit(0 if reply.get("ok") is True else 1)
+    if mode == "admission-spool":
+        reply = admission_spool(arg)
         print(json.dumps(reply))
         sys.exit(0 if reply.get("ok") is True else 1)
     if mode == "reap-scratch":

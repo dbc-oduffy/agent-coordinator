@@ -85,6 +85,17 @@ class _RegistryReadTimeout(RuntimeError):
     the IPC-timeout prefix/discriminator above.
     """
 
+    cause = "timed_out"
+
+
+class _EngineRootError(RuntimeError):
+    """A resolver miss carrying its `engine_failure` cause; still a RuntimeError with unchanged text."""
+
+    def __init__(self, message: str, cause: str, searched: str = "") -> None:
+        super().__init__(message)
+        self.cause = cause
+        self.searched = searched
+
 
 _AGENT_KLABAUTER_ROOT_REMEDIATION = (
     "cc_invoke: cannot resolve the engine root — every rung missed.\n"
@@ -99,6 +110,11 @@ _AGENT_KLABAUTER_ROOT_REMEDIATION = (
     "    On a cloud/container box with no prior install: "
     "python3 <engine-checkout>/scripts/cloud_setup.py\n"
     "  Reference: plugins/coordinator-claude/coordinator/docs/wiki/machine-local-registry.md §4c"
+)
+
+_ENGINE_ROOT_SEARCHED = (
+    "COORDINATOR_ENGINE_ROOT, the settings-home pointer file .agent-klabauter-root, "
+    "the registry key repos.agent_klabauter and this script's own checkout"
 )
 
 # Back-compat alias, same shape as `cc_invoke._resolve_agent_klabauter_root`
@@ -329,13 +345,12 @@ def _agent_klabauter_root_gate_empty_remediation(candidate: str, *, source: str)
     (Rung 3) needs a remedy naming the candidate/source that actually failed,
     not a registry-set instruction unrelated to their problem.
     """
-    # foreign-identity: SUBJECT — agent-klabauter is never an engine; the fix is a stamped published
-    # agent-klabauter, not registering a agent-klabauter checkout.
+    # foreign-identity: SUBJECT — the missing stamped published engine.
     return (
         f"cc_invoke: cannot resolve the engine root — candidate {candidate!r} (from {source}) "
         "imported coordinator_core.engine_root but the gated ladder returned no root "
         "('unresolved').\n"
-        "ERROR: no published agent-klabauter engine; agent-klabauter is never an engine.\n"
+        "ERROR: no published agent-klabauter engine was resolved.\n"
         "  Fetch it (choose one):\n"
         "    git clone https://github.com/dbc-oduffy/agent-klabauter and run its setup\n"
         "    machine-local set repos.agent_klabauter /path/to/agent-klabauter\n"
@@ -544,11 +559,12 @@ def _resolve_engine_root(caller_file: str | None = None) -> str:
                 try:
                     from coordinator_core.engine_root import coordinator_engine_root_with_class
                 except ImportError as exc:
-                    raise RuntimeError(
+                    raise _EngineRootError(
                         f"cc_invoke: engine-root candidate {candidate!r} (from {source}) is not "
                         f"a valid agent-klabauter checkout — coordinator_core/engine_root.py under it does "
                         f"not define coordinator_engine_root_with_class "
-                        f"(import failed: {exc})"
+                        f"(import failed: {exc})",
+                        "broken_or_old",
                     ) from exc
                 resolved, _resolution_class = coordinator_engine_root_with_class()
             finally:
@@ -556,14 +572,17 @@ def _resolve_engine_root(caller_file: str | None = None) -> str:
         else:
             coordinator_engine_root_with_class = _load_foreign_gate_entry_point(candidate)
             if coordinator_engine_root_with_class is None:
-                raise RuntimeError(
+                raise _EngineRootError(
                     f"cc_invoke: engine-root candidate {candidate!r} (from {source}) is not "
                     f"a valid agent-klabauter checkout — no coordinator_core/*_root.py under it defines "
-                    f"a coordinator_*_root_with_class entry point"
+                    f"a coordinator_*_root_with_class entry point",
+                    "broken_or_old",
                 )
             resolved, _resolution_class = coordinator_engine_root_with_class()
         if not resolved:
-            raise RuntimeError(_agent_klabauter_root_gate_empty_remediation(candidate, source=source))
+            raise _EngineRootError(
+                _agent_klabauter_root_gate_empty_remediation(candidate, source=source), "broken_or_old"
+            )
         return resolved
 
     # Rung 1: already in environment — CANDIDATE only now, delegated through
@@ -596,13 +615,18 @@ def _resolve_engine_root(caller_file: str | None = None) -> str:
     # reason _machine_local.py documents — no cross-file import hack across
     # the source/install-tree split):
     #   COORDINATOR_SETTINGS_HOME (explicit override) →
-    #   ${CLAUDE_HOME:-$HOME}/.coordinator-claude-settings
+    #   ${CLAUDE_HOME:-$HOME}/.agent-coordinator-settings (legacy while only it exists)
     #
     # Spec backlink: pln-agent-klabauter-windows-portability-a48fac § C1
-    _settings_home = os.environ.get("COORDINATOR_SETTINGS_HOME") or os.path.join(
-        os.environ.get("CLAUDE_HOME") or os.path.expanduser("~"),
-        ".coordinator-claude-settings",
-    )
+    _ml_base = os.environ.get("CLAUDE_HOME") or os.path.expanduser("~")
+    _ml_new = os.path.join(_ml_base, ".agent-coordinator-settings")
+    _ml_legacy = os.path.join(_ml_base, ".coordinator-claude-settings")
+    _settings_home = os.environ.get("COORDINATOR_SETTINGS_HOME")
+    if not _settings_home or (
+        os.path.exists(_ml_new)
+        and os.path.normcase(os.path.normpath(_settings_home)) == os.path.normcase(os.path.normpath(_ml_legacy))
+    ):
+        _settings_home = _ml_legacy if os.path.exists(_ml_legacy) and not os.path.exists(_ml_new) else _ml_new
     _ml_pointer_dir = os.path.join(_settings_home, "machine-local")
 
     def _read_pointer(name: str) -> str:
@@ -673,4 +697,12 @@ def _resolve_engine_root(caller_file: str | None = None) -> str:
             f"{_REGISTRY_READ_TIMEOUT_TOKEN} ({_MACHINE_LOCAL_READ_TIMEOUT_SECS}s bound) "
             "resolving repos.agent_klabauter, and self-location also missed."
         )
-    raise RuntimeError(_AGENT_KLABAUTER_ROOT_REMEDIATION)
+    raise _EngineRootError(_AGENT_KLABAUTER_ROOT_REMEDIATION, "not_found", _ENGINE_ROOT_SEARCHED)
+
+
+try:
+    from engine_failure import install_excepthook as _install_excepthook
+except ImportError:
+    pass
+else:
+    _install_excepthook()

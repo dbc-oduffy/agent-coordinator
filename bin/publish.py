@@ -188,6 +188,10 @@ _BOOTSTRAPPED_NAMES = (
     "_is_structural_build_artifact",
     "TargetsError",
     "load_targets",
+    "DestRootOverride",
+    "rewrite_rows_dest_root",
+    "PUBLISH_DEST_ROOT_OVERRIDE_FLAG",
+    "PUBLISH_DEST_ROOT_LIVE_FLAG",
     "raw_dest_sigil_by_name",
     "_iter_portable_rows",
     "_resolve_portable_file",
@@ -302,6 +306,10 @@ def _bootstrap_engine() -> None:
         from percolate.targets import (  # noqa: E402  (path setup must precede this import)
             TargetsError,
             load_targets,
+            DestRootOverride,
+            rewrite_rows_dest_root,
+            PUBLISH_DEST_ROOT_OVERRIDE_FLAG,
+            PUBLISH_DEST_ROOT_LIVE_FLAG,
             raw_dest_sigil_by_name,
             _iter_portable_rows,
             _resolve_portable_file,
@@ -4129,11 +4137,12 @@ def dispatch_end_of_run_repo_key_literal_gate(
         try:
             params = _pct_engine._resolve_transform_params(section)  # noqa: SLF001 - the row's real transform
 
-            _transform_stats = __import__("types").SimpleNamespace(transformed=0)
-
-            def _transform(text: str, rel: str, _params=params, _stats=_transform_stats) -> str:
-                _stats.transformed += 1
-                return _pct_engine._apply_content_transforms(text, _params, rel)  # noqa: SLF001
+            dest_dir = getattr(target, "dest_dir", None)
+            _transform, _transform_stats = _pct_engine.memoized_transform(
+                params,
+                dest_prefix=_dest_prefix_for(dest_dir) if dest_dir is not None else "",
+                published_rel=_gate_published_rel(section, params),
+            )
 
             cache, digest, files = _repo_key_gate_cache(target, _rkl, _pct_engine, params)
             gate_id = f"repo-key-{target.name}"
@@ -4164,8 +4173,9 @@ def dispatch_end_of_run_repo_key_literal_gate(
             if cache is not None:
                 cache.flush()
             print(
-                f"  [gate] {target.name} repo-key: mode={'paths' if scoped is not None else 'full'} "
-                f"files={len(drift_files)} transformed={_transform_stats.transformed}",
+                f"  [gate] {target.name} repo-key: files={len(drift_files)} "
+                f"transformed={_transform_stats.transformed} memo_hits={_transform_stats.memo_hits} "
+                f"prefiltered={_transform_stats.prefiltered} mode={'paths' if scoped is not None else 'full'}",
                 flush=True,
             )
             baseline = _rkl.CODENAME_RESIDUAL_BASELINE
@@ -6562,24 +6572,29 @@ def _is_engine_forward_stub(path: Path) -> bool:
 _SHADOWED_FILES_BY_ROW: "dict[str, list[str]]" = {}
 
 
-def _source_map_shadowed_files(target: ResolvedTarget) -> "list[str]":
+def _source_map_shadowed_files(
+    target: ResolvedTarget, pinned: "Optional[dict[Path, Path]]" = None
+) -> "list[str]":
     """Files under `target.source_dir/<entry>` (entry in bin, lib) that a `source_map` override
     routing `<entry>` to another root drops: present in the row's own source, absent at
     `root/<entry>`. Paths are `source_dir`-relative, posix, sorted. Walks the filesystem (no git
     spawn); build artifacts (`__pycache__`, `.pyc`) are not files the row publishes."""
     routed = _parse_source_map(target.source_map)
+    pins = pinned or {}
+    source_dir = pins.get(target.source_dir, target.source_dir)
     shadowed: "list[str]" = []
     for entry in ("bin", "lib"):
         root = routed.get(entry)
         if root is None or root == target.source_dir:
             continue
-        base = target.source_dir / entry
+        root = pins.get(root, root)
+        base = source_dir / entry
         if not base.is_dir():
             continue
         for path in sorted(base.rglob("*")):
             if not path.is_file() or "__pycache__" in path.parts or path.suffix == ".pyc":
                 continue
-            rel = path.relative_to(target.source_dir)
+            rel = path.relative_to(source_dir)
             if not (root / rel).exists():
                 shadowed.append(rel.as_posix())
     return shadowed
@@ -6602,15 +6617,19 @@ def _shadowed_file_hits(shadowed: "list[str]", docs, imports) -> "list[str]":
     return hits
 
 
-def assert_authored_parity(target: ResolvedTarget) -> None:
+def assert_authored_parity(target: ResolvedTarget, pinned: "Optional[dict[Path, Path]]" = None) -> None:
     """Fail the row when a file matching `_AUTHORED_PARITY_GLOBS` in `target.source_dir`
     differs from (or is missing at) the contributing root its entry is routed to by
     `source_map`. Single-source rows and unrouted entries publish the authored file
     itself, so they pass by construction. Raises `EngineUnavailableError`, the row's
     fail-closed refusal. Also prints, never refuses on, the row-source bin/lib files the
     `source_map` drops (`_source_map_shadowed_files`); the end-of-run payload gate refuses
-    when one is imported or doc-referenced."""
-    shadowed = _source_map_shadowed_files(target)
+    when one is imported or doc-referenced. `pinned` maps each contributing root to its
+    materialized round-pinned tree; a pinned root is compared from those bytes, never from
+    its live tree or HEAD."""
+    pins = pinned or {}
+    source_dir = pins.get(target.source_dir, target.source_dir)
+    shadowed = _source_map_shadowed_files(target, pins)
     _SHADOWED_FILES_BY_ROW[target.name] = shadowed
     if shadowed:
         print(
@@ -6624,9 +6643,16 @@ def assert_authored_parity(target: ResolvedTarget) -> None:
         root = routed.get(pattern.split("/", 1)[0])
         if root is None or root == target.source_dir:
             continue
-        for authored in sorted(target.source_dir.glob(pattern)):
-            rel = authored.relative_to(target.source_dir).as_posix()
+        for authored in sorted(source_dir.glob(pattern)):
+            rel = authored.relative_to(source_dir).as_posix()
             if _is_engine_forward_stub(authored):
+                continue
+            if root in pins:
+                shipped = pins[root] / rel
+                if not shipped.is_file():
+                    drift.append(f"{rel}: absent from {root} at the pinned ref")
+                elif shipped.read_bytes().replace(b"\r\n", b"\n") != authored.read_bytes().replace(b"\r\n", b"\n"):
+                    drift.append(f"{rel}: {root} at the pinned ref differs from the pinned authored copy")
                 continue
             shipped = root / rel
             if root not in root_heads:
@@ -7506,6 +7532,7 @@ class GateResult(NamedTuple):
     source_dir: Path
     restricted_tmp_src: Optional[Path] = None
     shadow_roots: "tuple[Path, ...]" = ()
+    pinned_roots: "Optional[dict[Path, Path]]" = None
 
 
 #: Mirrors `checkpoint_reds` (BUG_HOME, `_NAME_MARK`, the `introduced_red` / `status` keys);
@@ -8184,6 +8211,7 @@ def run_pre_sync_gates(
         source_dir=effective_source_dir,
         restricted_tmp_src=restricted_tmp_src,
         shadow_roots=tuple(shadow_toplevels),
+        pinned_roots=dict(shadow),
     )
 
 
@@ -9550,13 +9578,14 @@ def _resolve_target_source_ref(targets: "Iterable[Any]", ref: str, engine_holds:
     for target in targets:
         top = _resolve_show_toplevel(str(target.source_dir))
         key = str(Path(top)) if top is not None else ""
-        if not key or key in tops:
-            continue
-        tops.append(key)
-        try:
-            pins[key] = _resolve_round_commit(Path(key), ref)
-        except RuntimeError:
-            continue
+        if key and key not in tops:
+            tops.append(key)
+            try:
+                pins[key] = _resolve_round_commit(Path(key), ref)
+            except RuntimeError:
+                pass
+        if Path(target.source_dir).name == _CLOSURE_PACKAGE_NAME and key not in pins:
+            raise RuntimeError(f"--source-ref {ref!r} is not a commit in the engine source repo ({key or target.source_dir})")
     if tops and not pins:
         raise RuntimeError(f"--source-ref {ref!r} is not a commit in the target source repo ({', '.join(tops)})")
     if not tops and not engine_holds:
@@ -10713,9 +10742,6 @@ _ROUND_STACK: "Optional[contextlib.ExitStack]" = None
 #: invariant: seconds of silence (no stdout/stderr byte) that kill a round clone, never total clone time.
 _ROUND_CLONE_STALL_S = 120
 
-#: Seconds allowed for the round's push in total.
-_ROUND_PUSH_TIMEOUT_S = 900
-
 #: git launcher argv prefix; tests substitute a fake git.
 _GIT_ARGV0: "Tuple[str, ...]" = ("git",)
 
@@ -10777,12 +10803,16 @@ def _round_mirror_key(repo_root: "Path | str") -> Optional[str]:
     return path.name[len(pr.MIRROR_PREFIX):] or None
 
 
-def _git_run(*args: str, cwd: "Optional[Path]" = None, timeout: int = 120) -> "subprocess.CompletedProcess[str]":
-    return subprocess.run(
-        ["git", *(["-C", str(cwd)] if cwd is not None else []), *args],
-        capture_output=True, text=True, encoding="utf-8", errors="replace", check=False, timeout=timeout,
+def _git_run(*args: str, cwd: "Optional[Path]" = None, remote: bool = False, bulk: bool = False):
+    """One git invocation through `coordinator_core.git.run` (local 2s / remote 30s / bulk 300s lanes)."""
+    from coordinator_core.git.run import run_git
+
+    return run_git(
+        list(args),
+        cwd=str(cwd) if cwd is not None else None,
+        remote=remote,
+        bulk=bulk,
         env={**os.environ, "GIT_TERMINAL_PROMPT": "0"},
-        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
     )
 
 
@@ -10934,7 +10964,7 @@ def _ls_remote_staged_ref(root: Path, ref: str) -> str:
     reaped clone, seed, staging dir or publish engine is never recreated at the push step."""
     if not (root / ".git").exists():
         raise _StagedRefLsRemoteFailed(f"ls-remote origin {ref} failed: {root} is not a clone (missing; not recreated)")
-    listed = _git_run("ls-remote", "origin", ref, cwd=root)
+    listed = _git_run("ls-remote", "origin", ref, cwd=root, remote=True)
     if listed.returncode != 0:
         raise _StagedRefLsRemoteFailed(f"ls-remote origin {ref} failed: {listed.stderr.strip()[-300:]}")
     return listed.stdout.split("\t", 1)[0].strip() if listed.stdout.strip() else ""
@@ -10962,7 +10992,7 @@ def _push_staged_refs(roots: "Iterable[Path]") -> List[str]:
                 continue
             pushed = _git_run(
                 "push", f"--force-with-lease={ref}:{current}", "origin", f"HEAD:{ref}",
-                cwd=root, timeout=_ROUND_PUSH_TIMEOUT_S,
+                cwd=root, bulk=True,
             )
         except (OSError, subprocess.TimeoutExpired) as exc:
             failures.append(f"{key}: push to {ref} failed: {exc}")
@@ -11026,13 +11056,96 @@ def _carried_head(targets: "Sequence[ResolvedTarget]", pin: str) -> str:
         return resolved if resolved and len(resolved) == 40 else ""
     return pin
 
+
+def _exported_pin_for(toplevel_key: str, round_pinned_shas: "dict[str, str]") -> str:
+    """The ref or sha this round exported for one source toplevel: the round pin, else the
+    `--source-ref` pin, `""` when neither exists. The one lookup the stamp, its refusal and the
+    source-commit push share."""
+    return round_pinned_shas.get(toplevel_key) or _source_ref_for(toplevel_key)
+
+
+def _exported_source_head(
+    targets: "Sequence[ResolvedTarget]", round_pinned_shas: "dict[str, str]", plan_head: str
+) -> str:
+    """The full sha of the ref this round exported for a root's source, re-read from the round's
+    pin (`rev-parse <pin>^{commit}`), never the plan's cached head. One source toplevel: that
+    toplevel's pin. A multi-source root: its single non-engine toplevel's pin. `plan_head` stands
+    only when no pin resolves, and `_stamp_outside_exported_refusal` then judges it."""
+    keys: "dict[str, Path]" = {}
+    for target in targets:
+        top = _resolve_show_toplevel(str(target.source_dir))
+        if top is not None:
+            keys[str(Path(top))] = Path(top)
+    if len(keys) > 1:
+        engine_key = _engine_toplevel_key()
+        keys = {k: v for k, v in keys.items() if k != engine_key}
+    if len(keys) != 1:
+        return plan_head
+    key, top = next(iter(keys.items()))
+    pin = _exported_pin_for(key, round_pinned_shas)
+    if not pin:
+        return plan_head
+    resolved = _git_rev_parse_detailed(top, f"{pin}^{{commit}}").stdout
+    return resolved if resolved and len(resolved) == 40 else plan_head
+
+
+def _stamp_outside_exported_refusal(
+    targets: "Sequence[ResolvedTarget]", stamp: str, round_pinned_shas: "dict[str, str]"
+) -> str:
+    """`""` when `stamp` is an ancestor-or-equal of the sha this round exported from at least one
+    target source repo; else the refusal text the verdict prints. No target source resolving to an
+    exported sha refuses too: a stamp with no exported ref to match is never minted. One
+    `merge-base --is-ancestor` per distinct source toplevel."""
+    from coordinator_core.git.run import run_git  # noqa: PLC0415
+
+    checked: "dict[str, str]" = {}
+    for target in targets:
+        top = _resolve_show_toplevel(str(target.source_dir))
+        key = str(Path(top)) if top is not None else ""
+        if not key or key in checked:
+            continue
+        exported = _exported_pin_for(key, round_pinned_shas)
+        if not exported:
+            continue
+        checked[key] = exported
+        if run_git(["merge-base", "--is-ancestor", stamp, exported], cwd=key).returncode == 0:
+            return ""
+    if not checked:
+        return f"stamp {stamp[:12]} has no exported ref to match (no round pin for any target source)"
+    return (
+        f"stamp {stamp[:12]} is not an ancestor-or-equal of the exported ref "
+        f"({', '.join(sha[:12] for sha in checked.values())})"
+    )
+
+
+def _root_stamp_decision(
+    targets: "Sequence[ResolvedTarget]", round_pinned_shas: "dict[str, str]", plan_head: str, fully: bool
+) -> "tuple[str, str, str]":
+    """`(head_sha, carried, refusal)` for one destination root at landing: the head re-derived from
+    the exported pin, the head its stamp names, and the refusal text (`carried` is `""` when refused)."""
+    head_sha = _exported_source_head(targets, round_pinned_shas, plan_head)
+    head_sha = head_sha if len(head_sha) == 40 else ""
+    carried = _carried_head(targets, head_sha)
+    refusal = _stamp_outside_exported_refusal(targets, carried, round_pinned_shas) if carried and fully else ""
+    return head_sha, ("" if refusal else carried), refusal
+
+
 #: Set by `_main` from `--percolate-root`; `_required_pathspec_for_toplevel` scopes the archive to it.
 _PERCOLATE_ROOT_OVERRIDE: "Optional[str]" = None
 
+#: Set by `_main` from `--dest-root-override`/`--dest-root-live`; None outside a
+#: scratch-clone round and reset on every exit. Read by `_load_rows` and
+#: `_publish_mirror_key_for_repo_root`.
+_DEST_ROOT_OVERRIDE: "Optional[Any]" = None
+
 
 def _load_rows(setup_dir: Path, **kwargs: Any) -> List[str]:
-    """`load_targets`; every load site goes through here."""
-    return load_targets(setup_dir, **kwargs)
+    """`load_targets`, with every dest under the live root re-rooted onto the
+    clone while `_DEST_ROOT_OVERRIDE` is set. Every load site goes through here."""
+    rows = load_targets(setup_dir, **kwargs)
+    if _DEST_ROOT_OVERRIDE is None:
+        return rows
+    return rewrite_rows_dest_root(rows, _DEST_ROOT_OVERRIDE)
 
 
 #: Code a `--source-ref` round imports; exported from the ref, never read from the working tree.
@@ -11660,16 +11773,19 @@ def _round_pin_source_sha(
         )
     toplevel = Path(toplevel_result.stdout)
     key = str(toplevel)
-    cached = pinned_shas.get(key)
-    if cached is not None:
-        return cached
-
+    # The shipped ref is authoritative even if another phase observed the
+    # live toplevel before the explicit pin was installed.
     pinned = _source_ref_for(key)
-    if pinned:
+    if pinned and (_source_ref_explicit or key in _SOURCE_REF_PINS or key not in pinned_shas):
+        if pinned_shas.get(key) == pinned:
+            return pinned
         pinned_shas[key] = pinned
         label = "Round source (pinned late)" if late else "Round source pinned"
         print(f"  {label}: {toplevel} @ {pinned}", file=out)
         return pinned
+    cached = pinned_shas.get(key)
+    if cached is not None:
+        return cached
     ref = "HEAD"
     sha_result = _git_rev_parse_detailed(toplevel, ref)
     if sha_result.stdout is None:
@@ -12510,6 +12626,7 @@ def _print_outcome_block(
     out: "Optional[IO[str]]" = None,
     unstamped_roots: "Optional[Mapping[str, tuple[Sequence[str], Sequence[str]]]]" = None,
     stamp_results: "Optional[Mapping[str, str]]" = None,
+    gate_failures: "Optional[Sequence[tuple[str, str]]]" = None,
 ) -> None:
     """The last lines of a publish run: per row published / REFUSED, the gate's
     reason, and the next step, then the exit code. Printed after the timing
@@ -12542,6 +12659,8 @@ def _print_outcome_block(
         print(f"      next step: coordinator-publish {','.join(feeding_rows)}", file=out)
     for root_name, verdict_text in (stamp_results or {}).items():
         print(f"  {root_name}: {verdict_text}", file=out)
+    for gate_name, gate_reason in gate_failures or ():
+        print(f"  end-of-run gate FAILED: {gate_name} -- {gate_reason}", file=out)
     if exit_note:
         print(f"  {exit_note}", file=out)
     verdict = "OK" if exit_code == 0 else "NOT OK"
@@ -13389,6 +13508,8 @@ def _publish_mirror_key_for_repo_root(repo_root: Path) -> Optional[str]:
     merged: dict = {}
     for fname in ("registry.toml", "registry.local.toml"):
         merged.update(_flatten(_load_toml(Path(reg_dir) / fname)))
+    if _DEST_ROOT_OVERRIDE is not None:
+        repo_root = _DEST_ROOT_OVERRIDE.to_live(repo_root)
     norm_root = os.path.realpath(str(repo_root))
     for key, value in merged.items():
         if not key.startswith(_PUBLISH_MIRRORS_PREFIX) or not key.endswith(_PUBLISH_MIRROR_PATH_SUFFIX):
@@ -14954,7 +15075,7 @@ def process_target(
                 # against DEST, pre-sync timing) — see `dispatch_standalone_guards`.
                 with _time_phase(timing_sink, target.name, "dispatch_standalone_guards"):
                     dispatch_standalone_guards(engine_ctx, target, effective_source_dir)
-                assert_authored_parity(target)
+                assert_authored_parity(target, gate_result.pinned_roots)
             except EngineUnavailableError as exc:
                 print(f"  Error: {exc}", file=sys.stderr)
                 _print_row_refusal(target.name, err=sys.stderr)
@@ -15927,6 +16048,8 @@ def build_arg_parser() -> argparse.ArgumentParser:
         default=None,
         help="Alias of --commit.",
     )
+    p.add_argument("--door-prebuilt", metavar="DIR", help="Use both prebuilt Windows door pairs from DIR.")
+    p.add_argument("--door-prebuilt-sha256", metavar="SHA256", help="SHA-256 of DIR/door-prebuilt.json, a JSON filename-to-SHA-256 map for both images and sidecars.")
     p.add_argument(
         "--withheld-paths-json",
         default=None,
@@ -15937,6 +16060,23 @@ def build_arg_parser() -> argparse.ArgumentParser:
         ),
     )
     _bootstrap_engine()
+    p.add_argument(
+        PUBLISH_DEST_ROOT_OVERRIDE_FLAG,
+        dest="dest_root_override",
+        default=None,
+        help=(
+            "Scratch clone of the live mirror checkout to sync and commit into "
+            "instead of it. Requires " + PUBLISH_DEST_ROOT_LIVE_FLAG + "."
+        ),
+    )
+    p.add_argument(
+        PUBLISH_DEST_ROOT_LIVE_FLAG,
+        dest="dest_root_live",
+        default=None,
+        help="The live mirror checkout the clone stands in for. Requires "
+        + PUBLISH_DEST_ROOT_OVERRIDE_FLAG
+        + ".",
+    )
     p.add_argument(
         "--no-delta",
         dest="delta",
@@ -16232,15 +16372,44 @@ class _RoundGateResult:
     deduped_roots: "list[Path]"
     unstamped_roots: "dict[str, tuple[list[str], list[str]]]" = field(default_factory=dict)
     stamp_results: "dict[str, str]" = field(default_factory=dict)
+    gate_failures: "list[tuple[str, str]]" = field(default_factory=list)
+
+
+_GATE_FAILED_NO_REASON = "gate reported not-ok; its Error/FATAL lines are on stderr above the timings"
+
+
+def _tee_reason(tee: "Optional[_RowReasonTee]") -> str:
+    """The captured gate's first Error/FATAL line, else its last stderr line, else empty."""
+    return (tee.cause or tee.last_line or "") if tee is not None else ""
+
+
+@contextlib.contextmanager
+def _gate_stderr_capture(tees: "dict[str, _RowReasonTee]", name: str):
+    """Tee stderr under `name` for the block so a failing gate's reason reaches the outcome block."""
+    tee = _RowReasonTee(sys.stderr)
+    tees[name] = tee
+    with contextlib.redirect_stderr(tee):
+        yield tee
+
+
+def _gate_reason_line(text: "Optional[str]") -> str:
+    """One ASCII line (<= `_REASON_MAX_CHARS`) of a gate's refusal text; the no-reason note when empty."""
+    flat = " ".join((text or "").split()).replace("—", "--")
+    flat = flat.encode("ascii", "replace").decode("ascii")
+    return flat[:_REASON_MAX_CHARS] or _GATE_FAILED_NO_REASON
 
 
 #: Stamp and door artifacts the round derives: they ride a commit only when something else survives.
 _ROUND_DERIVED_BASENAMES = frozenset({_ENGINE_STAMP_FILENAME, _ENGINE_SOURCE_HEAD_FILENAME, "_engine_published_at"})
 _DOOR_DIR_REL = "coordinator_core/warm/door"
-_DOOR_ARTIFACT_RELS = (f"{_DOOR_DIR_REL}/door.exe", f"{_DOOR_DIR_REL}/door.exe.provenance.json")
+_DOOR_IMAGE_RELS = tuple(f"{_DOOR_DIR_REL}/{name}" for name in ("door.exe", "door-w.exe"))
+_DOOR_ARTIFACT_RELS = tuple(
+    rel for image in _DOOR_IMAGE_RELS for rel in (image, f"{image}.provenance.json")
+)
 _DOOR_INPUT_RELS = tuple(
     f"{_DOOR_DIR_REL}/{name}" for name in ("door.c", "door_core.c", "door_core.h", "door_env_set.h", "build.py")
 )
+_DOOR_HOLD_RELS = frozenset(_DOOR_INPUT_RELS + _DOOR_ARTIFACT_RELS)
 _IDENTITY_CHECKER_SEED_RELS = (
     ".github/scripts/check-persona-names.py",
     ".github/scripts/_repo.py",
@@ -16405,7 +16574,39 @@ def _plan_round_for_root(
     )
     if isinstance(plan, ColdReason):
         return cold(plan.code, plan.detail, toplevel, head)
-    return _RootPlan(None, plan, toplevel, head, signature, prefixes)
+    return _RootPlan(None, _with_door_sources_beside_artifacts(plan, toplevel, head), toplevel, head, signature, prefixes)
+
+
+def _with_door_sources_beside_artifacts(plan: "Any", toplevel: Path, head: str) -> "Any":
+    """invariant: a warm delta that changed the door pair also carries every door source beside it, so a
+    round following a hold-back ships sources and binary together rather than the binary over stale sources."""
+    from coordinator_core.git.git_dir import resolve_git_common_dir  # noqa: PLC0415
+    from coordinator_core.git.git_state import read_commit  # noqa: PLC0415
+    from percolate.publish_delta import WarmPlan, _lookup  # type: ignore[import-not-found]  # noqa: PLC0415
+
+    artifact_names = {rel.rsplit("/", 1)[-1] for rel in _DOOR_ARTIFACT_RELS}
+    input_names = [rel.rsplit("/", 1)[-1] for rel in _DOOR_INPUT_RELS]
+    widened: "dict[str, frozenset[str]]" = {}
+    info = None
+    common = None
+    for row, paths in plan.changed.items():
+        extra: "set[str]" = set()
+        for path in paths:
+            folder, _, name = path.rpartition("/")
+            if name not in artifact_names or not (folder == _DOOR_DIR_REL or folder.endswith("/" + _DOOR_DIR_REL)):
+                continue
+            if info is None:
+                info = read_commit(toplevel, head)
+                common = resolve_git_common_dir(toplevel)
+            if info is None:
+                return plan
+            for source_name in input_names:
+                sibling = f"{folder}/{source_name}"
+                entry = _lookup(common, info.tree, sibling)
+                if sibling not in paths and entry is not None and entry[0] != _GIT_TREE_MODE:
+                    extra.add(sibling)
+        widened[row] = frozenset(paths | extra) if extra else paths
+    return WarmPlan(plan.base, widened, plan.deleted)
 
 
 def _row_only_paths(plan: _RootPlan, row_name: str) -> "frozenset[str]":
@@ -16443,13 +16644,17 @@ def _warm_shadow_for_row(plan: _RootPlan, repo_root: Path, row_name: str) -> Pat
 
 def _head_tree_blob_shas(repo_root: Path) -> "Optional[dict[str, str]]":
     """Every entry of HEAD's tree as `{path: sha}`, read in process. `None` when an object is unreadable."""
-    from coordinator_core.git.git_dir import resolve_git_common_dir  # noqa: PLC0415
-    from coordinator_core.git.git_objects import read_object  # noqa: PLC0415
-    from coordinator_core.git.git_state import _parse_tree_entries, head_tree_sha  # noqa: PLC0415
+    from coordinator_core.git.git_state import head_tree_sha  # noqa: PLC0415
 
     tree = head_tree_sha(repo_root)
-    if tree is None:
-        return {}
+    return {} if tree is None else _tree_blob_shas(repo_root, tree)
+
+
+def _tree_blob_shas(repo_root: Path, tree: str) -> "Optional[dict[str, str]]":
+    from coordinator_core.git.git_dir import resolve_git_common_dir  # noqa: PLC0415
+    from coordinator_core.git.git_objects import read_object  # noqa: PLC0415
+    from coordinator_core.git.git_state import _parse_tree_entries  # noqa: PLC0415
+
     common = resolve_git_common_dir(repo_root)
     out: "dict[str, str]" = {}
     stack = [("", tree)]
@@ -16635,6 +16840,112 @@ def _expected_manifest_bytes(
     return body.encode("utf-8")
 
 
+def _read_door_prebuilt(directory: Path, manifest_sha256: str) -> "dict[str, bytes]":
+    import hashlib
+
+    manifest = directory / "door-prebuilt.json"
+    data = manifest.read_bytes()
+    if hashlib.sha256(data).hexdigest() != manifest_sha256:
+        raise ValueError(f"{manifest}: manifest SHA-256 mismatch")
+    entries = json.loads(data)
+    names = {Path(rel).name: rel for rel in _DOOR_ARTIFACT_RELS}
+    if not isinstance(entries, dict) or entries.keys() != names.keys():
+        raise ValueError(f"{manifest}: expected SHA-256 for exactly {', '.join(names)}")
+    artifacts = {}
+    for name, rel in names.items():
+        path = directory / name
+        payload = path.read_bytes()
+        if hashlib.sha256(payload).hexdigest() != entries[name]:
+            raise ValueError(f"{path}: artifact SHA-256 mismatch")
+        artifacts[rel] = payload
+    return artifacts
+
+
+def _validate_door_artifact_stamps(engine_stamp: str, read_blob: "Callable[[str], Optional[bytes]]") -> None:
+    import hashlib
+
+    for image_rel in _DOOR_IMAGE_RELS:
+        provenance_rel = f"{image_rel}.provenance.json"
+        raw = read_blob(provenance_rel)
+        try:
+            provenance = json.loads(raw) if raw is not None else None
+        except (ValueError, UnicodeDecodeError):
+            provenance = None
+        if not isinstance(provenance, dict) or provenance.get("engine_stamp") != engine_stamp:
+            raise RuntimeError(f"{provenance_rel}: does not attest engine stamp {engine_stamp}")
+        image = read_blob(image_rel)
+        if image is None or hashlib.sha256(image).hexdigest() != provenance.get("image_sha256"):
+            raise RuntimeError(f"{image_rel}: image is missing or differs from its provenance")
+
+
+def _expected_manifest_tree_gate(repo_root: Path, raw: bytes) -> "Callable[[str], None]":
+    try:
+        doc = json.loads(raw)
+        paths = doc.get("paths")
+        if doc.get("schema") != 1 or not isinstance(paths, dict):
+            raise ValueError("expected schema 1 and a paths object")
+    except (ValueError, AttributeError) as exc:
+        raise ValueError(f"{_EXPECTED_MANIFEST_REL}: {exc}") from exc
+    expected = dict(paths)
+    expected[_EXPECTED_MANIFEST_REL] = _blob_sha1(raw)
+
+    def validate(tree: str) -> None:
+        actual = _tree_blob_shas(repo_root, tree)
+        if actual is None:
+            raise RuntimeError(f"{_EXPECTED_MANIFEST_REL}: assembled commit tree is unreadable")
+        if actual != expected:
+            mismatches = sorted(path for path in actual.keys() | expected.keys() if actual.get(path) != expected.get(path))
+            raise RuntimeError(
+                f"{_EXPECTED_MANIFEST_REL}: assembled commit tree differs at {len(mismatches)} path(s): "
+                + ", ".join(mismatches[:8])
+            )
+        stamp_rel = f"coordinator_core/{_ENGINE_STAMP_FILENAME}"
+        if stamp_rel in actual and any(rel in actual for rel in _DOOR_ARTIFACT_RELS):
+            from coordinator_core.git.git_dir import resolve_git_common_dir
+            from coordinator_core.git.git_objects import read_object
+
+            common = resolve_git_common_dir(repo_root)
+
+            def read_blob(rel: str) -> "Optional[bytes]":
+                sha = actual.get(rel)
+                obj = read_object(common, sha) if sha is not None else None
+                return obj[1] if obj is not None and obj[0] == "blob" else None
+
+            stamp = read_blob(stamp_rel)
+            try:
+                engine_stamp = stamp.decode("utf-8").strip() if stamp is not None else ""
+            except UnicodeDecodeError as exc:
+                raise RuntimeError(f"{stamp_rel}: committed engine stamp is unreadable") from exc
+            if not engine_stamp:
+                raise RuntimeError(f"{stamp_rel}: committed engine stamp is unreadable")
+            _validate_door_artifact_stamps(engine_stamp, read_blob)
+
+    return validate
+
+
+def _verified_manifest_push_head(repo_root: Path, commit_sha: str) -> "Optional[str]":
+    """Verify the manifest from the commit itself. Return its pin for the push."""
+    from coordinator_core.git.git_dir import resolve_git_common_dir
+    from coordinator_core.git.git_objects import read_object
+    from coordinator_core.git.git_state import read_commit, read_tree_spine
+
+    commit = read_commit(repo_root, commit_sha)
+    if commit is None:
+        raise RuntimeError(f"publish commit {commit_sha} is unreadable")
+    spine = read_tree_spine(repo_root, [_EXPECTED_MANIFEST_REL], root_tree_sha=commit.tree)
+    if spine is None:
+        raise RuntimeError(f"publish commit {commit_sha} has an unreadable manifest tree")
+    parent, name = _EXPECTED_MANIFEST_REL.rsplit("/", 1)
+    entry = spine.get(parent, {}).get(name)
+    if entry is None:
+        return None
+    manifest = read_object(resolve_git_common_dir(repo_root), entry[1])
+    if manifest is None or manifest[0] != "blob":
+        raise RuntimeError(f"{_EXPECTED_MANIFEST_REL}: committed manifest is unreadable")
+    _expected_manifest_tree_gate(repo_root, manifest[1])(commit.tree)
+    return commit_sha
+
+
 def _link_or_copy(src: Path, dst: Path) -> None:
     dst.parent.mkdir(parents=True, exist_ok=True)
     try:
@@ -16692,9 +17003,10 @@ def _round_engine_stamp(
 
 
 def _door_provenance_matches_sources(repo_root: Path, union_root: Path) -> bool:
-    """With no rebuild, the door.exe the mirror ships keeps its provenance: refuse (False, FATAL on
-    stderr) when that provenance's recorded hashes differ from the union's transformed door sources.
-    True when the union carries no door sources or the mirror has no provenance to judge."""
+    """With no rebuild, the door.exe the mirror ships keeps its provenance: False (WARN on stderr, the
+    caller holds the door back) when that provenance's recorded hashes differ from the union's
+    transformed door sources or the provenance is unreadable. True when the union carries no door
+    sources or the mirror has no provenance to judge."""
     from coordinator_core.install.door_install import (  # noqa: PLC0415 - lazy, mirror-only step
         DoorInstallError,
         committed_prebuilt_source_drift,
@@ -16704,7 +17016,7 @@ def _door_provenance_matches_sources(repo_root: Path, union_root: Path) -> bool:
     if not (door_dir / "door.c").is_file():
         return True
     provenance_rel = _DOOR_ARTIFACT_RELS[1]
-    _seed_union_from_head(repo_root, union_root, (provenance_rel,))
+    _seed_union_from_head(repo_root, union_root, _DOOR_ARTIFACT_RELS[1::2])
     provenance = union_root / provenance_rel
     if not provenance.is_file():
         return True
@@ -16714,12 +17026,16 @@ def _door_provenance_matches_sources(repo_root: Path, union_root: Path) -> bool:
     try:
         drifted = committed_prebuilt_source_drift(provenance_path=provenance, sources=sources)
     except DoorInstallError as exc:
-        print(f"publish.py: FATAL — door provenance for {repo_root}: {exc}", file=sys.stderr)
+        print(
+            f"publish.py: WARN — door provenance for {repo_root} is unreadable ({exc}); "
+            f"holding back the door until door.exe is rebuilt on Windows.",
+            file=sys.stderr,
+        )
         return False
     if drifted:
         print(
-            f"publish.py: FATAL — door.exe provenance for {repo_root} does not match the mirror's door "
-            f"sources ({', '.join(drifted)}); the shipped binary is behind them. Rebuild door.exe on Windows.",
+            f"publish.py: WARN — door.exe provenance for {repo_root} does not match the mirror's door "
+            f"sources ({', '.join(drifted)}); holding back the door until door.exe is rebuilt on Windows.",
             file=sys.stderr,
         )
         return False
@@ -16727,19 +17043,55 @@ def _door_provenance_matches_sources(repo_root: Path, union_root: Path) -> bool:
 
 
 def _rebuild_round_door(
-    repo_root: Path, union_root: Path, *, warm: bool, engine_stamp: "Optional[str]" = None
-) -> "tuple[bool, dict[str, Path]]":
+    repo_root: Path, union_root: Path, *, warm: bool, engine_stamp: "Optional[str]" = None,
+    prebuilt: "Optional[dict[str, bytes]]" = None,
+) -> "tuple[bool, dict[str, Path], frozenset[str]]":
     """Rebuild the mirror's `door.exe` from the union's transformed door sources. Warm rounds seed the
     sources the delta did not touch from HEAD first. `engine_stamp` is baked into the build in place of
-    the destination's stamp; None keeps the destination's. Returns (ok, rebuilt artifact files by rel-id)."""
+    the destination's stamp; None keeps the destination's. Returns (ok, rebuilt artifact files by rel-id,
+    rels to withhold from the round): the whole door pair and its sources when the shipped provenance
+    does not match them, else empty."""
     from coordinator_core.install.door_install import (  # noqa: PLC0415 - lazy, mirror-only step
         DoorInstallError,
         rebuild_door_for_mirror,
     )
 
-    if warm:
+    if warm or prebuilt is not None:
         _seed_union_from_head(repo_root, union_root, _DOOR_INPUT_RELS)
-    baked_root = repo_root
+    if prebuilt is not None:
+        try:
+            if engine_stamp is None:
+                raise RuntimeError("no pinned engine stamp for the prebuilt artifacts")
+            _validate_door_artifact_stamps(engine_stamp, prebuilt.get)
+            artifacts = {}
+            for rel, data in prebuilt.items():
+                artifact = union_root / rel
+                artifact.parent.mkdir(parents=True, exist_ok=True)
+                # The union may be hardlinked to its staged row.
+                artifact.unlink(missing_ok=True)
+                artifact.write_bytes(data)
+                artifacts[rel] = artifact
+            from coordinator_core.install.door_install import committed_prebuilt_source_drift
+
+            sources = [union_root / rel for rel in _DOOR_INPUT_RELS if not rel.endswith(".py")]
+            drifted = committed_prebuilt_source_drift(
+                provenance_path=artifacts[_DOOR_ARTIFACT_RELS[1]], sources=sources
+            )
+            if drifted:
+                raise RuntimeError(f"transformed door source mismatch: {', '.join(drifted)}")
+        except (OSError, RuntimeError, ValueError) as exc:
+            if _engine_failure().is_engine_failure(exc):
+                print(
+                    f"publish.py: FATAL — prebuilt Windows doors for {repo_root}: "
+                    + _engine_failure_text(exc, one_line=True),
+                    file=sys.stderr,
+                )
+            else:
+                print(f"publish.py: FATAL — prebuilt Windows doors for {repo_root}: {exc}", file=sys.stderr)
+            return False, {}, frozenset()
+        return True, artifacts, frozenset()
+    # invariant: on a scratch-clone round the baked root is the live root, never the clone path.
+    baked_root = _DEST_ROOT_OVERRIDE.to_live(repo_root) if _DEST_ROOT_OVERRIDE is not None else repo_root
     try:
         if engine_stamp is None:
             rebuilt = rebuild_door_for_mirror(union_root, baked_root)
@@ -16747,10 +17099,25 @@ def _rebuild_round_door(
             rebuilt = rebuild_door_for_mirror(union_root, baked_root, engine_stamp=engine_stamp)
     except DoorInstallError as exc:
         print(f"publish.py: FATAL — door rebuild for {repo_root}: {exc}", file=sys.stderr)
-        return False, {}
+        return False, {}, frozenset()
+    if engine_stamp is not None:
+        if not rebuilt:
+            _seed_union_from_head(repo_root, union_root, _DOOR_ARTIFACT_RELS)
+        if any((union_root / rel).is_file() for rel in _DOOR_ARTIFACT_RELS):
+            def read_blob(rel: str) -> "Optional[bytes]":
+                path = union_root / rel
+                return path.read_bytes() if path.is_file() else None
+
+            try:
+                _validate_door_artifact_stamps(engine_stamp, read_blob)
+            except (OSError, RuntimeError) as exc:
+                print(f"publish.py: FATAL — {exc}; rebuild or supply both Windows door images for this stamp.",
+                      file=sys.stderr)
+                return False, {}, frozenset()
     if not rebuilt:
-        return _door_provenance_matches_sources(repo_root, union_root), {}
-    return True, {rel: union_root / rel for rel in _DOOR_ARTIFACT_RELS if (union_root / rel).is_file()}
+        held = frozenset() if _door_provenance_matches_sources(repo_root, union_root) else _DOOR_HOLD_RELS
+        return True, {}, held
+    return True, {rel: union_root / rel for rel in _DOOR_ARTIFACT_RELS if (union_root / rel).is_file()}, frozenset()
 
 
 def _removal_source_root(target: "ResolvedTarget", rel: str) -> Path:
@@ -16761,29 +17128,74 @@ def _removal_source_root(target: "ResolvedTarget", rel: str) -> Path:
     return routed[max(covering, key=len)] if covering else target.source_dir
 
 
+def _removal_source_roots(target: "ResolvedTarget", rel: str) -> "list[Path]":
+    """The roots that may have fed destination-relative `rel`: the one covering `source_map` root,
+    else every root the row contributes from. A page its allowlist dropped has no covering entry
+    left, so the row's `source_dir` alone is not where it was shipped from."""
+    routed = _parse_source_map(getattr(target, "source_map", "") or "")
+    if any(_path_covers(entry, rel) for entry in routed):
+        return [_removal_source_root(target, rel)]
+    return sorted({target.source_dir, *routed.values()}, key=str)
+
+
+@functools.lru_cache(maxsize=None)
+def _source_toplevel(path_str: str) -> "Optional[Path]":
+    """The resolved git toplevel holding `path_str` (its nearest existing ancestor when the path
+    itself is gone), or None outside any work tree."""
+    probe = Path(path_str)
+    while not probe.is_dir() and probe != probe.parent:
+        probe = probe.parent
+    top = _resolve_show_toplevel(str(probe))
+    return Path(top).resolve() if top else None
+
+
+def _deleted_history_key(root: Path, rel: str, src_root: Path) -> "Optional[str]":
+    """The `_source_deleted_paths` key for destination-relative `rel` fed from `root`: repo-root-relative
+    under `src_root`, else the absolute path inside the root's own git toplevel; None in no work tree."""
+    if root.is_relative_to(src_root):
+        prefix = root.relative_to(src_root).as_posix()
+        return rel if prefix == "." else f"{prefix}/{rel}"
+    top = _source_toplevel(str(root))
+    if top is None:
+        return None
+    return (root.resolve() / rel).as_posix() if (root.resolve()).is_relative_to(top) else None
+
+
 def _source_deleted_paths(targets: "Iterable[ResolvedTarget]") -> "frozenset[str]":
-    """Every path this repo's history deleted under the rows' source dirs and `source_map` entries,
-    repo-root-relative POSIX.
+    """Every path the rows' source repos' history deleted under the rows' source dirs and
+    `source_map` entries: repo-root-relative POSIX for `_source_repo()`, the absolute POSIX path for
+    a root inside another git toplevel (a foreign source such as coordinator-content-repo's wiki).
 
     Cold rounds only: a destination dir can hold another publisher's files (DoE publishes into the
     same klabauter dirs these rows mirror), so "in the destination, not in this row's payload" is
-    not a removal. One spawn per cold round. `--no-renames`: a moved file must read as deleted.
-    Empty on any git failure, so an unprovable removal is never taken."""
+    not a removal. One spawn per distinct source repo per cold round. `--no-renames`: a moved file
+    must read as deleted. A repo whose git call fails contributes nothing, so an unprovable removal
+    is never taken."""
     pathspecs: "set[Path]" = set()
     for target in targets:
         pathspecs.add(target.source_dir)
         routed = _parse_source_map(getattr(target, "source_map", "") or "")
         pathspecs.update(root / entry for entry, root in routed.items())
+        pathspecs.update(routed.values())
     src_root = _source_repo()
-    specs = sorted(
-        {spec.relative_to(src_root).as_posix() for spec in pathspecs if spec.is_relative_to(src_root)}
-    )
-    if not specs:
-        return frozenset()
-    out = _git_capture(
-        src_root, "log", "--format=", "--name-only", "--no-renames", "--diff-filter=D", "--", *specs
-    )
-    return frozenset(line for line in (out or "").splitlines() if line)
+    own_specs: "set[str]" = set()
+    foreign_specs: "dict[Path, set[str]]" = {}
+    for spec in pathspecs:
+        if spec.is_relative_to(src_root):
+            own_specs.add(spec.relative_to(src_root).as_posix())
+            continue
+        top = _source_toplevel(str(spec))
+        if top is not None and spec.resolve().is_relative_to(top):
+            foreign_specs.setdefault(top, set()).add(spec.resolve().relative_to(top).as_posix())
+    deleted: "set[str]" = set()
+    log_args = ("log", "--format=", "--name-only", "--no-renames", "--diff-filter=D", "--")
+    if own_specs:
+        out = _git_capture(src_root, *log_args, *sorted(own_specs))
+        deleted.update(line for line in (out or "").splitlines() if line)
+    for top, specs in sorted(foreign_specs.items(), key=lambda item: str(item[0])):
+        out = _git_capture(top, *log_args, *sorted(specs))
+        deleted.update((top / line).as_posix() for line in (out or "").splitlines() if line)
+    return frozenset(deleted)
 
 
 def _path_covers(entry: str, rel: str) -> bool:
@@ -16947,12 +17359,10 @@ def _removals_this_source_shipped(
     kept: "set[str]" = set()
     src_root = _source_repo()
     for r in removals:
-        root = _removal_source_root(target, r)
-        if not root.is_relative_to(src_root):
-            continue
-        prefix = root.relative_to(src_root).as_posix()
-        if (r if prefix == "." else f"{prefix}/{r}") in shipped_then_deleted:
-            kept.add(r)
+        for root in _removal_source_roots(target, r):
+            if _deleted_history_key(root, r, src_root) in shipped_then_deleted:
+                kept.add(r)
+                break
     foreign_now = removals - kept
     if foreign_now:
         names = past_names if past_names is not None else _PastPublishedNames(src_root)
@@ -16961,10 +17371,9 @@ def _removals_this_source_shipped(
             for r in foreign_now:
                 for candidate, current_only in _renamed_source_candidates(r, resolved):
                     root = _removal_source_root(target, candidate)
-                    if not root.is_relative_to(src_root):
+                    rel = _deleted_history_key(root, candidate, src_root)
+                    if rel is None:
                         continue
-                    prefix = root.relative_to(src_root).as_posix()
-                    rel = candidate if prefix == "." else f"{prefix}/{candidate}"
                     if rel in shipped_then_deleted or (not current_only and (root / candidate).is_file()):
                         kept.add(r)
                         break
@@ -17307,6 +17716,7 @@ def _assemble_root_union(
     rows_feeding_root: "Optional[dict[Path, frozenset[str]]]",
     round_pinned_shas: "dict[str, str]",
     engine_ctx: "Optional[PercolateEngineContext]" = None,
+    door_prebuilt: "Optional[dict[str, bytes]]" = None,
 ) -> _RootUnion:
     """Overlay every staged row (subdir rows over the root row) into one union staging root, take the
     survivors against HEAD in process, and add the round-derived files only when something else survives."""
@@ -17404,7 +17814,10 @@ def _assemble_root_union(
                 publish_form=_row_publish_form(engine_ctx),
             )
         except (OSError, RuntimeError, ValueError) as exc:
-            print(f"  {repo_root}: stale destination reconcile skipped: {exc}")
+            if _engine_failure().is_engine_failure(exc):
+                print(f"  {repo_root}: stale destination reconcile skipped: " + _engine_failure_text(exc, one_line=True))
+            else:
+                print(f"  {repo_root}: stale destination reconcile skipped: {exc}")
     deletions -= set(entries)
     for rel, path in entries.items():
         if path != union_root / rel:
@@ -17414,7 +17827,7 @@ def _assemble_root_union(
     survivors, dels = _surviving_writes(repo_root, entries, sorted(deletions), declared_modes, unchanged, trusted)
     meaningful = any(not _is_round_derived(r) for r in survivors) or bool(dels)
     nonempty = bool(entries) or bool(deletions)
-    if not meaningful:
+    if not meaningful and door_prebuilt is None:
         return _RootUnion(repo_root, plan, union_root, staged_rows, {}, [], nonempty, converge=unchanged)
 
     door_ok = True
@@ -17431,24 +17844,41 @@ def _assemble_root_union(
         )
         if warm and engine_target is not None:
             derived.update(_engine_row_derived_writes(engine_target, repo_root, round_pinned_shas, scratch))
-        door_inputs_in_delta = any(r in survivors or r in dels for r in _DOOR_INPUT_RELS)
-        if not warm or door_inputs_in_delta:
-            door_ok, door_files = _rebuild_round_door(
+        door_in_delta = any(r in survivors or r in dels for r in _DOOR_HOLD_RELS)
+        stamp_rel = f"coordinator_core/{_ENGINE_STAMP_FILENAME}"
+        stamp_file = derived.get(stamp_rel)
+        stamp_changed = stamp_file is not None and stamp_file.read_bytes() != _head_blob_bytes(repo_root, stamp_rel)
+        held_door: "frozenset[str]" = frozenset()
+        if door_prebuilt is not None and set(dels).intersection(_DOOR_INPUT_RELS):
+            print("publish.py: FATAL: prebuilt Windows doors cannot attest deleted door sources", file=sys.stderr)
+            door_ok = False
+        elif not warm or door_in_delta or stamp_changed or door_prebuilt is not None:
+            door_ok, door_files, held_door = _rebuild_round_door(
                 repo_root,
                 union_root,
                 warm=warm,
                 engine_stamp=_round_engine_stamp(engine_target, round_pinned_shas),
+                prebuilt=door_prebuilt,
             )
             derived.update(door_files)
+        if held_door:
+            for rel in held_door:
+                entries.pop(rel, None)
+                deletions.discard(rel)
+                (union_root / rel).unlink(missing_ok=True)
+            _seed_union_from_head(repo_root, union_root, sorted(held_door))
         for rel, path in derived.items():
             dst = union_root / rel
             if path != dst:
                 dst.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copyfile(path, dst)
             entries[rel] = dst
+            trusted.pop(rel, None)
         deletions -= set(entries)
         unchanged = []
         survivors, dels = _surviving_writes(repo_root, entries, sorted(deletions), declared_modes, unchanged, trusted)
+        if held_door and not (any(not _is_round_derived(r) for r in survivors) or bool(dels)):
+            return _RootUnion(repo_root, plan, union_root, staged_rows, {}, [], nonempty, converge=unchanged)
         unmapped = sum(1 for rel in entries if rel not in declared_modes and rel not in trusted)
         if unmapped:
             print(
@@ -17632,19 +18062,52 @@ def _swap_over_mid_stage(runs: "Sequence[Any]", held_s: float) -> bool:
 
 
 def _is_scratch_clone_root(root: Path) -> bool:
-    """True when `root` is a mirror clone of the open publish round: it has no clients to hand over to."""
+    """True for a round-owned mirror or its explicitly relocated destination."""
+    if _DEST_ROOT_OVERRIDE is not None:
+        actual = os.path.normcase(os.path.realpath(root))
+        expected = os.path.normcase(os.path.realpath(_DEST_ROOT_OVERRIDE.clone_root))
+        if actual == expected:
+            return True
     return _round_mirror_key(root) is not None
 
 
+_SUCCESSOR_TIMED_OUT: "set[Path]" = set()
+
+
+def _expected_tree_for_land(repo_root: Path, survivors: "Mapping[str, Any]") -> "Optional[dict[str, str]]":
+    """rel -> blob sha the round's expected-manifest promises: the survivor manifest when this round
+    rewrites it, else HEAD's committed one. None when neither exists or parses."""
+    survivor = survivors.get(_EXPECTED_MANIFEST_REL)
+    raw = survivor.data if survivor is not None else _head_blob_bytes(repo_root, _EXPECTED_MANIFEST_REL)
+    if raw is None:
+        return None
+    try:
+        doc = json.loads(raw.decode("utf-8"))
+    except (ValueError, UnicodeDecodeError):
+        return None
+    paths = doc.get("paths") if isinstance(doc, dict) else None
+    if not isinstance(paths, dict) or not paths:
+        return None
+    return {str(k): str(v) for k, v in paths.items()}
+
+
 @contextlib.contextmanager
-def _quiesced_engine_roots(roots: "Sequence[Path]") -> "contextlib.AbstractContextManager[None]":
+def _quiesced_engine_roots(
+    roots: "Sequence[Path]", *, publish_stamp: "Optional[bytes]" = None
+) -> "contextlib.AbstractContextManager[None]":
     """Hold the handover-pending breadcrumb and publish.marker for each engine root across the
     body, leaving the old warm pair answering, then release every hold; a body that completes
     first starts the successor pair under the held markers, waits for it to answer, then stops
     the old pair (`round.start_successor_pair_in_hold`). The breadcrumb is taken
     here and released by this function's own ExitStack on every exit, so it spans stop-and-copy
     only. Raises `_QuiesceRefused` before the body runs when a root cannot be stopped, so nothing
-    lands. Empty `roots` is a no-op."""
+    lands. Empty `roots` is a no-op. The outer round's sync-only stamp does not start
+    services in a cold destination and must survive the handover before sync reports success.
+
+    A scratch-clone root writes the copy's stamp back after the hold's final sweep, so the commit
+    hashes the fresh stamp. A live root whose successor does not answer keeps the OLD stamp on disk
+    by design and is recorded in `_SUCCESSOR_TIMED_OUT`; the round's expected-tree gate then refuses
+    that root's commit and `land_diff` rolls the copy back."""
     if not roots:
         yield
         return
@@ -17653,7 +18116,7 @@ def _quiesced_engine_roots(roots: "Sequence[Path]") -> "contextlib.AbstractConte
         MissingPsutilError as _MissingPsutilError,
         _WinLivenessAmbiguous,
     )
-    from coordinator_core.warm.breadcrumb import hold_handover_pending, hold_publish_marker
+    from coordinator_core.warm.breadcrumb import breadcrumb_path, hold_handover_pending, hold_publish_marker
     from coordinator_core.warm import live_runs as _live_runs
 
     with contextlib.ExitStack() as stack:
@@ -17670,6 +18133,7 @@ def _quiesced_engine_roots(roots: "Sequence[Path]") -> "contextlib.AbstractConte
         from coordinator_core.warm import skew as _skew
 
         _old_stamps = {Path(_r): _skew.read_engine_stamp_bytes(Path(_r)) for _r in roots}
+        cold_publish_roots = set()
         for _lock_root in roots:
             # The old pair keeps answering through the copy; it is stopped only after the
             # successor answers (`start_successor_pair_in_hold`).
@@ -17691,6 +18155,10 @@ def _quiesced_engine_roots(roots: "Sequence[Path]") -> "contextlib.AbstractConte
                         f"warm engine processes under {_lock_root} cannot be "
                         f"stopped; nothing stopped, not copying:\n{_blocked_text}"
                     )
+                root = Path(_lock_root)
+                if (publish_stamp is not None and not breadcrumb_path(root).exists()
+                        and not _pair_stop.find_pair_processes(root)):
+                    cold_publish_roots.add(root)
             except (_MissingPsutilError, _WinLivenessAmbiguous, OSError) as exc:
                 raise _QuiesceRefused(
                     f"could not quiesce the warm engine under {_lock_root} ({exc!r}); not copying"
@@ -17703,23 +18171,48 @@ def _quiesced_engine_roots(roots: "Sequence[Path]") -> "contextlib.AbstractConte
         # The copy's stamp write is pinned back as it lands, so clients keep the old token and the
         # old pair until the successor answers.
         _stamp_holds = {
-            Path(_r): stack.enter_context(_hold_stamp(Path(_r), _old_stamps.get(Path(_r)))) for _r in roots
+            root: stack.enter_context(_hold_stamp(root, old_stamp))
+            for root, old_stamp in _old_stamps.items() if root not in cold_publish_roots
         }
         yield
         # Body done (copy complete): start the successor under the still-held markers, wait for
         # it to answer, then stop the old pair; a raising body skips this and releases with the
         # old pair untouched.
         for _lock_root in roots:
-            _stamp_holds[Path(_lock_root)].stop()
-            if _is_scratch_clone_root(Path(_lock_root)):
-                # A throwaway clone has no clients to hand over to; a successor here is an orphan.
-                _pair_stop.stop_warm_pair(Path(_lock_root))
-                continue
-            _start_pair(
-                Path(_lock_root),
-                old_stamp=_old_stamps.get(Path(_lock_root)),
-                new_stamp=_stamp_holds[Path(_lock_root)].new_stamp,
-            )
+            root = Path(_lock_root)
+            handover_ok = None
+            stamp_hold = _stamp_holds.get(root)
+            if stamp_hold is not None:
+                stamp_hold.stop()
+                _new_stamp = stamp_hold.new_stamp
+                _new_head = stamp_hold.new_source_head
+                if _is_scratch_clone_root(root):
+                    # invariant: the scratch commit hashes the staged stamp once the old pair is gone.
+                    _pair_stop.stop_warm_pair(root)
+                    if _new_stamp is not None:
+                        from coordinator_core.warm.handover import _replace_stamp_with_retry  # noqa: PLC0415
+
+                        _replace_stamp_with_retry(root, _new_stamp)
+                    if _new_head is not None:
+                        from coordinator_core.warm.handover import _replace_source_head_with_retry  # noqa: PLC0415
+
+                        _replace_source_head_with_retry(root, _new_head)
+                else:
+                    handover_ok = _start_pair(
+                        root,
+                        old_stamp=_old_stamps.get(root),
+                        new_stamp=_new_stamp,
+                        old_source_head=stamp_hold.old_source_head,
+                        new_source_head=_new_head,
+                    )
+                    if not handover_ok:
+                        _SUCCESSOR_TIMED_OUT.add(root)
+            if publish_stamp is not None and _skew.read_engine_stamp_bytes(root) != publish_stamp:
+                cause = "warm handover did not complete" if handover_ok is False else "sync changed or lost the stamp"
+                raise _QuiesceRefused(
+                    f"{root}: {cause}; {_ENGINE_STAMP_FILENAME} differs from the measured source stamp. "
+                    "Publish from a separate cold destination with percolate-round --dest-root."
+                )
 
 
 @contextlib.contextmanager
@@ -18079,6 +18572,7 @@ def _run_round(
     skipped_row_names: "List[str]",
     slot_gate: Optional[_SlotGate] = None,
     row_reasons: "Optional[dict]" = None,
+    door_prebuilt: "Optional[dict[str, bytes]]" = None,
 ) -> _RoundGateResult:
     """The diff-scaled round. Per destination repo root: plan warm (the destination's own trailers plus
     an in-process source tree diff) or cold (a named reason); stage each row into an empty directory;
@@ -18174,7 +18668,8 @@ def _run_round(
                 stage_kwargs: dict = {"round_signature": signature} if plan.warm is None and signature else {}
                 if plan.warm is not None:
                     only_paths = _row_only_paths(plan, target.name)
-                    if not only_paths:
+                    prebuilt_row = door_prebuilt is not None and target.source_dir.name == _CLOSURE_PACKAGE_NAME
+                    if not only_paths and not prebuilt_row:
                         print(f"=== {target.name} ({target.mode}) ===", file=sys.stdout)
                         print(
                             "  warm: no source change under this row's paths — nothing to publish.",
@@ -18323,28 +18818,46 @@ def _run_round(
             )
 
         rows_feeding = _rows_feeding_root(parsed_rows)
+        prebuilt_root = None
+        if door_prebuilt is not None:
+            engine_roots = [
+                root for root, targets in targets_by_root.items()
+                if root in staged_by_repo_root
+                and _root_fully_published(root, succeeded_row_names, rows_feeding)
+                and any(t.source_dir.name == _CLOSURE_PACKAGE_NAME and t.name in succeeded_row_names for t in targets)
+            ]
+            if len(engine_roots) != 1:
+                raise _PublishRoundRefused("--door-prebuilt requires one complete engine mirror destination")
+            prebuilt_root = engine_roots[0]
         door_rebuild_ok = True
+        door_failure_reasons: "list[str]" = []
         for repo_root, staged_rows in staged_by_repo_root.items():
-            union = _assemble_root_union(
-                repo_root,
-                plans[repo_root],
-                staged_rows,
-                root_targets=targets_by_root[repo_root],
-                succeeded_row_names=succeeded_row_names,
-                rows_feeding_root=rows_feeding,
-                round_pinned_shas=round_pinned_shas,
-                engine_ctx=engine_ctx,
-            )
+            door_stderr = _RowReasonTee(sys.stderr)
+            with contextlib.redirect_stderr(door_stderr):
+                union = _assemble_root_union(
+                    repo_root,
+                    plans[repo_root],
+                    staged_rows,
+                    root_targets=targets_by_root[repo_root],
+                    succeeded_row_names=succeeded_row_names,
+                    rows_feeding_root=rows_feeding,
+                    round_pinned_shas=round_pinned_shas,
+                    engine_ctx=engine_ctx,
+                    door_prebuilt=door_prebuilt if repo_root == prebuilt_root else None,
+                )
             unions[repo_root] = union
             scratch_dirs.append(union.union_root)
             door_rebuild_ok = door_rebuild_ok and union.door_ok
+            if not union.door_ok:
+                door_failure_reasons.append(door_stderr.cause or door_stderr.last_line or "")
 
-        active = {root: u for root, u in unions.items() if u.nonempty or u.cold}
+        active = {root: u for root, u in unions.items() if u.nonempty or u.cold or u.survivors}
         gate_roots =[u.union_root for u in active.values()]
         cold_gate_roots = [u.union_root for u in active.values() if u.cold]
         warm_gate_roots = [u.union_root for u in active.values() if not u.cold]
         gate_rows_by_root = {u.union_root: end_of_run_rows_by_repo_root.get(r, []) for r, u in active.items()}
 
+        gate_tees: "dict[str, _RowReasonTee]" = {}
         gate_visited: "dict[Path, set[Path]]" = {}
         gate_dest_dirs: "dict[Path, set[Path]]" = {}
         gate_published: "dict[Path, set[Path]]" = {}
@@ -18363,6 +18876,8 @@ def _run_round(
                     gate_changed.setdefault(u.union_root, set()).update(
                         anchor / rel for rel in staged.row_changed_files
                     )
+            if repo_root == prebuilt_root and gate_changed.get(u.union_root) is not None:
+                gate_changed[u.union_root].update(u.union_root / rel for rel in _DOOR_ARTIFACT_RELS)
 
         def _skipped(gate: str, why: str) -> None:
             print(f"  warm round: {gate} skipped ({why})")
@@ -18372,7 +18887,7 @@ def _run_round(
         for repo_root, u in active.items():
             _seed_union_from_head(repo_root, u.union_root, _IDENTITY_CHECKER_SEED_RELS)
         identity_verdicts: "dict[str, List[Path]]" = {}
-        with _time_phase(round_timings, "<round>", "dispatch_end_of_run_identity_check"):
+        with _time_phase(round_timings, "<round>", "dispatch_end_of_run_identity_check"), _gate_stderr_capture(gate_tees, "identity check"):
             identity_ok = dispatch_end_of_run_identity_check(
                 engine_ctx,
                 gate_roots,
@@ -18385,7 +18900,7 @@ def _run_round(
                 changed_files_by_repo_root=gate_changed,
                 full_sweep=bool(getattr(args, "full_identity_sweep", False)),
             )
-        with _time_phase(round_timings, "<round>", "dispatch_end_of_run_install_doc_payload_check"):
+        with _time_phase(round_timings, "<round>", "dispatch_end_of_run_install_doc_payload_check"), _gate_stderr_capture(gate_tees, "install-doc payload check"):
             not_published_names = [*failed_row_names, *skipped_row_names]
             install_doc_ok = dispatch_end_of_run_install_doc_payload_check(
                 cold_gate_roots,
@@ -18407,7 +18922,7 @@ def _run_round(
                     )
                     and install_doc_ok
                 )
-        with _time_phase(round_timings, "<round>", "dispatch_end_of_run_unscanned_published_check"):
+        with _time_phase(round_timings, "<round>", "dispatch_end_of_run_unscanned_published_check"), _gate_stderr_capture(gate_tees, "unscanned published check"):
             unscanned_ok = dispatch_end_of_run_unscanned_published_check(
                 end_of_run_row_sections,
                 target_filtered=target_filtered,
@@ -18415,7 +18930,7 @@ def _run_round(
                 published_dest_dirs_by_repo_root=gate_dest_dirs,
                 published_files_by_repo_root=gate_published,
             )
-        with _time_phase(round_timings, "<round>", "dispatch_end_of_run_function_gate"):
+        with _time_phase(round_timings, "<round>", "dispatch_end_of_run_function_gate"), _gate_stderr_capture(gate_tees, "function gate"):
             gate_git_dirs = {u.union_root: r / ".git" for r, u in active.items()}
             function_gate_ok = dispatch_end_of_run_function_gate(
                 engine_ctx, cold_gate_roots, target_filtered=target_filtered, git_dirs=gate_git_dirs
@@ -18435,7 +18950,7 @@ def _run_round(
                     "function gate seed-import leg",
                     "needs the assembled tree; this repo's tests and the candidate's CI cover it",
                 )
-        with _time_phase(round_timings, "<round>", "dispatch_end_of_run_entrypoint_gate"):
+        with _time_phase(round_timings, "<round>", "dispatch_end_of_run_entrypoint_gate"), _gate_stderr_capture(gate_tees, "entrypoint gate"):
             entrypoint_gate_ok = dispatch_end_of_run_entrypoint_gate(
                 engine_ctx,
                 cold_gate_roots,
@@ -18453,15 +18968,15 @@ def _run_round(
         gate_union_scopes = {
             u.union_root: (repo_root, gate_changed.get(u.union_root), u.cold) for repo_root, u in active.items()
         }
-        with _time_phase(round_timings, "<round>", "dispatch_end_of_run_live_identifier_gate"):
+        with _time_phase(round_timings, "<round>", "dispatch_end_of_run_live_identifier_gate"), _gate_stderr_capture(gate_tees, "live identifier gate"):
             live_identifier_ok = dispatch_end_of_run_live_identifier_gate(
                 engine_ctx, end_of_run_row_sections, row_scopes=gate_row_scopes
             )
-        with _time_phase(round_timings, "<round>", "dispatch_end_of_run_repo_key_literal_gate"):
+        with _time_phase(round_timings, "<round>", "dispatch_end_of_run_repo_key_literal_gate"), _gate_stderr_capture(gate_tees, "repo key literal gate"):
             repo_key_literal_ok = dispatch_end_of_run_repo_key_literal_gate(
                 engine_ctx, end_of_run_row_sections, row_scopes=gate_row_scopes
             )
-        with _time_phase(round_timings, "<round>", "dispatch_end_of_run_private_name_gate"):
+        with _time_phase(round_timings, "<round>", "dispatch_end_of_run_private_name_gate"), _gate_stderr_capture(gate_tees, "private name gate"):
             private_name_ok = dispatch_end_of_run_private_name_gate(
                 engine_ctx,
                 end_of_run_row_sections,
@@ -18471,19 +18986,19 @@ def _run_round(
                 row_scopes=gate_row_scopes,
                 union_scopes=gate_union_scopes,
             )
-        with _time_phase(round_timings, "<round>", "dispatch_end_of_run_argv_parity_gate"):
+        with _time_phase(round_timings, "<round>", "dispatch_end_of_run_argv_parity_gate"), _gate_stderr_capture(gate_tees, "argv parity gate"):
             argv_parity_ok = dispatch_end_of_run_argv_parity_gate(cold_gate_roots, target_filtered=target_filtered)
             if warm_gate_roots:
                 _skipped("argv parity gate", "walks the whole tree; this repo's tests cover it")
-        with _time_phase(round_timings, "<round>", "dispatch_end_of_run_plugin_payload_gate"):
+        with _time_phase(round_timings, "<round>", "dispatch_end_of_run_plugin_payload_gate"), _gate_stderr_capture(gate_tees, "plugin payload gate"):
             plugin_payload_ok = dispatch_end_of_run_plugin_payload_gate(
                 cold_gate_roots, rows_by_repo_root=gate_rows_by_root
             )
-        with _time_phase(round_timings, "<round>", "dispatch_end_of_run_plugin_payload_row_gate"):
+        with _time_phase(round_timings, "<round>", "dispatch_end_of_run_plugin_payload_row_gate"), _gate_stderr_capture(gate_tees, "plugin payload row gate"):
             plugin_payload_row_ok = dispatch_end_of_run_plugin_payload_row_gate(
                 list(active), rows_by_repo_root=_targets_by_dest_root([*all_rows, *parsed_rows.values()]),
             )
-        with _time_phase(round_timings, "<round>", "dispatch_end_of_run_plugin_provenance_gates"):
+        with _time_phase(round_timings, "<round>", "dispatch_end_of_run_plugin_provenance_gates"), _gate_stderr_capture(gate_tees, "plugin provenance gate"):
             plugin_provenance_ok = dispatch_end_of_run_plugin_provenance_gate(
                 list(active),
                 rows_by_repo_root=end_of_run_rows_by_repo_root,
@@ -18494,7 +19009,7 @@ def _run_round(
                     _plugin_version_stamp_gate_staged(repo_root, u, end_of_run_rows_by_repo_root.get(repo_root, []))
                     and plugin_provenance_ok
                 )
-        with _time_phase(round_timings, "<round>", "dispatch_end_of_run_unimatrix_inbound_gate"):
+        with _time_phase(round_timings, "<round>", "dispatch_end_of_run_unimatrix_inbound_gate"), _gate_stderr_capture(gate_tees, "unimatrix inbound gate"):
             unimatrix_inbound_ok = join_end_of_run_unimatrix_inbound_gate(inbound_gate_handle)
         other_gates_ok = (
             plugin_payload_ok
@@ -18512,6 +19027,31 @@ def _run_round(
             and argv_parity_ok
         )
         gates_ok = identity_ok and other_gates_ok
+        gate_failures: "list[tuple[str, str]]" = [
+            (gate_name, _gate_reason_line(_tee_reason(gate_tees.get(gate_name))))
+            for gate_name, gate_passed in (
+                ("identity check", identity_ok),
+                ("install-doc payload check", install_doc_ok),
+                ("unscanned published check", unscanned_ok),
+                ("function gate", function_gate_ok),
+                ("entrypoint gate", entrypoint_gate_ok),
+                ("door rebuild", door_rebuild_ok),
+                ("live identifier gate", live_identifier_ok),
+                ("repo key literal gate", repo_key_literal_ok),
+                ("private name gate", private_name_ok),
+                ("argv parity gate", argv_parity_ok),
+                ("plugin payload gate", plugin_payload_ok),
+                ("plugin payload row gate", plugin_payload_row_ok),
+                ("plugin provenance gate", plugin_provenance_ok),
+                ("unimatrix inbound gate", unimatrix_inbound_ok),
+            )
+            if not gate_passed
+        ]
+        if not door_rebuild_ok:
+            gate_failures = [
+                (n, _gate_reason_line("; ".join(r for r in door_failure_reasons if r))) if n == "door rebuild" else (n, r)
+                for n, r in gate_failures
+            ]
         gates_evaluated = True
         if (
             not identity_ok
@@ -18522,7 +19062,7 @@ def _run_round(
         ):
             faulted = {Path(p) for p in identity_verdicts["faulted"]}
             for repo_root, u in active.items():
-                if u.union_root not in faulted or not u.staged_rows:
+                if u.union_root not in faulted or not u.staged_rows or repo_root == prebuilt_root:
                     continue
                 if _write_resume_record(
                     repo_root,
@@ -18545,10 +19085,17 @@ def _run_round(
                 file=sys.stderr,
             )
         elif args.commit and not args.dry_run:
-            _push_refusal = _push_stamped_source_commits(list(unions.values()))
+            _root_of_union = {id(_u): _root for _root, _u in unions.items()}
+            _push_refusal = _push_stamped_source_commits(
+                list(unions.values()),
+                head_for=lambda _u: _exported_source_head(
+                    targets_by_root.get(_root_of_union[id(_u)], []), round_pinned_shas, _u.plan.head
+                ),
+            )
             if _push_refusal:
                 print(f"publish: refused -- {_push_refusal}", file=sys.stderr)
                 gates_ok = False
+                gate_failures.append(("push of stamped source commits", _gate_reason_line(_push_refusal)))
 
         commit_ran = False
         commit_ok = True
@@ -18598,8 +19145,11 @@ def _run_round(
                     u = unions[repo_root]
                     root_ok_names = [t.name for t in targets_by_root[repo_root] if t.name in succeeded_row_names]
                     fully = _root_fully_published(repo_root, succeeded_row_names, rows_feeding)
-                    head_sha = u.plan.head if len(u.plan.head) == 40 else ""
-                    carried = _carried_head(targets_by_root[repo_root], head_sha)
+                    head_sha, carried, stamp_refusal = _root_stamp_decision(
+                        targets_by_root[repo_root], round_pinned_shas, u.plan.head, fully
+                    )
+                    if stamp_refusal:
+                        print(f"  {repo_root.name}: not stamped: {stamp_refusal}", file=sys.stderr)
                     stamped = fully and bool(carried) and bool(u.plan.signature)
                     shipped = head_sha if stamped and head_sha != carried else None
                     subject_stamp = (
@@ -18618,7 +19168,19 @@ def _run_round(
                             _slot.confirm_slot(repo_root, slot_gate.tokens[repo_root])
                         return _slot.append_slot_trailers(message, holder=slot_gate.tokens.get(repo_root))
 
-                    if u.survivors or u.deletions or u.converge:
+                    tree_gate = None
+                    if commit_now and fully:
+                        manifest_write = u.survivors.get(_EXPECTED_MANIFEST_REL)
+                        manifest_raw = manifest_write.data if manifest_write else _head_blob_bytes(
+                            repo_root, _EXPECTED_MANIFEST_REL
+                        )
+                        if manifest_raw is not None:
+                            try:
+                                tree_gate = _expected_manifest_tree_gate(repo_root, manifest_raw)
+                            except ValueError as exc:
+                                land_exc = exc
+
+                    if land_exc is None and (u.survivors or u.deletions or u.converge):
                         message = _sync_commit_message(
                             repo_root.name,
                             root_ok_names,
@@ -18631,8 +19193,17 @@ def _run_round(
                             signature=u.plan.signature if stamped else None,
                             shipped_head=shipped,
                         )
+                        _SUCCESSOR_TIMED_OUT.discard(repo_root)
+                        _expected_tree = _expected_tree_for_land(repo_root, u.survivors) if commit_now else None
+                        if commit_now and _expected_tree is None:
+                            print(
+                                f"  {repo_root.name}: could-not-check (no expected-manifest emitted)",
+                                file=sys.stderr,
+                            )
                         try:
                             message = _slotted(message)
+                            stamp_write = u.survivors.get(f"coordinator_core/{_ENGINE_STAMP_FILENAME}")
+                            publish_stamp = stamp_write.data if not commit_now and stamp_write is not None else None
                             outcome = land_diff(
                                 repo_root,
                                 list(u.survivors.values()) + u.converge,
@@ -18643,15 +19214,25 @@ def _run_round(
                                     rel for rel in u.survivors if rel.rsplit("/", 1)[-1] in _ROUND_DERIVED_BASENAMES
                                 ),
                                 hold=(
-                                    functools.partial(_quiesced_engine_roots, [repo_root])
-                                    if _warm_engine_root.is_engine_root(repo_root)
+                                    functools.partial(
+                                        _quiesced_engine_roots, [repo_root], publish_stamp=publish_stamp
+                                    )
+                                    if publish_stamp is not None or _warm_engine_root.is_engine_root(repo_root)
                                     else None
                                 ),
+                                expected_tree=_expected_tree,
+                                validate_tree=tree_gate,
                             )
                         except _QuiesceRefused:
                             raise
                         except Exception as exc:  # noqa: BLE001 - root isolation, recorded not raised
                             land_exc = exc
+                            if repo_root in _SUCCESSOR_TIMED_OUT:
+                                print(
+                                    f"  {repo_root.name}: refused: warm successor pair did not answer "
+                                    f"(timeout); the old stamp stays on disk, so the commit was not made",
+                                    file=sys.stderr,
+                                )
                     feeding_here = (rows_feeding or {}).get(repo_root)
                     unstamped_entry = _unstamped_root_entry(
                         feeding_here, succeeded_row_names, committed=commit_now and outcome is not None
@@ -18676,14 +19257,16 @@ def _run_round(
                                     shipped_head=shipped,
                                 )
                             )
-                            _stamp = land_stamp_only(repo_root, carried, u.plan.signature, _stamp_msg)
+                            _stamp = land_stamp_only(
+                                repo_root, carried, u.plan.signature, _stamp_msg, validate_tree=tree_gate
+                            )
                             landed_sha, stamp_note = _stamp.sha, _stamp.reason
                         except Exception as exc:  # noqa: BLE001 - root isolation, recorded not raised
                             stamp_note = f"stamp commit failed ({exc!r})"
                     unstamped_why = (
                         "unpublished rows " + ", ".join(sorted((feeding_here or frozenset()) - set(succeeded_row_names)))
                         if not fully
-                        else "no source head or signature for this root"
+                        else stamp_refusal or "no source head or signature for this root"
                     )
                     if land_exc is not None:
                         stamp_results[repo_root.name] = f"not stamped: landing failed ({land_exc!r})"
@@ -18806,6 +19389,7 @@ def _run_round(
             deduped_roots=deduped_roots,
             unstamped_roots=unstamped_roots,
             stamp_results=stamp_results,
+            gate_failures=gate_failures,
         )
     finally:
         abort_end_of_run_unimatrix_inbound_gate(inbound_gate_handle)
@@ -18937,7 +19521,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     FAILED, and an end-of-run gate failure returned the same code (1) as a
     row failure, making the two indistinguishable from the exit code alone.
     """
-    global _PERCOLATE_ROOT_OVERRIDE
+    global _PERCOLATE_ROOT_OVERRIDE, _DEST_ROOT_OVERRIDE
     lower_process_priority_self()
     _reap_dead_publish_temps()
     _reap_dead_rounds()
@@ -18949,6 +19533,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         _close_round()
         restore_signals()
         _PERCOLATE_ROOT_OVERRIDE = None
+        _DEST_ROOT_OVERRIDE = None
 
 
 def _fold_bar_refusal(repo_root: Path, source_ref: str = "") -> Optional[str]:
@@ -19019,10 +19604,13 @@ def _source_repo() -> Path:
     return _commit_clone_module().source_repo_root(_REPO_ROOT)
 
 
-def _push_stamped_source_commits(unions: "Iterable[_RootUnion]") -> Optional[str]:
+def _push_stamped_source_commits(
+    unions: "Iterable[_RootUnion]", head_for: "Optional[Callable[[_RootUnion], str]]" = None
+) -> Optional[str]:
     """Push each source commit this round will stamp (`source-head <sha>`) to the owned origin as
-    `refs/heads/publish/<sha>`, once per distinct sha, from the live source repo. A commit of a
-    foreign source toplevel is not this repo's to push. Refusal text on the first failed push
+    `refs/heads/publish/<sha>`, once per distinct sha, from the live source repo. `head_for` gives
+    the sha a union's stamp names (the re-derived exported head); absent, the plan's head. A commit
+    of a foreign source toplevel is not this repo's to push. Refusal text on the first failed push
     (before any mirror commit), else None."""
     from coordinator_core.percolate import source_preflight as _sp  # noqa: PLC0415
 
@@ -19030,7 +19618,7 @@ def _push_stamped_source_commits(unions: "Iterable[_RootUnion]") -> Optional[str
     own = {os.path.normcase(str(p.resolve())) for p in (_REPO_ROOT, source)}
     seen: "set[str]" = set()
     for u in unions:
-        sha = u.plan.head
+        sha = head_for(u) if head_for is not None else u.plan.head
         top = u.plan.toplevel
         if len(sha) != 40 or not u.plan.signature or sha in seen or top is None:
             continue
@@ -19091,6 +19679,37 @@ def _main(argv: Optional[List[str]] = None) -> int:
     _bootstrap_engine()
 
     args = build_arg_parser().parse_args(argv)
+    door_prebuilt = None
+    if bool(args.door_prebuilt) != bool(args.door_prebuilt_sha256):
+        print("publish: --door-prebuilt and --door-prebuilt-sha256 must be passed together", file=sys.stderr)
+        return 2
+    if args.door_prebuilt:
+        if not args.source_ref:
+            print("publish: --door-prebuilt requires --source-ref", file=sys.stderr)
+            return 2
+        try:
+            door_prebuilt = _read_door_prebuilt(Path(args.door_prebuilt), args.door_prebuilt_sha256)
+        except (OSError, ValueError) as exc:
+            print(f"publish: refused -- {exc}", file=sys.stderr)
+            return 1
+
+    global _DEST_ROOT_OVERRIDE
+    if bool(args.dest_root_override) != bool(args.dest_root_live):
+        print(
+            f"publish: {PUBLISH_DEST_ROOT_OVERRIDE_FLAG} and "
+            f"{PUBLISH_DEST_ROOT_LIVE_FLAG} must be given together",
+            file=sys.stderr,
+        )
+        return 2
+    if args.dest_root_override:
+        try:
+            _DEST_ROOT_OVERRIDE = DestRootOverride.of(
+                args.dest_root_live, args.dest_root_override
+            )
+        except ValueError as exc:
+            print(f"publish: {exc}", file=sys.stderr)
+            return 2
+
     _PROGRESS_FILE[0] = Path(args.progress_file) if args.progress_file else None
     _MID_STAGE_OVERRIDE.clear()
     if args.swap_over_mid_stage_runs:
@@ -19920,6 +20539,7 @@ def _main(argv: Optional[List[str]] = None) -> int:
             skipped_row_names=skipped_row_names,
             slot_gate=_slot_gate,
             row_reasons=row_reasons,
+            door_prebuilt=door_prebuilt,
         )
         deduped_roots = round_result.deduped_roots
         gates_ok = round_result.gates_ok
@@ -20084,6 +20704,7 @@ def _main(argv: Optional[List[str]] = None) -> int:
                 dry_run=args.dry_run,
                 unstamped_roots=round_result.unstamped_roots,
                 stamp_results=round_result.stamp_results,
+                gate_failures=round_result.gate_failures if code == 2 else None,
             )
             return code
 
@@ -20186,7 +20807,12 @@ def _main(argv: Optional[List[str]] = None) -> int:
             # land" (1) from "bytes landed, but verification did not
             # complete" (2) from the exit code alone.
             _print_uncommitted_residue(residue_roots, end_of_run_rows_by_repo_root, err=sys.stderr)
-            return _finish(2, "end-of-run verification gate failed: rows landed but were not verified; see the gate Error lines above the timings.")
+            _failed_gate_names = ", ".join(n for n, _r in round_result.gate_failures) or "unrecorded"
+            return _finish(
+                2,
+                "end-of-run verification gate failed: rows landed but were not verified; "
+                f"failing gate(s): {_failed_gate_names}.",
+            )
 
         if not commit_ok:
             # Exit 3, not 0: the bytes landed and verified, but the
@@ -20224,7 +20850,7 @@ def _main(argv: Optional[List[str]] = None) -> int:
                 )
 
         return _finish(0)
-    except _QuiesceRefused as _refused:
+    except (_PublishRoundRefused, _QuiesceRefused) as _refused:
         print(f"[publish.py] FATAL: {_refused}", file=sys.stderr)
         return 1
     finally:

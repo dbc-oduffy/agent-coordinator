@@ -1019,7 +1019,7 @@ if (TRIAGE_PLAN_PATHS.length > 0) {
   // judgment-keeper: plan triage (lean-shell) — judging from the run logs which cited plans moved the needle.
   const triageResult = await agent(
     planTriageBrief(PLAN_TRIAGE_PROMPT, TRIAGE_LOG_ROOTS, TRIAGE_PLAN_PATHS),
-    { schema: PLAN_TRIAGE_SCHEMA, agentType: 'coordinator:lean-shell', phase: 'plan-triage', label: 'plan-triage' }
+    { schema: PLAN_TRIAGE_SCHEMA, agentType: DISTILL_WRITER_TYPE, phase: 'plan-triage', label: 'plan-triage', model: 'haiku' }
   )
   const triaged = applyPlanTriage(BATCHES, TRIAGE_PLAN_PATHS, triageResult)
   BATCHES = triaged.batches
@@ -1117,6 +1117,7 @@ for (let attempt = 1; attempt <= SCAN_ATTEMPTS && scanPending.length > 0; attemp
         agentType: 'coordinator:lean-shell',
         phase: 'scan',
         label: attempt === 1 ? batch.batchId : `${batch.batchId}-r${attempt}`,
+        model: 'haiku',
       })
     ),
     { concurrency: CONCURRENCY_CAP }
@@ -2041,6 +2042,7 @@ const { meaningHomes: MEANING_HOMES, calls: meaningCalls, failed: MEANING_FAILED
     agentType: 'coordinator:lean-shell',
     phase: 'homing',
     label,
+    model: 'haiku',
   }),
   log, PAGE_FACTS)
 log(`homing: ${citedHomes} homed by cited record, ${meaningCalls} meaning-match call(s), ${Object.keys(MEANING_HOMES).length} homed in all, ` +
@@ -2644,6 +2646,7 @@ if (!(Array.isArray(JUDGMENT_CLUSTERS) && JUDGMENT_CLUSTERS.length > 0) && judgm
       agentType: 'coordinator:distill-writer',
       phase: 'judgment-mining-2-5',
       label: 'judgment-corpus',
+      model: 'sonnet',
     })],
     { concurrency: 1 }
   )).filter(Boolean)[0] || null
@@ -2661,6 +2664,7 @@ if (JUDGMENT_RUN_CLUSTERS.length > 0) {
         agentType: 'coordinator:distill-writer',
         phase: 'judgment-mining-2-5',
         label: `judgment-${slugifyTopic(cluster.topicCluster)}`,
+        model: 'sonnet',
       }).then((r) => stampKey(r, 'topic_cluster', cluster.topicCluster))
     ),
     { concurrency: CONCURRENCY_CAP }
@@ -2819,6 +2823,7 @@ if (CONTRADICTION_CLUSTERS.length > 0) {
         agentType: 'coordinator:distill-writer',
         phase: 'contradiction-detection-3a',
         label: `3a-${slugifyTopic(cluster.clusterTag)}`,
+        model: 'sonnet',
       })
     ),
     { concurrency: CONCURRENCY_CAP }
@@ -2946,7 +2951,8 @@ unresolvable entry surfaces in the returned opus_escalation object; a fabricated
       schema: ESCALATION_SCHEMA,
       agentType: 'coordinator:distill-writer',
       phase: 'contradiction-escalation',
-      label: 'esc-3esc',
+      label: 'opus-3esc',
+      model: 'opus',
     })],
     { concurrency: 1 }
   )).filter(Boolean)
@@ -2990,7 +2996,8 @@ the first violation found.`
         schema: FIDELITY_SCHEMA,
         agentType: 'coordinator:distill-writer',
         phase: 'contradiction-escalation',
-        label: 'esc-3esc-fidelity',
+        label: 'opus-3esc-fidelity',
+        model: 'sonnet',
       })],
       { concurrency: 1 }
     )).filter(Boolean)
@@ -3212,6 +3219,7 @@ this Workflow.`
       agentType: 'coordinator:distill-writer',
       phase: 'phase-3d',
       label: 'deletion-manifest',
+      model: 'sonnet',
     })],
     { concurrency: 1 }
   )).filter(Boolean)
@@ -3374,6 +3382,7 @@ For each path return artifact_path, and copy \`eligible\` and \`blocked_by\` fro
         agentType: 'coordinator:executor',
         phase: 'citation-repoint',
         label: 'repoint-probe',
+        model: 'sonnet',
       })],
       { concurrency: 1 }
     )).filter(Boolean)
@@ -3419,6 +3428,7 @@ ${JSON.stringify(candidates, null, 2)}`, {
             agentType: 'coordinator:executor',
             phase: 'citation-repoint',
             label: 'repoint-apply',
+            model: 'sonnet',
           })],
           { concurrency: 1 }
         )).filter(Boolean)

@@ -42,11 +42,11 @@ list this repo maintains against its own uninstall command), the surfaces it can
 |---|---------|-----------|
 | 1 | Plugin wiring / mirror registry keys | Records which plugin tree is active |
 | 2 | A generated hook block in `~/.claude/settings.json` | Registers coordinator's hooks with Claude Code, preserving any hooks you already had |
-| 3 | Machine-local registry (`~/.coordinator-claude-settings/machine-local/`) | Coordinator's own config keys (e.g. sibling-repo paths), never your other settings |
+| 3 | Machine-local registry (`~/.agent-coordinator-settings/machine-local/`, or `~/.coordinator-claude-settings/machine-local/` before cutover) | Coordinator's own config keys (e.g. sibling-repo paths), never your other settings |
 | 4 | A shell launch shim + an `rc`-file source line | Only present in the maximalist/dev install mode; the flat marketplace-plugin install (the path this doc covers) does not need it |
 | 5 | `.content-root` pointer | Only relevant to the dev-clone install mode, not the marketplace path |
 | 6 | `~/.claude/bin/` forwarder scripts | Coordinator-owned command names only — never a blanket write to that directory |
-| 7 | `~/.coordinator-claude-settings/` tree | Coordinator-authored files only (`machine-local/`, `bin/`, `.coordinator-venv/`, `state/handoffs`) |
+| 7 | `~/.agent-coordinator-settings/` tree (or legacy `~/.coordinator-claude-settings/`) | Coordinator-authored files only (`machine-local/`, `bin/`, `engine-site/`, `unimatrix/`, `state/handoffs`) |
 | 8 | `~/.claude/coordinator-identity.yaml`, `working-repos.yaml` | Your operator name and posture preferences |
 | 9 | `${HOME}/.local/bin/claude-author` wrapper | Only present in the maximalist/dev install mode |
 
@@ -74,6 +74,17 @@ No hook collects credentials or sends usage data. Some run `git` in your reposit
 contact your own remotes, and some start background helper processes.
 
 Source: `coordinator/hooks/hooks.json`.
+
+### Non-Claude host profiles (opt-in enrollment)
+
+When you explicitly enroll a non-Claude host (`codex_runtime`, `agy_runtime`, `grok_runtime`, `muse_runtime`, `vibe_runtime` in `--answers`, or `unimatrix-install.py --install --hosts <host>`), the installer merges coordinator-managed entries into that host's user profile while preserving your existing configuration:
+
+- **Agy (Antigravity CLI):** managed `unimatrix-peer-doctrine` and `coordinator-doctrine` blocks in `~/.gemini/GEMINI.md`; lifecycle hooks (`unimatrix-agy-leg`) in `~/.gemini/config/hooks.json`; `project-rag` MCP entry in `~/.gemini/config/mcp_config.json`; native plugin snapshot under `~/.gemini/config/plugins/coordinator` (staged from `<settings-home>/unimatrix/agy-plugin`, removing any legacy `~/.gemini/config/plugins.json` path entry; plus `~/.gemini/config/skills.json`, `~/.gemini/config/config.json` if absent, and `~/.gemini/config/sidecars/unimatrix-agy-leg/`); and `statusLine` plus `coordinator-invoke` `permissions.allow` entries in `~/.gemini/antigravity-cli/settings.json` (with ownership recorded in `~/.gemini/antigravity-cli/.coordinator-allow-rule-agy.json`).
+- **Codex:** managed blocks in `$CODEX_HOME/AGENTS.md` (or `AGENTS.override.md`), hooks in `$CODEX_HOME/hooks.json`, status footer and `project-rag` MCP in `$CODEX_HOME/config.toml`, `$CODEX_HOME/rules/unimatrix.rules`, and core skills in `~/.agents/skills/`.
+- **Grok:** `$GROK_HOME/rules/unimatrix-peer-doctrine.md`, `$GROK_HOME/hooks/coordinator.json`, `[ui.status_line]` in `$GROK_HOME/config.toml`, and core skills in `$GROK_HOME/skills/`.
+- **Muse Code & Mistral Vibe:** `~/.config/muse/{AGENTS.md,settings.json}`, `$VIBE_HOME/{AGENTS.md,config.toml,plugins/unimatrix-receive/}`, and core skills in `~/.agents/skills/`.
+
+Source: `INSTALL.md` and `install/{agy,codex,grok,muse,mistral}.md` Step 5.
 
 ### Optional add-ons
 
@@ -222,11 +233,12 @@ jq '.env.CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS' ~/.claude/settings.json
 ls ~/.claude/plugins/cache/agent-coordinator/coordinator/*/hooks/scripts/
 ```
 
-### Check operator identity / settings-home writes
+### Check operator identity / settings-home / non-Claude host writes
 
 ```bash
 cat ~/.claude/coordinator-identity.yaml 2>/dev/null
-ls ~/.coordinator-claude-settings/ 2>/dev/null
+ls ~/.agent-coordinator-settings/ ~/.coordinator-claude-settings/ 2>/dev/null
+python3 setup/check_host_integration.py --host agy   # or --host muse | mistral
 ```
 
 ---
@@ -262,6 +274,14 @@ claude plugin marketplace remove agent-coordinator
 ```
 
 then remove any settings-home files you want gone by hand, per the audit commands in § 3.
+
+To remove a non-Claude host profile without disturbing shared Unimatrix startup or other hosts, run host-scoped uninstall:
+
+```bash
+"${COORDINATOR_SETTINGS_HOME:-$HOME/.coordinator-claude-settings}/bin/unimatrix-install" --uninstall --hosts agy   # or codex, grok, muse, mistral
+```
+
+For Agy, `--uninstall --hosts agy` removes the managed blocks in `~/.gemini/GEMINI.md`, the `unimatrix-agy-leg` hook entry in `~/.gemini/config/hooks.json` and sidecar dir, `~/.gemini/config/plugins/coordinator` (and any legacy `plugins.json` entry), and the coordinator-owned `statusLine` and `permissions.allow` entries in `~/.gemini/antigravity-cli/settings.json`, leaving your personal keys intact.
 
 ### What uninstall does NOT reverse
 

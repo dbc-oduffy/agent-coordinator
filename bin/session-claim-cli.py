@@ -204,6 +204,7 @@ convention as archive-stamp-cli)."""
 import os
 import sys
 from pathlib import Path
+from types import ModuleType
 
 _TRANSPORT_FAIL = 3
 _NOT_LIVE = 1
@@ -237,6 +238,31 @@ def _bootstrap_engine():
     ``_dispatch_import`` — keeps the ``lib``/``cc_invoke`` imports out of
     module scope without duplicating them six times."""
     return _cc_invoke().require_dispatch_engine_on_path()
+
+
+def _engine_failed(exc: BaseException, effect: str | None = None) -> int:
+    """Print the four-part engine-failure text for `exc` and return the transport-failure exit code."""
+    _cc_invoke()
+    from engine_failure import EFFECT_NOT_RUN, message
+
+    print(message("session-claim-cli", exc, effect=effect or EFFECT_NOT_RUN), file=sys.stderr)
+    return _TRANSPORT_FAIL
+
+
+def _report_unexpected(exc: BaseException, effect: str, base_line: str) -> None:
+    """Engine-failure text when `exc` is an engine cause, else `base_line` (the op's own text) on stderr."""
+    try:
+        if isinstance(exc, _cc_invoke().StaleEngineImportError):
+            print(f"session-claim-cli: {exc}", file=sys.stderr)
+            return
+        import engine_failure
+
+        if engine_failure.is_engine_failure(exc):
+            print(engine_failure.message("session-claim-cli", exc, effect=effect), file=sys.stderr)
+            return
+    except Exception:  # noqa: BLE001 - the base line below is the fallback
+        pass
+    print(base_line, file=sys.stderr)
 
 
 def _dispatch_import(dotted_name: str):
@@ -502,7 +528,7 @@ _SUBCOMMANDS = (
     "subcommands: claim-artifact <class> | release-artifact <class> | "
     "release-or-relinquish <class> | clear-claim-if-dead <class> | "
     "release-artifact-bulk (--all | --stdin | <path>...) | "
-    "claim-plan | take-over-claim plan | is-session-live | "
+    "claim-plan | take-over-claim plan|handoff|memo | is-session-live | "
     "follow-handoff-claim <sid> <old> <new> [cwd] | "
     "list-stale-claim-handoffs | list-claims-by-session | who-claims-path\n"
     "  <class>: handoff | memo | plan (basename-keyed claim records), row "
@@ -515,10 +541,14 @@ _SUBCOMMANDS = (
     "  release-or-relinquish <class> <basename> [baton_repo_root]: releases "
     "like release-artifact, and additionally writes a DR-205 relinquishment "
     "marker for a plan claim this process's own identity still recognises.\n"
-    "  take-over-claim plan <basename> --justification <text> "
-    "[baton_repo_root]: DR-205's fail-loud takeover verb. 'plan' is the ONLY "
-    "valid class token here (D2) -- any other value is a usage error, not a "
-    "runtime refusal, and calls no claims function."
+    "  take-over-claim plan|handoff|memo <basename> --justification <text> "
+    "[baton_repo_root]: DR-205's fail-loud takeover verb. 'plan', "
+    "'handoff' and 'memo' are the ONLY valid class tokens here (D2) -- any "
+    "other value is a usage error, not a runtime refusal, and calls no claims "
+    "function. 'handoff' grants only over relinquishment evidence or a "
+    "positive dead verdict (host-gone, harness-registry-superseded). 'memo' "
+    "swaps the fleet claim ref only on a host-gone witness, on the holder's "
+    "own box."
 )
 
 _HELP_FLAGS = ("--help", "-h", "help")
@@ -671,6 +701,57 @@ def _call_claim_bool(subcmd: str, fn, *args) -> int:
     return _bool_to_exit(result)
 
 
+def _import_fleet_memo_claim() -> ModuleType:
+    return _dispatch_import("coordinator_core.session.fleet_memo_claim")
+
+
+def _import_session_core() -> ModuleType:
+    return _dispatch_import("coordinator_core.session.core")
+
+
+def _take_over_memo(basename: str, justification: str, baton_repo_root: str) -> int:
+    """take-over-claim memo: exit 0 on a granted takeover, 1 on a refusal
+    (named holder, box and route on stderr), ``_TRANSPORT_FAIL`` when the
+    engine cannot be imported."""
+    if not justification.strip():
+        print(
+            "session-claim-cli: take-over-claim: memo takeover requires a "
+            "non-empty --justification",
+            file=sys.stderr,
+        )
+        return 1
+    try:
+        fleet = _import_fleet_memo_claim()
+        core_mod = _import_session_core()
+    except _cc_invoke().StaleEngineImportError as exc:
+        print(f"session-claim-cli: {exc}", file=sys.stderr)
+        return _TRANSPORT_FAIL
+    except RuntimeError as exc:
+        return _engine_failed(exc)
+    except ImportError as exc:
+        return _engine_failed(exc)
+    repo_root = baton_repo_root or os.getcwd()
+    sid = core_mod.resolve_session_id(repo_root)
+    if not sid:
+        print(
+            "session-claim-cli: take-over-claim: session id unresolvable — "
+            "run: export CLAUDE_SESSION_ID=<harness-id>",
+            file=sys.stderr,
+        )
+        return 1
+    claim = fleet.take_over(basename, repo_root, sid, justification)
+    if claim.admitted:
+        print(
+            f"session-claim-cli: take-over-claim memo {basename}: granted "
+            f"holder={claim.holder_sid} box={claim.holder_box} "
+            f"claim_sha={claim.claim_sha} fleet_check={claim.fleet_check}",
+            file=sys.stderr,
+        )
+        return 0
+    print(f"session-claim-cli: take-over-claim: {fleet.refusal_text(claim, basename)}", file=sys.stderr)
+    return 1
+
+
 def main(argv: list[str]) -> int:
     """Top-level safety net (Review: coordinator:code-reviewer — guard-
     per-callsite structural fragility) around ``_dispatch``.
@@ -697,10 +778,11 @@ def main(argv: list[str]) -> int:
         return _dispatch(argv)
     except Exception as exc:  # noqa: BLE001 - top-level backstop, see docstring
         print("indeterminate")
-        print(
+        _report_unexpected(
+            exc,
+            "may_have_completed",
             f"session-claim-cli: unhandled {type(exc).__name__}: {exc} — "
             f"could not determine liveness/claim outcome (exit {_TRANSPORT_FAIL})",
-            file=sys.stderr,
         )
         return _TRANSPORT_FAIL
 
@@ -719,10 +801,23 @@ def _cmd_release_artifact_bulk(mod, rest: list[str]) -> int:
     if use_stdin:
         paths += [ln.strip() for ln in sys.stdin.read().splitlines() if ln.strip()]
     paths = [p for p in paths if p]  # drop empty argv strings (stdin lines already stripped)
-    return _call_claim_bool(
-        "release-artifact-bulk", mod._release_path_claims_bulk,
-        None if use_all else paths,
-    )
+    try:
+        status, released = mod._release_path_claims_bulk(None if use_all else paths)
+    except ValueError as exc:
+        print(f"session-claim-cli: release-artifact-bulk: {exc}", file=sys.stderr)
+        return 1
+    if status == "unresolved-session":
+        print("session-claim-cli: release-artifact-bulk: session id unresolved; nothing released")
+    elif status == "bad-base":
+        print("session-claim-cli: release-artifact-bulk: bad baton root; nothing released")
+    elif status == "no-sessions":
+        print("session-claim-cli: release-artifact-bulk: no sessions directory; nothing released")
+    elif released:
+        print(f"session-claim-cli: release-artifact-bulk: released {len(released)} claim(s)")
+        print("\n".join(released))
+    else:
+        print("session-claim-cli: release-artifact-bulk: released 0 claims")
+    return 0
 
 
 def _dispatch(argv: list[str]) -> int:
@@ -746,11 +841,9 @@ def _dispatch(argv: list[str]) -> int:
             print(f"session-claim-cli: {exc}", file=sys.stderr)
             return _TRANSPORT_FAIL
         except RuntimeError as exc:
-            print(f"session-claim-cli: AGENT_KLABAUTER_ROOT resolution failed: {exc}", file=sys.stderr)
-            return _TRANSPORT_FAIL
+            return _engine_failed(exc)
         except ImportError as exc:
-            print(f"session-claim-cli: coordinator_core.session.claims not importable: {exc}", file=sys.stderr)
-            return _TRANSPORT_FAIL
+            return _engine_failed(exc)
 
     if subcmd == "claim-artifact":
         if len(rest) < 2:
@@ -853,16 +946,17 @@ def _dispatch(argv: list[str]) -> int:
 
     if subcmd == "take-over-claim":
         _usage_line = (
-            "session-claim-cli take-over-claim plan <basename> "
+            "session-claim-cli take-over-claim plan|handoff|memo <basename> "
             "--justification <text> [baton_repo_root]"
         )
         if not rest:
             return _usage(_usage_line)
         class_token = rest[0]
-        if class_token != "plan":
+        if class_token not in ("plan", "handoff", "memo"):
             print(
-                f"session-claim-cli: take-over-claim: only the 'plan' class "
-                f"supports takeover (D2) — {class_token!r} is not valid here",
+                f"session-claim-cli: take-over-claim: only the 'plan', "
+                f"'handoff' and 'memo' classes support takeover (D2) — {class_token!r} "
+                f"is not valid here",
                 file=sys.stderr,
             )
             return _usage(_usage_line)
@@ -900,19 +994,23 @@ def _dispatch(argv: list[str]) -> int:
         if justification is None:
             justification = ""
 
+        if class_token == "memo":
+            return _take_over_memo(basename, justification, baton_repo_root)
+
         try:
             mod = _import_module()
         except _cc_invoke().StaleEngineImportError as exc:
             print(f"session-claim-cli: {exc}", file=sys.stderr)
             return _TRANSPORT_FAIL
         except RuntimeError as exc:
-            print(f"session-claim-cli: AGENT_KLABAUTER_ROOT resolution failed: {exc}", file=sys.stderr)
-            return _TRANSPORT_FAIL
+            return _engine_failed(exc)
         except ImportError as exc:
-            print(f"session-claim-cli: coordinator_core.session.claims not importable: {exc}", file=sys.stderr)
-            return _TRANSPORT_FAIL
+            return _engine_failed(exc)
+        _takeover_fn = (
+            mod.take_over_handoff_claim if class_token == "handoff" else mod.take_over_claim
+        )
         return _call_claim_bool(
-            "take-over-claim", mod.take_over_claim, basename, justification, baton_repo_root
+            "take-over-claim", _takeover_fn, basename, justification, baton_repo_root
         )
 
     if subcmd == "list-claims-by-session":
@@ -954,23 +1052,19 @@ def _dispatch(argv: list[str]) -> int:
             print(f"session-claim-cli: {exc}", file=sys.stderr)
             return _TRANSPORT_FAIL
         except RuntimeError as exc:
-            print(f"session-claim-cli: AGENT_KLABAUTER_ROOT resolution failed: {exc}", file=sys.stderr)
-            return _TRANSPORT_FAIL
+            return _engine_failed(exc)
         except ImportError as exc:
-            print(
-                f"session-claim-cli: coordinator_core.session.liveness not importable: {exc}",
-                file=sys.stderr,
-            )
-            return _TRANSPORT_FAIL
+            return _engine_failed(exc)
         try:
             live, basis = liveness_mod.session_live_with_basis(sid, cwd)
         except Exception as exc:  # noqa: BLE001 - see docstring below
             print("indeterminate")
-            print(
+            _report_unexpected(
+                exc,
+                "not_run",
                 f"session-claim-cli: is-session-live: session_live_with_basis raised "
                 f"{type(exc).__name__}: {exc} — could not determine liveness "
                 f"(exit {_TRANSPORT_FAIL}), NOT a not-live verdict (exit {_NOT_LIVE})",
-                file=sys.stderr,
             )
             return _TRANSPORT_FAIL
         if live:
@@ -993,38 +1087,29 @@ def _dispatch(argv: list[str]) -> int:
             print(f"session-claim-cli: {exc}", file=sys.stderr)
             return _TRANSPORT_FAIL
         except RuntimeError as exc:
-            print(f"session-claim-cli: AGENT_KLABAUTER_ROOT resolution failed: {exc}", file=sys.stderr)
-            return _TRANSPORT_FAIL
+            return _engine_failed(exc)
         except ImportError as exc:
-            print(
-                f"session-claim-cli: coordinator_core.session.claim_index not importable: {exc}",
-                file=sys.stderr,
-            )
-            return _TRANSPORT_FAIL
+            return _engine_failed(exc)
         try:
             liveness_mod = _import_liveness_module()
         except _cc_invoke().StaleEngineImportError as exc:
             print(f"session-claim-cli: {exc}", file=sys.stderr)
             return _TRANSPORT_FAIL
         except RuntimeError as exc:
-            print(f"session-claim-cli: AGENT_KLABAUTER_ROOT resolution failed: {exc}", file=sys.stderr)
-            return _TRANSPORT_FAIL
+            return _engine_failed(exc)
         except ImportError as exc:
-            print(
-                f"session-claim-cli: coordinator_core.session.liveness not importable: {exc}",
-                file=sys.stderr,
-            )
-            return _TRANSPORT_FAIL
+            return _engine_failed(exc)
         try:
             lookup_result = claim_index_mod.lookup([path], cwd=cwd)
             claimants = lookup_result.get(path, [])
         except Exception as exc:  # noqa: BLE001 - see is-session-live's own guard
             print("indeterminate")
-            print(
+            _report_unexpected(
+                exc,
+                "not_run",
                 f"session-claim-cli: who-claims-path: claim_index.lookup raised "
                 f"{type(exc).__name__}: {exc} for {path!r} — could not determine "
                 f"claim ownership (exit {_TRANSPORT_FAIL})",
-                file=sys.stderr,
             )
             return _TRANSPORT_FAIL
         if claim_index_mod.UNANSWERABLE in claimants:
@@ -1043,11 +1128,12 @@ def _dispatch(argv: list[str]) -> int:
                 live = liveness_mod.session_live(sid, cwd)
             except Exception as exc:  # noqa: BLE001 - see is-session-live's own guard
                 print("indeterminate")
-                print(
+                _report_unexpected(
+                    exc,
+                    "not_run",
                     f"session-claim-cli: who-claims-path: session_live raised "
                     f"{type(exc).__name__}: {exc} for claimant {sid!r} — could not "
                     f"determine liveness (exit {_TRANSPORT_FAIL})",
-                    file=sys.stderr,
                 )
                 return _TRANSPORT_FAIL
             name_col = _render_claimant_name(sid, path, lookup_result)
@@ -1062,11 +1148,12 @@ def _dispatch(argv: list[str]) -> int:
             run_holders = _live_run_holders(path, cwd)
         except Exception as exc:  # noqa: BLE001 - see is-session-live's own guard
             print("indeterminate")
-            print(
+            _report_unexpected(
+                exc,
+                "not_run",
                 f"session-claim-cli: who-claims-path: run-declaration read raised "
                 f"{type(exc).__name__}: {exc} for {path!r} -- could not determine "
                 f"run-declaration holders (exit {_TRANSPORT_FAIL})",
-                file=sys.stderr,
             )
             return _TRANSPORT_FAIL
         if run_holders is None:
@@ -1121,14 +1208,9 @@ def _dispatch(argv: list[str]) -> int:
             print(f"session-claim-cli: {exc}", file=sys.stderr)
             return _TRANSPORT_FAIL
         except RuntimeError as exc:
-            print(f"session-claim-cli: AGENT_KLABAUTER_ROOT resolution failed: {exc}", file=sys.stderr)
-            return _TRANSPORT_FAIL
+            return _engine_failed(exc)
         except ImportError as exc:
-            print(
-                f"session-claim-cli: coordinator_core.session.stale_claims not importable: {exc}",
-                file=sys.stderr,
-            )
-            return _TRANSPORT_FAIL
+            return _engine_failed(exc)
         for entry in stale_mod.list_stale_claim_handoffs(repo_root):
             print(f"{entry.path}\t{entry.claimer_sid}")
         return 0

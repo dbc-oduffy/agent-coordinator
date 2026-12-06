@@ -112,6 +112,8 @@ The wire name is `engine_domain_status`; `project_engine_domain_status` is not o
 
 A dispatched subagent sees every MCP tool as a deferred name, even one its frontmatter `tools:` lists: deferral is harness behaviour, the allowlist only permits the call. Load each tool with `ToolSearch("select:<tool_name>")` before first use; `engine_domain_status` is outside the preamble's eight-tool list, so name it explicitly.
 
+In Agy (Antigravity CLI), `<mcp_servers>` lists `project-rag` tools as **Lazy** and there is no `ToolSearch` tool: read the schema at `<appDataDir>/mcp/<server>/<tool>.json` (for example `<appDataDir>/mcp/project-rag/project_symbol_brief.json`) with `read_file`, then invoke `call_mcp_tool(ServerName="project-rag", ToolName="<tool>", Arguments={...})`.
+
 ## Bug ownership boundary
 
 The health envelope's `addon_fields` block identifies which addons are loaded. Bug ownership follows the host/addon split:
@@ -160,6 +162,8 @@ project-rag's live checkout is refresh-managed (`coordinator/bin/refresh-plugin-
 | Surface | Controls | Correct verb | Anti-pattern |
 |---|---|---|---|
 | `~/.claude.json projects.<root>.mcpServers.project-rag` | Per-project MCP wiring (`--project-root`, engine vector store) | Re-run `/project-rag:setup` or installer | Hand-editing `~/.claude.json` (races installer) |
+| `$HOME/.gemini/config/mcp_config.json` | Agy MCP wiring (stdio reconnect-shim launcher forwarding `x-project-rag-roots` from workspace cwd; source roots in `<settings-home>/project-rag/projects.json`) | Re-run `project-rag` setup (`preseed_clients()`) or `agy_runtime` enrollment | Hand-editing `mcp_config.json` |
+| `<settings-home>/project-rag/projects.json` | Host-wide indexed project registry | `project-rag` setup / reindex registration | Hand-editing `projects.json` |
 | `~/.claude/machine-local/project_rag.toml [env]` | Env knobs addons require | `project-rag-cli wire` | Hand-editing TOML |
 | `~/.claude/machine-local/registry.local.toml` | Repo paths, machine-local keys | `machine-local set <key> <val>` | Hand-editing |
 | System env | Operator-chosen knobs (`EMBED_SIDECAR_REQUIRE_CUDA`, `PROJECT_RAG_USE_EMBED_SIDECAR`, etc.) | Shell profile | Editing source defaults |

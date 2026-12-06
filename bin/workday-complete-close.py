@@ -163,7 +163,12 @@ def _retire_day_branch() -> None:
 
         from repo_identity import resolve_checked_repo_root
 
-        root_text = os.environ.get("COORDINATOR_ROOT") or resolve_checked_repo_root(explicit_root=None)[0]
+        root_text = os.environ.get("COORDINATOR_ROOT")
+        if not root_text:
+            root_text, verdict = resolve_checked_repo_root(explicit_root=None)
+            if verdict["verdict"] == "MISMATCH":
+                print(verdict["message"], file=sys.stderr)
+                return
         if not root_text:
             return
         root = Path(root_text)
@@ -345,7 +350,9 @@ def main(argv: list[str] | None = None) -> int:
     try:
         require_colocated_engine_on_path(__file__)
     except RuntimeError as _exc:
-        print(f"{Path(__file__).name}: engine-root resolution failed: {_exc}", file=sys.stderr)
+        from engine_failure import EFFECT_NOT_RUN, message
+
+        print(message(Path(__file__).name, _exc, effect=EFFECT_NOT_RUN), file=sys.stderr)
         return 1
 
     parser = argparse.ArgumentParser(

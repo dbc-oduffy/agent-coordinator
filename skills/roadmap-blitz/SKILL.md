@@ -1,7 +1,6 @@
 ---
 name: roadmap-blitz
-description: "PM-GATED. An xl_exit: roadmap sizing into roadmap batons, one Approve gate, then plan-blitz."
-description-budget: 320
+description: "PM-GATED. xl_exit roadmap sizing -> roadmap batons, one Approve gate, plan-blitz."
 version: 1.0.0
 allowed-tools: ["Read", "Write", "Edit", "Bash", "Grep", "Glob", "Agent", "Skill", "Workflow", "AskUserQuestion", "TaskCreate", "TaskUpdate", "TaskGet", "TaskList"]
 argument-hint: "[--sizing <path>] --interaction-mode hands-on|pm|ceo"

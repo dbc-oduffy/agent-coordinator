@@ -21,10 +21,19 @@ verifier to check the engine dependency and the host checks to verify native beh
 
 ### The settings home
 
-The install lands in the **settings home**, `~/.coordinator-claude-settings` (or
-`$COORDINATOR_SETTINGS_HOME`): `bin/` (resolver and CLI forwarders), `machine-local/` (registry),
-`coordinator-claude/` (plugin copy), `state/`. Confirm a write with
-`ls -lt "$(dirname "$(machine-local dir)")/bin" | head` — fresh mtimes mean this install wrote it
+The **settings home** contains `bin/`, `machine-local/`, the plugin copy and `state/`.
+The cutover-capable engine uses `~/.agent-coordinator-settings` for fresh installs.
+Existing `~/.coordinator-claude-settings` installs use the installed engine's
+`python -m coordinator_core.install.settings_home_cutover check` before migration.
+Run from the published engine root with its enrolled Python. Record the engine revision,
+check output and exit code (0 moved with no owned blockers, 3 unmoved or neither
+directory exists, 1 owned blocker or incomplete scan). Review the holder list even
+when check exits 0.
+Never create the destination manually. Its presence changes peer routing immediately.
+In the Group EM's quiet window, resolve any reported holders and run the same module
+with `apply`. Afterward require check exit 0, ready peer routes, a fresh session launch
+and a warm engine response. Record the `undo --dry-run` output and retain the journal
+for recovery with `undo`.
 Every run rebuilds `install-receipt.json` from that run's resolution journal, so its writer
 list names this run's writers. If the rebuild fails, the install prints an `[ADVISORY]` line
 and the receipt on disk may be from an earlier run.
@@ -89,8 +98,16 @@ a later per-project action, never a reason to scaffold the install session's cur
 
 ### Your host
 
-Install the agy CLI and confirm that `agy --version` runs in the shell you will
-use for setup.
+Install the Antigravity CLI (`agy`) and confirm that `agy --version` runs in the shell you
+will use for setup (`~/.local/bin/agy` or `~/.gemini/antigravity-cli/bin/agy` on macOS and
+Linux; `winget install -e --id Google.AntigravityCLI` on Windows, with PowerShell fallback
+`irm https://antigravity.google/cli/install.ps1 | iex`). Put `<settings-home>/bin` on the
+`PATH` inherited by Agy so `run_command` can resolve `coordinator-invoke` and Python. On
+macOS, use `~/.zshenv` with `/opt/homebrew/bin` ahead of any `pyenv` shim. On Linux, launch
+Agy from a terminal with the exported `PATH`, or set `PATH` in the environment of the
+desktop launcher or service that starts Agy and restart it. On Windows, set user `Path`
+via `[Environment]::SetEnvironmentVariable('Path', "<settings-home>\bin;" + [Environment]::GetEnvironmentVariable('Path', 'User'), 'User')`
+followed by a fresh terminal.
 
 ### Agy EMs and workers
 
@@ -113,11 +130,15 @@ Selecting `enrol` without that consent fails the step and withholds the conclude
 setup receipt. Choosing `skip` does not configure or repair Agy.
 Strict enrollment installs the owned lifecycle hooks (`SessionStart`, `PreToolUse`,
 `PreInvocation`, `PostToolUse`, `Stop`), generates and strict-validates the `agy-plugin`
-tree from the coordinator plugin source root, registers it in `~/.gemini/config/plugins.json`,
-seeds peer and standing doctrine, configures the `coordinator-invoke` allow rule and
-`statusLine` in `~/.gemini/antigravity-cli/settings.json`, and configures the managed
-`project-rag` MCP entry in `~/.gemini/config/mcp_config.json`. Foreign configuration is
-preserved, and `coordinator-doctor` verifies the enrolled Agy runtime layer read-only.
+tree under `<settings-home>/unimatrix/agy-plugin`, runs `agy plugin install <tree>` into
+`~/.gemini/config/plugins/coordinator` (removing any legacy `~/.gemini/config/plugins.json`
+path entry once native registration is verified), seeds peer and standing doctrine, configures
+`statusLine` and (when Windows Smart App Control is not enforcing) the `coordinator-invoke`
+`permissions.allow` entries in `~/.gemini/antigravity-cli/settings.json`, and seeds an initial
+`project-rag` `serverUrl` entry in `~/.gemini/config/mcp_config.json` that Step 6 /
+`project-rag` `preseed_clients()` upgrades to the stdio reconnect-shim launcher. Foreign
+configuration is preserved, and `coordinator-doctor` verifies the enrolled Agy runtime layer
+read-only.
 
 ### Status line parity
 
@@ -133,27 +154,24 @@ hand-built payload. A host without native multiline status gets an automatic com
 by the installed integration (a hand-launched companion does not count). Windows, macOS and
 Linux are each unverified until observed, and zero appears only when observed.
 
-**Configured in:** `statusLine` in `~/.gemini/antigravity-cli/settings.json`. The object keys
-beyond `command` and `stack_with_default` are undocumented, so the installer owns the entry;
+**Configured in:** `statusLine` (and optional dynamic terminal `title`) in
+`~/.gemini/antigravity-cli/settings.json` (`type: "command"`, optional `stack_with_default: true`).
+`agy_runtime` enrollment and `unimatrix-install.py --hosts agy` seed `statusLine` automatically;
 a per-session `/statusline` command is not a required step. Print mode (`-p`) starts none.
 
 | Field | Shows at default launch | Must show |
 |---|---|---|
-| Unimatrix name | nothing | the per-session registered name, mapped by the `statusLine` command script from `session_id` / `conversation_id` |
-| Context before compact | nothing | context remaining before compact; the payload has `remaining_percentage` but no compaction threshold, so the before-compact part stays `unknown` |
-| Session spend | nothing | the estimated session spend from the payload `cost` field, or Gemini 4 / 3.8 Flash list-price estimates from lifetime tokens |
+| Unimatrix name | nothing before enrollment | the per-session registered name, mapped by the `statusLine` command script from `session_id` / `conversation_id` |
+| Context before compact | nothing before enrollment | the pre-compaction budget gauge when the payload carries a compaction threshold; a window percentage alone renders `▱▱▱▱▱ –` |
+| Session spend | nothing before enrollment | estimated session spend from `cost.total_usd`, or Gemini 4 / 3.8 Flash list-price estimates from lifetime tokens (partial coverage marked `+`) |
 
-**Required default, not yet shipped:** after normal installation the installer seeds `statusLine`
-itself, so bare `agy` shows the status line with no opt-in flag, no per-session `/statusline` and
-no hand-built payload. That is a requirement, not a claim that it is published, installed or
-rendered: this page records no observed behavior, and Windows, macOS and Linux are each
-unverified until observed there. The optional model, effort and engine-run fields are staged and
-shown by no renderer yet. An unobserved value is `unknown`; zero appears only when observed;
-spend with a missing rate or child is partial, marked `+`; the name is the exact registered
-alias and is absent before registration. Without native multiline status, an automatic companion
-started by the installed integration is required; a companion launched by hand does not satisfy
-the default. Configuration changes keep the user's own keys, and rollback removes only the
-installer's entries and regenerates from the restored install source.
+**Installer-owned default:** `agy_runtime` enrollment seeds `statusLine` (`<settings-home>/bin/statusline agy`)
+in `~/.gemini/antigravity-cli/settings.json`, preserving user keys and restoring clean state on
+uninstall. Live visual rendering on Windows, macOS and Linux still requires per-OS terminal
+observation before claiming runtime parity. An unobserved value renders as `unknown`, never zero.
+For first-launch verification, start bare `agy`, complete one turn, and compare the `statusLine`
+alias with `unimatrix-send --list` and `$ANTIGRAVITY_CONVERSATION_ID`, then complete a two-way
+nonce round-trip with an independent peer.
 
 
 ### Python — decide before installing anything
@@ -172,13 +190,20 @@ absolute path there (`/opt/homebrew/bin/python3`), or it gets the `/usr/bin` stu
 cannot: it needs sudo); on a box with no developer tools, `xcode-select --install`.
 
 **macOS PATH.** In `~/.zprofile` (login shells) and `~/.zshenv` (non-login shells, GUI and
-launchd-spawned tools, an agent's Bash tool), put Homebrew first:
+launchd-spawned tools, an agent's Bash or `run_command` tool), put Homebrew and `<settings-home>/bin` first:
 
 ```bash
-export PATH="/opt/homebrew/bin:$PATH"
+export PATH="/opt/homebrew/bin:${COORDINATOR_SETTINGS_HOME:-$HOME/.agent-coordinator-settings}/bin:$PATH"
 ```
 
-A pyenv shim or version directory earlier on PATH shadows it; remove that line.
+A pyenv shim or version directory earlier on PATH shadows it; remove that line. On Linux, export
+a `PATH` that includes `<settings-home>/bin` in the login profile your shell reads (for Bash,
+the first available of `~/.bash_profile`, `~/.bash_login`, and `~/.profile`) and in
+`~/.bashrc` for interactive non-login Bash. An ordinary non-interactive `bash -c` takes its
+`PATH` from the launching process. On Windows, persist
+`<settings-home>\bin` in the user `Path` with
+`[Environment]::SetEnvironmentVariable('Path', "$HOME\.agent-coordinator-settings\bin;" + [Environment]::GetEnvironmentVariable('Path', 'User'), 'User')`
+and open a fresh shell.
 
 **Linux:** the distro `python3` (3.11+), with `git`, `pip` and `gh` from the distro. Debian and
 Ubuntu, then Fedora and RHEL:
@@ -305,7 +330,8 @@ agy mcp add --env NLM_AUTH_STORAGE=file gemini-notebook-mcp "<absolute path to n
 
 The browser sign-in is the human's: `nlm login --storage file` (never the Keychain-backed
 `protected` mode), run by absolute path or from a new terminal (§ Commands you hand the human).
-Verify with `<plugin-root>/pipelines/deep-research/notebooklm/nlm-preflight.py`.
+Verify with `python3 "<plugin-root>/pipelines/deep-research/notebooklm/nlm-preflight.py"`
+(Windows: `python "<plugin-root>/pipelines/deep-research/notebooklm/nlm-preflight.py"`).
 
 ### Commands you hand the human
 
@@ -350,10 +376,11 @@ the plugin root, even if a command text names one.
 exists. Both commands are read-only:
 
 ```bash
-"${COORDINATOR_SETTINGS_HOME:-$HOME/.coordinator-claude-settings}/bin/machine-local" get repos.agent_klabauter
+"${COORDINATOR_SETTINGS_HOME:-$HOME/.agent-coordinator-settings}/bin/machine-local" get repos.agent_klabauter
 ```
 
-PowerShell: `& "$(if ($env:COORDINATOR_SETTINGS_HOME) { $env:COORDINATOR_SETTINGS_HOME } else { "$HOME\.coordinator-claude-settings" })\bin\machine-local" get repos.agent_klabauter`.
+PowerShell: `& "$(if ($env:COORDINATOR_SETTINGS_HOME) { $env:COORDINATOR_SETTINGS_HOME } else { "$HOME\.agent-coordinator-settings" })\bin\machine-local" get repos.agent_klabauter`.
+(When upgrading an existing legacy box before the § The settings home cutover, probe `.coordinator-claude-settings` instead.)
 A printed engine path means a prior install registered an engine: reuse it, and let `--plan` report
 the host's runtime decision (`codex_runtime`, `agy_runtime`, `grok_runtime`, `muse_runtime` or
 `vibe_runtime`, each `enrol` or `skip`). No output, a missing `machine-local` or a nonzero exit
@@ -361,7 +388,7 @@ means a cold box: start at Step 1.
 
 ### Agy probe
 
-Then `agy plugin list --json`: a listed `agent-coordinator` plugin means the agy leg was installed
+Then `agy plugin list --json`: a listed `coordinator` plugin means the agy leg was installed
 before; an empty list means it was not (§ Install and remove).
 
 ### Tracks
@@ -379,6 +406,14 @@ before; an empty list means it was not (§ Install and remove).
 is incomplete. Follow the returned track and report its findings; never force `fresh` or
 describe this alone as a broken prior install. No plugin/source root means start at Step 1,
 not an attempt to run a nonexistent script. The installer chooses the track once available.
+
+### Agy plugin snapshots on update and repair
+
+`--plan` reads Claude's plugin registry only. Because `agy plugin install` copies
+`<settings-home>/unimatrix/agy-plugin` into `~/.gemini/config/plugins/coordinator`, re-run
+`agy_runtime` enrollment (or Step 5 + `agy plugin install <settings-home>/unimatrix/agy-plugin`)
+on `update` and `repair` so regenerated skills, agents, rules and hooks replace any older
+snapshot copy.
 
 ### Who runs what
 
@@ -405,8 +440,9 @@ report each home's action line to the human.
 
 One install covers every agent family on the box. Follow one playbook end to end, then add
 only the other families' Step 5 legs; never re-run the shared legs or the questionnaire per
-host. A family is **detected** when its CLI answers `--version` in the shell: `claude`,
-`codex`, `agy`, `grok`, `muse`, `vibe`.
+host. Every supported family is wired whether or not its CLI is on the box yet, so a family
+installed later works with no rerun. A family is **detected** when its CLI answers
+`--version` in the shell: `claude`, `codex`, `agy`, `grok`, `muse`, `vibe`.
 
 **Shared legs, run once:**
 
@@ -415,9 +451,11 @@ host. A family is **detected** when its CLI answers `--version` in the shell: `c
 3. **Engine** (Step 3).
 
 **The questionnaire, asked once** (Step 2, "Ask the human once"): add one host question for
-each detected family to that single message. The host decision ids, verbatim, are
+every host decision the `--plan` output carries, detected or not, to that single message,
+with `enrol` as the recommended answer. The host decision ids, verbatim, are
 `codex_runtime`, `agy_runtime`, `grok_runtime`, `muse_runtime` and `vibe_runtime`; each is
-answered `enrol` or `skip`. Vibe's host key
+answered `enrol` or `skip`. An `enrol` for an absent CLI is staged by the installer and
+enrolled when the CLI appears; only `skip` leaves a family unwired. Vibe's host key
 is `mistral`. `--answers` takes the decision ids plus `consent` and `plan_id`; any other key
 is refused. Claude Code has no decision: its leg is the plugin install of Step 1d. A
 decision the `--plan` output omits means that engine revision cannot enrol the family: record
@@ -425,7 +463,8 @@ it as unavailable and still run the family's Step 5 leg.
 
 **Host legs, one per detected family:** run each family's Step 1d where its playbook has a
 plugin install (Claude Code, Grok), then its Step 5 leg, activation and verifier from its own
-playbook:
+playbook. A family enrolled but not yet detected needs no leg now; report it as staged, not
+as not-done:
 
 - Claude Code: [Step 5 — Unimatrix cross-box messaging](claude-code.md#step-5--unimatrix-cross-box-messaging)
 - Codex: [Step 5 — Configure the host](codex.md#step-5--configure-the-host)
@@ -487,12 +526,21 @@ and Step 2 fails on its first command with an unset root otherwise. The order is
 **Look before you clone:**
 
 ```bash
-# 1. Already registered?
-"${COORDINATOR_SETTINGS_HOME:-$HOME/.coordinator-claude-settings}/bin/machine-local" \
+# 1. Already registered? (Use .coordinator-claude-settings only on an unmigrated legacy box.)
+"${COORDINATOR_SETTINGS_HOME:-$HOME/.agent-coordinator-settings}/bin/machine-local" \
     get repos.agent_klabauter 2>/dev/null
-# Set this to the absolute coordinator clone path selected in Step 1a.
+# Set this to the absolute coordinator clone path selected in Step 1a (e.g. "$PWD").
 coordinator_clone="<absolute coordinator clone path>"
 ls -d "$(dirname "$coordinator_clone")/agent-klabauter" ~/agent-klabauter 2>/dev/null
+```
+
+PowerShell:
+
+```powershell
+$settingsHome = if ($env:COORDINATOR_SETTINGS_HOME) { $env:COORDINATOR_SETTINGS_HOME } else { "$HOME\.agent-coordinator-settings" }
+& "$settingsHome\bin\machine-local" get repos.agent_klabauter 2>$null
+$coordinatorClone = "<absolute coordinator clone path>"   # e.g. $PWD.Path in the clone
+Get-ChildItem -Directory (Join-Path (Split-Path -Parent $coordinatorClone) "agent-klabauter"), "$HOME\agent-klabauter" -ErrorAction SilentlyContinue
 ```
 
 Confirm each candidate with `git -C <path> remote -v` (expect `dbc-oduffy/agent-klabauter`). One
@@ -506,16 +554,21 @@ git clone https://github.com/dbc-oduffy/agent-klabauter \
     "$(dirname "$coordinator_clone")/agent-klabauter"
 ```
 
+PowerShell: `git clone https://github.com/dbc-oduffy/agent-klabauter (Join-Path (Split-Path -Parent $coordinatorClone) "agent-klabauter")`.
+
 Register the absolute path of the engine clone you verified. An existing clone may be
 anywhere on disk. If the registry already names that clone, keep the entry.
 
 ```bash
 engine_clone="<absolute path of verified engine clone>"
-registry="${COORDINATOR_SETTINGS_HOME:-$HOME/.coordinator-claude-settings}/bin/machine-local"
+registry="${COORDINATOR_SETTINGS_HOME:-$HOME/.agent-coordinator-settings}/bin/machine-local"
 "$registry" set repos.agent_klabauter "$engine_clone"
 ```
 
-Read the existing channel with `"$registry" get engine.target`. Preserve a configured
+PowerShell: `& "$settingsHome\bin\machine-local" set repos.agent_klabauter "<absolute path of verified engine clone>"`
+(use `.coordinator-claude-settings` only when upgrading an existing legacy box before cutover).
+
+Read the existing channel with `"$registry" get engine.target` (PowerShell: `& "$settingsHome\bin\machine-local" get engine.target`). Preserve a configured
 channel. On a fresh public installation, set the channel with `"$registry" set engine.target main`.
 
 **Both keys, always.** Without `engine.target` the ladder does not trust the registered engine and
@@ -524,7 +577,10 @@ falls through to any sibling engine checkout it can find.
 > **If `machine-local` does not exist yet** (expected on a cold box; Phase 3 deposits it, so that
 > remedy is circular), hand-write the one durable route — a registry entry in
 > `<settings-home>/machine-local/registry.local.toml` (`<settings-home>` is
-> `${COORDINATOR_SETTINGS_HOME:-$HOME/.coordinator-claude-settings}`; create the dir if absent):
+> `${COORDINATOR_SETTINGS_HOME:-$HOME/.agent-coordinator-settings}` on POSIX or
+> `$(if ($env:COORDINATOR_SETTINGS_HOME) { $env:COORDINATOR_SETTINGS_HOME } else { "$HOME\.agent-coordinator-settings" })`
+> in PowerShell; create `<settings-home>/machine-local` if absent — use `.coordinator-claude-settings`
+> only when upgrading an existing legacy box before cutover, never create `.coordinator-claude-settings` on a fresh box):
 >
 > ```toml
 > [repos]
@@ -543,6 +599,13 @@ falls through to any sibling engine checkout it can find.
 > `docs/wiki/install-playbook-rationale.md` § Step 1e.
 
 **Do not run the engine's installer here.** Cloning and registering is all this step does.
+
+### 1e on an existing machine: keep the engine channel
+
+The `engine.target main` above is the cold-box default. On a machine that already has a
+registered engine, `engine.target` is shared fleet routing: do not force it to `main`. Read
+`machine-local get engine.target` and `git -C <klabauter-clone> branch --show-current`, report
+both, and keep the existing channel.
 
 ## Step 2 — Finish the environment from the shell
 
@@ -627,8 +690,10 @@ cold run remains required before claiming this sequence runtime-verified.
 1. **Confirm the resolver is live** by absolute path (a bare `command -v machine-local` miss is
    ambiguous):
    ```bash
-   "${COORDINATOR_SETTINGS_HOME:-$HOME/.coordinator-claude-settings}/bin/machine-local" get repos.agent_klabauter
+   "${COORDINATOR_SETTINGS_HOME:-$HOME/.agent-coordinator-settings}/bin/machine-local" get repos.agent_klabauter
    ```
+   PowerShell: `& "$(if ($env:COORDINATOR_SETTINGS_HOME) { $env:COORDINATOR_SETTINGS_HOME } else { "$HOME\.agent-coordinator-settings" })\bin\machine-local" get repos.agent_klabauter`
+   (use `.coordinator-claude-settings` only on an unmigrated legacy box).
    Expect the Step 1e path. **Do not use `machine-local keys` as the check** — it prints a fatal
    malformed-registry error yet exits 0. `get` exits 2 correctly.
 2. **Windows:** disable the Python App Execution Alias stubs first and check Smart App Control
@@ -673,6 +738,8 @@ From a shell in the plugin root (the directory containing
 setup-chain-walker --check --coordinator-root "$PWD"
 ```
 
+PowerShell: `setup-chain-walker --check --coordinator-root $PWD.Path`.
+
 The check is read-only. Exit 0 with `all deps satisfied` confirms the engine dependency.
 For a failure, use the dependency name and path in the output to correct the install,
 then repeat the check. Use the host configuration and fresh-session checks in this guide
@@ -690,7 +757,8 @@ the verified Claude range.
 
 **Install the host CLI first.** With it absent the installer reports `governance verification
 FAILED: codex not on PATH` and exits 5 (or defers, § Pre-installing before the host CLI lands).
-Codex: `npm i -g @openai/codex`. agy on Windows: `winget install Google.AntigravityCLI`. Open a
+Codex: `npm i -g @openai/codex`. agy on Windows: `winget install -e --id Google.AntigravityCLI`
+(PowerShell fallback: `irm https://antigravity.google/cli/install.ps1 | iex`). Open a
 new terminal so PATH sees it, then re-run.
 
 ### Install and remove
@@ -707,24 +775,26 @@ For deliberate removal, `unimatrix-install.py --uninstall --hosts agy` selects t
 agy profile. Host-scoped removal preserves shared Unimatrix login startup.
 
 The generator reports a file count and an `unmapped` count (for example `2065 files; unmapped 1053`).
-Unmapped items are Claude-side constructs agy has no equivalent for (agent model tiers, Claude-only
-tool names, hook events and matchers); the generator drops them and reports each. The cost: an agent
-keeps no pinned model tier, a dropped tool is missing from that agent's allow list, and a hook whose
-event or matcher is unmapped never fires under agy. A large unmapped count is expected, not a failed
-install; it is a defect only when a skill, hook or agent you rely on appears in the report.
+Agent model tiers map to Agy's `pro` / `flash` / `flash_lite` tiers (and Gemini 4 base IDs in
+workflow stages); unmapped items are Claude-only hook events and unmapped tool names, recorded in
+`UNMAPPED.json`. A large unmapped count is expected on Claude-only hook events; treat missing core
+tools (`send_message`, `search_web`, `call_mcp_tool`) or dropped `PreToolUse` guards as engine
+translator defects to report.
 
-Verify the registration: the installer generates the agy plugin under
-`<settings-home>/unimatrix/agy-plugin`. The installer also seeds `read_file(<that tree>)` in
-`permissions.allow` so a headless session can read its own skills; nothing broader, no bypass.
-The installer does not register it: run
-`agy plugin install <settings-home>/unimatrix/agy-plugin`, then `agy plugin list --json` must
-name the plugin. An empty list means the plugin is not registered, so report that as an
-incomplete install rather than done.
+Verify the registration: the installer generates and strict-validates the agy plugin under
+`<settings-home>/unimatrix/agy-plugin`, seeds `read_file(<that tree>)` in `permissions.allow` so a
+headless session can read its own skills, and runs `agy plugin install <settings-home>/unimatrix/agy-plugin`
+into `~/.gemini/config/plugins/coordinator` (removing any legacy `~/.gemini/config/plugins.json`
+path entry once native registration is verified). Confirm `agy plugin list --json` lists an enabled
+`coordinator` entry (re-run `agy plugin install <settings-home>/unimatrix/agy-plugin` when manually
+refreshing a snapshot copy). An empty list means the plugin is not active; report that as incomplete.
 
-**Windows is supported natively.** Run the same `--hosts agy` install with `python` for `python3`.
-agy runs PowerShell there, which rejects the POSIX `nohup` launcher prefix, so the installed
-`PreToolUse` hook starts the leg itself (`spawn_launcher` in `unimatrix-agy-hook-pretool.py`)
-instead of rewriting `run_command`; `SessionStart` registers the session natively.
+**Windows, macOS, and Linux are supported natively.** On Windows run `--hosts agy` with `python`
+for `python3` (hook commands execute under `cmd /c`, so paths must use double quotes and an
+absolute Python interpreter, never bare `python3` or POSIX single quotes). `SessionStart`
+registers top-level conversations (`rootConversationId == conversationId`), `PreInvocation` drains
+queued peer messages via `injectSteps` without rewriting `run_command`, and
+`unimatrix-agy-sidecar.py` upgrades legs to live push where sidecars run.
 
 `agy plugin import claude` is not an install route: agy's importer skips Claude agents (model
 tiers), `hooks.json` (top-level `description`) and `commands/`, and truncates files over 24000 B.
@@ -735,15 +805,16 @@ Use this script.
 | Lands | agy |
 |---|---|
 | Doctrine block (`coordinator-doctrine`, `global-doctrine/CLAUDE.md` then `rules/rules.md`, beside the peer block) | `~/.gemini/GEMINI.md` (cap 24000 B) |
-| Skills & Plugin | generated strict-valid `agy-plugin` tree under `<settings-home>/unimatrix/agy-plugin` registered in `~/.gemini/config/plugins.json`, plus `skills.json` |
+| Skills & Plugin | generated strict-valid `agy-plugin` tree under `<settings-home>/unimatrix/agy-plugin` installed via `agy plugin install` into `~/.gemini/config/plugins/coordinator` (removing any legacy `~/.gemini/config/plugins.json` path entry), plus `skills.json` |
 | Guard hooks | `PreToolUse`, `PreInvocation`, `PostToolUse`, and `Stop` groups in `~/.gemini/config/hooks.json`, merged with the peer-bootstrap hook |
 | Lifecycle and role context | flat `SessionStart` handler list |
 
 ### The managed block
 
 The block is managed: edits inside it are overwritten on the next install and removed on
-uninstall; text outside it is never touched. The installer resolves the engine root once and bakes
-it into each hook command as `--engine-root`.
+uninstall; text outside it is never touched. Installed hook commands bake no `--engine-root`
+path; each hook script resolves the engine root at run time from the settings home
+(`_unimatrix/hook_roots.py`).
 
 ### Trust step
 
@@ -795,10 +866,12 @@ Read these as the boundary of what is governed.
   agy headless (`agy -p`) auto-approves `ask` with no human and omits `statusLine`, so a degraded
   guard (import failure, timeout, malformed reply) enforces nothing there. Matrix:
   `docs/plans/2026-11/2026-11-04-hnd-codex-agy-doctrine-install-and-773493.c6-matrix.md`.
-- `SessionStart` carries only `ANTIGRAVITY_CONVERSATION_ID`, no language-server address or
-  CSRF token, so a peer leg starts `pending` at session start and upgrades to `live` on the
-  first `run_command` (including `unimatrix-send.py` peer replies) through the `PreToolUse` rewrite (on macOS/Linux) or
-  detached `spawn_launcher` (on Windows).
+- `SessionStart` receives `conversationId`, `rootConversationId` and `parentConversationId` on
+  stdin (refusing enrollment for `invoke_subagent` children where `rootConversationId != conversationId`),
+  but omits `ANTIGRAVITY_LS_ADDRESS` and `ANTIGRAVITY_CSRF_TOKEN`. A peer leg therefore starts
+  `pending`, draining queued messages into the conversation via `PreInvocation` `injectSteps`
+  (never rewriting `run_command`), and upgrades to `live` when `unimatrix-agy-sidecar.py` holds
+  language-server credentials.
 - `PostToolUse` and `Stop` hooks are wired through `agy_adapter.py` / `unimatrix-agy-hook-pretool.py`
   (`--event PostToolUse` / `--event Stop`) by `unimatrix-install.py` and `agy_runtime` enrollment.
 
@@ -811,42 +884,44 @@ Run the default `unimatrix-install.py --install --hosts agy` with `agy` absent f
   `~/.gemini/config/hooks.json`, `~/.gemini/config/skills.json`, `~/.gemini/config/config.json`
   (`{}`, mode 0600, written only when absent), and the plugin tree under
   `<settings-home>/unimatrix/agy-plugin`. `~/.gemini` is `$HOME/.gemini`.
-- **Deferred until the CLI lands:** plugin registration. `agy plugin list --json` prints `[]`
-  until `agy plugin install <settings-home>/unimatrix/agy-plugin` runs; that command copies the
-  plugin into `~/.gemini/config/plugins/coordinator` and registers its skills, agents, rule and hooks.
-  The installer does not write `plugins.json`.
-- **Completing step:** after `agy` is on `PATH`, run that `agy plugin install` command.
+- **Deferred until the CLI lands:** native CLI plugin install into `~/.gemini/config/plugins/coordinator`.
+  While `agy` is absent from `PATH`, `register_agy_plugin` stages a temporary path entry in
+  `~/.gemini/config/plugins.json` and records `agy` in `<settings-home>/unimatrix/deferred-hosts.json`.
+  Once `agy` is on `PATH`, re-run `unimatrix-install.py --install --hosts agy` (or `agy_runtime`
+  enrollment): `host_install_agy.register_plugin` runs `agy plugin install <settings-home>/unimatrix/agy-plugin`,
+  verifies `agy plugin list --json` lists an enabled `coordinator` entry, and removes the legacy
+  `~/.gemini/config/plugins.json` path entry so Agy never loads the tree twice.
+- **Completing step:** after `agy` is on `PATH`, re-run `unimatrix-install.py --install --hosts agy`
+  (or `agy_runtime` enrollment) and confirm `agy plugin list --json` lists `coordinator`.
 - **Stale path:** `skills.json` holds the plugin root's `skills/` by absolute path; if the
   checkout moves before agy lands, re-run the install.
-- **Owner gate (engine maintainers):** run `agy plugin install` automatically when `agy`
-  appears on `PATH`, and say so in the install output. A host-hook double fire (hooks registered
-  by both `hooks.json` and the plugin) is unverified.
 
 ## Step 6 — project-rag access (PROVISIONAL)
 
-> **Provisional.** Tested on Grok. The Codex guide describes its project configuration. Agy is untested. Owned by project-rag, whose
-> maintainers may revise it. No SCIP or LSP parity is claimed for Grok, agy or Codex: that is
-> unassessed.
+> **Provisional.** Agy reads MCP definitions from `~/.gemini/config/mcp_config.json` and
+> `plugins/<name>/mcp_config.json` only (no per-checkout MCP file). `project-rag`'s
+> `preseed_clients()` registers the stdio reconnect-shim launcher in `~/.gemini/config/mcp_config.json`
+> (`<project-rag>/plugin/mcp/project-rag-mcp` on POSIX, `.cmd` on Windows) and migrates any bare
+> `serverUrl`/`url` entry to it; no SCIP or LSP parity is claimed until verified end-to-end.
 
-1. **Register the checkout as a project root.** It must be a registered project root in the
-   project-rag `projects.json` (under `<settings-home>/project-rag/`). A checkout that is not a
-   registered root stays ambiguous: the daemon cannot select it.
-2. **Add a per-project MCP entry** for `http://127.0.0.1:8767/mcp` with the header
-   `x-project-rag-roots: <checkout path, forward slashes>`. For Grok that is
-   `.grok/config.toml` in the checkout, a `[mcp_servers.project-rag]` table; it takes effect in
-   a new session. For agy use its own per-project MCP configuration for the
-   same URL and header (untested). A plugin-shipped `.mcp.json` cannot carry this: the header
-   is per checkout.
-3. **Verify with a real call:** `project_file` with no `repo`. `no_source_resolved` and
-   `peer_scan_ambiguous` are failures. Never verify through `grok inspect`: it attributes the
-   entry to the wrong file and shows no header.
-4. **Fallback:** pass `repo=<key>` on tools that advertise it.
+1. **Register the checkout as a project root** in `<settings-home>/project-rag/projects.json`,
+   and ensure the checkout is listed in `trustedWorkspaces` in `~/.gemini/antigravity-cli/settings.json`.
+2. **Confirm the user-level stdio reconnect-shim launcher** in `~/.gemini/config/mcp_config.json`
+   (seeded by `project-rag` setup / `preseed_clients()`). Antigravity's Language Server spawns
+   that launcher per workspace with `cwd=<checkout>`, forwarding `x-project-rag-roots: file://<checkout>`
+   on every HTTP POST to `http://127.0.0.1:8767/mcp` with zero checkout paths hardcoded in config
+   (and falling back to LS child-PID / parent `sessions/by-pid/<pid>.json` lineage markers for direct HTTP).
+3. **Verify with a real lazy MCP call:** in Agy, MCP tools under `<mcp_servers> # project-rag`
+   are lazy-loaded (there is no `ToolSearch`). Read `<appDataDir>/mcp/project-rag/project_file.json`
+   with `read_file`, then invoke `call_mcp_tool(ServerName="project-rag", ToolName="project_file", Arguments={"file_path": "README.md"})`.
+   If the daemon reports `source_unspecified` or `project-collection-missing`, pass `repo="<repos.* key>"`
+   (or `project_root="<absolute checkout path>"`) and check `provenance.resolved_repo`.
 
-**With the host CLI absent:** Grok's `.grok/config.toml` is a file in the checkout, so it
-can be written before `grok` lands. The agy per-project location is untested, so no
-entry is pre-seeded for agy, and the live `project_file` check in item 3 needs the CLI. Owner
-gate (project-rag): pre-seed per-host entries for registered checkouts where the host CLI is
-absent, once the agy location is confirmed.
+### Step 6 does not apply to a publish-mirror checkout
+
+A publish-mirror checkout such as `agent-coordinator` is not enrolled in project-rag. When the
+registration command prints `Skipping source registration`, that is the verdict, even if
+`registry entry written` follows it. Do not treat the later line as a registration.
 
 ## Verifying your install
 
@@ -860,6 +935,32 @@ Don't infer coordinator is live from the absence of errors:
    native execution. Verify actual hook discovery from inside the host session.
 3. **Do not count a configured host as governed** until its own hooks are shown to fire.
    For Grok, whether `hooks/hooks.json` executes at all is unverified.
+
+### Agy fresh session
+
+Start a fresh `agy` session in a trusted repository after completing enrollment:
+
+1. **Configuration and plugin active.** Run `python3 setup/check_host_integration.py --host agy`
+   (Windows: `python setup/check_host_integration.py --host agy`) and `agy plugin list --json`.
+   Confirm `coordinator` is listed and enabled under `~/.gemini/config/plugins/coordinator` (with no
+   leftover legacy path entry in `~/.gemini/config/plugins.json`), `~/.gemini/GEMINI.md` carries both
+   managed blocks (`unimatrix-peer-doctrine` and `coordinator-doctrine`), `~/.gemini/config/hooks.json`
+   registers `unimatrix-agy-leg` (with no baked `--engine-root` path), and
+   `~/.gemini/antigravity-cli/settings.json` carries `statusLine` plus the `coordinator-invoke`
+   `permissions.allow` entries (note: on Windows when Smart App Control is active,
+   `coordinator-invoke.exe` `permissions.allow` entries are omitted because SAC blocks unsigned `.exe`
+   forwarders).
+2. **Session identity and non-enrollment of subagents.** Inside the session, check
+   `$ANTIGRAVITY_CONVERSATION_ID` (matching `Conversation ID` in `<user_information>`), run
+   `coordinator-invoke session.whoami_live` (`--params-file` on Windows `pwsh`), and confirm your
+   root session appears in `unimatrix-send --list` while an `invoke_subagent` child
+   (`rootConversationId != conversationId`) does not enroll as a separate peer.
+3. **Hooks and lazy MCP.** Confirm `PreToolUse` denies a guarded test command and `PreInvocation`
+   delivers advisories without `protojson` unmarshal errors in `~/.gemini/antigravity-cli/cli.log`.
+   Verify `pickup` and `sizing` appear in `<skills>`, and test one `project-rag` call via
+   `read_file("<appDataDir>/mcp/project-rag/project_staleness_check.json")` + `call_mcp_tool`.
+4. **Two-way Unimatrix round-trip.** Exchange a fresh nonce with an independent peer via
+   `unimatrix-send --to <peer>` and confirm the peer's reply arrives via `PreInvocation` `injectSteps`.
 
 
 

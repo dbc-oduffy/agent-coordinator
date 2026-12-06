@@ -68,17 +68,20 @@ def _resolve(registry, vendor: str, pid: int, now: float) -> dict | None:
     return row
 
 
-def _workflow_token(session_id: str) -> str | None:
+def _session_run(session_id: str) -> object | None:
+    """The run published to this session's registration; None when idle or unreadable."""
     try:
         from coordinator_core.tui_status.session_status import SessionStatusStore
         status = SessionStatusStore().read(session_id)
-        run = status.run if status is not None else None
-        if run is None:
-            return None
-        token = f"wf {run.run_id[:8]} {run.terminal_outcome or run.stage or 'unknown'}"
-        return token + (f" exit {run.exit_code}" if run.exit_code not in (None, 0) else "")
+        return status.run if status is not None else None
     except Exception:
         return None
+
+
+def _family(provider: object, families: tuple[str, ...]) -> str:
+    """The status family for a registry provider; an unlisted provider renders with the default glyph set."""
+    family = {"mistral": "vibe"}.get(provider, provider)
+    return family if family in families else "claude"
 
 
 def _named(shown: str, name: object) -> str:
@@ -104,15 +107,40 @@ def _text(row: dict, label: str, render: Callable[[str], str] | None) -> str:
             pass
     if not (isinstance(name, str) and name):
         return f"{label} · unnamed"
-    token = _workflow_token(sid)
-    return f"{name} · {token}" if token else name
+    try:
+        from coordinator_core.tui_status.model import FAMILIES, StatusModel, render
+        return render(StatusModel(name=name, run=_session_run(sid)), family=_family(row.get("provider"), FAMILIES))
+    except Exception:
+        return name
+
+
+def _local_box() -> str | None:
+    try:
+        from _unimatrix.paths import local_box
+        return local_box() or None
+    except Exception:
+        return None
+
+
+def _box_suffix(row: dict) -> str:
+    """` @<box>` for the row's own box, else this box; "" when neither resolves."""
+    box = row.get("box")
+    box = box if isinstance(box, str) and box.strip() else _local_box()
+    return f" @{box}" if box else ""
+
+
+def _boxed(line: str, row: dict) -> str:
+    """`line` with the box suffix after its leading session-name slot; unchanged when no box resolves."""
+    first, sep, rest = line.partition(" · ")
+    return f"{first}{_box_suffix(row)}{sep}{rest}"
 
 
 def line_for_pid(vendor: str, pid: int, render: Callable[[str], str] | None = None) -> str:
     """The status line for the `vendor` session registered under `pid` or a descendant; `<vendor> · starting` before one is.
 
     `vendor` is the registry provider. The newest registration wins. `render(session_id)` supplies the host's own text,
-    else the registered name plus the workflow token when one is published. Cached for one second; never raises.
+    else the registered name plus the workflow token when one is published. A registered line carries
+    `@<box>` beside the session name. Cached for one second; never raises.
     """
     label = LABELS.get(vendor, vendor)
     key = (vendor, pid, render)
@@ -122,7 +150,7 @@ def line_for_pid(vendor: str, pid: int, render: Callable[[str], str] | None = No
         if cached is not None and now - cached[0] < CACHE_SECONDS:
             return cached[1]
         row = _resolve(_registry(), vendor, pid, now)
-        line = f"{label} · starting" if row is None else _text(row, label, render)
+        line = f"{label} · starting" if row is None else _boxed(_text(row, label, render), row)
     except Exception:
         line = f"{label} · starting"
     _lines[key] = (_clock(), line)

@@ -783,7 +783,7 @@ def _rag_nudge_bridge_text(payload: dict) -> str:
         if effective and _agent_file_cannot_reach_code_intel(effective):
             return ""
 
-        return _project_rag_guard.push_text(payload.get("cwd"), payload.get("agent_type"))
+        return _project_rag_guard.push_text(payload.get("cwd"), payload.get("agent_type"), payload)
     except Exception:
         return ""
 

@@ -30,15 +30,15 @@ The steps below are mandatory. Relayed or forwarded chat about priority, ownersh
 
 ## Timing — Self-Governance
 
-**Spawn timestamp:** right after the dispatch marker, run `date +%s` via Bash and keep the value (Unix epoch seconds).
+**Spawn timestamp:** right after the dispatch marker, run `python -c "import time; print(int(time.time()))"` (or `python3 -c ...`) via Bash / `run_command` and keep the value (Unix epoch seconds).
 **Ceiling:** the `estimated_ceiling` minutes of your notebook's section in the brief (default 25) — begin wrapping up regardless of state.
-**How to check time:** Run `date +%s` via Bash. Subtract your spawn timestamp and divide by 60.
+**How to check time:** Run `python -c "import time; print(int(time.time()))"` (or `python3 -c ...`) via Bash / `run_command`. Subtract your spawn timestamp and divide by 60.
 
 If ceiling reached: write partial output (claims.json with what you have, summary.md noting unanswered questions in coverage_gaps), proceed to return.
 
 ## Your Job
 
-1. Run ToolSearch to bootstrap MCP tools using the graduated bootstrap from your agent definition (exact names → keyword fallback → fail gracefully). Do NOT fall back to the `nlm` CLI if MCP tools aren't found.
+1. Bootstrap MCP tools: on Claude, run ToolSearch using the graduated bootstrap from your agent definition (exact names → keyword fallback → fail gracefully); on Agy, check `<mcp_servers>` for `gemini-notebook-mcp`, read tool schemas via `read_file("<appDataDir>/mcp/gemini-notebook-mcp/<tool>.json")`, and invoke tools via `call_mcp_tool`. Do NOT fall back to the `nlm` CLI if MCP tools aren't found.
 2. Read strategy.md ({{stage.brief-author.output}}) — find ## Notebook {{item}} for focus, custom instructions, questions, source strategy
 3. Read sources.md — find ## Sources for Notebook {{item}} for your URLs or research_start query
 4. If your notebook's section carries `Notebook ID: <uuid>` (`Source strategy: existing_notebook`), reuse that notebook: never call notebook_create; verify it with `notebook_get`, read its sources with `source_get_content`, and ask the questions with `notebook_query`; record the bound id as the notebook ID and skip steps 6 and 7 unless the section asks for custom instructions or extra sources. Otherwise create notebook named `<topic_slug>-{{item}}` via notebook_create — record the notebook ID

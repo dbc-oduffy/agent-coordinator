@@ -54,8 +54,8 @@ Written by the orchestrator to `{scratch-dir}/dispatch-manifest.md`. The command
 
 | Manifest value | Agent tool parameter |
 |----------------|---------------------|
-| `haiku` | `model: "haiku"` |
-| `sonnet` | `model: "sonnet"` |
+| `haiku` | `model: "zai-glm-5-3"` |
+| `sonnet` | `model: "zai-glm-5-3"` |
 
 No other model values. Orchestrator dispatches are always the orchestrator's own model (typically Opus).
 

@@ -147,8 +147,13 @@ def _is_hand_rolled(payload: dict) -> bool:
 def _session_id(payload: dict) -> "str | None":
     return (
         payload.get("session_id")
+        or payload.get("conversationId")
         or os.environ.get("CLAUDE_SESSION_ID")
         or os.environ.get("CLAUDE_CODE_SESSION_ID")
+        or os.environ.get("ANTIGRAVITY_CONVERSATION_ID")
+        or os.environ.get("CODEX_SESSION_ID")
+        or os.environ.get("VIBE_SESSION_ID")
+        or os.environ.get("COORDINATOR_SESSION_ID")
     )
 
 

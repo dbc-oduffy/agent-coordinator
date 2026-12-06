@@ -4,14 +4,15 @@ class: protected
 order: 5
 situation: entry
 ---
-A home session normally enters through `session-start-group-em-autoenter.py`. Typing `/group-em` triggers `group-em-autofire.py` on hosts with that hook. If standing is absent, a Codex session the PM started in the Group EM home runs the installed `group-em-enter --repo <home> --session-id <your sid> --home-start --json` there. The engine verifies the session's start directory. For prompt-based entry, supply the actual human prompt ID with `--prompt-id`. Exit 8 means the evidence was refused.
+A home session normally enters through `session-start-group-em-autoenter.py`. Typing `/group-em` triggers `group-em-autofire.py` on hosts with that hook. If standing is absent, a non-Claude session (Codex, Agy, Grok, Vibe, Muse) the PM started in the Group EM home runs the installed `group-em-enter --repo <home> --session-id <your sid> --home-start --json` there (`$CODEX_SESSION_ID`, `$ANTIGRAVITY_CONVERSATION_ID`, `$VIBE_SESSION_ID`, or `$COORDINATOR_SESSION_ID`). The engine verifies the session's start directory. For prompt-based entry, supply the actual human prompt ID with `--prompt-id`. Exit 8 means the evidence was refused.
 
 PowerShell in the Group EM home can pass the same evidence directly to the installed engine:
 
 ```powershell
+$sid = if ($env:CODEX_SESSION_ID) { $env:CODEX_SESSION_ID } elseif ($env:ANTIGRAVITY_CONVERSATION_ID) { $env:ANTIGRAVITY_CONVERSATION_ID } elseif ($env:VIBE_SESSION_ID) { $env:VIBE_SESSION_ID } else { $env:COORDINATOR_SESSION_ID }
 $paramsPath = Join-Path (Get-Location) '.coordinator-local/group-em-enter.json'
 New-Item -ItemType Directory -Force (Split-Path $paramsPath) | Out-Null
-@{repo_root=(Get-Location).Path; caller_session_id=$env:CODEX_SESSION_ID; entry_evidence='home-start'} |
+@{repo_root=(Get-Location).Path; caller_session_id=$sid; entry_evidence='home-start'} |
     ConvertTo-Json | Set-Content -LiteralPath $paramsPath -Encoding utf8NoBOM
 coordinator-invoke groupem.enter --params-file $paramsPath
 ```
@@ -25,8 +26,8 @@ Read the open memos in `<home>/state/cross-repo/inbox/` at entry. Never import `
 **A displaced holder still running is OWED a message this turn** (`displaced_holder`,
 `displaced_holder_live` in the entry context; not live = nobody to tell).
 
-**The owed message also tells it to release its watch:** TaskStop its watch shell, confirm the
-subprocess is gone, never re-arm under the lost role.
+**The owed message also tells it to release its watch:** `TaskStop` (or Agy `manage_task(Action="kill")`) its watch shell, confirm the
+subprocess is gone, never re-arm under the lost role. On Agy, reach every live box peer via `unimatrix-send --to <peer>` (`send_message` is subagent-only).
 
 **INTRODUCE YOURSELF TO EVERY LIVE SESSION ON THE BOX, ONCE** — § Box-wide notice computes the
 recipients and text. Skip only a `PAUSED:away` peer; re-resolve each addressee before sending

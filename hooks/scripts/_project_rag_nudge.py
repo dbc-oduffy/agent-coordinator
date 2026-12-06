@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import importlib.util
 import os
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -61,14 +62,26 @@ def select_string(cwd: Any = None) -> str:
     return _select(names)
 
 
-def nudge_text(cwd: Any = None) -> str:
-    """One short tag-free paragraph naming the tier-1 tools.
+def _agy_loader(payload: Any) -> str:
+    try:
+        here = str(Path(__file__).resolve().parent)
+        if here not in sys.path:
+            sys.path.insert(0, here)
+        import _project_rag_guard
+        return _project_rag_guard.agy_loader(payload)
+    except Exception:
+        return ""
+
+
+def nudge_text(cwd: Any = None, payload: Any = None) -> str:
+    """One short paragraph naming the tier-1 tools and the host's MCP loader route.
 
     At most NUDGE_BYTE_BUDGET bytes when no layer applies; a layer's declared tool names are added
     verbatim, never truncated.
     """
+    loader = _agy_loader(payload) or f'ToolSearch("{select_string(cwd)}")'
     return (
-        f'Use project-rag before Grep/Glob for symbols. ToolSearch("{select_string(cwd)}"). '
+        f'Use project-rag before Grep/Glob for symbols. {loader}. '
         f'{_BRIEF}(symbol_name="X", lsp=true) first; {_DEF}(file=, line=, name=) or {_HOVER}; '
         f'{_OUTLINE}(file=); {_SYM}(symbol_name="X"). {_GREP}'
     )

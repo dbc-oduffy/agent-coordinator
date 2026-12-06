@@ -1,0 +1,103 @@
+{
+  "SessionStart": [
+    {"matcher": "startup|resume|clear|compact|fork", "script": "sessionstart-dispatch.py", "flags": [], "timeout": 15},
+    {"matcher": "startup|resume|clear|compact|fork", "script": "assert-em-role.py", "flags": [], "timeout": 10},
+    {"matcher": "startup|resume|clear|compact", "script": "session-start-group-em-autoenter.py", "flags": [], "timeout": 30},
+    {"matcher": "startup|resume|clear|compact", "script": "project-rag-detect.py", "flags": [], "timeout": 10},
+    {"matcher": "startup|resume|clear|compact|fork", "script": "sessionstart-async-dispatch.py", "flags": [], "timeout": 45, "async": true},
+    {"matcher": "startup|resume|clear|compact|fork", "script": "claude_external_registry.py", "flags": [], "timeout": 10},
+    {"matcher": "startup|resume|clear|compact|fork", "script": "session-start-thread-caps.py", "flags": [], "timeout": 5},
+    {"matcher": "startup", "script": "session-start-codex-windowsapps-heal.py", "flags": [], "timeout": 30, "async": true}
+  ],
+  "Stop": [
+    {"matcher": "", "script": "stop-dispatch.py", "flags": [], "timeout": 5},
+    {"matcher": "", "door_op": "hooks.guard_manufactured_blocker", "flags": ["quiet", "pass_2"], "timeout": 5},
+    {"matcher": "", "door_op": "hooks.guard_turn_intent", "flags": ["quiet", "pass_2"], "timeout": 5}
+  ],
+  "SessionEnd": [
+    {"matcher": "", "door_op": "hooks.sessionend_archive_session", "flags": ["quiet", "pass_2", "advisory"], "timeout": 15},
+    {"matcher": "", "script": "claude_external_registry.py", "flags": [], "timeout": 10}
+  ],
+  "SubagentStart": [
+    {"matcher": "", "script": "track-dispatched-agents.py", "flags": [], "timeout": 5},
+    {"matcher": "", "script": "subagent-start-unreal-training-notice.py", "flags": [], "timeout": 5},
+    {"matcher": "", "door_op": "hooks.workflow_step_dispatch", "flags": ["quiet", "pass_2", "advisory"], "timeout": 1}
+  ],
+  "SubagentStop": [
+    {"matcher": "", "script": "subagent-zero-tool-use-detect.py", "flags": [], "timeout": 5},
+    {"matcher": "", "door_op": "hooks.workflow_step_dispatch", "flags": ["quiet", "pass_2", "advisory"], "timeout": 1}
+  ],
+  "UserPromptExpansion": [
+    {"matcher": "", "script": "userpromptexpansion-dispatch.py", "flags": [], "timeout": 45}
+  ],
+  "UserPromptSubmit": [
+    {"matcher": "", "script": "runtime-tripwire-em-check.py", "flags": [], "timeout": 15},
+    {"matcher": "", "script": "em-engine-nag.py", "flags": [], "timeout": 5}
+  ],
+  "PreToolUse": [
+    {"matcher": "Bash|PowerShell", "door_op": "hooks.preuse_bash_dispatch", "flags": [], "timeout": 15},
+    {"matcher": "Bash|PowerShell", "script": "guard-recursive-grep-repo-root.py", "flags": [], "timeout": 5},
+    {"matcher": "Bash|PowerShell|Write|Edit|MultiEdit|NotebookEdit", "script": "guard-home-root-write.py", "flags": [], "timeout": 5},
+    {"matcher": "Bash|PowerShell", "script": "guard-self-clone-into-repo.py", "flags": [], "timeout": 5},
+    {"matcher": "Bash|PowerShell", "script": "guard-runaway-spawn.py", "flags": [], "timeout": 5},
+    {"matcher": "Grep", "script": "guard-grep-tool-scope.py", "flags": [], "timeout": 5},
+    {"matcher": "Bash|PowerShell", "script": "guard-git-merge-dirty-tree.py", "flags": [], "timeout": 10},
+    {"matcher": "Bash|PowerShell", "script": "guard-msys-ps-wait.py", "flags": [], "timeout": 5},
+    {"matcher": "Bash|PowerShell", "script": "guard-family-stage-prompt-preamble.py", "flags": [], "timeout": 5},
+    {"matcher": "Bash|PowerShell", "script": "guard-codex-exec-windows-sandbox.py", "flags": [], "timeout": 5},
+    {"matcher": "Agent", "door_op": "hooks.guard_agent_route_admission", "flags": [], "timeout": 10},
+    {"matcher": "Agent", "door_op": "hooks.guard_ue_specialist_advisory", "flags": ["advisory"], "timeout": 10},
+    {"matcher": "Agent|Workflow", "door_op": "hooks.guard_brief_prescribed_method", "flags": [], "timeout": 10},
+    {"matcher": "Bash|mcp__.*example-game-repo.*", "door_op": "hooks.guard_editor_python_direct", "flags": [], "timeout": 10},
+    {"matcher": "Read|Grep|Glob", "door_op": "hooks.preuse_search_dispatch", "flags": ["quiet", "pass_2", "advisory"], "timeout": 5},
+    {"matcher": "Grep|Glob", "script": "preuse-search-rag-hint.py", "flags": [], "timeout": 5},
+    {"matcher": "WebSearch|WebFetch|Workflow|mcp__project-rag__.*|mcp__project_rag__.*", "script": "guard-corpus-first.py", "flags": [], "timeout": 5},
+    {"matcher": "Agent", "script": "preuse-agent-dispatch.py", "flags": [], "timeout": 18},
+    {"matcher": "Monitor", "script": "preuse-monitor-dispatch.py", "flags": [], "timeout": 10},
+    {"matcher": "SendMessage", "script": "preuse-sendmessage-dispatch.py", "flags": [], "timeout": 10},
+    {"matcher": "SendMessage", "door_op": "hooks.block_group_em_agent_cap_grant", "flags": ["quiet", "pass_2", "advisory"], "timeout": 5},
+    {"matcher": "SendMessage", "door_op": "hooks.rewrite_sendmessage_peer_name", "flags": ["quiet", "pass_2", "advisory"], "timeout": 5},
+    {"matcher": "Agent", "script": "nudge-named-agent-report-delivery.py", "flags": [], "timeout": 18},
+    {"matcher": "Skill", "script": "preuse-skill-dispatch.py", "flags": [], "timeout": 45},
+    {"matcher": "Skill|CronCreate|ScheduleWakeup", "script": "guard-loop-arming-cadence.py", "flags": [], "timeout": 10},
+    {"matcher": "Workflow", "script": "preuse-workflow-dispatch.py", "flags": [], "timeout": 60},
+    {"matcher": "mcp__.*example-game-repo.*", "script": "guard-p4-no-submit-mcp.py", "flags": [], "timeout": 5},
+    {"matcher": "Write|Edit|MultiEdit|NotebookEdit", "door_op": "hooks.preuse_write_dispatch", "flags": [], "timeout": 10},
+    {"matcher": "Write|Edit|MultiEdit|NotebookEdit", "script": "preuse-write-dispatch.py", "flags": [], "timeout": 10},
+    {"matcher": "Write|Edit|MultiEdit", "script": "pretooluse-config-abs-path-guard.py", "flags": [], "timeout": 5},
+    {"matcher": "EnterWorktree|ExitWorktree", "script": "block-worktree-tool.py", "flags": [], "timeout": 5},
+    {"matcher": "AskUserQuestion", "door_op": "hooks.nudge_autonomous_askuserquestion", "flags": ["quiet", "pass_2", "advisory"], "timeout": 5},
+    {"matcher": "TaskList|TaskGet|TaskOutput|ListAgents|ReadNotifications", "door_op": "hooks.flag_em_poll_in_flight", "flags": ["quiet", "pass_2", "advisory"], "timeout": 5},
+    {"matcher": "TaskStop", "door_op": "hooks.taskstop_reaper", "flags": ["quiet", "pass_2", "advisory"], "timeout": 5}
+  ],
+  "PostToolUse": [
+    {"matcher": "", "script": "postuse-subagent-compaction-warning.py", "flags": [], "timeout": 5},
+    {"matcher": "SendMessage", "script": "postuse-sendmessage-unimatrix-route.py", "flags": [], "timeout": 45},
+    {"matcher": "Write|Edit|MultiEdit|Bash|PowerShell", "script": "postuse-stop-family-dispatch.py", "flags": [], "timeout": 10},
+    {"matcher": "Write|Edit|MultiEdit", "script": "postuse-split-readme-autosync.py", "flags": [], "timeout": 10},
+    {"matcher": "Write|Edit|MultiEdit", "script": "postuse-declaration-gate.py", "flags": [], "timeout": 10},
+    {"matcher": "Bash|PowerShell", "door_op": "hooks.taskstop_launch_recorder", "flags": ["quiet", "pass_2", "advisory"], "timeout": 5},
+    {"matcher": "AskUserQuestion", "door_op": "hooks.record_askuserquestion_answer", "flags": ["quiet", "pass_2", "advisory"], "timeout": 5},
+    {"matcher": "ExitPlanMode", "door_op": "hooks.plan_persistence_check", "flags": ["quiet", "pass_2", "advisory"], "timeout": 15},
+    {"matcher": "Agent", "script": "postuse-agent-dispatch.py", "flags": [], "timeout": 5},
+    {"matcher": "Agent", "door_op": "hooks.runtime_tripwire_em_check", "flags": ["quiet", "pass_2", "advisory"], "timeout": 5},
+    {"matcher": "Write|Edit|MultiEdit|NotebookEdit|Agent|Workflow", "door_op": "hooks.postuse_advisory_dispatch", "flags": ["quiet", "pass_2", "advisory"], "timeout": 10},
+    {"matcher": "Skill|Agent|Workflow", "door_op": "hooks.watchdog_undischarged_next_move", "flags": ["quiet", "pass_2", "advisory"], "timeout": 5},
+    {"matcher": "mcp__project-rag__.*", "script": "project_rag_abort_banner.py", "flags": [], "timeout": 5}
+  ],
+  "PreCompact": [
+    {"matcher": "", "script": "context-pressure-precompact.py", "flags": [], "timeout": 10}
+  ],
+  "PostToolUseFailure": [
+    {"matcher": "", "script": "postusefailure-cross-repo-memo-remediate.py", "flags": [], "timeout": 5},
+    {"matcher": "", "script": "postusefailure-path-fault-advisory.py", "flags": [], "timeout": 5},
+    {"matcher": "SendMessage", "script": "postuse-sendmessage-unimatrix-route.py", "flags": [], "timeout": 45},
+    {"matcher": "mcp__project-rag__.*", "script": "project_rag_abort_banner.py", "flags": [], "timeout": 5}
+  ],
+  "CwdChanged": [
+    {"matcher": "", "script": "nudge-cross-repo-cwd-boundary.py", "flags": [], "timeout": 5}
+  ],
+  "ConfigChange": [
+    {"matcher": "", "script": "guard-config-change-hookstack-selfdefence.py", "flags": [], "timeout": 5}
+  ]
+}

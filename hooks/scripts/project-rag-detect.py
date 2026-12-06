@@ -78,6 +78,7 @@ except Exception:
 
 _CACHE_REL = Path(".coordinator-local") / "index-freshness-verdict.json"
 _CACHE_VERSION = 1
+_CLI = "project-rag"
 
 
 def _age(seconds: float) -> str:
@@ -108,10 +109,12 @@ def staleness_line(cwd: str, now: float | None = None) -> str | None:
         epoch = data.get("checked_epoch")
         if not isinstance(verdict, str) or not isinstance(epoch, (int, float)):
             return None
-        row = data.get("row") if isinstance(data.get("row"), dict) else {}
-        parts = [f"Index freshness (project-rag): {verdict}"]
-        if data.get("reason"):
-            parts[0] += f" ({data['reason']}"
+        raw_row = data.get("row")
+        row = raw_row if isinstance(raw_row, dict) else {}
+        reason = data.get("reason")
+        parts = [f"Index freshness ({_CLI}): {verdict}"]
+        if reason:
+            parts[0] += f" ({reason}"
             behind = row.get("index_behind_head")
             parts[0] += f", {behind} commits behind HEAD)" if isinstance(behind, int) else ")"
         parts.append(f"checked {_age((time.time() if now is None else now) - epoch)} ago")
@@ -128,7 +131,7 @@ def project_rag_present() -> bool:
     the absent line never fires on a probe error."""
     try:
         import shutil
-        if shutil.which("project-rag"):
+        if shutil.which(_CLI):
             return True
         from _engine_root import _registry_value, _settings_home_registry_dir
         return bool(_registry_value(_settings_home_registry_dir(), "repos.project_rag"))
@@ -136,10 +139,35 @@ def project_rag_present() -> bool:
         return True
 
 
+def _parse_payload(raw_stdin: str) -> dict | None:
+    if raw_stdin and raw_stdin.strip():
+        try:
+            import json
+            data = json.loads(raw_stdin)
+            if isinstance(data, dict):
+                return data
+        except Exception:
+            pass
+    return None
+
+
+def _resolve_cwd(raw_stdin: str) -> str:
+    """Prefer payload cwd / workspacePaths[0] (Agy runs plugin hooks from the plugin directory) before os.getcwd()."""
+    data = _parse_payload(raw_stdin)
+    if data is not None:
+        cwd = data.get("cwd")
+        if isinstance(cwd, str) and cwd.strip():
+            return cwd
+        paths = data.get("workspacePaths")
+        if isinstance(paths, list) and paths and isinstance(paths[0], str) and paths[0].strip():
+            return paths[0]
+    return os.getcwd()
+
+
 def main() -> int:
-    # Only cwd is needed, but SessionStart always sends a JSON payload on
-    # stdin; drain it so the harness never sees a broken pipe.
-    _read_stdin()
+    raw = _read_stdin()
+    payload = _parse_payload(raw)
+    target_cwd = _resolve_cwd(raw)
 
     banner = None
     root = _resolve_agent_klabauter_root()
@@ -159,7 +187,7 @@ def main() -> int:
                 pass  # engine unimportable -> fail-open, no engine banner
         if detect_banner is not None:
             try:
-                banner = detect_banner(os.getcwd())
+                banner = detect_banner(target_cwd)
             except Exception:
                 banner = None  # any detection failure -> fail-open, silent
 
@@ -168,7 +196,7 @@ def main() -> int:
     if banner:
         sys.stdout.buffer.write(banner.encode(_ENC))
         sys.stdout.buffer.write(b"\n")
-    line = staleness_line(os.getcwd())
+    line = staleness_line(target_cwd)
     if line:
         sys.stdout.buffer.write(line.encode(_ENC))
         sys.stdout.buffer.write(b"\n")
@@ -176,8 +204,8 @@ def main() -> int:
         sys.stdout.buffer.write(b"project-rag not connected\n")
     try:
         import _project_rag_nudge
-        if _project_rag_nudge.rag_present(os.getcwd()) and not (line and _FALLBACK in line):
-            sys.stdout.buffer.write(_project_rag_nudge.nudge_text().encode(_ENC))
+        if _project_rag_nudge.rag_present(target_cwd) and not (line and _FALLBACK in line):
+            sys.stdout.buffer.write(_project_rag_nudge.nudge_text(target_cwd, payload).encode(_ENC))
             sys.stdout.buffer.write(b"\n")
     except Exception:
         pass  # fail open: the nudge is advisory

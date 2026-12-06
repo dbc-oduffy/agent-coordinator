@@ -46,8 +46,24 @@ if _LIB_DIR not in sys.path:
 from cc_invoke import require_dispatch_engine_on_path  # noqa: E402
 
 
-def _import_main():
-    agent_klabauter_root = require_dispatch_engine_on_path()
+def _stamped_self_root() -> "str | None":
+    root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    try:
+        with open(os.path.join(root, "coordinator_core", "_engine_stamp"), encoding="utf-8") as fh:
+            return root if fh.read().strip() else None
+    except OSError:
+        return None
+
+
+def _import_main() -> object:
+    try:
+        require_dispatch_engine_on_path()
+    except RuntimeError:
+        # invariant: after a full uninstall no registry names the engine; the stamped clone this runs from still checks.
+        root = _stamped_self_root()
+        if root is None:
+            raise
+        sys.path.insert(0, root)
     from coordinator_core.install.check_install_singularity import main as _op_main
 
     return _op_main
@@ -56,15 +72,10 @@ def _import_main():
 def main() -> None:
     try:
         op_main = _import_main()
-    except RuntimeError as exc:
-        print(f"check-install-singularity: AGENT_KLABAUTER_ROOT resolution failed: {exc}", file=sys.stderr)
-        sys.exit(3)
-    except ImportError as exc:
-        print(
-            f"check-install-singularity: coordinator_core.install.check_install_singularity "
-            f"not importable: {exc}",
-            file=sys.stderr,
-        )
+    except (RuntimeError, ImportError) as exc:
+        from engine_failure import EFFECT_NOT_RUN, message
+
+        print(message("check-install-singularity", exc, effect=EFFECT_NOT_RUN), file=sys.stderr)
         sys.exit(3)
 
     sys.exit(op_main(sys.argv[1:]))

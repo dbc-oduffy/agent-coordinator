@@ -18,7 +18,7 @@ from typing import List, Optional, Tuple
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _git_root_walk import git_root_walk  # noqa: E402
-from _win_portability import no_console_creationflags  # noqa: E402
+from _win_portability import no_console_spawn_kwargs  # noqa: E402
 
 DECISION_PREFIXES = ("docs/decisions/", "coordinator/docs/decisions/")
 BASELINE_RELPATH = "coordinator/tests/baselines/decision-record-names.txt"
@@ -179,7 +179,7 @@ def _git(root: str, *args: str) -> Optional[int]:
     try:
         proc = subprocess.run(
             ["git", "-C", root, *args], capture_output=True, timeout=_GIT_TIMEOUT_S,
-            **no_console_creationflags(),
+            **no_console_spawn_kwargs(),
         )
         return proc.returncode
     except Exception:

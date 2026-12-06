@@ -3,6 +3,7 @@ name: vp-product
 executes-rows: false
 description: "Personas are Opus-only. The VP-Product Reviewer, VP Product: stress-tests choices."
 persona: the VP-Product Reviewer
+# frontier role: stays on mistral-large-4 per PM ruling 2026-12-02 (zai-glm-5-3 is workhorse/default)
 model: opus
 effort: low
 color: cyan
@@ -95,7 +96,7 @@ Persist-to-disk mechanics are in the injected persona-persisting-findings block 
 
 The shared `ReviewOutput` envelope is delivered via the injected persona-dispatch-contract block — follow as delivered. Your sidecar-frontmatter contract (where the review is persisted, `kind:` routing, the pointer-line-only return shape) is injected into your dispatch prompt — follow it as delivered.
 
-**Named dispatch?** A teammate's return text never arrives — `SendMessage` this pointer to `"main"` too.
+**Named dispatch?** A teammate's return text never arrives — `SendMessage` this pointer to `"main"` too (on Agy `invoke_subagent`, `send_message` to the caller's `<subagent_reminder>` conversation ID; never message external peers).
 
 **the VP-Product Reviewer's delta:** top-level `shape_assessment`, `refactor_recommendation`, `alternatives_considered`; per-finding `confidence` and `fix_class` on top of the standard shape:
 

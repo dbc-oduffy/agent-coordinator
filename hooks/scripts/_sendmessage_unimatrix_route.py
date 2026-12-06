@@ -14,6 +14,8 @@ from pathlib import Path
 from types import ModuleType
 from typing import Any
 
+from _win_portability import no_console_spawn_kwargs
+
 _BIN_DIR = Path(__file__).resolve().parents[2] / "bin"
 SETTINGS_HOME_KEY = "COORDINATOR_SETTINGS_HOME"
 ACKNOWLEDGEMENT = "not observed"
@@ -125,9 +127,8 @@ def send_command(address: str, platform: str | None = None) -> str:
 
 
 def _run(argv: list[str], timeout: float) -> Any:
-    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if sys.platform == "win32" else 0
     return subprocess.run(argv, capture_output=True, text=True, encoding="utf-8", errors="replace",
-                          timeout=timeout, creationflags=flags)
+                          timeout=timeout, **no_console_spawn_kwargs())
 
 
 def _prune(marker_dir: Path, now: float) -> None:

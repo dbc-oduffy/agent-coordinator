@@ -6,6 +6,7 @@ Never use `nlm login --check`: it passes on expired auth.
 
 from __future__ import annotations
 
+import argparse
 import json
 import os
 import re
@@ -13,15 +14,18 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
-from typing import Callable
+from typing import Callable, Mapping
 
 UPSTREAM_REMEDY = (
     "install and register per https://github.com/jacob-bd/gemini-notebook-mcp-cli "
     "(its README: uv, uvx, pipx or pip, no venv required)"
 )
 LOGIN_REMEDY = "! nlm login --force"
+AGY_LOGIN_REMEDY = "nlm login --force"
 RENAME_REMEDY = "! nlm setup add claude-code"
 RESTART_REMEDY = "restart Claude Code"
+AGY_RESTART_REMEDY = "restart agy"
+HOSTS = ("claude", "agy")
 GOOD_KEY = "gemini-notebook-mcp"
 STALE_KEY = "notebooklm-mcp"
 AUTH_PATTERN = re.compile(
@@ -136,21 +140,93 @@ def registered_nlm(entry: dict | None) -> str | None:
     return None
 
 
+def resolve_server_path(
+    servers: dict | None,
+    which: Callable[[str], str | None],
+    nlm: str | None = None,
+) -> str | None:
+    """Best-known path to `notebooklm-mcp` from registrations, sibling of `nlm`, or PATH."""
+    for key in (GOOD_KEY, STALE_KEY):
+        entry = (servers or {}).get(key)
+        cmd = entry.get("command") if isinstance(entry, dict) else None
+        if isinstance(cmd, str) and cmd:
+            return cmd if Path(cmd).is_absolute() else (which(cmd) or cmd)
+    if nlm and Path(nlm).is_absolute():
+        for name in ("notebooklm-mcp", "notebooklm-mcp.exe"):
+            sibling = Path(nlm).parent / name
+            if sibling.is_file():
+                return str(sibling)
+    return which("notebooklm-mcp")
+
+
+def agy_mcp_add_remedy(server_path: str | None = None) -> str:
+    target = server_path or "<path>"
+    return f"agy mcp add --env NLM_AUTH_STORAGE=file gemini-notebook-mcp {target}"
+
+
+def resolve_host_and_config(
+    host: str | None = None,
+    env: Mapping[str, str] | None = None,
+    home: Path | None = None,
+) -> tuple[str, Path]:
+    """Resolve `(host, config_path)` from `--host`, Agy env vars, or MCP config presence."""
+    env = os.environ if env is None else env
+    base = Path.home() if home is None else home
+    claude_cfg = base / ".claude.json"
+    agy_cfg = base / ".gemini" / "config" / "mcp_config.json"
+    if host == "claude":
+        return "claude", claude_cfg
+    if host == "agy":
+        return "agy", agy_cfg
+    if (env.get("ANTIGRAVITY_CONVERSATION_ID") or "").strip() or (
+        env.get("ANTIGRAVITY_APP_DATA_DIR") or ""
+    ).strip():
+        return "agy", agy_cfg
+    claude_keys = read_user_mcp_keys(claude_cfg)
+    agy_keys = read_user_mcp_keys(agy_cfg)
+    if (claude_keys is None or GOOD_KEY not in claude_keys) and (
+        agy_keys is not None and GOOD_KEY in agy_keys
+    ):
+        return "agy", agy_cfg
+    return "claude", claude_cfg
+
+
 def classify(
     runner: Runner,
     which: Callable[[str], str | None],
     mcp_keys: set[str] | None,
     servers: dict | None = None,
     probe: Probe | None = None,
+    host: str = "claude",
+    *,
+    hint_servers: dict | None = None,
 ) -> dict:
     remedy: list[str] = []
-    checks: dict = {}
+    checks: dict = {"host": host}
+    is_agy = host == "agy"
+    merged_servers = {**(hint_servers or {}), **(servers or {})}
 
-    # The registered server's own nlm, not PATH's: a stale nlm earlier on PATH (an old
-    # pyenv install) can be broken while the registered one is healthy.
-    own_nlm = registered_nlm((servers or {}).get(GOOD_KEY))
+    # invariant: prefer the registered server's own nlm over PATH so a stale pyenv nlm cannot shadow a healthy install.
+    own_nlm = registered_nlm((servers or {}).get(GOOD_KEY)) or (
+        registered_nlm(merged_servers.get(GOOD_KEY)) if is_agy else None
+    )
     nlm = own_nlm or which("nlm")
-    login_remedy = f"! {own_nlm} login --force" if own_nlm else LOGIN_REMEDY
+    if is_agy:
+        login_remedy = f"{own_nlm} login --force" if own_nlm else AGY_LOGIN_REMEDY
+        add_remedy = agy_mcp_add_remedy(resolve_server_path(merged_servers, which, nlm))
+        restart_remedy = AGY_RESTART_REMEDY
+        start_remedy = (
+            "the registered gemini-notebook-mcp command fails to start (its interpreter lost a dependency): "
+            "reinstall notebooklm-mcp-cli into an isolated interpreter no other install shares, "
+            "per coordinator install step 1d (no venv; never a pyenv or project interpreter), "
+            f"then re-register it with `{add_remedy}`"
+        )
+    else:
+        login_remedy = f"! {own_nlm} login --force" if own_nlm else LOGIN_REMEDY
+        add_remedy = RENAME_REMEDY
+        restart_remedy = RESTART_REMEDY
+        start_remedy = START_REMEDY
+
     checks["nlm_installed"] = nlm is not None
     if nlm is None:
         remedy.append(UPSTREAM_REMEDY)
@@ -168,9 +244,11 @@ def classify(
 
     if mcp_keys is None:
         checks["mcp_registration"] = "unreadable"
-        if UPSTREAM_REMEDY not in remedy:
+        if not is_agy and UPSTREAM_REMEDY not in remedy:
             remedy.append(UPSTREAM_REMEDY)
-        remedy.append(RESTART_REMEDY)
+        if is_agy:
+            remedy.append(add_remedy)
+        remedy.append(restart_remedy)
     elif GOOD_KEY in mcp_keys:
         checks["mcp_registration"] = GOOD_KEY
         entry = (servers or {}).get(GOOD_KEY)
@@ -178,24 +256,43 @@ def classify(
             started, detail = probe_registered_server(entry, which, probe)
             checks["mcp_server_start"] = "ok" if started else f"failed: {detail}"
             if not started:
-                remedy.append(START_REMEDY)
-                remedy.append(RESTART_REMEDY)
+                remedy.append(start_remedy)
+                remedy.append(restart_remedy)
     else:
         checks["mcp_registration"] = STALE_KEY if STALE_KEY in mcp_keys else "absent"
-        if STALE_KEY in mcp_keys:
+        if is_agy:
+            remedy.append(add_remedy)
+        elif STALE_KEY in mcp_keys:
             remedy.append(RENAME_REMEDY)
         elif UPSTREAM_REMEDY not in remedy:
             remedy.append(UPSTREAM_REMEDY)
-        remedy.append(RESTART_REMEDY)
+        remedy.append(restart_remedy)
 
     return {"ok": not remedy, "remedy": remedy, "checks": checks}
 
 
-def main() -> int:
-    config = Path.home() / ".claude.json"
+def main(
+    argv: list[str] | None = None,
+    *,
+    runner: Runner = subprocess_runner,
+    which: Callable[[str], str | None] = shutil.which,
+    probe: Probe | None = subprocess_probe,
+    env: Mapping[str, str] | None = None,
+    home: Path | None = None,
+) -> int:
+    parser = argparse.ArgumentParser(description="NotebookLM MCP preflight")
+    parser.add_argument("--host", choices=HOSTS, default=None)
+    args = parser.parse_args(argv)
+    resolved_home = Path.home() if home is None else home
+    host, config = resolve_host_and_config(args.host, env=env, home=resolved_home)
     keys = read_user_mcp_keys(config)
     servers = read_user_mcp_servers(config)
-    print(json.dumps(classify(subprocess_runner, shutil.which, keys, servers, subprocess_probe)))
+    hint = read_user_mcp_servers(resolved_home / ".claude.json") if host == "agy" else None
+    print(
+        json.dumps(
+            classify(runner, which, keys, servers, probe, host=host, hint_servers=hint)
+        )
+    )
     return 0
 
 

@@ -74,7 +74,7 @@ The script runs this stage after the scout gate returns, before the specialist s
 
 1. **Read template:** `${CLAUDE_PLUGIN_ROOT}/pipelines/repo-atlas-sketch-prompt-template.md`
 2. **Fill fields** using scope.md chunk descriptions: `[REPO_NAME]`, `[DATE]`, `[RUN_ID]`, `[SYSTEM_A_NAME]`–`[SYSTEM_D_NAME]`, `[CHUNK_A_DESCRIPTION]`–`[CHUNK_D_DESCRIPTION]`, `[SCRATCH_DIR]`, `[SPAWN_TIMESTAMP]`.
-3. **Dispatch as a Haiku agent** — `agent(prompt, { agentType: 'coordinator:repo-scout', model: 'haiku' })` in the script.
+3. **Dispatch as a Haiku agent** — `agent(prompt, { agentType: 'coordinator:repo-scout', model: 'zai-glm-5-3' })` in the script.
 4. **Verify** all three sketch artifacts exist in `{scratch-dir}/atlas-sketch-*.md`.
 5. **If verification fails:** proceed without atlas sketch. Specialists operate in `--deeper` mode (repomap only). Atlas refinement still runs post-synthesis. Note to PM.
 

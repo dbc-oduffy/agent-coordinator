@@ -7,6 +7,7 @@ Stdlib-only and inert on import.
 """
 from __future__ import annotations
 
+import functools
 import json
 import os
 import re
@@ -39,10 +40,17 @@ def _lstart(epoch) -> str:
     return time.strftime("%a %b ", t) + f"{t.tm_mday:2d}" + time.strftime(" %H:%M:%S %Y", t)
 
 
-def _darwin_bsdinfo(pid) -> bytes:
+@functools.lru_cache(maxsize=1)
+def _darwin_libproc() -> "ctypes.CDLL":
+    """Load libproc once; find_library re-walks the dyld cache on every call."""
     import ctypes
     import ctypes.util
-    lib = ctypes.CDLL(ctypes.util.find_library("proc") or "/usr/lib/libproc.dylib", use_errno=True)
+    return ctypes.CDLL(ctypes.util.find_library("proc") or "/usr/lib/libproc.dylib", use_errno=True)
+
+
+def _darwin_bsdinfo(pid) -> bytes:
+    import ctypes
+    lib = _darwin_libproc()
     buf = ctypes.create_string_buffer(_BSDINFO_SIZE)
     got = lib.proc_pidinfo(
         ctypes.c_int(pid), ctypes.c_int(_PROC_PIDTBSDINFO), ctypes.c_uint64(0),
@@ -80,7 +88,11 @@ def claude_worker(d, *, remote=False):
         return False
     worker_roles = ("worker", "reviewer", "workflow-agent")
     if (any(isinstance(d.get(key), str) and d[key].strip() for key in ("agentId", "agent_id"))
-            or d.get("isSidechain") is True or d.get("role") in worker_roles):
+            or d.get("isSidechain") is True or d.get("role") in worker_roles
+            or any(d.get(key) in worker_roles for key in ("agentRole", "coordinatorAgentRole"))):
+        return True
+    kind, entry = d.get("kind"), d.get("entrypoint")
+    if any(isinstance(v, str) and v.startswith("sdk") for v in (kind, entry)):
         return True
     if remote or any(d.get(key) for key in ("macSocketPath", "unimatrixRemote", "unimatrixMirror", "unimatrixRouterPid")):
         return False
@@ -293,7 +305,10 @@ def _safe_conversation(conversation) -> bool:
 def agy_presence_dir() -> Path:
     """Where agy keeps one presence lock per live conversation: next to its brain root (AGY_BRAIN_DIR)."""
     brain = os.environ.get("AGY_BRAIN_DIR")
-    return (Path(brain).parent if brain else Path.home() / ".gemini" / "antigravity-cli") / "presence"
+    if brain:
+        return Path(brain).parent / "presence"
+    env = os.environ.get("ANTIGRAVITY_APP_DATA_DIR")
+    return (Path(env) if env else Path.home() / ".gemini" / "antigravity-cli") / "presence"
 
 
 def agy_presence_held(conversation, presence_dir=None) -> bool:
@@ -361,6 +376,28 @@ def agy_pending_owner_state(rec):
     if rec.get("presence_bound") is True and not agy_presence_held(rec.get("conversation")):
         return "dead"
     return "live"
+
+
+_SERVED_TAIL_BYTES = 256 * 1024
+
+
+def agy_pending_served(rec, home=None) -> bool:
+    """True when a spooled pending leg's owner agy session is live and its leg log holds a `hook PreToolUse` line.
+
+    The line proves agy runs the PreToolUse hook, which drains the spool mid-turn; one stat and a bounded
+    tail read, no spawn. `home` is the settings home's `unimatrix` parent as `state_dir` takes it."""
+    if agy_pending_owner_state(rec) != "live":
+        return False
+    conversation = rec.get("conversation")
+    if not _safe_conversation(conversation):
+        return False
+    try:
+        with open(state_dir(home) / "agy-legs" / f"{conversation}.log", "rb") as fh:
+            fh.seek(0, os.SEEK_END)
+            fh.seek(max(0, fh.tell() - _SERVED_TAIL_BYTES))
+            return b" hook PreToolUse" in fh.read()
+    except OSError:
+        return False
 
 
 def agy_session_state(conversation, rec, home=None, now=None) -> str:
@@ -564,8 +601,7 @@ def _linux_lock_holders(targets):
 
 def _mac_lock_holders(targets):
     import ctypes
-    import ctypes.util
-    lib = ctypes.CDLL(ctypes.util.find_library("proc") or "/usr/lib/libproc.dylib", use_errno=True)
+    lib = _darwin_libproc()
     count = lib.proc_listpids(1, 0, None, 0)  # PROC_ALL_PIDS
     if count <= 0:
         return None
@@ -871,10 +907,113 @@ def codex_holder_live(row, pid_alive_fn=None, proc_start_fn=None, presence_held_
     if not isinstance(evidence, Path):
         return evidence
     holders = (lock_pids_fn or lock_holder_pids)(evidence)
-    return any((cli_fn or codex_cli_process)(pid) for pid in holders or ())
+    return any((cli_fn or codex_cli_process)(pid) or _is_recorded_shared_daemon(row, pid, proc_start_fn, argv_fn)
+               for pid in holders or ())
 
 
-def codex_holders_live(peers):
+def _is_recorded_shared_daemon(row, pid, proc_start_fn=None, argv_fn=None, clients_fn=None) -> bool:
+    """True when `pid` is the row's recorded app-server daemon, birth-verified, holding its thread lock, and
+    either managed or serving an attached codex client."""
+    recorded = row.get("codexPid")
+    birth = row.get("codexProcStart")
+    if type(recorded) is not int or pid != recorded or not birth:
+        return False
+    if (proc_start_fn or proc_start)(pid) != birth:
+        return False
+    argv = (argv_fn or _process_argv)(pid) or []
+    if "app-server" not in argv[1:]:
+        return False
+    return "--managed-daemon" in argv[1:] or _daemon_has_attached_client(argv, clients_fn, pid)
+
+
+def _argv_option(argv, flag) -> "str | None":
+    """The value of `--flag VALUE` or `--flag=VALUE` in `argv`, else None."""
+    for index, arg in enumerate(argv):
+        if arg == flag and index + 1 < len(argv):
+            return argv[index + 1]
+        if arg.startswith(flag + "="):
+            return arg[len(flag) + 1:]
+    return None
+
+
+def _listen_url(url) -> str:
+    return (url or "").strip().rstrip("/").lower()
+
+
+# invariant: client discovery walks the process table, and the router asks once per codex row, so one walk is
+# reused for the TTL.
+_REMOTE_CLIENTS: "tuple[float, list[str]] | None" = None
+_REMOTE_CLIENTS_TTL_S = 3.0
+
+
+def _remote_client_urls() -> "list[str]":
+    """`--remote` endpoints of every live codex client process (`codex`, `codex-coordinator`, ...).
+
+    Reads a command line only for processes whose image name starts with `codex`; fails closed to no clients."""
+    global _REMOTE_CLIENTS
+    now = time.monotonic()
+    if _REMOTE_CLIENTS is not None and now - _REMOTE_CLIENTS[0] < _REMOTE_CLIENTS_TTL_S:
+        return list(_REMOTE_CLIENTS[1])
+    try:
+        import psutil
+    except ImportError:
+        return []
+    urls = []
+    try:
+        for process in psutil.process_iter(["name"]):
+            if not (process.info.get("name") or "").lower().startswith("codex"):
+                continue
+            try:
+                argv = process.cmdline()
+            except psutil.Error:
+                continue
+            # trap: the router's own sends are one-shot `codex --remote <url> queue ...` clients, not attached sessions.
+            if not argv or "app-server" in argv[1:] or "queue" in argv[1:]:
+                continue
+            remote = _argv_option(argv[1:], "--remote")
+            if remote:
+                urls.append(_listen_url(remote))
+    except (OSError, psutil.Error):
+        return []
+    _REMOTE_CLIENTS = (now, urls)
+    return list(urls)
+
+
+def _established_to_port(pid, port) -> bool:
+    """True when `pid` has an ESTABLISHED TCP connection on its listening `port` (a client is attached)."""
+    try:
+        import psutil
+    except ImportError:
+        return False
+    try:
+        process = psutil.Process(pid)
+        connections = getattr(process, "net_connections", None) or process.connections
+        return any(c.status == psutil.CONN_ESTABLISHED and c.laddr and c.laddr.port == port
+                   for c in connections(kind="tcp"))
+    except (OSError, psutil.Error):
+        return False
+
+
+def _daemon_has_attached_client(daemon_argv, clients_fn=None, pid=None, established_fn=None) -> bool:
+    """True when a live codex client is attached to the daemon's `--listen` endpoint: a codex process whose argv
+    carries `--remote <that url>`, or (ws listener) an established TCP connection on the daemon's listen port.
+
+    A daemon that merely retains a disconnected root's lock has neither and is not proof of life."""
+    listen = _listen_url(_argv_option(daemon_argv[1:], "--listen"))
+    if not listen or listen in ("unix:", "unix://", "stdio://"):
+        return False
+    if listen in (clients_fn or _remote_client_urls)():
+        return True
+    if listen.startswith(("ws://", "wss://")) and type(pid) is int:
+        try:
+            port = int(listen.rsplit(":", 1)[1].split("/")[0])
+        except (IndexError, ValueError):
+            return False
+        return (established_fn or _established_to_port)(pid, port)
+    return False
+
+
+def codex_holders_live(peers) -> dict:
     """Resolve one operation's named rows, surveying only locks still needing holder evidence."""
     if len(peers) <= 1 or sys.platform == "win32":
         return {name: codex_holder_live(peer) for name, peer in peers.items()}
@@ -891,8 +1030,8 @@ def codex_holders_live(peers):
         for pid in pids or ():
             if pid not in cli:
                 cli[pid] = codex_cli_process(pid)
-        live = any(cli[pid] for pid in pids or ())
-        results.update(dict.fromkeys(unresolved[path], live))
+        for name in unresolved[path]:
+            results[name] = any(cli[pid] or _is_recorded_shared_daemon(peers[name], pid) for pid in pids or ())
     return results
 
 

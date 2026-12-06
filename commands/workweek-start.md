@@ -157,7 +157,7 @@ then ask:
 being derived here.
 
 Resolve `<SID_SHORT>` as `workweek-trail-scope.py` does: `CLAUDE_SESSION_ID` /
-`CLAUDE_CODE_SESSION_ID` / `cs_resolve_session_id`, first 8 chars.
+`CLAUDE_CODE_SESSION_ID` / `CODEX_SESSION_ID` / `ANTIGRAVITY_CONVERSATION_ID` / `VIBE_SESSION_ID` / `cs_resolve_session_id`, first 8 chars.
 
 For **each** priority, author one `period=week` goal artifact:
 

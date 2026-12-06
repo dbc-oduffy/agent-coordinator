@@ -210,7 +210,10 @@ def main(argv: list[str]) -> int:
     try:
         deps = _import_deps()
     except Exception as exc:  # noqa: BLE001 - transport failure, mapped to exit 3
-        print(f"coordinator-validate-local-config: engine-root/import resolution failed: {exc}", file=sys.stderr)
+        import lib  # noqa: F401 — bootstraps coordinator/bin/lib onto sys.path
+        from engine_failure import EFFECT_NOT_RUN, message
+
+        print(message("coordinator-validate-local-config", exc, effect=EFFECT_NOT_RUN), file=sys.stderr)
         return 3
 
     root = Path(args.repo).resolve()

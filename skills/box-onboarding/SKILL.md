@@ -1,6 +1,6 @@
 ---
 name: box-onboarding
-description: "Admit a macOS box to the multibox fleet: Homebrew python3, Remote Login, Unimatrix, home repo."
+description: "macOS box to multibox fleet: Homebrew python3, Remote Login, Unimatrix, home repo."
 allowed-tools: ["Read", "Bash", "Glob", "Grep"]
 argument-hint: "[box role: secondary | tertiary | headless]"
 ---
@@ -33,8 +33,8 @@ pyenv shim path. The same rule binds the forced command in an `authorized_keys` 
 2. **Remote Login.** `sudo systemsetup -setremotelogin on`; `sudo systemsetup -getremotelogin` prints
    `Remote Login: On`. If refused: System Settings > General > Sharing.
 
-3. **Install agent-coordinator per `INSTALL.md`** (Steps 0-3), then clone the engine (Step 1e); done
-   when `claude plugin list` shows `agent-coordinator` after a restart.
+3. **Install agent-coordinator per `INSTALL.md`** (Steps 0-3, using the all-hosts path when Codex, Agy, Grok, Vibe or Muse CLIs are present), then clone the engine (Step 1e); done
+   when `claude plugin list` shows `agent-coordinator` after a restart (and `agy plugin list --json` / host runtime checks pass for each enrolled host).
 
 4. **Engine: clone, setup, probe.** `<klabauter-clone>` exists from step 3.
    - `python3 <klabauter-clone>/scripts/setup.py --i-am-agent`, then
@@ -79,7 +79,7 @@ pyenv shim path. The same rule binds the forced command in an `authorized_keys` 
    range (`A-UNIMATRIX-INSTALL-REFUSES-OUTSIDE-THE-VERIFIED-CLAUDE-RANGE`); `--force` only warns.
    - Run `<plugin-root>/bin/unimatrix-install.py` through the plugin-local ladder in
      `coordinator/snippets/resolve-coordinator-bin.md` (§ CLIs with no launcher): check mode first,
-     then `--install` once it prints `in verified range`.
+     then `--install` once it prints `in verified range` (pass `--hosts claude,codex,agy,grok,muse,mistral` or enroll each detected host's `*_runtime` decision in Step 2 so non-Claude sessions join the box's Unimatrix router).
    - Add the `unimatrix-mechanism.md` "Transport" ssh alias block to `~/.ssh/config` and the alias to
      machine-local `unimatrix.far_boxes`; `HostName` is the far box's `<box>.local` name, never an
      address (`A-UNIMATRIX-FAR-BOX-ALIAS-NAMES-THE-BOX-NEVER-ITS-IP`); a Linux near box needs `nss-mdns`.

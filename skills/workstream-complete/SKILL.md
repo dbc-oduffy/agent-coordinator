@@ -7,18 +7,20 @@ argument-hint: "[optional context]"
 
 # Workstream Complete — Wrap Up Completed Work
 
+**Non-Claude EM:** a non-Claude EM takes the engine-op path at `coordinator/docs/wiki/non-claude-workers/non-claude-em-path.md`.
+
 Close out a finished vein of work (no handoff).
 
 > **Mutual exclusion with `/handoff`.** This caps a workstream; `/handoff` passes one on. In-flight work → STOP, use `/handoff`. Two workstreams → end each separately. Exception: the trampoline, § Resolve judgment points.
 
 Computed end to end; never recompute what a field already answers. It declines `/workday-complete`'s dirty-tree auto-disposition. `$ARGUMENTS` folds into the summary and completion entry.
-**Fallback close:** an `emit-dispatch-workflow` run closes in-run; this is the relay fallback's last turn, fired with `dispatch.land_run`. § Final Summary IS the `close` wake digest (verdict → `outcome`, exceptions → `decision_required`/`deviations`).
+**Fallback close:** an `emit-dispatch-workflow` run closes in-run; across the four-turn loop (`sizing` → `plan` → `execute` → `workstream-complete`, in every mode), this is the relay fallback's last turn, fired with `dispatch.land_run`. § Final Summary IS the `close` wake digest (verdict → `outcome`, exceptions → `decision_required`/`deviations`).
 
 ---
 
 ## Compute the ceremony
 
-Launchers per `${CLAUDE_PLUGIN_ROOT}/snippets/resolve-coordinator-bin.md`.
+`<PLUGIN_ROOT>` is two levels up from this skill file; launchers per `<PLUGIN_ROOT>/snippets/resolve-coordinator-bin.md`.
 
 `workstream-complete-assemble brief [--decisions-file <path>]`
 Work its output top to bottom ([computed-skills](../../docs/wiki/skills-corpus/computed-skills.md)). Prefer `--decisions-file`.
@@ -34,7 +36,7 @@ Work its output top to bottom ([computed-skills](../../docs/wiki/skills-corpus/c
 - **Prime exit criterion assertion**: a run-stamped plan already carries `exit_criterion_met`; verify it, never recompute. Absent blocks: the EM never writes `asserted: true` itself (`AN-EM-NEVER-SELF-ASSERTS-EXIT-CRITERION-MET`); clear it by the re-judge route. `asserted: false` routes to `/handoff`. [terminal-judge](../../docs/wiki/reviewer-pipeline/terminal-judge.md); `A-PLAN-SELF-COMPLETES-ONLY-ON-A-MET-TERMINAL-JUDGE`.
 - **Live-path check before reporting complete**: the EM itself has run the live path named for the task and compared the result with the PM's words.
 - **Stop the session's own watchers — MANDATORY.** `coordinator-invoke workstream_complete.stand_down_watchers '{"session_id":"<sid>"}'` stops this session's, never a peer's. Render `stopped` (name each), each `survivors` entry as **not verified**, and every `unattributed` entry and `warnings` line; a Group EM relays `notice`. `A-CLOSED-SESSION-LEAVES-NO-WATCHER-RUNNING`.
-- **Terminal-baton drain — MANDATORY, the last thing this ceremony does.** Stamp the session's own baton with `archive-stamp-cli ship-handoff <baton> --sha <landed sha>`; `python3 coordinator/scripts/baton_open_set.py prune` closes the rest (`AN-OPEN-BATON-SET-IS-PRUNED-BY-A-CEREMONY-NOT-REMEMBERED`). **After** `apply`'s disposal read, run `sweep-terminal-handoffs` (launcher per `${CLAUDE_PLUGIN_ROOT}/snippets/resolve-coordinator-bin.md`). **Close condition: `state/handoffs/` holds no record carrying a terminal `deployment_state`** (`shipped`/`continued`/`closed`) **when this ceremony reports complete.**
+- **Terminal-baton drain — MANDATORY, the last thing this ceremony does.** Stamp the session's own baton with `archive-stamp-cli ship-handoff <baton> --sha <landed sha>`; `python3 coordinator/scripts/baton_open_set.py prune` closes the rest (`AN-OPEN-BATON-SET-IS-PRUNED-BY-A-CEREMONY-NOT-REMEMBERED`). **After** `apply`'s disposal read, run `sweep-terminal-handoffs` (launcher per `<PLUGIN_ROOT>/snippets/resolve-coordinator-bin.md`). **Close condition: `state/handoffs/` holds no record carrying a terminal `deployment_state`** (`shipped`/`continued`/`closed`) **when this ceremony reports complete.**
   <!-- enum-prose: schema=handoff field=deployment_state omit=awaiting_gate,ready_to_fire,in_flight -->
 - **Kira runs only when the EM or PM names Kira.** **An idle subagent has not failed:** recover its verdict from its transcript under `subagents/` (`AN-IDLE-SUBAGENT-HAS-NOT-NECESSARILY-FAILED`).
 
@@ -70,7 +72,7 @@ Work its output top to bottom ([computed-skills](../../docs/wiki/skills-corpus/c
 
 `decisions` carries what the compute half can't read off disk (lessons, completion prose, memo/scratch dispositions, commit subject). After apply, `/distill --delivery <deliverable_id>` is the one per-delivery distill entry; never a blocker.
 
-**`apply` commits — `_run_close_commit_tail` is not optional.** Gated on a `decisions.subject` (and `sid`). **Residue gate:** `"$_py" "${CLAUDE_PLUGIN_ROOT}/bin/close-residue-check.py" --session-id <this session's id>` before `apply` only reads its `groups`; the run after the scoped commit gates (exit 1 refuses the close). Then a **second** scoped commit of the completion entry, Session Ledger row and your own files (`snippets/scoped-commit-route.md`).
+**`apply` commits — `_run_close_commit_tail` is not optional.** Gated on a `decisions.subject` (and `sid`). **Residue gate:** `"$_py" "<PLUGIN_ROOT>/bin/close-residue-check.py" --session-id <this session's id>` before `apply` only reads its `groups`; the run after the scoped commit gates (exit 1 refuses the close). Then a **second** scoped commit of the completion entry, Session Ledger row and your own files (`snippets/scoped-commit-route.md`).
 
 Read `apply`'s `post_close[]`; never re-run `d-ceremony-reindex` (`A-REINDEX-IS-A-STALENESS-FLAG-NEVER-AN-AGENT-TRIGGER`).
 

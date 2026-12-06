@@ -6,9 +6,10 @@
 
 ## Start here: the install playbook
 
-Choose your host in the [installation guide](INSTALL.md) and follow its playbook.
-Muse Code installs from [install/muse.md](install/muse.md).
-Mistral Vibe installs from [install/mistral.md](install/mistral.md). For every host, the host leg
+Choose your host in the [installation guide](INSTALL.md) and follow its playbook:
+[Claude Code](install/claude-code.md), [claude-coordinator shim](install/claude-coordinator.md),
+[Codex](install/codex.md), [agy (Gemini / Antigravity)](install/agy.md), [Grok](install/grok.md),
+[Muse Code](install/muse.md), or [Mistral Vibe](install/mistral.md). For every host, the host leg
 (`coordinator-install --host <host>`) is part of the install, not optional: without it the host
 has no rules file, hooks, skills or status line, and is not integrated to the fleet.
 For a host without a playbook in this release, check the [README](README.md)

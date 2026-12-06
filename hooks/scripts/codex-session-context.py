@@ -11,6 +11,17 @@ from pathlib import Path
 
 _SCRIPTS = Path(__file__).resolve().parent
 _PLUGIN = _SCRIPTS.parents[1]
+_CODEX_HARDCODED_MARKERS = (
+    'caller: "codex-em"',
+    "caller: 'codex-em'",
+    'backend: "codex"',
+    "backend: 'codex'",
+)
+_NON_CODEX_EM_CONTEXT_WARNING = (
+    "[em-context warning] Suppressed Codex-hardcoded .claude/em-context.md draft for non-Codex host; "
+    "submit via .coordinator-local/em-submit.json (omitting caller and backend) with "
+    "coordinator-invoke engine_ask.submit --params-file .coordinator-local/em-submit.json."
+)
 
 
 def _load(name, path) -> ModuleType:
@@ -35,22 +46,33 @@ def is_unreal(payload) -> bool:
     return _load("codex_ue_repo_kind", _SCRIPTS / "_ue_repo_kind.py").is_ue_repo(consumer)
 
 
-def _read(path) -> str:
+def _read(path, *, report_invalid_utf8: bool = True) -> str:
     try:
         return path.read_text(encoding="utf-8")
     except UnicodeDecodeError:
-        return f"Coordinator could not load {path}. Save the file as UTF-8."
+        return f"Coordinator could not load {path}. Save the file as UTF-8." if report_invalid_utf8 else ""
     except OSError:
         return ""
 
 
-def _role_snippet(manifest, repo) -> str:
+def _role_snippet(manifest, repo, *, codex_host=True) -> str:
     if manifest._is_general_work_root(repo):
         return manifest._GENERAL_WORK_ROLE_SNIPPET
-    return "agent-role-em-codex.md"
+    return "agent-role-em-codex.md" if codex_host else "agent-role-em-headless.md"
 
 
-def _em_context(payload) -> str:
+def _em_role_path(payload, *, codex_host: bool = True) -> Path:
+    manifest = _load("codex_em_manifest", _SCRIPTS / "assert-em-role.py")
+    return _PLUGIN / "snippets" / _role_snippet(manifest, _consumer(payload), codex_host=codex_host)
+
+
+def managed_em_role(payload, *, codex_host: bool = True) -> str | None:
+    """Return the exact rendered EM role segment for callers that verify audience and provenance."""
+    text = _read(_em_role_path(payload, codex_host=codex_host), report_invalid_utf8=False)
+    return text if text.strip() else None
+
+
+def _em_context(payload, *, codex_host: bool = True) -> str:
     # The established manifest owns ordering and the optional repo-only slot.
     manifest = _load("codex_em_manifest", _SCRIPTS / "assert-em-role.py")
     repo = _consumer(payload)
@@ -58,12 +80,18 @@ def _em_context(payload) -> str:
     for root, relative in manifest._EM_SNIPPET_MANIFEST:
         if root == manifest._ROOT_PLUGIN:
             if relative == "agent-role-em.md":
-                relative = _role_snippet(manifest, repo)
+                relative = _role_snippet(manifest, repo, codex_host=codex_host)
             text = _read(_PLUGIN / "snippets" / relative)
             if not text:
                 text = f"Coordinator EM context unavailable: snippets/{relative}."
         elif repo is not None:
             text = _read(repo / relative)
+            if (
+                not codex_host
+                and relative == ".claude/em-context.md"
+                and any(marker in text for marker in _CODEX_HARDCODED_MARKERS)
+            ):
+                text = _NON_CODEX_EM_CONTEXT_WARNING
         else:
             text = ""
         if text:
@@ -74,10 +102,10 @@ def _em_context(payload) -> str:
     return "\n\n".join(chunks)
 
 
-def render_context(payload, role, ue_route=None) -> str:
+def render_context(payload, role, ue_route=None, *, codex_host=True) -> str:
     """Return audience-specific doctrine; `ue_route` must be live engine proof."""
     if role == "em":
-        chunks = [_em_context(payload)]
+        chunks = [_em_context(payload, codex_host=codex_host)]
     elif role in ("worker", "workflow-agent", "reviewer"):
         chunks = [_read(_PLUGIN / "snippets" / "agent-role-worker.md")]
     else:
@@ -104,8 +132,7 @@ def event_advisory(payload, role) -> str:
     event = payload.get("hook_event_name")
     if event == "UserPromptSubmit":
         if role == "em":
-            manifest = _load("codex_em_manifest", _SCRIPTS / "assert-em-role.py")
-            return _read(_PLUGIN / "snippets" / _role_snippet(manifest, _consumer(payload)))
+            return _read(_em_role_path(payload))
         return _read(_PLUGIN / "snippets" / "agent-role-worker.md") if role in ("worker", "workflow-agent", "reviewer") else ""
     if event == "PostToolUse":
         checker = _load("codex_project_rag_abort_banner", _SCRIPTS / "project_rag_abort_banner.py")

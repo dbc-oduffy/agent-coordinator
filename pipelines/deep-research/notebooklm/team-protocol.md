@@ -74,7 +74,7 @@ The worker stage starts after the scout has returned, so `strategy.md` and `sour
 
 - Reads `## Notebook {letter}` section from strategy.md for its assignment
 - Reads `## Sources for Notebook {letter}` from sources.md for its source list
-- Bootstraps MCP tools via graduated ToolSearch (exact names → keyword fallback → fail gracefully)
+- Bootstraps MCP tools via graduated ToolSearch (exact names → keyword fallback → fail gracefully), or on Agy checks `<mcp_servers>`, reads schemas via `read_file("<appDataDir>/mcp/gemini-notebook-mcp/<tool>.json")`, and invokes tools via `call_mcp_tool`
 - If source strategy is "scout-provided": ingest scout-provided URLs via `source_add`, reading each back; an HTTP error/block page or near-empty body (<500 chars) is an ingestion failure: `source_delete`d, reported as a failure, not counted toward the source quota
 - If source strategy is "research_start": use `research_start` MCP tool for NLM discovery
 - Creates own notebook named `{topic-slug}-{letter}`
@@ -99,7 +99,7 @@ The worker stage starts after the scout has returned, so `strategy.md` and `sour
 | Workers | 25 min (default) | Configurable via strategy.md `estimated_ceiling` field. NLM ingestion time varies. |
 | Sweep | No strict ceiling | Starts after all workers return; assesses coverage, fills gaps, writes final doc then cleans up notebooks |
 
-**Clock mechanism:** Spawn timestamp is provided in each prompt as `[SPAWN_TIMESTAMP]` (Unix epoch seconds). Agents check elapsed time via `date +%s` in Bash and compare against spawn timestamp.
+**Clock mechanism:** Spawn timestamp is provided in each prompt as `[SPAWN_TIMESTAMP]` (Unix epoch seconds). Agents check elapsed time via portable Python (`python -c "import time; print(int(time.time()))"` or `python3 -c ...`) in Bash / `run_command` and compare against spawn timestamp.
 
 ## Rate Limit Budgeting
 
@@ -233,9 +233,9 @@ Pipeline D uses the **always-on** coverage auditor — dispatched by the EM as a
 
 **Graduated bootstrap for MCP tools (required):**
 
-1. Try exact names: `ToolSearch("select:mcp__gemini-notebook-mcp__notebook_query,mcp__gemini-notebook-mcp__cross_notebook_query")`
-2. If Step 1 returns nothing, keyword fallback: `ToolSearch("+notebooklm notebook_query", max_results=5)`
-3. If both return nothing — **graceful degrade:** proceed on `{letter}-claims.json` only and include this note in the sidecar header:
+1. On Agy: check `<mcp_servers>` for `gemini-notebook-mcp`, `read_file("<appDataDir>/mcp/gemini-notebook-mcp/<tool>.json")`, and invoke via `call_mcp_tool`. On Claude, try exact names: `ToolSearch("select:mcp__gemini-notebook-mcp__notebook_query,mcp__gemini-notebook-mcp__cross_notebook_query")`
+2. On Claude, if Step 1 returns nothing, keyword fallback: `ToolSearch("+notebooklm notebook_query", max_results=5)`
+3. If unavailable on the active host — **graceful degrade:** proceed on `{letter}-claims.json` only and include this note in the sidecar header:
 
    > `DEGRADED: notebooklm MCP tools unavailable. Coverage audit based on on-disk claims.json only.`
    > `Notebook queries were not run. A re-audit with MCP tools available may surface additional gaps.`
