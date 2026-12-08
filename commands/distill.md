@@ -63,6 +63,7 @@ in path] into wiki documents."
 | Enriched stubs, reviewer outputs, integrator triage, docs-checker reports | Delete — recoverable via git |
 | Wiki entries | Write/update, provenance frontmatter |
 | Archived handoffs | **Not a cohort** — never harvested, never deleted here; bounded outlier scan only (pruning is `/update-docs` Phase 8b) |
+| Terminal `state/warp/<run>` run records (`run-outcome.json` present, `halted.json` not `HALT_PARKED`) | Harvest halt causes, findings and outcomes → wiki/lessons, log `DISTILLED`/`PROMOTE`/`EPHEMERAL` = consumed (`PRESERVE`/`SKIP` keeps the run); `distill.apply_disposal` then calls `warp.consumed_cleanup` itself on its success path, no manual step (`WARP-RUN-RECORDS-ARE-HARVESTED-BEFORE-PRUNED`) |
 | Batons | Exhaust, never harvest — see § Baton fate below |
 
 **Reading a plan's outcome.** For a canonical plan/spec carrying a `## Tasks` spine, fold its

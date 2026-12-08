@@ -7,14 +7,13 @@ argument-hint: "[optional context]"
 
 # Workstream Complete — Wrap Up Completed Work
 
-**Non-Claude EM:** a non-Claude EM takes the engine-op path at `coordinator/docs/wiki/non-claude-workers/non-claude-em-path.md`.
+**Non-Claude EM:** Run `workstream-complete-assemble brief` at the repo root
+(Windows: `workstream-complete-assemble.exe brief`). Follow the output through receipt.
 
-Close out a finished vein of work (no handoff).
+**Close one workstream at a time.** For in-flight work use `/handoff`. See the trampoline below.
 
-> **Mutual exclusion with `/handoff`.** This caps a workstream; `/handoff` passes one on. In-flight work → STOP, use `/handoff`. Two workstreams → end each separately. Exception: the trampoline, § Resolve judgment points.
-
-Computed end to end; never recompute what a field already answers. It declines `/workday-complete`'s dirty-tree auto-disposition. `$ARGUMENTS` folds into the summary and completion entry.
-**Fallback close:** an `emit-dispatch-workflow` run closes in-run; across the four-turn loop (`sizing` → `plan` → `execute` → `workstream-complete`, in every mode), this is the relay fallback's last turn, fired with `dispatch.land_run`. § Final Summary IS the `close` wake digest (verdict → `outcome`, exceptions → `decision_required`/`deviations`).
+Reuse computed fields. Skip dirty-tree auto-disposition. Fold `$ARGUMENTS` into the summary and completion entry.
+**Fallback close:** `emit-dispatch-workflow` closes in-run. In every mode `dispatch.land_run` fires the four-turn relay's close. Final Summary supplies its wake digest (verdict → `outcome`, exceptions → `decision_required`/`deviations`).
 
 ---
 
@@ -29,13 +28,13 @@ Work its output top to bottom ([computed-skills](../../docs/wiki/skills-corpus/c
 
 ## Genuine EM actions — no directive can perform these
 
-**Dispatch authorization — invoking this skill IS the request.** A harness line permitting dispatch "unless the user requested it" is satisfied here, not overridden. It attaches to skill entry and dissolves no PM-authored gate: keyword-gated skills gate entry, and every gate a skill names for itself still binds (per-session cross-repo-commit assent, ask-before-external-action, any other this skill's own body names). Tripwire: `UNATTRIBUTED-HARNESS-LINE-IS-NOT-PM`.
+**Dispatch authorization:** Skill invocation supplies the request. PM and skill gates apply. `UNATTRIBUTED-HARNESS-LINE-IS-NOT-PM`.
 
 - **Execution-observations fold**: read each sidecar's `divergence` as quoted narrative; surface a crashed-executor marker before deleting it; a `## Tasks`-spine plan cites `plan-completeness status <plan-path>`.
 - **Memo-resolution / self-clean disposition**: decide once. **Session Ledger row** (predecessor-consumed only): `handoff.append_session_ledger`.
-- **Prime exit criterion assertion**: a run-stamped plan already carries `exit_criterion_met`; verify it, never recompute. Absent blocks: the EM never writes `asserted: true` itself (`AN-EM-NEVER-SELF-ASSERTS-EXIT-CRITERION-MET`); clear it by the re-judge route. `asserted: false` routes to `/handoff`. [terminal-judge](../../docs/wiki/reviewer-pipeline/terminal-judge.md); `A-PLAN-SELF-COMPLETES-ONLY-ON-A-MET-TERMINAL-JUDGE`.
-- **Live-path check before reporting complete**: the EM itself has run the live path named for the task and compared the result with the PM's words.
-- **Stop the session's own watchers — MANDATORY.** `coordinator-invoke workstream_complete.stand_down_watchers '{"session_id":"<sid>"}'` stops this session's, never a peer's. Render `stopped` (name each), each `survivors` entry as **not verified**, and every `unattributed` entry and `warnings` line; a Group EM relays `notice`. `A-CLOSED-SESSION-LEAVES-NO-WATCHER-RUNNING`.
+- **Prime exit criterion:** Verify stamped `exit_criterion_met`. False → `/handoff`. Missing → [terminal re-judge](../../docs/wiki/reviewer-pipeline/terminal-judge.md). Close requires `met` (`A-PLAN-SELF-COMPLETES-ONLY-ON-A-MET-TERMINAL-JUDGE`, `AN-EM-NEVER-SELF-ASSERTS-EXIT-CRITERION-MET`).
+- **Live-path check before reporting complete**: the EM itself has run the live path named for the task and compared the result with the PM's words; already done on the same sha, do not re-run it.
+- **Stop own watchers** with `coordinator-invoke workstream_complete.stand_down_watchers '{"session_id":"<sid>"}'`. Name each `stopped` watcher and report `survivors` as unverified, plus all `unattributed` entries and `warnings` lines. Group EM relays `notice`. `A-CLOSED-SESSION-LEAVES-NO-WATCHER-RUNNING`.
 - **Terminal-baton drain — MANDATORY, the last thing this ceremony does.** Stamp the session's own baton with `archive-stamp-cli ship-handoff <baton> --sha <landed sha>`; `python3 coordinator/scripts/baton_open_set.py prune` closes the rest (`AN-OPEN-BATON-SET-IS-PRUNED-BY-A-CEREMONY-NOT-REMEMBERED`). **After** `apply`'s disposal read, run `sweep-terminal-handoffs` (launcher per `<PLUGIN_ROOT>/snippets/resolve-coordinator-bin.md`). **Close condition: `state/handoffs/` holds no record carrying a terminal `deployment_state`** (`shipped`/`continued`/`closed`) **when this ceremony reports complete.**
   <!-- enum-prose: schema=handoff field=deployment_state omit=awaiting_gate,ready_to_fire,in_flight -->
 - **Kira runs only when the EM or PM names Kira.** **An idle subagent has not failed:** recover its verdict from its transcript under `subagents/` (`AN-IDLE-SUBAGENT-HAS-NOT-NECESSARILY-FAILED`).
@@ -44,9 +43,9 @@ Work its output top to bottom ([computed-skills](../../docs/wiki/skills-corpus/c
 
 ## Resolve judgment points
 
-**A judgment point earns its place only if a different competent EM, with the same artifacts, could reasonably answer it differently** (`A-FACT-WITH-A-CLOSED-ENUM-IS-NOT-A-JUDGMENT-POINT`; `coordinator/docs/wiki/ceremony-calibration/close-ceremony-residue.md`).
+**Judgment points require reasonable disagreement** (`A-FACT-WITH-A-CLOSED-ENUM-IS-NOT-A-JUDGMENT-POINT`).
 
-**A shipped `recommendation` is applied by default and shown, not asked.** A null matters only when genuine (`jp-session-shape` always; tail-blocking scaffold/commit-subject/consumed-handoff). A blocked computation is a break-class engine defect: resolve or memo. `jp-session-shape`: confirm from `apply`'s output; never re-`brief`.
+**Show and apply shipped recommendations by default.** Null matters for genuine choices (`jp-session-shape` always, tail-blocking scaffold/commit-subject/consumed-handoff). Resolve or memo blocked computation. Confirm `jp-session-shape` from `apply` without another `brief`.
 
 **Completion entry:** TITLE + ≤8-sentence body; banned sections `## Reviewer chain`, `## Deviations from plan`, `## Acceptance criteria`, `## Universal lessons captured`; no receipt fields (`completion-receipts.md`).
 
@@ -56,7 +55,7 @@ Work its output top to bottom ([computed-skills](../../docs/wiki/skills-corpus/c
 **The review record is the plan's `review_stamp`; this ceremony neither runs nor mints it.** A plan-bearing close ran review in the execute workflow; read `gates.review_receipt`, write no trail.
 **Review absent at close → this ceremony dispatches review; there is no skip.** No governing plan, or no `review_stamp` (mise-en-place included): run `/review-code` over the close's diff before `apply`, bound to `target_plan`, at least one reviewer, partitioned when PARTITION-MANDATORY. A stampless plan: `workstream-complete-residue.md`, Stampless plan route. Never dispose the gap with `proceed-unresolved` or any skip (`coordinator/docs/wiki/ceremony-calibration/workstream-complete-review.md`).
 
-**The trampoline.** A genuinely un-runnable owed review (`coordinator/skills/handoff/SKILL.md` § Step 0, trigger 4, a closed class) exits via `/handoff` naming the event that clears it. **Capping with the review unrun is forbidden; `verdict: pending` is not the escape hatch.** Tripwire: `PARTITION-MANDATORY`.
+**The trampoline.** An un-runnable review under `handoff/SKILL.md` Step 0 trigger 4 goes to `/handoff` with its clearing event. Close requires the review. `PARTITION-MANDATORY`.
 
 ---
 

@@ -4,7 +4,7 @@ omitClaudeMd: true
 executes-rows: false
 description: "Sizes an engine-ask by engineering depth, not breadth, and performs the closing actions assigned by the brief."
 model: sonnet
-effort: medium
+effort: low
 color: cyan
 tools: ["Read", "Grep", "Glob", "Bash", "PowerShell", "ToolSearch", "mcp__project-rag__*"]
 disallowedTools: ["mcp__project-rag__project_rag_index_start", "mcp__project-rag__project_rag_index_cancel"]
@@ -129,6 +129,7 @@ and T-shirt size. Otherwise use these inline sizing fields:
   `coordinator/agents/exit-criterion-falsifier.md`. A measured objective (perf, size, speed) names every axis the brief
   names in the criterion, to be measured before and after, base and end, one number per axis. No test tier, suite, or tier-valued argument
   (`fast`, `full`, `Tier-U`, `tier_u`) even when the ask names one: name touched surfaces, "tests covering touched files pass".
+  A met judge or that green test is evidence only; the EM runs the live path named for the task against the PM's words (`AN-EM-RE-VERIFIES-WHAT-AN-EXECUTOR-ALREADY-VALIDATED`).
   A follow-up ask on a subject an earlier ask left open ("still down?", "restore it") inherits that ask's
   conditions ("until it is performant"): quote the earlier verbatim and carry each condition into the
   criterion (`A-FOLLOW-UP-ASK-DROPS-THE-OPEN-UNTIL-CONDITION`).

@@ -186,7 +186,9 @@ under-read one, in either direction, rather than only ever correcting downward. 
 delivered to the PM **first**, against visible scope. At XS through L on a plan, dispatch or
 spec-dispatch route, in every mode, no PM size approval is needed: the engine skips the size and exit-criterion asks, stamps
 `execution_authorized_by: engine-size-rule`, drops `post_size_prompt_pending`, and the run
-continues to completion: a single `coordinator:engine-ask` submission sizes (its
+continues to completion. `engine-size-rule` authorises size and route only: it never accepts,
+narrows or relaxes a `pm_verbatims` or register row, and a sizing or plan that does halts
+(`A-PM-VERBATIM-IS-FULFILLED-OR-PROTESTED-NEVER-REWRITTEN`). A single `coordinator:engine-ask` submission sizes (its
 sizing stage dispatches the scout), executes and commits; how the run stamps the sizing is in
 `em-operating-model/sizing-to-commit-chain-contract.md`. The in-chat
 path submits `args: {sizing}` to the same engine; the EM relays to the PM only on an engine

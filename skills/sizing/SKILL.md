@@ -10,11 +10,11 @@ argument-hint: "[PM ask text | nothing — describe the ask inline]"
 
 Use this skill for on-demand discovery when the human invokes it. For new work, including
 sizing-only, research-only and confident XS asks, a registered Codex or Agy EM submits the original
-ask once via `engine_ask.submit` using [When the PM addresses you as EM](../../templates/unimatrix/peer-doctrine.md#when-the-pm-addresses-you-as-em) (Agy writes `.coordinator-local/em-submit.json` with `ask`, `ask_source: pm`, and `session_id` before surveying, editing, reading this skill, or calling `invoke_subagent`; see [sizing lobby](../../docs/wiki/planning/sizing-lobby.md#one-front-door-for-sizing-research-build-and-mixed-asks)).
+ask once via `engine_ask.submit` using [When the PM addresses you as EM](../../templates/unimatrix/peer-doctrine.md#when-the-pm-addresses-you-as-em) (Agy writes `.coordinator-local/em-submit.json` with `{"ask": "<PM words verbatim>", "ask_source": "pm"}`, omitting `session_id`, `caller`, and `backend`, before surveying, editing, reading this skill, or calling `invoke_subagent`; see [sizing lobby](../../docs/wiki/planning/sizing-lobby.md#one-front-door-for-sizing-research-build-and-mixed-asks)).
 
-Follow the receipt's actual fire state and `next_action` (passing native `session_id` from `$ANTIGRAVITY_CONVERSATION_ID`, `$CODEX_SESSION_ID`, `$VIBE_SESSION_ID`, or `$COORDINATOR_SESSION_ID` in `.coordinator-local/em-submit.json` via `coordinator-invoke engine_ask.submit --params-file .coordinator-local/em-submit.json`).
+Follow the receipt's actual fire state and `next_action` (non-Agy callers whose identity is not auto-inferred pass native `session_id` from `$CODEX_SESSION_ID`, `$VIBE_SESSION_ID`, `$MUSE_SESSION_ID`, or `$COORDINATOR_SESSION_ID`; Agy runs `coordinator-invoke engine_ask.submit --params-file .coordinator-local/em-submit.json`).
 Check once with `coordinator-invoke workflow.fire_status '{"fire_id": "<fire_id>"}'` using the exact returned `fire.fire_id`, or wait on `workflow.fire_wait` (on Agy `run_command`, set `WaitMsBeforeAsync` + `NotificationTimeoutSeconds`; retain stage progress — stderr by default, or stdout under `--stream` or stdout-progress engines — and read the terminal reply and wait process exit status separately without parsing multi-line streamed stdout as one JSON document). If the fire handle is missing, retain the
-run ID and error and reconcile before retrying. Verify delivery at the returned `commit_sha`.
+run ID and error and reconcile before retrying. At terminal exit `AN-EM-RE-VERIFIES-WHAT-AN-EXECUTOR-ALREADY-VALIDATED`; verify delivery at the returned `commit_sha`.
 PM steering uses `workflow.revise`. For an explicit `fire: false` mint, use the receipt's
 complete `fire_params` with `workflow.fire` when authorized. `dispatch.minted_run` abandons a mint.
 

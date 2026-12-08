@@ -62,11 +62,13 @@ Flags below were verified with each CLI's own `--help`; a flag the installed CLI
 
 **Diagnostic bypass.** The brief may set `diagnostic_bypass: true`, and only to tell "this family can't do the task headless" apart from "its harness denies it". It is off by default. When it is set, the call drops the sandbox flags and uses the family's own bypass (codex `--dangerously-bypass-approvals-and-sandbox`, agy `--dangerously-skip-permissions`, grok `--permission-mode bypassPermissions`), on a read-only stage only. Snapshot `git status --porcelain` before and after; review changes under Step 4 and record the outcome. The record carries `"diagnostic_bypass": true`. A bypass run is evidence, never a deliverable.
 
-## Step 4: Write stages stay inside the declared paths
+## Step 4: Reconcile and record write stages' paths
+
+Declared paths order and record writes; they do not refuse them. Only a denial from the edit guard (doctrine and similar guarded paths) stops a write.
 
 Before the stage, capture `git status --porcelain` and the content hashes of the declared write paths. Afterwards, compare that baseline with current files and the worker's recorded tool actions. A sibling's edit can change Git status while the worker runs. For read-only stages, treat every product path as outside the declared write paths. Paths under `scratch/` and `state/review-findings/` are excluded from both comparisons because other workflow legs write there.
 
-If the worker wrote outside its scope, return `FAILED` and name the stray paths in `blocked_reason`. Restore a worker edit only with exclusive access, evidence of that worker's write, its exact pre-edit contents (or confirmed absence), and proof that the current file still matches its write. Preserve the file when attribution or safe restoration is uncertain and report the evidence to the EM. If the scope check remains unresolved, return `BLOCKED`. Keep restoration local to the attributed edit and avoid `git checkout` and `git stash`. Exclude changes verified as another worker's from the stage verdict.
+If the worker wrote outside its declared paths, record those stray paths in `usage_note` and keep the stage verdict on the output; return `FAILED` naming the paths in `blocked_reason` only when the write landed on an edit-guarded path or overwrote another worker's edit. Restore a worker edit only with exclusive access, evidence of that worker's write, its exact pre-edit contents (or confirmed absence), and proof that the current file still matches its write. Preserve the file when attribution or safe restoration is uncertain and report the evidence to the EM. If the scope check remains unresolved, return `BLOCKED`. Keep restoration local to the attributed edit and avoid `git checkout` and `git stash`. Exclude changes verified as another worker's from the stage verdict.
 
 ## Step 5: Return the record
 

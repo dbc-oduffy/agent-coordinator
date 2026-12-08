@@ -70,6 +70,8 @@ maxima and measured use, and lists a box that does not answer as `UNREACHABLE` w
 maxima: ask the PM to power it on. Place by measured headroom; the fleet's box preferences are in
 the group-em skill's `references/multibox.md` § Placement
 (`CROSS-BOX-PLACEMENT-IS-THE-G-EM-S-FROM-ONE-QUERY`).
+For admission and booking END review, follow Slot budgets in the loaded plugin's
+`skills/group-em/SKILL.md`.
 
 ## Boundaries
 

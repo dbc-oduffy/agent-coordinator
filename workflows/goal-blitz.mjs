@@ -424,7 +424,7 @@ Do not edit the draft.
 ${PROVISION_CLI_RULE}
 ${REPO_ROOT_RULE}
 ${TRAIL_RULE(critiquePathFor(seedId))}`,
-    { model: 'sonnet', agentType: 'coordinator:lean-editor',
+    { model: 'sonnet', effort: 'low', agentType: 'coordinator:lean-editor',
       label: `apm:critique:${seedId}`,
       phase: 'Critique',
       schema: CRITIQUE_SCHEMA,
@@ -444,7 +444,7 @@ Do not edit the draft; write your critique to the trail path below and return it
 ${PROVISION_CLI_RULE}
 ${REPO_ROOT_RULE}
 ${TRAIL_RULE(critiquePathFor(seedId).replace(/\.md$/, '-ue.md'))}`,
-      { agentType: 'game-dev:staff-game-dev',
+      { effort: 'low', agentType: 'game-dev:staff-game-dev',
         label: `staff-game-dev:critique:${seedId}`,
         phase: 'Critique',
         schema: CRITIQUE_SCHEMA,
@@ -521,7 +521,7 @@ also enforced after you answer, and your disagreement is recorded rather than ac
 ${REPO_ROOT_RULE}
 ${TRAIL_RULE(readinessPathFor())}`,
     // Sonnet wearing the blitz-em ROLE_CONTRACT (blitz-em is Opus-only); REJECT/REFRAME readies are overridden after.
-    { model: 'sonnet', agentType: 'coordinator:group-em-assistant',
+    { model: 'sonnet', effort: 'low', agentType: 'coordinator:group-em-assistant',
       label: 'readiness:goal-blitz',
       phase: 'Readiness gate',
       schema: READINESS_SCHEMA,

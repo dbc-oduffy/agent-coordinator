@@ -9637,6 +9637,8 @@ def _write_expected_manifest(
     from coordinator_core.git.run import run_git as _run_git  # noqa: PLC0415
     from percolate.round_derived import blob_sha, manifest_bytes  # noqa: PLC0415
 
+    deleted = list(deleted_paths)
+    attrs = _attrs_checkin_for_worktree(repo_root, deletions=deleted)
     paths: "dict[str, str]" = {}
     ls = _run_git(["ls-tree", "-r", "-z", "HEAD"], cwd=str(repo_root))
     if ls.ok:
@@ -9644,11 +9646,14 @@ def _write_expected_manifest(
             meta, _, rel = row.partition("\t")
             if rel:
                 paths[rel] = meta.split()[2]
-    for rel in deleted_paths:
+    for rel in deleted:
         paths.pop(rel, None)
     for rel in present_paths:
         full = repo_root / rel
-        data = os.readlink(full).encode() if full.is_symlink() else full.read_bytes()
+        if full.is_symlink():
+            data = os.readlink(full).encode()
+        else:
+            data = attrs.checkin_bytes(rel, full.read_bytes())
         paths[rel] = blob_sha(data)
     target = repo_root / _EXPECTED_MANIFEST_REL
     raw = manifest_bytes(paths, source_head)
@@ -11137,6 +11142,7 @@ _PERCOLATE_ROOT_OVERRIDE: "Optional[str]" = None
 #: scratch-clone round and reset on every exit. Read by `_load_rows` and
 #: `_publish_mirror_key_for_repo_root`.
 _DEST_ROOT_OVERRIDE: "Optional[Any]" = None
+_DOOR_PREBUILT_OUT: "Optional[Path]" = None
 
 
 def _load_rows(setup_dir: Path, **kwargs: Any) -> List[str]:
@@ -11149,7 +11155,7 @@ def _load_rows(setup_dir: Path, **kwargs: Any) -> List[str]:
 
 
 #: Code a `--source-ref` round imports; exported from the ref, never read from the working tree.
-_SOURCE_REF_IMPORTED_PATHS = ("coordinator_core", "coordinator/lib")
+_SOURCE_REF_IMPORTED_PATHS = ("coordinator_core", "coordinator/lib", "coordinator/bin/lib")
 
 
 def _round_ref_values_from_argv(argv: "Optional[Sequence[str]]") -> List[str]:
@@ -11298,6 +11304,7 @@ def _prune_engine_exports(base: Path, keep: Path) -> None:
 _EXPORT_SEED_CANDIDATES = 3
 _EXPORT_SEED_MAX_CHANGES = 500
 _EXPORT_MARKER_NAME = ".export-complete"
+_EXPORT_SCHEMA_VERSION = 2
 _EXPORT_SHA_RE = re.compile(r"[0-9a-f]{40}")
 
 
@@ -11322,7 +11329,9 @@ def _export_recorded_paths(root: Path) -> List[str]:
 def _write_export_marker(root: Path, sha: str) -> None:
     """Last step of an export: record the sha and the exported path set."""
     (root / _EXPORT_MARKER_NAME).write_text(
-        json.dumps({"sha": sha, "paths": _export_recorded_paths(root)}), encoding="utf-8")
+        json.dumps({"sha": sha, "schema": _EXPORT_SCHEMA_VERSION, "paths": _export_recorded_paths(root)}),
+        encoding="utf-8",
+    )
 
 
 def _export_is_complete(root: Path, sha: str) -> bool:
@@ -11331,7 +11340,12 @@ def _export_is_complete(root: Path, sha: str) -> bool:
     try:
         marker = json.loads((root / _EXPORT_MARKER_NAME).read_text(encoding="utf-8"))
         paths = marker["paths"]
-        if marker["sha"] != sha or not isinstance(paths, list) or not all(isinstance(p, str) for p in paths):
+        if (
+            marker["sha"] != sha
+            or marker.get("schema") != _EXPORT_SCHEMA_VERSION
+            or not isinstance(paths, list)
+            or not all(isinstance(p, str) for p in paths)
+        ):
             return False
         return "coordinator_core" in paths and all((root / p).exists() for p in paths)
     except (OSError, ValueError, KeyError, TypeError):
@@ -16050,6 +16064,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
     )
     p.add_argument("--door-prebuilt", metavar="DIR", help="Use both prebuilt Windows door pairs from DIR.")
     p.add_argument("--door-prebuilt-sha256", metavar="SHA256", help="SHA-256 of DIR/door-prebuilt.json, a JSON filename-to-SHA-256 map for both images and sidecars.")
+    p.add_argument("--door-prebuilt-out", metavar="DIR", help="Windows only: write the round's rebuilt door pairs and door-prebuilt.json to DIR.")
     p.add_argument(
         "--withheld-paths-json",
         default=None,
@@ -16463,6 +16478,12 @@ def _blob_sha1(data: bytes) -> str:
     return hashlib.sha1(b"blob %d\0" % len(data) + data).hexdigest()
 
 
+def _committed_blob_shas(repo_root: Path, writes: "Mapping[str, bytes]") -> "dict[str, str]":
+    """rel -> the blob sha `git add` in `repo_root` stores for these bytes (zero-spawn in-process check-in)."""
+    attrs = _attrs_checkin_for_worktree(repo_root)
+    return {rel: _blob_sha1(attrs.checkin_bytes(rel, data)) for rel, data in writes.items()}
+
+
 def _cached_tree_lookup() -> "Callable[[Path, str, str], Optional[tuple[int, str]]]":
     """`publish_delta._lookup` that reads and parses each tree object once per returned callable.
 
@@ -16759,6 +16780,36 @@ def _source_declared_modes(
     return out
 
 
+def _attrs_checkin_for_worktree(
+    repo_root: Path,
+    *,
+    staged_paths: "Optional[Mapping[str, Path]]" = None,
+    staged_writes: "Optional[Mapping[str, Any]]" = None,
+    deletions: "Iterable[str]" = (),
+) -> "Any":
+    _bootstrap_engine()
+    from coordinator_core.git.git_dir import resolve_git_dir  # noqa: PLC0415
+    from percolate.publish_delta import GitAttributesCheckin  # type: ignore[import-not-found]  # noqa: PLC0415
+
+    deleted = {d for d in deletions if d == ".gitattributes" or d.endswith("/.gitattributes")}
+
+    def read_attr(attr_rel: str) -> "Optional[bytes]":
+        if staged_writes is not None and attr_rel in staged_writes:
+            write = staged_writes[attr_rel]
+            return None if write.mode == _GIT_LINK_MODE else write.data
+        if staged_paths is not None and attr_rel in staged_paths:
+            path = staged_paths[attr_rel]
+            return None if path.is_symlink() else path.read_bytes()
+        if attr_rel in deleted:
+            return None
+        disk = repo_root / attr_rel
+        if disk.is_file() and not disk.is_symlink():
+            return disk.read_bytes()
+        return _head_blob_bytes(repo_root, attr_rel)
+
+    return GitAttributesCheckin(read_attr, resolve_git_dir(repo_root) / "info" / "attributes")
+
+
 def _surviving_writes(
     repo_root: Path,
     entries: "Mapping[str, Path]",
@@ -16778,6 +16829,7 @@ def _surviving_writes(
 
     declared = declared_modes or {}
     head = head_blobs(repo_root, sorted(entries) + sorted(deletions))
+    attrs = _attrs_checkin_for_worktree(repo_root, staged_paths=entries, deletions=deletions)
     survivors: "dict[str, Any]" = {}
     use_trusted = bool(trusted) and (unchanged_out is None or os.name == "nt")
     for rel in sorted(entries):
@@ -16797,10 +16849,11 @@ def _surviving_writes(
                 mode = declared[rel]
             elif prior is not None and prior[0] in (_GIT_FILE_MODE, _GIT_EXEC_MODE):
                 mode = prior[0]
-        if prior != (mode, _blob_sha1(data)):
+        norm_data = data if mode == _GIT_LINK_MODE else attrs.checkin_bytes(rel, data)
+        if prior != (mode, _blob_sha1(norm_data)):
             survivors[rel] = DestWrite(rel, data, mode)
         elif unchanged_out is not None:
-            unchanged_out.append(DestWrite(rel, data, mode))
+            unchanged_out.append(DestWrite(rel, norm_data, mode))
     return survivors, sorted(d for d in deletions if d in head)
 
 
@@ -16831,10 +16884,12 @@ def _expected_manifest_bytes(
         paths = dict(head_paths)
     if paths is None:
         return None
+    attrs = _attrs_checkin_for_worktree(repo_root, staged_writes=survivors, deletions=deletions)
     for rel in deletions:
         paths.pop(rel, None)
     for rel, write in survivors.items():
-        paths[rel] = _blob_sha1(write.data)
+        data = write.data if getattr(write, "mode", None) == _GIT_LINK_MODE else attrs.checkin_bytes(rel, write.data)
+        paths[rel] = _blob_sha1(data)
     paths.pop(_EXPECTED_MANIFEST_REL, None)
     body = json.dumps({"schema": 1, "source_head": source_head, "paths": paths}, sort_keys=True, indent=2) + "\n"
     return body.encode("utf-8")
@@ -16859,6 +16914,27 @@ def _read_door_prebuilt(directory: Path, manifest_sha256: str) -> "dict[str, byt
             raise ValueError(f"{path}: artifact SHA-256 mismatch")
         artifacts[rel] = payload
     return artifacts
+
+
+def _write_door_prebuilt(directory: Path, read_blob: "Callable[[str], Optional[bytes]]") -> str:
+    """Writes both door pairs to `directory` with the `door-prebuilt.json` manifest `_read_door_prebuilt`
+    consumes; returns the manifest's SHA-256."""
+    import hashlib
+
+    directory.mkdir(parents=True, exist_ok=True)
+    entries = {}
+    for rel in _DOOR_ARTIFACT_RELS:
+        data = read_blob(rel)
+        if data is None:
+            raise RuntimeError(f"{rel}: missing; cannot write the door handoff")
+        (directory / Path(rel).name).write_bytes(data)
+        entries[Path(rel).name] = hashlib.sha256(data).hexdigest()
+    manifest = json.dumps(entries).encode("utf-8")
+    (directory / "door-prebuilt.json").write_bytes(manifest)
+    return hashlib.sha256(manifest).hexdigest()
+
+
+_DOOR_PREBUILT_PRODUCER = "python coordinator/bin/percolate-round.py agent-klabauter --source-ref <REF> --door-prebuilt-out <DIR>"
 
 
 def _validate_door_artifact_stamps(engine_stamp: str, read_blob: "Callable[[str], Optional[bytes]]") -> None:
@@ -16894,11 +16970,27 @@ def _expected_manifest_tree_gate(repo_root: Path, raw: bytes) -> "Callable[[str]
         if actual is None:
             raise RuntimeError(f"{_EXPECTED_MANIFEST_REL}: assembled commit tree is unreadable")
         if actual != expected:
-            mismatches = sorted(path for path in actual.keys() | expected.keys() if actual.get(path) != expected.get(path))
-            raise RuntimeError(
-                f"{_EXPECTED_MANIFEST_REL}: assembled commit tree differs at {len(mismatches)} path(s): "
-                + ", ".join(mismatches[:8])
+            _bootstrap_engine()
+            from coordinator_core.git.git_dir import resolve_git_common_dir  # noqa: PLC0415
+            from percolate.publish_delta import GitAttributesCheckin  # type: ignore[import-not-found]  # noqa: PLC0415
+
+            common = resolve_git_common_dir(repo_root)
+            attrs = GitAttributesCheckin.from_tree(repo_root, common, actual)
+            mismatches = sorted(
+                path
+                for path in actual.keys() | expected.keys()
+                if actual.get(path) != expected.get(path)
+                and not (
+                    path in actual
+                    and path in expected
+                    and attrs.is_crlf_smudged_match(path, common, actual[path], expected[path])
+                )
             )
+            if mismatches:
+                raise RuntimeError(
+                    f"{_EXPECTED_MANIFEST_REL}: assembled commit tree differs at {len(mismatches)} path(s): "
+                    + ", ".join(mismatches[:8])
+                )
         stamp_rel = f"coordinator_core/{_ENGINE_STAMP_FILENAME}"
         if stamp_rel in actual and any(rel in actual for rel in _DOOR_ARTIFACT_RELS):
             from coordinator_core.git.git_dir import resolve_git_common_dir
@@ -17111,9 +17203,21 @@ def _rebuild_round_door(
             try:
                 _validate_door_artifact_stamps(engine_stamp, read_blob)
             except (OSError, RuntimeError) as exc:
-                print(f"publish.py: FATAL — {exc}; rebuild or supply both Windows door images for this stamp.",
+                print(f"publish.py: FATAL — {exc}; rebuild or supply both Windows door images for this stamp. "
+                      f"On a Windows box run: {_DOOR_PREBUILT_PRODUCER}, then re-run "
+                      f"this round with --door-prebuilt <DIR> --door-prebuilt-sha256 <printed sha>.",
                       file=sys.stderr)
                 return False, {}, frozenset()
+    if rebuilt and _DOOR_PREBUILT_OUT is not None:
+        try:
+            digest = _write_door_prebuilt(
+                _DOOR_PREBUILT_OUT,
+                lambda rel: (union_root / rel).read_bytes() if (union_root / rel).is_file() else None,
+            )
+        except (OSError, RuntimeError) as exc:
+            print(f"publish.py: FATAL — door handoff: {exc}", file=sys.stderr)
+            return False, {}, frozenset()
+        print(f"door-prebuilt: --door-prebuilt {_DOOR_PREBUILT_OUT} --door-prebuilt-sha256 {digest}")
     if not rebuilt:
         held = frozenset() if _door_provenance_matches_sources(repo_root, union_root) else _DOOR_HOLD_RELS
         return True, {}, held
@@ -19692,6 +19796,13 @@ def _main(argv: Optional[List[str]] = None) -> int:
         except (OSError, ValueError) as exc:
             print(f"publish: refused -- {exc}", file=sys.stderr)
             return 1
+
+    global _DOOR_PREBUILT_OUT
+    if args.door_prebuilt_out:
+        if sys.platform != "win32":
+            print("publish: --door-prebuilt-out needs a Windows box (door.exe pairs build only on Windows)", file=sys.stderr)
+            return 2
+        _DOOR_PREBUILT_OUT = Path(args.door_prebuilt_out).resolve()
 
     global _DEST_ROOT_OVERRIDE
     if bool(args.dest_root_override) != bool(args.dest_root_live):

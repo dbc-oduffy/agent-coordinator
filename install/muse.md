@@ -139,7 +139,14 @@ it must never win on PATH. Check: `command -v python3` prints `/opt/homebrew/bin
 **Anything sshd or launchd spawns does not read your shell profile.** Name the interpreter by
 absolute path there (`/opt/homebrew/bin/python3`), or it gets the `/usr/bin` stub.
 
-**macOS preflight, first.** `git --version` and `python3 -c 1` must both exit 0. If they print
+**macOS preflight, first.** Run both commands. Proceed only if both exit 0.
+
+```bash
+git --version
+python3 -c 'import sys; sys.exit(0 if sys.version_info >= (3, 11) else "Python 3.11 or newer is required")'
+```
+
+If either command prints
 "You have not agreed to the Xcode license", a human runs `sudo xcodebuild -license accept` (agents
 cannot: it needs sudo); on a box with no developer tools, `xcode-select --install`.
 
@@ -684,8 +691,9 @@ installer, `setup/install.py` (Windows: `setup\install.cmd`), and
    ```bash
    python3 "<klabauter-clone>/scripts/setup.py" --i-am-agent --coordinator-root "<coordinator-clone>" --host muse --enroll-runtime
    ```
-   It runs engine setup, then the Muse host leg: hooks, skills, `AGENTS.md` routing and the
-   TUI status line. Verify with `python setup/check_host_integration.py --host muse`.
+   It runs engine setup, then the Muse host leg: hooks, skills and `AGENTS.md` routing
+   (Muse has no status-line surface; the three parity fields stay `unknown`).
+   Verify with `python setup/check_host_integration.py --host muse`.
 
 Stop on a non-zero exit from either installer.
 
@@ -713,7 +721,7 @@ python setup/check_host_integration.py --host muse
 PowerShell: `setup-chain-walker --check --coordinator-root $PWD.Path`, then `python setup/check_host_integration.py --host muse`.
 
 Both checks are read-only. Exit 0 with `all deps satisfied` confirms the engine dependency;
-`check_host_integration.py` confirms the Muse host leg landed (rules file, hooks, skills, status line).
+`check_host_integration.py` confirms the Muse host leg landed (rules file, hooks, skills; Muse has no status-line surface).
 For a failure, use the name and path in the output to correct the install, then repeat the check.
 
 ## Step 5 — Configure the host
@@ -783,28 +791,30 @@ Code 1.4.25; macOS and Linux were not observed. No cell is asserted by analogy t
 | Lifecycle hooks | `native` | `hooks.<Event>` handler groups in `settings.json`; `SessionStart`, `UserPromptSubmit` and `Stop` fired in a run, `PreToolUse`, `SessionEnd`, `PreCompact` and `Notification` are recognised names not yet run | M-11, M-12 |
 | SessionStart operating floor | `adapted` | a `SessionStart` hook the engine installs injects it; whether the hook's `additionalContext` reaches the model is unobserved, so the floor is not called delivered until one real model run shows it | M-12, M-13 |
 | Doctrine channel | `adapted` | project `AGENTS.md`, loaded only in a trusted workspace; a `CLAUDE.md` beside an `AGENTS.md` is ignored, so doctrine must be in `AGENTS.md`; the user rules file is `AGENTS.md` in the Muse config dir (`~/.config/muse/AGENTS.md`), and `~/.claude/CLAUDE.md` is reported `not read` (binary strings, M-14; not seen in a live session) | M-13, M-14 |
-| Skills channel | `native` | `~/.agents/skills/<name>/SKILL.md`, listed by `muse skills list --source user` | M-5, M-15 |
-| Skills exposure (core set) | `native` | `pickup` and `sizing`, the core set in `skills/codex-core-skills.txt` that the Codex seeder also writes; every other skill is reached on demand (§ Skills) | M-5, M-16 |
+| Skills channel | `native` | the full user catalog under `~/.config/muse/skills`, listed by `muse skills list --source user --json` (observed live on macOS, Muse 1.4.25); `~/.agents/skills` is the Codex-shared core channel, not the Muse catalog | M-5, M-15 |
+| Skills exposure (core set) | `adapted` | The spike observed `pickup` and `sizing`; see § Skills for the current installer routes | M-5, M-16 |
 | Project skills (`.claude/skills`) | `adapted` | skipped as `project-skills-untrusted` until the workspace is trusted | M-15 |
 | Permissions | `native` | `permissions.default_profile` `:unrestricted` plus `--approval-mode` (§ Permissions) | M-6, M-17 |
 | MCP config | `native` | `muse mcp add` writes `mcpServers` in `settings.json`, or `.mcp.json` for a trusted project | M-18 |
-| Peer messaging | `gap` | on Windows `muse session-message` reports `session_messaging_unavailable` though the setting is on; POSIX not observed | M-19 |
+| Peer messaging | `adapted` | on Windows `muse session-message` reports `session_messaging_unavailable` though the setting is on; on macOS/POSIX `muse sessions --json` and `muse session-message list/send` work natively (observed live, Muse 1.4.25), with Unimatrix as the off-box route | M-19 |
 | Recommended settings keys | `native` | `contributor_mode_enabled`, `permissions`, `local_session_messaging.enabled`, `run.workflow_trigger_mode` and `run.subagent_delegation_mode` are accepted `settings.json` members | M-8, M-20 |
 | Effort defaults | `adapted` | `model_reasoning_efforts` is a per-model map with no per-role key; the engine's per-run `--reasoning-effort` supplies EM high and executor medium | M-21 |
 | Shim invocation (Windows) | `adapted` | `muse.cmd` strips JSON string quotes from `-c`; the shim calls the versioned exe or escapes the value | M-22 |
 
 ### Skills
 
-Muse reads the coordinator skills from `~/.agents/skills`, the directory the Codex route also
-seeds; Claude Code discovers them through its plugin and Muse through that directory, and both stay
-true. There is no Muse copy of skill bodies and no Muse-specific skill tree. Each exposed skill is a
-directory `~/.agents/skills/<name>` (a link, or a copy where links are refused) beside a
-`<name>.coordinator-managed` marker.
+Muse's native user-skill catalog is `~/.config/muse/skills`, listed by
+`muse skills list --source user --json` (the full coordinator catalog is observed there live on
+macOS). The Codex route also seeds the core set into `~/.agents/skills`; that directory is the
+Codex-shared startup channel, not the Muse catalog. There is no second copy of skill bodies:
+each `~/.agents/skills` exposure is a directory `~/.agents/skills/<name>` (a link, or a copy
+where links are refused) beside a `<name>.coordinator-managed` marker, and the Step-0 probe
+reads `muse skills list` output, never the `~/.agents/skills` directory.
 
-**Two skills exposed, by design (M-5, M-16).** On the spiked box `pickup` and `sizing` are
-exposed: the core startup set in `skills/codex-core-skills.txt`, the same set the Codex
-seeder (`unimatrix-install.py --install --hosts codex`) writes to this directory. Every other
-coordinator skill is reached on demand, never seeded; widening the core list is not a remedy.
+**Core skills.** The Muse spike observed `pickup` and `sizing` (M-5, M-16).
+The Codex seeder uses `skills/codex-core-skills.txt` for the shared startup directory.
+The Muse-only installer seeds user-invocable coordinator skills and command projections
+into the native Muse catalog. Check that catalog from a Muse-only profile.
 `muse skills import --from claude` adds nothing: `~/.claude/skills` holds no coordinator skills
 (they arrive through the plugin). Where Codex is absent, the engine installer's Muse leg
 owes the same core entries and markers.
@@ -859,6 +869,13 @@ refused with the offline provider), so the verifier asserts the pin, not the pre
 **Unknown keys.** An unknown top-level member is named at startup, but an unknown key nested under
 `run` is accepted silently, so the verifier asserts values and never relies on a startup warning.
 
+**Seed header invariant.** Muse sets no plugin-root variable, while coordinator skills and
+commands hard-code `${CLAUDE_PLUGIN_ROOT}`. The Muse leg therefore seeds
+`~/.config/muse/AGENTS.md` with the header authored at
+`coordinator/templates/unimatrix/muse-instructions-header.md.tmpl`, mapping
+`${CLAUDE_PLUGIN_ROOT}` to the resolved plugin root and naming the skill catalog root; a Muse
+install without that header silently expands skill paths to `/snippets/...` and stalls.
+
 ### Limits specific to Muse
 
 - Hooks: only `SessionStart`, `UserPromptSubmit` and `Stop` were seen to fire. A configured Muse is
@@ -867,7 +884,9 @@ refused with the offline provider), so the verifier asserts the pin, not the pre
   model run shows that output in context (M-13). Doctrine in `AGENTS.md` is the fallback channel,
   loaded only in a trusted workspace.
 - Peer messaging is `gap` on Windows (M-19); a Muse EM there cannot be reached by native session
-  messages, so cross-box messaging uses Unimatrix.
+  messages, so cross-box messaging uses Unimatrix. On macOS/POSIX, `muse sessions --json` and
+  `muse session-message list/send` are native (observed live, Muse 1.4.25); Unimatrix remains
+  the off-box route.
 - `muse config validate` checks enterprise plane documents only and `muse schema` exports the wire
   schema only; neither validates `settings.json`, which is why the verifier is a value assertion.
 - Muse has no status-line surface (§ Status line parity); the three fields stay `unknown`.
@@ -881,7 +900,7 @@ lands, and none is counted as delivered by this document.
 |---|---|---|---|
 | Hooks wiring | `gap` | Verify that the installer provisions working `SessionStart` and `UserPromptSubmit` hooks in Muse's effective configuration. Record any missing or unresolved binding as an installer failure. | M-11, M-12 |
 | Doctrine delivery | `gap` | A trusted Muse workspace reads project `AGENTS.md`. Verify that normal startup also loads the installer's managed global doctrine from `~/.config/muse/AGENTS.md`. | M-13, M-14 |
-| `skills_dir` seeding | `gap` | the full coordinator skill set under `~/.agents/skills` (§ Skills); today two of 50 | M-5, M-16 |
+| `skills_dir` seeding | `adapted` | Muse's native catalog is `~/.config/muse/skills` (full coordinator set observed live on macOS via `muse skills list --source user --json`); `~/.agents/skills` carries only the Codex-shared core set (§ Skills) | M-5, M-16 |
 
 ### Pre-installing before the host CLI lands
 
@@ -989,8 +1008,9 @@ Then, from a fresh Muse session in a trusted workspace:
 2. **Skills exposed.** For clean install and version-changing upgrade verification, use a
    disposable Muse-only profile with no prior Codex enrollment. Capture
    `muse skills list --source user --json` before and after public setup. Require one active
-   entry each for `pickup` and `sizing`. Resolve each `SKILL.md` inside that profile and
-   compare its bytes to the Coordinator release used for setup. Codex enrollment can seed
+   entry for every name in the release's `skills/codex-core-skills.txt` as a minimum
+   smoke check. Resolve each linked `SKILL.md` to the release and compare its bytes.
+   For copied entries, verify rewritten asset links against that release. Codex enrollment can seed
    the shared user skills directory and mask a Muse-only install fault.
 3. **Hooks fire.** Provoke a `SessionStart` or `UserPromptSubmit` hook and see its effect; do not
    count a configured Muse as governed until then.

@@ -141,7 +141,7 @@ Before converging:
 
 ### 6. Adversarial Cross-Pollination with Peers
 
-Your outputs will be read by the Opus synthesizer. Adversarial interaction with peers
+Your outputs will be read by the synthesizer. Adversarial interaction with peers
 is EXPECTED — not just sharing findings, but actively testing schema field values.
 
 - As you find things relevant to other verifiers' schema fields, append to their mailboxes

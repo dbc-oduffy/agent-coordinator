@@ -185,7 +185,14 @@ it must never win on PATH. Check: `command -v python3` prints `/opt/homebrew/bin
 **Anything sshd or launchd spawns does not read your shell profile.** Name the interpreter by
 absolute path there (`/opt/homebrew/bin/python3`), or it gets the `/usr/bin` stub.
 
-**macOS preflight, first.** `git --version` and `python3 -c 1` must both exit 0. If they print
+**macOS preflight, first.** Run both commands. Proceed only if both exit 0.
+
+```bash
+git --version
+python3 -c 'import sys; sys.exit(0 if sys.version_info >= (3, 11) else "Python 3.11 or newer is required")'
+```
+
+If either command prints
 "You have not agreed to the Xcode license", a human runs `sudo xcodebuild -license accept` (agents
 cannot: it needs sudo); on a box with no developer tools, `xcode-select --install`.
 

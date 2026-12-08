@@ -4,7 +4,7 @@ omitClaudeMd: true
 executes-rows: false
 description: "Web-research sweep after specialists: adversarial coverage, gaps."
 # frontier role: stays on mistral-large-4 per PM ruling 2026-12-02 (zai-glm-5-3 is workhorse/default)
-model: opus
+model: sonnet
 effort: medium
 tools: ["Read", "Write", "Bash", "PowerShell", "Glob", "Grep", "Edit", "ToolSearch", "WebSearch", "WebFetch", "SendMessage", "mcp__project-rag__*"]
 disallowedTools: ["mcp__project-rag__project_rag_index_start", "mcp__project-rag__project_rag_index_cancel"]

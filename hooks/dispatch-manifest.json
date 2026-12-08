@@ -48,6 +48,7 @@
     {"matcher": "Agent", "door_op": "hooks.guard_agent_route_admission", "flags": [], "timeout": 10},
     {"matcher": "Agent", "door_op": "hooks.guard_ue_specialist_advisory", "flags": ["advisory"], "timeout": 10},
     {"matcher": "Agent|Workflow", "door_op": "hooks.guard_brief_prescribed_method", "flags": [], "timeout": 10},
+    {"matcher": "Agent|Workflow", "door_op": "hooks.nudge_em_agent_dispatch", "flags": ["quiet", "pass_2", "advisory"], "timeout": 5},
     {"matcher": "Bash|mcp__.*example-game-repo.*", "door_op": "hooks.guard_editor_python_direct", "flags": [], "timeout": 10},
     {"matcher": "Read|Grep|Glob", "door_op": "hooks.preuse_search_dispatch", "flags": ["quiet", "pass_2", "advisory"], "timeout": 5},
     {"matcher": "Grep|Glob", "script": "preuse-search-rag-hint.py", "flags": [], "timeout": 5},

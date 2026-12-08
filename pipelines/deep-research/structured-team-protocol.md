@@ -4,7 +4,7 @@
 
 ## Overview
 
-Chatty-Workflow structured research: the EM reads a spec YAML, pre-processes it into a scout brief, fires ONE background `Workflow` whose script runs a Haiku scout, Sonnet verifiers, a rebuttal round, and an Opus synthesizer in order, and is **freed**. The agents handle everything autonomously — spec-driven source discovery, schema-mapped verification, adversarial cross-pollination between verifiers, cross-topic reconciliation, and schema-conforming output. The Workflow's task notification carries the synthesizer's return value; the EM validates schema conformance via a hard file-existence gate, then cleans up.
+Chatty-Workflow structured research: the EM reads a spec YAML, pre-processes it into a scout brief, fires ONE background `Workflow` whose script runs a Haiku scout, Sonnet verifiers, a rebuttal round, and a synthesizer in order, and is **freed**. The agents handle everything autonomously — spec-driven source discovery, schema-mapped verification, adversarial cross-pollination between verifiers, cross-topic reconciliation, and schema-conforming output. The Workflow's task notification carries the synthesizer's return value; the EM validates schema conformance via a hard file-existence gate, then cleans up.
 
 Pipeline C is spec-driven and schema-conforming. Unlike Pipeline A (free-form internet research), every finding maps to an output schema field, every verifier self-checks acceptance criteria and gate rules embedded in their prompts, verifiers actively challenge each other's schema field values, and the final output is validated against the spec before archival.
 
@@ -14,7 +14,7 @@ Pipeline C is spec-driven and schema-conforming. Unlike Pipeline A (free-form in
 |------|-------|-------|----------------|
 | **Scout** (`scout`) | Haiku | 1 | Execute spec-derived search queries from scout-brief.md, map findings to schema fields, write per-topic discovery files |
 | **Verifier** (`verifier-{topic_id}`) | Sonnet | 1-5 | Verify scout's per-topic discovery, compare against existing data, produce schema field tables with change types (CONFIRMED/UPDATED/NEW/REFUTED/CONTESTED), self-check acceptance criteria and gate rules, challenge peers' field values through mailbox files |
-| **Synthesizer** (`synthesizer`, overseer) | Opus | 1 | Cross-topic reconciliation, resolve CONTESTED fields, schema validation, produce YAML/JSON output conforming to output_schema. Its return value is the only one that reaches the EM. |
+| **Synthesizer** (`synthesizer`, overseer) | Sonnet | 1 | Cross-topic reconciliation, resolve CONTESTED fields, schema validation, produce YAML/JSON output conforming to output_schema. Its return value is the only one that reaches the EM. |
 
 ## Stage Lifecycle
 

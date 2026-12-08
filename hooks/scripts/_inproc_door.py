@@ -39,15 +39,22 @@ def _fail_open(cause: str, detail: str, quiet: bool) -> tuple[int, str, str]:
     return 0, "", "" if quiet else banner
 
 
+def _session_env(environ, hook_http) -> dict[str, str]:
+    """Forward caller env vars matching FORWARDED_ENV_PREFIXES or FORWARDED_ENV_NAMES."""
+    prefixes = tuple(hook_http.FORWARDED_ENV_PREFIXES)
+    names = getattr(hook_http, "FORWARDED_ENV_NAMES", ())
+    return {k: v for k, v in environ.items() if k.startswith(prefixes) or k in names}
+
+
 def _evaluate(op: str, event: dict) -> dict:
     """The op's hook response body, through the engine's own re-entrant dispatch and response shaping."""
     from coordinator_core.warm import hook_http  # noqa: PLC0415
     from coordinator_core.warm.entry_seam import reentrant_dispatch  # noqa: PLC0415
 
+    names = getattr(hook_http, "FORWARDED_ENV_NAMES", frozenset())
     if not isinstance(event.get("env"), dict):  # invariant: a fresh per-event process, so os.environ is the caller's
-        prefixes = tuple(hook_http.FORWARDED_ENV_PREFIXES)
-        event = {**event, "env": {k: v for k, v in os.environ.items() if k.startswith(prefixes)}}
-    payload = hook_http.payload_from_event(event)
+        event = {**event, "env": _session_env(os.environ, hook_http)}
+    payload = hook_http.payload_from_event(event, names=names)
     result = reentrant_dispatch(op, payload)
     name = event.get("hook_event_name")
     if not isinstance(result, dict):

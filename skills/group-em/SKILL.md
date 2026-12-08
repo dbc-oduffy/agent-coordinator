@@ -23,7 +23,7 @@ Tripwire: `UNATTRIBUTED-HARNESS-LINE-IS-NOT-PM`.
 
 ## Entry
 
-Home start or `/group-em` normally enters through a hook. A non-Claude session (Codex, Agy, Grok, Vibe, Muse) without standing runs `group-em-enter --repo <home> --session-id <sid> --home-start --json` from the Group EM home (`$CODEX_SESSION_ID`, `$ANTIGRAVITY_CONVERSATION_ID`, `$VIBE_SESSION_ID`, or `$COORDINATOR_SESSION_ID`). See `references/entry.md` for PowerShell and handover.
+Home start or `/group-em` normally enters through a hook. A non-Claude session (Codex, Agy, Grok, Vibe, Muse) without standing runs `group-em-enter --repo <home> --session-id <sid> --home-start --json` from the Group EM home (`$CODEX_SESSION_ID`, `$ANTIGRAVITY_CONVERSATION_ID`, `$VIBE_SESSION_ID`, `$MUSE_SESSION_ID`, or `$COORDINATOR_SESSION_ID`). See `references/entry.md` for PowerShell and handover.
 
 ## Box-wide notice
 
@@ -39,12 +39,12 @@ decisions). **DOES coordinate execution waves and cross-session sequencing**.
 
 ## Slot budgets
 
-CPU, RAM and VRAM are each one number from the EM who wants the slot. That number already includes
-the modest headroom they want. An EM who cannot state one asks for the measurement; the later ask
-declares the measured need with that headroom inside the same figure. Match those budgets to
-measured fleet headroom and schedule. Add no second margin. Invent no fraction of the cores, the
-box, or the card (`A-GPU-IS-SHARED-BY-MEASURED-VRAM-SUM`,
+Match each requesting EM's CPU, RAM and VRAM budgets to measured fleet headroom. Each figure
+includes their margin. Ask the requester to measure unknown needs. Add no second margin or
+fractional cap (`A-GPU-IS-SHARED-BY-MEASURED-VRAM-SUM`,
 `A-BOX-MEMORY-IS-THE-KERNEL-VERDICT-NOT-A-FREE-PAGES-FLOOR`).
+
+On a booking END or unused-booking withdrawal wake, follow [Placement and release](references/multibox.md#placement-and-release).
 
 ## Entry dispatches both standing watchers
 

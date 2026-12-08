@@ -77,7 +77,10 @@ reindex).
 | 15 (EM, `~/.claude` only) | Elsewhere: "Phase 15: skipped — not running from ~/.claude." Else follow `pipelines/update-docs/cross-repo-registry-refresh.md`. |
 
 **tasks/ vs state/ (Phases 8b, 13):** `state/` never archived/pruned/deleted except the named
-ops above (11i, 11j, 10). `tasks/` is the aggressive target — dated reports/topic dirs, loose
+ops above (11i, 11j, 10); the 8b `state/warp/` class is reported only (`warp.consumed_cleanup`
+`dry_run`, never a delete; removal is `distill.apply_disposal`'s, of a terminal run — `run-outcome.json`
+present, `halted.json` not `HALT_PARKED` — with a `DISTILLED`/`PROMOTE`/`EPHEMERAL` log row; `PRESERVE`/`SKIP` keeps it;
+`WARP-RUN-RECORDS-ARE-HARVESTED-BEFORE-PRUNED`). `tasks/` is the aggressive target — dated reports/topic dirs, loose
 scratch, `status: superseded`/`archived` frontmatter; UUID flight-recorder dirs are
 Tasks-API-managed, untouched. `state/scratch/<managed-namespace>/` is exempt. Thresholds: wiki.
 

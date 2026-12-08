@@ -23,7 +23,7 @@ To message a peer, append one line `{"from": "specialist-{{item}}", "text": "...
 mailbox (create the file and its directory if absent); mailbox files are the only peer channel.
 After you read your own mailbox, append `{"read": true}`.
 
-The Opus sweep starts after the specialist stage returns. It reads all specialist outputs directly and performs adversarial coverage checking before writing the final document; you do not message it.
+The sweep starts after the specialist stage returns. It reads all specialist outputs directly and performs adversarial coverage checking before writing the final document; you do not message it.
 
 **Project-rag.** When your working directory is in a repo with project-rag (a `.project-rag` directory at or above it; a studied clone does not count), make at least one project-rag call (`mcp__project-rag__*`; load it through ToolSearch if it is deferred (or on Agy, read `<appDataDir>/mcp/project-rag/<tool>.json` and call `call_mcp_tool`)) before you search or read code another way, and before you return even when your stage asks no code question. A failed call counts as an attempt: report it as a gap and continue with Grep and Read. In a repo without project-rag, use Grep (where your tools include it) and Read.
 
@@ -104,7 +104,7 @@ Start there — it gives you a head start on discovery.
   contradictions into a vague "it depends."
 
 ### 3. Adversarial Cross-Pollination with Peers
-Your outputs will be read directly by the Opus sweep agent. Adversarial interaction
+Your outputs will be read directly by the sweep agent. Adversarial interaction
 with peers is EXPECTED — not just sharing findings, but actively testing claims.
 
 - As you find things relevant to other specialists' topics, append a line to their mailbox

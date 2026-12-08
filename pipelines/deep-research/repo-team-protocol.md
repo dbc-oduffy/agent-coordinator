@@ -4,7 +4,7 @@
 
 ## Overview
 
-Chatty-Workflow repo research: the EM scopes the target repository into 4 domain-aligned chunks, writes `{scratch-dir}/scope.md`, and fires ONE background `Workflow` whose script runs 2–4 size-derived scouts (Haiku small / Sonnet large), 4 Sonnet specialists, and 1 Opus synthesizer in order. The EM is **freed**. The workflow handles everything autonomously — file inventory, analysis, optional comparison, cross-pollination, and synthesis. The EM is notified by the Workflow's task notification, whose result is the synthesizer's return value. The engine emits the script from `repo.manifest.yaml` (`repo-driver.md` Step 5, `emit-dispatch-workflow --pipeline repo`); doctrine is `coordinator/docs/wiki/dispatching-parallel-agents/chatty-workflows.md`.
+Chatty-Workflow repo research: the EM scopes the target repository into 4 domain-aligned chunks, writes `{scratch-dir}/scope.md`, and fires ONE background `Workflow` whose script runs 2–4 size-derived scouts (Haiku small / Sonnet large), 4 Sonnet specialists, and 1 synthesizer in order. The EM is **freed**. The workflow handles everything autonomously — file inventory, analysis, optional comparison, cross-pollination, and synthesis. The EM is notified by the Workflow's task notification, whose result is the synthesizer's return value. The engine emits the script from `repo.manifest.yaml` (`repo-driver.md` Step 5, `emit-dispatch-workflow --pipeline repo`); doctrine is `coordinator/docs/wiki/dispatching-parallel-agents/chatty-workflows.md`.
 
 Optional `--deeper` mode adds a dependency-weighted repomap during EM scoping, giving specialists structural centrality rankings to prioritize deep-reads.
 
@@ -14,7 +14,7 @@ Optional `--deeper` mode adds a dependency-weighted repomap during EM scoping, g
 |------|-------|-------|----------------|
 | **Scout** | Haiku | 2 | Read and inventory all files in assigned chunks; if comparison mode, identify equivalent project files |
 | **Specialist** | Sonnet | 4 | Deep-read files, analyze architecture/patterns/data flow, optionally compare against project, cross-pollinate by mailbox |
-| **Synthesizer** (overseer) | Opus | 1 | Cross-reference all specialist findings, produce ASSESSMENT.md + GAP-ANALYSIS.md (if comparison); the only agent whose return value reaches the EM |
+| **Synthesizer** (overseer) | Sonnet | 1 | Cross-reference all specialist findings, produce ASSESSMENT.md + GAP-ANALYSIS.md (if comparison); the only agent whose return value reaches the EM |
 
 Role names are stable mailbox names: `scout-1`/`scout-2` (or `scout-a`…`scout-d` on the Sonnet tier), `specialist-a`…`specialist-d`, `sweep`, `synthesizer`.
 

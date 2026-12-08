@@ -203,7 +203,14 @@ it must never win on PATH. Check: `command -v python3` prints `/opt/homebrew/bin
 **Anything sshd or launchd spawns does not read your shell profile.** Name the interpreter by
 absolute path there (`/opt/homebrew/bin/python3`), or it gets the `/usr/bin` stub.
 
-**macOS preflight, first.** `git --version` and `python3 -c 1` must both exit 0. If they print
+**macOS preflight, first.** Run both commands. Proceed only if both exit 0.
+
+```bash
+git --version
+python3 -c 'import sys; sys.exit(0 if sys.version_info >= (3, 11) else "Python 3.11 or newer is required")'
+```
+
+If either command prints
 "You have not agreed to the Xcode license", a human runs `sudo xcodebuild -license accept` (agents
 cannot: it needs sudo); on a box with no developer tools, `xcode-select --install`.
 
@@ -815,15 +822,17 @@ enrollment (§ Codex EMs and workers), which needs the published engine verified
 | Lands | Codex |
 |---|---|
 | Doctrine block (`coordinator-doctrine`, beside the peer block) | Global instructions under `CODEX_HOME` (default `~/.codex`). Installers with the override fix use a nonblank `AGENTS.override.md` when present and otherwise use `AGENTS.md`. The managed doctrine block has a 32768-byte cap. |
-| Startup skills | `~/.agents/skills/` contains an entry for each coordinator skill in the installed `skills/codex-core-skills.txt` (currently `pickup` and `sizing`). The installer links or copies these entries independently of `CODEX_HOME`. |
+| Startup skills | `~/.agents/skills/` contains an entry for each coordinator skill in the installed `skills/codex-core-skills.txt` (`pickup`, `sizing`, `handoff`, and `workstream-complete`). The installer links or copies these entries independently of `CODEX_HOME`. |
 | Guard hook | One catch-all `PreToolUse` registration in `$CODEX_HOME/hooks.json`; native tool arguments select the shared policy body |
 | Lifecycle and role context | Owned native lifecycle handlers in `$CODEX_HOME/hooks.json`, including actual session registration and worker/EM context separation |
 
-To verify startup discovery, run `codex debug prompt-input` from an empty directory
-with the enrolled profile and inspect **Available skills**. Codex 0.172 displayed
-`coordinator:pickup` and `coordinator:sizing` for links into the plugin, and
-`pickup` and `sizing` for standalone copies. Use the names shown in your session.
-Resolve each entry's `file` against its **Skill roots** entry to locate its `SKILL.md`.
+After setup or reapply, open a fresh Codex session from an empty directory with the
+enrolled profile. Verify all four entries in the native skills picker and confirm
+any existing user skills are still present. From that directory, `codex debug prompt-input`
+shows **Available skills** and **Skill roots**. Resolve each `SKILL.md` to the installed
+Coordinator release. Compare linked files byte for byte and check that any copied
+entry resolves its rewritten asset links to that release. An app-server client can request `skills/list`
+with `forceReload: true` to refresh its cached list without restarting the server.
 
 For other coordinator skills, use the absolute catalog path in the **Skills** section
 of the global instructions loaded by Codex. For example, to read

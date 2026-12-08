@@ -419,6 +419,56 @@
         }
       }
     },
+    "owned_workflow_runs": {
+      "type": "array",
+      "description": "Workflow runs the authoring session owns that have not finished, one entry per row `coordinator-invoke workflow.session_runs` returns for that session, so a stalled run crosses a baton change with its resume call. Empty array when the op returns none. Optional, no `required` entry, no cross-field coupling. Rule: A-COMPACTION-CAN-KILL-A-BACKGROUND-WORKFLOW.",
+      "items": {
+        "type": "object",
+        "required": [
+          "run_id",
+          "status",
+          "resume_call"
+        ],
+        "additionalProperties": true,
+        "properties": {
+          "run_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "status": {
+            "enum": [
+              "in_flight",
+              "stalled",
+              "abandoned"
+            ]
+          },
+          "resume_call": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The exact Workflow({scriptPath, resumeFromRunId, args}) call that resumes the run."
+          },
+          "sizing_path": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "pm_turn": {
+            "type": [
+              "integer",
+              "string",
+              "null"
+            ]
+          },
+          "emitting_session_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      }
+    },
     "authoring_session": {
       "type": "string",
       "description": "Session id that authored this handoff. Required by convention on spinoffs as audit trail back to origin. On kind: session-handoff, coordinator-doc-new's scaffolder stamps this machine-generated at scaffold time (omitted, not PLACEHOLDER, when no session id is resolvable) -- coordinator_core.baton_assemble's cross-authorship adoption predicate (_adopt_prior_attempt_scaffold_path) gates adoption of a prior attempt's scaffold on this field matching the resuming run's own session id. C3: this value's SHAPE diverges by kind and this schema types only one shape (plain string) -- on session-handoff (and the other session-authored kinds) it IS a session id, the shape _adopt_prior_attempt_scaffold_path's match assumes. On kind: roadmap-baton it is NOT a session id at all but a path (the roadmap-planning authoring template's own convention; the template's path DEPTH is a C2 decision, not restated here). Consequence: the adoption predicate's session-id-equality match can never succeed against a path-shaped value, so scaffold adoption silently never fires for roadmap-batons -- the same defect the cockpit repo observed from outside (electron/main.ts:4081-4096, 'never a valid predecessor session id'). No schema-level fix is declared here (a kind-conditional type split is a cross-field/engine concern, not this file's job) -- this description exists so a reader of the schema alone sees the divergence and the no-op consequence, rather than assuming one shape fleet-wide."

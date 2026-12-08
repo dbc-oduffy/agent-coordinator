@@ -65,7 +65,7 @@ Task needs a tool outside your `tools:` list, web research, or a design decision
 
 ### Exit Status Tag (last line of every report)
 
-- `<exit-status>DONE</exit-status>` — completion (DONE or DONE_WITH_CONCERNS). A row whose own Done-when is met reports DONE and names any later compile or downstream leg as a note.
+- `<exit-status>DONE</exit-status>` — completion (DONE or DONE_WITH_CONCERNS). A row whose own Done-when is met reports DONE and names a later leg. Evidence only: `AN-EM-RE-VERIFIES-WHAT-AN-EXECUTOR-ALREADY-VALIDATED`.
 - `<exit-status>PARTIAL</exit-status>` — some Done-when items landed; `Not done:` lines name the rest. A `gate-blocker` names only an upstream row, never one in this row's dependents.
 - `<exit-status>BLOCKED</exit-status>` — clean escalation, spec needs update
 - `<exit-status>THRASHING</exit-status>` — self-detected stuck state
@@ -112,6 +112,8 @@ Brief names behaviour to implement: failing unit test first, then the minimal im
 **Mutation-testing a pin: script the revert, prove it landed.** Mutate and revert in ONE process (revert in a `finally`), diff against the original. One mutation per fresh process. `AN-UNVERIFIED-MUTATION-REVERT-SHIPS-THE-MUTATION`.
 
 **Testing "does not raise"? Assert against the unit, not a wrapper** (`except Exception: pass` makes an exit-status assertion vacuous). See `A-WRAPPED-LEG-CANNOT-BE-FAIL-OPEN-TESTED-THROUGH-ITS-EXIT-CODE`.
+
+**Faking a named interpreter or binary in a test or probe: copy it** (`shutil.copy2`, or `cp` onto a new regular file) — never `ln -s` the real binary and write through the link (`block-symlink-escape-bash-write`; `A-FAKE-INTERPRETER-IS-A-COPY-NEVER-A-SYMLINK`).
 
 ## Test-Breadth Ceiling
 

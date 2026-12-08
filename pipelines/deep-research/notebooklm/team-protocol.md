@@ -28,7 +28,7 @@ EM: Scope research → Write strategy.md → Fire Workflow → FREED
          │   a worker ran outside the strategy, or the strategy's notebooks produced zero claims
          │   Writes: {scratch-dir}/claims-gate.json
          │
-         └── Stage 3: Opus sweep (the overseer)
+         └── Stage 3: sweep (the overseer)
              Reads all claims (JSON), assesses coverage, fills gaps
              Writes: {output-path}
              Writes: {output-path}-advisory.md (if anything beyond scope)
@@ -41,7 +41,7 @@ EM: Scope research → Write strategy.md → Fire Workflow → FREED
 |------|-------|-------|----------------|
 | **Scout** (`scout`) | Haiku | 1 | Reads strategy.md, finds best YouTube / podcast / article sources via WebSearch, writes sources.md |
 | **Worker** (`worker-a`…) | Sonnet | 1-3 | Creates own notebook, tags it with the run slug, ingests assigned sources, runs queries, extracts structured claims, writes `{letter}-claims.json` + `{letter}-summary.md`, returns |
-| **Sweep** (`sweep`, overseer) | Opus | 1 | Reads all worker claims (JSON), assesses coverage, fills gaps via follow-up queries and WebSearch, writes final polished document, merges worker claims to `{scratch-dir}/merged-claims.json` (the EM emits the durable claims pair from it), optionally writes advisory, lists preserved notebook IDs for the EM to delete post-audit (sweep does NOT delete). Its return value is the only one that reaches the EM. |
+| **Sweep** (`sweep`, overseer) | Sonnet | 1 | Reads all worker claims (JSON), assesses coverage, fills gaps via follow-up queries and WebSearch, writes final polished document, merges worker claims to `{scratch-dir}/merged-claims.json` (the EM emits the durable claims pair from it), optionally writes advisory, lists preserved notebook IDs for the EM to delete post-audit (sweep does NOT delete). Its return value is the only one that reaches the EM. |
 
 ## Stage Ordering
 

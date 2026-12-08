@@ -7,8 +7,9 @@ argument-hint: "[optional context]"
 
 # Session Handoff — Save State for Next Session
 
-**Non-Claude EM:** this skill is the Claude-native path; a non-Claude EM takes the engine-op path at
-`coordinator/docs/wiki/non-claude-workers/non-claude-em-path.md`.
+**Non-Claude EM:** Use `ceremony.handoff` for `brief` and `apply` from the repository root.
+Keep phase handles and read `ceremony.result` to resolve pending actions and verify
+`ceremony_completed: true`. See [engine handoff](../../docs/wiki/non-claude-workers/non-claude-em-path.md).
 
 ## Handoff Lineage
 
@@ -62,6 +63,13 @@ Procedure detail arrives with this invocation from `coordinator/skills/handoff/r
 List every long-running or periodic probe this session launched and left alive (pid, command,
 bound) in the handoff; the successor stops each before its first action. Rule:
 `coordinator/docs/wiki/coordinator-tripwires/a-session-launched-probe-is-windowless-bounded-and-inventoried.md`.
+
+**Owned workflow runs are listed (`A-COMPACTION-CAN-KILL-A-BACKGROUND-WORKFLOW`).** Mandatory step:
+run `coordinator-invoke workflow.session_runs '{"session_id":"<sid>"}'`, paste each entry (run id,
+status, resume command) under `## Owned workflow runs` (`none` when it returns `[]`), and set
+frontmatter `owned_workflow_runs` to the same entries. A missing harness task id is never
+foreign-ownership evidence. Rule:
+`coordinator/docs/wiki/coordinator-tripwires/a-compaction-can-kill-a-background-workflow.md`.
 
 **`d5` releases the plan artifact-claim only; the path-touch plane is a separate close-time
 check.** Before this session ends, run `session-claim-cli list-claims-by-session <sid>` and

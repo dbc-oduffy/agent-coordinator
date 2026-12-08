@@ -1,5 +1,5 @@
 ---
-description: "EM-fired on a sizing; never fired from a subagent. Pipeline A v3.0 (Internet Research) as a chatty background Workflow — a Haiku scout, Sonnet specialists (adversarial peers exchanging challenges through mailbox files, with structured output), and an Opus sweep, run in stage order by one script. EM scopes research, fires the Workflow, and is freed. Optional iterative deepening: after pass 1 completes, the EM evaluates the gap report and may fire a smaller second Workflow for targeted follow-up."
+description: "EM-fired on a sizing; never fired from a subagent. Pipeline A v3.0 (Internet Research) as a chatty background Workflow — a Haiku scout, Sonnet specialists (adversarial peers exchanging challenges through mailbox files, with structured output), and a sweep, run in stage order by one script. EM scopes research, fires the Workflow, and is freed. Optional iterative deepening: after pass 1 completes, the EM evaluates the gap report and may fire a smaller second Workflow for targeted follow-up."
 allowed-tools: ["Agent", "Workflow", "Read", "Write", "Bash", "Glob", "Grep"]
 argument-hint: "<topic>"
 ---
@@ -9,9 +9,9 @@ argument-hint: "<topic>"
 The EM scopes the research, writes `{workdir}/scope.md`, fires ONE background `Workflow`, and is **freed**. The script runs the stages in order:
 - **Haiku scout** (1) — executes EM-crafted search queries, builds a shared source corpus
 - **Sonnet specialists** (up to 5) — start after the scout returns, then deep-read from the corpus, verify, challenge peers through mailbox files, output structured claims JSON + markdown summary; a rebuttal round answers the challenges
-- **Opus sweep** (1, the overseer) — starts after the specialists return, reads their outputs directly, performs adversarial coverage check, fills gaps with targeted research, writes executive summary and conclusion
+- **Sweep** (1, the overseer) — starts after the specialists return, reads their outputs directly, performs adversarial coverage check, fills gaps with targeted research, writes executive summary and conclusion
 
-The scout handles mechanical source discovery. Specialists self-govern their timing and challenge each other's claims. The Opus sweep reads specialist outputs directly (no consolidator intermediate), checks coverage adversarially, fills gaps, and frames the final document; its return value is the only one that reaches the EM. The EM does not monitor the run. Protocol, mailbox format, and the engine-emitted fire: `${CLAUDE_PLUGIN_ROOT}/pipelines/deep-research/team-protocol.md`.
+The scout handles mechanical source discovery. Specialists self-govern their timing and challenge each other's claims. The sweep reads specialist outputs directly (no consolidator intermediate), checks coverage adversarially, fills gaps, and frames the final document; its return value is the only one that reaches the EM. The EM does not monitor the run. Protocol, mailbox format, and the engine-emitted fire: `${CLAUDE_PLUGIN_ROOT}/pipelines/deep-research/team-protocol.md`.
 
 ## Arguments
 
@@ -54,9 +54,9 @@ The template carries no fill-tokens: the scout reads the research topic, project
 
 The specialist prompt template is `${CLAUDE_PLUGIN_ROOT}/pipelines/deep-research/specialist-prompt-template.md`; the rebuttal, sweep, and relay prompts are `web-rebuttal-prompt-template.md`, `web-sweep-prompt-template.md`, and `web-relay-prompt-template.md` beside it. None carries fill-tokens. The only per-run values are the `topics` list (one lowercase letter per topic; the letter names the role `specialist-<letter>`, its mailbox, and its files; a gap-specialist's letter likewise names `gap-<letter>`) and the brief file. Everything else the specialists read from the brief: the topic table (a row per letter: description, focus questions, known sources; the other rows are the peers), `min_sources`, `max_minutes`, `output_path`, `advisory_path`, and `run_stem`. Specialists address peers by mailbox file, never by `SendMessage`. A rebuttal continuation runs for each specialist whose letter appears in a peer's returned `challenged` list.
 
-### Opus Sweep
+### Sweep
 
-The script dispatches the sweep after the rebuttal stage returns, as `agent(prompt, { model: 'mistral-large-4', agentType: 'coordinator:research-synthesizer', label: 'sweep', phase: 'Sweep', schema })`.
+The script dispatches the sweep after the rebuttal stage returns, as `agent(prompt, { agentType: 'coordinator:research-synthesizer', label: 'sweep', phase: 'Sweep', schema })`.
 
 **Sweep prompt fields and verbatim instruction:** see `${CLAUDE_PLUGIN_ROOT}/pipelines/deep-research/web-research-internals.md` § Sweep Prompt Contents.
 
@@ -68,7 +68,7 @@ Run `emit-dispatch-workflow --pipeline web --brief <brief path> --list topics=<a
 
 After firing the Workflow, announce:
 
-> "Research workflow is running autonomously on '{topic}' with 1 scout + {N} specialists + 1 Opus sweep. The scout builds the shared corpus (~2-3 min), then specialists deep-read, verify, and challenge each other through mailboxes ({MIN_MINUTES}-{MAX_MINUTES} min, {MIN_SOURCES}-source minimum), and a rebuttal round answers the challenges. After that, the Opus sweep reads their outputs directly, checks coverage, fills gaps, and frames the final document. I'm available for other work — I'll be notified when the Workflow completes."
+> "Research workflow is running autonomously on '{topic}' with 1 scout + {N} specialists + 1 sweep. The scout builds the shared corpus (~2-3 min), then specialists deep-read, verify, and challenge each other through mailboxes ({MIN_MINUTES}-{MAX_MINUTES} min, {MIN_SOURCES}-source minimum), and a rebuttal round answers the challenges. After that, the sweep reads their outputs directly, checks coverage, fills gaps, and frames the final document. I'm available for other work — I'll be notified when the Workflow completes."
 
 **You are now free to continue the conversation with the PM.** Do not poll and do not monitor. The Workflow handles everything.
 

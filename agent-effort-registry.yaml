@@ -151,7 +151,7 @@ bands:
   orchestrator:
     effort: medium
     description: >-
-      Opus synthesizers and sweeps that reconcile many workers' outputs into
+      Sonnet-tier synthesizers and sweeps that reconcile many workers' outputs into
       one artifact (research-synthesizer, structured-synthesizer,
       research-sweep). Set to `medium` on measurement
       (docs/research/opus-model-tier-measurement/2026-09-11-opus-model-tier-measurement/synthesis.md): on the
@@ -161,8 +161,8 @@ bands:
       a synthesizer that drops about 1 in 2 reconciled findings costs more
       downstream. The `persona` band stays `low`: its gain was smaller (~0.06)
       and noisy. Caveat: n=2 per arm on a single task; re-measure if this
-      band's cost becomes material. Model axis is a STAY: all three rows stay
-      on `opus`.
+      band's cost becomes material. Model axis: all three rows run on
+      `sonnet`; the PM ruled researchers and synthesizers need not be Opus.
 
 agents:
   lean-research-shell: {model: sonnet, effort: low, band: retrieval}
@@ -197,7 +197,7 @@ agents:
   plan-reviewer:          {model: sonnet, effort: low,    band: plan-checker}
 
   external-pattern-checker: {model: sonnet, effort: medium, band: preflight-openended}
-  sizing-scout:           {model: sonnet, effort: medium, band: preflight-openended}
+  sizing-scout:           {model: sonnet, effort: low,    band: scout}
 
   git-commit-agent:      {model: haiku,  effort: low,    band: apply}
   group-em-assistant:    {model: sonnet, effort: low,    band: apply}
@@ -241,9 +241,9 @@ agents:
   subtractive-adjudicator: {model: opus, effort: low, band: persona}
   blitz-em:              {model: opus, effort: low,    band: persona}
 
-  research-synthesizer:   {model: opus, effort: medium, band: orchestrator}
-  structured-synthesizer: {model: opus, effort: medium, band: orchestrator}
-  research-sweep:         {model: opus, effort: medium, band: orchestrator}
+  research-synthesizer:   {model: sonnet, effort: medium, band: orchestrator}
+  structured-synthesizer: {model: sonnet, effort: medium, band: orchestrator}
+  research-sweep:         {model: sonnet, effort: medium, band: orchestrator}
 
   
   

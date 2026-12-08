@@ -29,10 +29,21 @@ except ImportError:  # trap: a mirror lacking _hook_notice must still fail open,
 _FLAGS = ("--quiet", "--pass-2")
 
 
+def _settings_home() -> Path:
+    """The settings home. ``COORDINATOR_SETTINGS_HOME`` wins unless it is exactly the legacy
+    ``<CLAUDE_HOME or ~>/.coordinator-claude-settings``; that override and the default resolve to
+    ``.agent-coordinator-settings`` when it exists, else to the legacy name."""
+    env = os.environ.get("COORDINATOR_SETTINGS_HOME")
+    base = Path(os.environ.get("CLAUDE_HOME") or Path.home())
+    legacy, new = base / ".coordinator-claude-settings", base / ".agent-coordinator-settings"
+    if env and os.path.normpath(env) != os.path.normpath(str(legacy)):
+        return Path(env)
+    return new if new.is_dir() else legacy
+
+
 def door_path() -> Path:
     """The door binary under the settings home: ``hook-run.exe`` on Windows, ``hook-run`` elsewhere."""
-    home = os.environ.get("COORDINATOR_SETTINGS_HOME") or str(Path.home() / ".coordinator-claude-settings")
-    return Path(home) / "bin" / ("hook-run.exe" if os.name == "nt" else "hook-run")
+    return _settings_home() / "bin" / ("hook-run.exe" if os.name == "nt" else "hook-run")
 
 
 def _fd(stream) -> int:

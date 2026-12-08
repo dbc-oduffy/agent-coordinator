@@ -124,7 +124,7 @@ The bands, in the order they were reasoned about:
 | `review` | `medium` | Reads a diff and decides what to surface. |
 | `deep-specialist` | `medium` | Deep-reads an inventory and challenges peer claims; analysis is the deliverable. |
 | `persona` | `low` | The Opus reviewer personas. Judgment is the whole deliverable; `low` is a cost-and-latency call, held because the measured medium gain was small (~0.06) and noisy. |
-| `orchestrator` | `medium` | Opus synthesizers and sweeps reconciling many workers into one artifact. Measured: `opus/medium` recall 0.640 vs `opus/low` 0.493 (n=2 per arm, one task), at ~1.7x wall-clock; re-measure if the band's cost becomes material. |
+| `orchestrator` | `medium` | Sonnet-tier synthesizers and sweeps reconciling many workers into one artifact. Measured on opus: `medium` recall 0.640 vs `low` 0.493 (n=2 per arm, one task), at ~1.7x wall-clock; re-measure if the band's cost becomes material. |
 
 Which agents sit in which band is the registry's business, not this page's. None above `medium`.
 

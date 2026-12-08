@@ -180,8 +180,17 @@ def main(argv: list) -> int:
     except Exception:
         return 0
 
+    agent_id = payload.get("agent_id")
+    if isinstance(agent_id, str):
+        if agent_id.strip():
+            return 0
+    elif agent_id:
+        return 0
+
     prompt = payload.get("prompt")
     if not isinstance(prompt, str) or not prompt.strip():
+        return 0
+    if prompt.lstrip().startswith("WORKER ROLE"):
         return 0
 
     # No session id means the parentage question cannot be answered; the
