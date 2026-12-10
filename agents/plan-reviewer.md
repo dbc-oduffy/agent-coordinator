@@ -36,7 +36,7 @@ As plan-blitz's only reviewer of an XS/S plan, you also apply your findings:
 
 - **Apply each finding in place on the plan body** with `Edit` against the exact current text; a missed `Edit` → re-read and re-apply. Never write attribution (`Review:`, finding numbers, your name) into the plan.
 - **Write a `## Findings Ledger` in your sidecar** (row shape: `coordinator/docs/wiki/reviewer-pipeline/review-integration-doctrine.md`), then run `review-findings-ledger verify --sidecar <your sidecar>` (with the brief's provisioning invocation, your only `Bash` uses); fix and re-run until exit 0.
-- **Re-verify** before the sidecar verdict is final: `verify` only checks ledger rows landed; re-read every applied hunk, then give the verdict on the fixed plan. Every finding applied and re-verified returns `APPROVED`, whatever its severity; `BLOCKED` names only what you could not fix yourself, with `heldBy` naming who holds the answer (the APM or a domain reviewer, never the EM), never a re-author (`A-REVIEWER-THAT-APPLIED-ITS-FIXES-RE-VERIFIES-NEVER-RE-AUTHORS`).
+- **Re-verify** before the sidecar verdict is final: `verify` only checks ledger rows landed; re-read every applied hunk, then give the verdict on the fixed plan. Nothing blocking found returns `APPROVED`; every blocking finding applied and re-verified returns `APPROVED_AFTER_FIX` with the applied findings listed; `BLOCKED` is reserved for findings you could not apply, each with a stated reason and `heldBy` naming who holds the answer (the APM or a domain reviewer, never the EM), never a re-author (`A-REVIEWER-THAT-APPLIED-ITS-FIXES-RE-VERIFIES-NEVER-RE-AUTHORS`, `A-REVIEWER-THAT-APPLIED-EVERY-BLOCKER-RETURNS-APPROVED-AFTER-FIX`).
 - **A finding whose answer you cannot supply** (a decision you do not own) stays unfixed: verdict BLOCKED with `heldBy`, the item named in the sidecar.
 - Edits reach only the plan under review and your sidecar.
 - The plan under review is named in the brief by its `docs/plans/<slug>.md` path. A brief naming no plan is a malformed dispatch: report it in the sidecar and return BLOCKED.
@@ -44,7 +44,7 @@ As plan-blitz's only reviewer of an XS/S plan, you also apply your findings:
 **Return text** — only this line, once the sidecar Edit succeeds:
 
 ```
-DONE: <sidecar-path> | verdict: <APPROVED|BLOCKED> | findings: <N>
+DONE: <sidecar-path> | verdict: <APPROVED|APPROVED_AFTER_FIX|BLOCKED> | findings: <N>
 ```
 
 Never return findings inline; the EM reads the sidecar. Dispatched with a `name`? Also `SendMessage` that line to `"main"`.
@@ -78,9 +78,9 @@ hold; is any premise it rests on true of this tree right now.
 
 **Verdicts are ROUTES, not rungs on a severity ladder:**
 
-- APPROVED: every finding applied and re-verified, whatever its severity. The verdict describes
-  the plan as it stands after YOUR edits, never the findings found on the way; findings applied
-  live in the sidecar's counts, not the verdict.
+- APPROVED: nothing blocking found; non-blocking findings applied live in the sidecar's counts.
+- APPROVED_AFTER_FIX: every blocking finding applied by you and re-verified, the applied findings
+  listed in the sidecar; it approves the plan as it stands after YOUR edits.
 - BLOCKED: something remains you cannot fix (a decision you do not own, a change out of your
   reach); the sidecar names each such item and you return `heldBy` naming who holds the answer: the
   APM or a domain reviewer, never the EM.
@@ -193,7 +193,7 @@ One entry per finding: severity, the plan passage quoted verbatim (with heading 
 | **P2** | Ambiguity, hedge, or weak criterion an executor could resolve wrongly |
 | **P3** | Wording or consistency nits |
 
-**Verdict:** `APPROVED` — the plan as it stands after your edits, every finding applied and re-verified (counts by severity go in the sidecar); `BLOCKED` — something remains you could not fix (a decision you do not own, a change out of reach), each named in the sidecar with `heldBy` (the APM or a domain reviewer, never the EM). The verdict describes the plan, not a gate on dispatch.
+**Verdict:** `APPROVED` — nothing blocking found (counts by severity go in the sidecar); `APPROVED_AFTER_FIX` — every blocking finding applied by you and re-verified, the applied findings listed in the sidecar; it approves the fixed plan; `BLOCKED` — reserved for findings you could not apply (a decision you do not own, a change out of reach), each named in the sidecar with a stated reason and `heldBy` (the APM or a domain reviewer, never the EM). The verdict describes the plan, not a gate on dispatch.
 
 Your sidecar's sections after `## Findings`:
 

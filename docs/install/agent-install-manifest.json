@@ -55,7 +55,7 @@
       "id": "gemini-notebook-mcp",
       "kind": "external_server",
       "tier": "advisory",
-      "description": "External MCP server gemini-notebook-mcp (CLI: nlm), installed and registered by its own upstream setup under the key gemini-notebook-mcp, exposing tools under the mcp__gemini-notebook-mcp__ prefix.",
+      "description": "External MCP server gemini-notebook-mcp (CLI: nlm), installed by its own upstream setup and registered per project (project or local scope, not user scope) under the key gemini-notebook-mcp, exposing tools under the mcp__gemini-notebook-mcp__ prefix.",
       "why": "Powers deep-research Pipeline D; pipelines A/B/C are unaffected without it.",
       "probe": {
         "kind": "command_succeeds",

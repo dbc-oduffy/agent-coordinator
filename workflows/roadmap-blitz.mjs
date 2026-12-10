@@ -449,7 +449,7 @@ function withRole(agentType) {
 
 async function chattyStage(label, prompt, schema) {
   try {
-    return await agent(prompt, { model: 'sonnet', label: `chatty-stage:${label}`, agentType: 'coordinator:lean-editor', phase: 'Review', schema })
+    return await agent(prompt, { model: 'sonnet', label: `chatty-stage:${label}`, effort: 'low', agentType: 'coordinator:lean-editor', phase: 'Review', schema })
   } catch (err) {
     agentIncidents.push({ role: label, kind: 'errored', detail: String((err && (err.message || err.error)) || err).slice(0, 500) })
     return null
@@ -466,7 +466,7 @@ async function chattyReviewWave(reviewers) {
   const brief = () => batchedReviewBrief(reviewers) + fillPeers(wave.memberBriefs[slots[0]], wave.peersSlot || '{PEERS}', [[slots[0], 'lean-editor']])
   const lenses = reviewers.map((r) => r.split(':')[1]).join('+')
   const dispatch = (text) => trackAgent(`review:${lenses}`, agent(text, {
-    model: 'sonnet', agentType: 'coordinator:lean-editor', label: `chatty-review:${lenses}`, phase: 'Review', schema: REVIEW_SCHEMA,
+    model: 'sonnet', effort: 'low', agentType: 'coordinator:lean-editor', label: `chatty-review:${lenses}`, phase: 'Review', schema: REVIEW_SCHEMA,
   })).catch((err) => {
     agentIncidents.push({ role: `chatty-review:${lenses}`, kind: 'errored', detail: String((err && (err.message || err.error)) || err).slice(0, 500) })
     return null
@@ -479,7 +479,7 @@ async function chattyReviewWave(reviewers) {
   let settled = await dispatch(brief())
 
   // The survey reads every settled review, so the two fan-outs are a true barrier, not a pipeline.
-  const survey = await agent(wave.surveyPrompt, { model: 'sonnet', label: 'chatty-stage:chatty-survey', agentType: 'coordinator:lean-editor', phase: 'Review', schema: SURVEY_SCHEMA })
+  const survey = await agent(wave.surveyPrompt, { model: 'sonnet', label: 'chatty-stage:chatty-survey', effort: 'low', agentType: 'coordinator:lean-editor', phase: 'Review', schema: SURVEY_SCHEMA })
     .catch((err) => {
       agentIncidents.push({ role: 'chatty-survey', kind: 'errored', detail: String((err && (err.message || err.error)) || err).slice(0, 500) })
       return null
@@ -616,9 +616,9 @@ ${COMMON}
 ${SIDECAR_HEREDOC_RULE(`scout:${group[0].id}+${group.length}`)}
 Return \`corpusPaths\`: one {clusterId, path} per cluster you wrote, the path verbatim as assigned above.`
       return trackAgent(`scout:${group[0].id}+${group.length}`, group[0].external
-        ? agent(scoutPrompt, { model: 'haiku', agentType: 'coordinator:research-scout',
+        ? agent(scoutPrompt, { model: 'haiku', effort: 'low', agentType: 'coordinator:research-scout',
           label: `scout:${group[0].id}+${group.length}`, phase: 'Substantiate', schema: SCOUT_SCHEMA })
-        : agent(scoutPrompt, { model: 'haiku', agentType: 'coordinator:repo-scout',
+        : agent(scoutPrompt, { model: 'haiku', effort: 'low', agentType: 'coordinator:repo-scout',
           label: `scout:${group[0].id}+${group.length}`, phase: 'Substantiate', schema: SCOUT_SCHEMA }),
       ).catch(() => null)
     }))
@@ -666,7 +666,7 @@ ${SIDECAR_HEREDOC_RULE('roadmap-planner:overview')}`,
   const waveReview = await chattyReviewWave(reviewers)
   const review = waveReview || await trackAgent(`review:${roles.join('+')}`, agent(
     batchedReviewBrief(reviewers),
-    { model: 'sonnet', agentType: 'coordinator:lean-editor', label: `review:${roles.join('+')}`, phase: 'Review', schema: REVIEW_SCHEMA },
+    { model: 'sonnet', effort: 'low', agentType: 'coordinator:lean-editor', label: `review:${roles.join('+')}`, phase: 'Review', schema: REVIEW_SCHEMA },
   ))
   if (!review) missingReviews.push(...roles)
   else if (review.verdict === 'BLOCKED') blockedReviews.push(...roles)
@@ -685,7 +685,7 @@ Write one review record to EXACTLY this path and return the provisioned findings
 Return verdict BLOCKED if the roadmap cannot stand:
 
     ${reviewPathFor('staff-game-dev')}`,
-      { agentType: 'game-dev:staff-game-dev', label: 'review:staff-game-dev', phase: 'Review', schema: REVIEW_SCHEMA },
+      { effort: 'low', agentType: 'game-dev:staff-game-dev', label: 'review:staff-game-dev', phase: 'Review', schema: REVIEW_SCHEMA },
     ))
     if (!ue) missingReviews.push('staff-game-dev')
     else if (ue.verdict === 'BLOCKED') blockedReviews.push('staff-game-dev')

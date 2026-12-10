@@ -3,6 +3,7 @@ name: box-onboarding
 description: "macOS box to multibox fleet: Homebrew python3, Remote Login, Unimatrix, home repo."
 allowed-tools: ["Read", "Bash", "Glob", "Grep"]
 argument-hint: "[box role: secondary | tertiary | headless]"
+disable-model-invocation: true
 ---
 
 # Box Onboarding (macOS)

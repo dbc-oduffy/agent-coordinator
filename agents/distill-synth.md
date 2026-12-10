@@ -2,7 +2,7 @@
 name: distill-synth
 omitClaudeMd: true
 executes-rows: false
-description: "Single-turn, tool-less synth for distill-harvest: one prepared synth batch in, schema ops out."
+description: "Tool-less synth for distill-harvest batches."
 model: sonnet
 effort: low
 color: green

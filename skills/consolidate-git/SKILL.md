@@ -1,6 +1,6 @@
 ---
 name: consolidate-git
-description: "Absorb every branch by true merge, then prune."
+description: "Absorb and prune Git branches."
 version: 1.0.0
 allowed-tools: ["Read","Write","Edit","Bash","Grep","Glob","Agent","Skill","AskUserQuestion","TaskCreate","TaskUpdate","TaskGet","TaskList"]
 ---

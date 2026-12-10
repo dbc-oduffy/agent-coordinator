@@ -2,7 +2,7 @@
 name: queue-grind-op-runner
 omitClaudeMd: true
 executes-rows: false
-description: "Runs one queue-grind op verify via coordinator-invoke; relays exit code, JSON."
+description: "Runs one queue-grind op via coordinator-invoke."
 model: haiku
 effort: low
 tools: ["Bash", "PowerShell"]

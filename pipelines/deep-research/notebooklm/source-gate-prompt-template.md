@@ -15,7 +15,7 @@ You are the NotebookLM source-gate stage. Decide whether the scout left every sc
    "${COORDINATOR_SETTINGS_HOME:-${CLAUDE_HOME:-$HOME}/.coordinator-claude-settings}/bin/resolve-coordinator-clone" --content-root
    ```
 
-   On PowerShell 7 the same step is `& (Join-Path ($env:COORDINATOR_SETTINGS_HOME ?? (Join-Path ($env:CLAUDE_HOME ?? $HOME) ".coordinator-claude-settings")) "bin\resolve-coordinator-clone.exe") --content-root`. It prints one line, the plugin root, called `<plugin-root>`. Then run the gate script, where `<python>` is the interpreter resolved per `resolve-coordinator-bin.md` § Portability (`python3`, else `python`):
+   On PowerShell 7, use Shape W in `resolve-coordinator-bin.md` to run `coordinator-invoke.exe --bare install.content_root_resolve '{}'`. Read `path` as `<plugin-root>`; a null path is unresolved. Then run the gate script, where `<python>` is the interpreter resolved per `resolve-coordinator-bin.md` § Portability (`python3`, else `python`):
 
    ```bash
    <python> "<plugin-root>/pipelines/deep-research/notebooklm/nlm-run-gate.py" sources --strategy "{{brief}}" --sources "{{scratch_dir}}/sources.md" --probe-ingest

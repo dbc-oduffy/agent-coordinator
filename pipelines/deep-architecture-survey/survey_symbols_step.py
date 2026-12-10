@@ -4,6 +4,7 @@ Preflights ``symbol_extract``, runs ``cartography.symbols`` over the survey's de
 reads the artifact whole, and writes a receipt (``symbols-receipt.schema.json``) under
 ``state/scratch/deep-architecture-survey/<run-id>/``. Exit codes: 0 ok, 2 usage/input error,
 3 symbol_extract missing, 4 artifact pre-exists, 5 any other halt (receipt carries the label).
+A preflight halt writes ``symbols-preflight-receipt.json`` so it cannot replace inventory evidence.
 """
 from __future__ import annotations
 
@@ -11,9 +12,10 @@ import argparse
 import collections
 import json
 import os
+import re
 import subprocess
 import sys
-from pathlib import Path
+from pathlib import Path, PurePosixPath, PureWindowsPath
 from types import ModuleType
 
 INSTALL_LINE = 'python3 -m pip install ".[tree-sitter]"'
@@ -60,6 +62,7 @@ def _env(engine_root: Path) -> dict:
     env = dict(os.environ)
     prior = env.get("PYTHONPATH")
     env["PYTHONPATH"] = str(engine_root) + (os.pathsep + prior if prior else "")
+    env["PYTHONIOENCODING"] = "utf-8"
     return env
 
 
@@ -79,15 +82,98 @@ def _blank_receipt(artifact: Path, chunk_table: Path, requested: int = 0) -> dic
     }
 
 
+def _receipt_path(run_directory: Path, preflight_only: bool) -> Path:
+    return run_directory / ("symbols-preflight-receipt.json" if preflight_only else "symbols-receipt.json")
+
+
 def preflight(engine_root: Path) -> subprocess.CompletedProcess:
     """Probe the interpreter and PYTHONPATH the cartography invoke will import from."""
     return subprocess.run(
         [sys.executable, "-c", "import symbol_extract"],
         env=_env(engine_root),
         capture_output=True,
-        text=True,
+        encoding="utf-8",
+        errors="replace",
         creationflags=_no_console(),
     )
+
+
+def _cartography_command(params: Path) -> list[str]:
+    return [sys.executable, "-m", "coordinator_core.invoke", "cartography.symbols",
+            "--params-file", str(params), "--bare"]
+
+
+def _project_commit(repo_root: Path, commit: str, files: list[str], scratch: Path) -> Path:
+    if not re.fullmatch(r"[a-fA-F0-9]{40}|[a-fA-F0-9]{64}", commit):
+        raise ValueError("--source-commit requires a full Git commit hash")
+    for name in files:
+        rel = PurePosixPath(name)
+        if (not rel.parts or rel.as_posix() != name or rel.is_absolute() or ".." in rel.parts
+                or "\\" in name or ":" in name or (os.name == "nt" and PureWindowsPath(name).is_reserved())):
+            raise ValueError(f"invalid repository-relative census path: {name!r}")
+    if os.name == "nt" and len({name.casefold() for name in files}) != len(files):
+        raise ValueError("census paths collide on Windows")
+    git = ["git", "-C", str(repo_root)]
+    tree = subprocess.run([*git, "ls-tree", "-rz", f"{commit}^{{commit}}"], capture_output=True,
+                          creationflags=_no_console())
+    if tree.returncode:
+        raise ValueError(tree.stderr.decode("utf-8", "replace").strip() or f"git ls-tree exited {tree.returncode}")
+    objects = {}
+    for row in tree.stdout.rstrip(b"\x00").split(b"\x00"):
+        if row:
+            metadata, name = row.split(b"\t", 1)
+            mode, kind, oid = metadata.split()
+            if kind == b"blob" and mode in (b"100644", b"100755"):
+                objects[name] = oid
+    names = [name.encode("utf-8") for name in files]
+    missing = [name for name in names if name not in objects]
+    if missing:
+        examples = b", ".join(missing[:5]).decode("utf-8")
+        raise ValueError(f"{len(missing)} regular census file(s) missing from {commit}: {examples}")
+    root = scratch / "source"
+    root.mkdir()
+    request = scratch / "objects.txt"
+    request.write_bytes(b"".join(objects[name] + b"\n" for name in names))
+    with request.open("rb") as stdin, subprocess.Popen(
+        [*git, "cat-file", "--batch"], stdin=stdin, stdout=subprocess.PIPE, creationflags=_no_console()
+    ) as proc:
+        assert proc.stdout is not None
+        for name, encoded in zip(files, names, strict=True):
+            header = proc.stdout.readline().split()
+            if len(header) != 3 or header[:2] != [objects[encoded], b"blob"]:
+                raise ValueError(f"could not read committed blob for {name}")
+            size = int(header[2])
+            blob = proc.stdout.read(size)
+            if len(blob) != size or proc.stdout.read(1) != b"\n":
+                raise ValueError(f"truncated committed blob for {name}")
+            dest = root / name
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_bytes(blob)
+        if proc.wait():
+            raise ValueError(f"git cat-file exited {proc.returncode}")
+    return root
+
+
+def _probe_extraction(repo_root: Path, engine_root: Path, run_id: str) -> str | None:
+    with _scratch_root_module().scratch_run(repo_root, "survey-symbols-preflight", run_id) as tmp:
+        fixture = "preflight.ts"
+        (tmp / fixture).write_text("export function survey_preflight(): number { return 1; }\n",
+                                   encoding="utf-8")
+        params = tmp / "params.json"
+        params.write_text(json.dumps({"target_root": str(tmp), "files": [fixture]}), encoding="utf-8")
+        proc = subprocess.run(_cartography_command(params), env=_env(engine_root),
+                              capture_output=True, encoding="utf-8", errors="replace",
+                              creationflags=_no_console())
+    if proc.returncode:
+        return (proc.stderr.strip() or proc.stdout.strip() or f"cartography.symbols exited {proc.returncode}")[:1000]
+    try:
+        files = json.loads(proc.stdout)["files"]
+        [entry] = files
+        if any(fn.get("name") == "survey_preflight" for fn in entry.get("functions", [])):
+            return None
+        return entry.get("detail") or "cartography.symbols did not return the TypeScript probe function"
+    except (AttributeError, KeyError, TypeError, ValueError):
+        return "cartography.symbols returned an invalid probe result"
 
 
 def _buckets_from_gate(path: Path) -> list:
@@ -126,7 +212,7 @@ def build_chunk_table(buckets: list) -> list:
         for i in range(count):
             piece = files[i * SUBCHUNK_SIZE:(i + 1) * SUBCHUNK_SIZE]
             chunks.append({
-                "systemName": bucket.get("bucket_id") or bucket.get("systemName"),
+                "systemName": bucket.get("owner") or bucket.get("bucket_id") or bucket.get("systemName"),
                 "subChunkLabel": chr(65 + i) if count > 1 else "—",
                 "files": piece,
                 "oversizedFiles": [p for p in piece if p in oversized],
@@ -171,7 +257,7 @@ def run_step(args: argparse.Namespace) -> tuple[int, dict, str]:
     sdir = run_dir(repo_root, args.run_id)
     artifact = sdir / f"cartography-symbols-{args.run_id}.json"
     chunk_path = sdir / "chunk-table.json"
-    receipt_path = sdir / "symbols-receipt.json"
+    receipt_path = _receipt_path(sdir, args.preflight_only)
     receipt = _blank_receipt(artifact, chunk_path)
     stderr = ""
 
@@ -190,6 +276,12 @@ def run_step(args: argparse.Namespace) -> tuple[int, dict, str]:
         )
         return finish("symbol-extract-missing", EXIT_CODES["symbol-extract-missing"])
     if args.preflight_only:
+        detail = _probe_extraction(repo_root, engine_root, args.run_id)
+        if detail:
+            stderr = (f"symbol_extract imports in {sys.executable}, but cartography.symbols "
+                      f"failed the TypeScript probe: {detail}\n"
+                      f"Verify Symbol Extract in the interpreter serving cartography.symbols: {INSTALL_LINE}\n")
+            return finish("symbols-extractor-unavailable", OTHER_HALT_EXIT)
         return 0, receipt, ""
 
     if artifact.exists():
@@ -214,12 +306,19 @@ def run_step(args: argparse.Namespace) -> tuple[int, dict, str]:
         return 2, receipt, "empty chunk table: no files to extract symbols for\n"
 
     with _scratch_root_module().scratch_run(repo_root, "survey-symbols", args.run_id) as tmp:
+        target_root = repo_root
+        if args.source_commit:
+            try:
+                target_root = _project_commit(repo_root, args.source_commit, files, tmp)
+            except (OSError, ValueError) as exc:
+                stderr = f"symbol source projection error: {exc}\n"
+                return finish("symbols-producer-failed", OTHER_HALT_EXIT)
+            receipt["source_commit"] = args.source_commit.lower()
         params = tmp / f"cartography-symbols-params-{args.run_id}.json"
-        params.write_text(json.dumps({"target_root": str(repo_root), "files": files}), encoding="utf-8")
+        params.write_text(json.dumps({"target_root": str(target_root), "files": files}), encoding="utf-8")
         with artifact.open("wb") as out:
             proc = subprocess.run(
-                [sys.executable, "-m", "coordinator_core.invoke", "cartography.symbols",
-                 "--params-file", str(params), "--bare"],
+                _cartography_command(params),
                 env=_env(engine_root),
                 stdout=out,
                 stderr=subprocess.PIPE,
@@ -255,14 +354,17 @@ def main(argv: list | None = None) -> int:
     src.add_argument("--consume-gate-output")
     src.add_argument("--census-dir")
     ap.add_argument("--preflight-only", action="store_true")
+    ap.add_argument("--source-commit", help="Extract committed census bytes without reading the worktree")
     args = ap.parse_args(argv)
+    if args.preflight_only and args.source_commit:
+        ap.error("--source-commit requires an inventory input")
     if not args.preflight_only and not (args.consume_gate_output or args.census_dir):
         ap.error("one of --consume-gate-output or --census-dir is required")
     code, receipt, err = run_step(args)
     if err:
         sys.stderr.write(err)
     if not args.preflight_only or code != 0:
-        print(run_dir(Path(args.repo_root), args.run_id) / "symbols-receipt.json")
+        print(_receipt_path(run_dir(Path(args.repo_root), args.run_id), args.preflight_only))
     return code
 
 

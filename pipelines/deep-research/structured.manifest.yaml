@@ -75,7 +75,7 @@ stages:
   - id: synthesize
     phase: Synthesize
     agent_type: coordinator:structured-synthesizer
-    model: opus
+    model: sonnet
     template: structured-synthesizer-prompt-template.md
     fan_out: none
     web_caller: false

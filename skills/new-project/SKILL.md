@@ -2,6 +2,7 @@
 name: new-project
 description: Scaffold and onboard a new repo.
 version: 1.0.0
+disable-model-invocation: true
 allowed-tools: ["Read","Write","Edit","Bash","Grep","Glob","Agent","Skill","AskUserQuestion","TaskCreate","TaskUpdate","TaskGet","TaskList"]
 ---
 

@@ -306,6 +306,7 @@ const chunkThunks = args.skipCodeSemantics
       agent(chunkPrompt(chunk, args.diffPatchPath, args.findingsDir), {
         agentType: 'coordinator:code-reviewer-weekly',
         model: 'sonnet',
+        effort: 'low',
         phase: 'Review',
         label: 'chunk:' + chunk.id,
       })
@@ -319,6 +320,7 @@ const securityThunk = () => agent(securityWorkerPrompt(
 ), {
   agentType: 'coordinator:security-audit-worker',
   model: 'sonnet',
+  effort: 'low',
   phase: 'Review',
   label: 'security-audit-worker',
 })
@@ -330,6 +332,7 @@ const familyThunks = FAMILY_BINDING && !args.skipCodeSemantics
         raw = await agent(familyRunnerPrompt(FAMILY_BINDING, REVIEW_FAMILY, args.diffPatchPath, args.findingsDir), {
           agentType: 'coordinator:family-stage-runner',
           model: 'sonnet',
+          effort: 'low',
           phase: 'Review',
           label: 'chunk:' + FAMILY_LEG_ID,
         })
@@ -347,6 +350,7 @@ const familyThunks = FAMILY_BINDING && !args.skipCodeSemantics
             const landed = await agent(familyLandPrompt(FAMILY_EXPECTED_REPORT(args.findingsDir), args.findingsDir), {
               agentType: 'coordinator:lean-editor',
               model: 'sonnet',
+              effort: 'low',
               phase: 'Review',
               label: 'chunk:' + FAMILY_LEG_ID + '-land',
             })
@@ -365,6 +369,7 @@ const familyThunks = FAMILY_BINDING && !args.skipCodeSemantics
         fallbackRaw = await agent(familyFallbackPrompt(args.diffPatchPath, args.findingsDir, REVIEW_FAMILY), {
           agentType: 'coordinator:code-reviewer-weekly',
           model: 'sonnet',
+          effort: 'low',
           phase: 'Review',
           label: 'chunk:' + FAMILY_LEG_ID + '-claude-fallback',
         })
@@ -438,7 +443,7 @@ const ueThunks = UE_REVIEW && !args.skipCodeSemantics
       'Use the standard severity scale (P0/P1/P2/nit) and structured findings format from',
       pluginPath('agents/code-reviewer-weekly.md') + '. Verify your file exists on disk (ls -la) before',
       'replying. Reply DONE: ' + args.findingsDir + '/chunk-ue-review.md — nothing else.',
-    ].join('\n'), { agentType: 'game-dev:staff-game-dev', phase: 'Review', label: 'chunk:ue-review' })]
+    ].join('\n'), { effort: 'low', agentType: 'game-dev:staff-game-dev', phase: 'Review', label: 'chunk:ue-review' })]
   : []
 
 const reviewResults = (await parallel([...chunkThunks, securityThunk, ...familyThunks, ...ueThunks])).filter(Boolean)

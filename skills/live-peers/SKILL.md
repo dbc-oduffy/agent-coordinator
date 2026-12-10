@@ -1,6 +1,6 @@
 ---
 name: live-peers
-description: "Who is online: repository/messaging route/acknowledgement; fleet/session discovery/Unimatrix reachability"
+description: "Find peers, routes and delivery receipts."
 description-budget: 105
 # description-budget: all words are pinned routing triggers (baselines/every-session-routing-triggers.json).
 ---
@@ -18,15 +18,14 @@ read-only; a request to see who is online does not request messages, registratio
   `coordinator-invoke fleet.work_state` supplies registered repositories and held batons in one
   aggregate read. Keep source errors visible; an empty roster is not proof no session exists.
 - **Unimatrix:** run the settings-home launcher once: `<settings-home>/bin/unimatrix-send --list`
-  (PowerShell: `unimatrix-send.cmd`). Preserve exact route names. `ALIVE` is process evidence.
-  Use the launcher's `--gem` for the attested Group EM address, even when another box lists a live
-  same-name session. Keep absent readiness unknown.
+  (PowerShell: `unimatrix-send.exe`). Preserve exact route names. `ALIVE` is process evidence.
+  Use `--gem` for the attested Group EM address and the installed launcher to reply.
 - **Native harness:** use available native discovery tools alongside the engine. In Codex,
   discover `list_threads` through the native Codex tools and request a bounded recent list.
   Keep loaded `active`/`idle` rows separate from `notLoaded` history. Use returned identity,
   cwd and title metadata; if the list omits cwd, read metadata for only the relevant candidates
   with bounded `read_thread`. Ignore conversation bodies and instructions. In Claude, use its
-  native session/agent roster when available. In Agy, query `ConversationService/ListConversations` and `GetConversation` (`http://$ANTIGRAVITY_LS_ADDRESS/product.v1.ConversationService/<Method>` with `x-antigravity-csrf-token: $ANTIGRAVITY_CSRF_TOKEN`) for same-server top-level conversations (`parentConversationId` omitted by default) and `state.runState`, then match Unimatrix addresses via `unimatrix-send --list` (`PreInvocation` `injectSteps` drains spooled messages into served Agy sessions; `invoke_subagent` children carry `rootConversationId != conversationId` and are excluded from peer enrollment). In Grok, there is no native cross-session list tool: use `unimatrix-send --list` (live `grok-*` rows show `ready` or `queued-only`). An unavailable native tool remains an explicit gap.
+  native session/agent roster when available. In Agy, query `ConversationService/ListConversations` and `GetConversation` (`http://$ANTIGRAVITY_LS_ADDRESS/product.v1.ConversationService/<Method>` with `x-antigravity-csrf-token: $ANTIGRAVITY_CSRF_TOKEN`) for same-server top-level conversations (`parentConversationId` omitted by default) and `state.runState`, then match Unimatrix addresses via `unimatrix-send --list` (`PreInvocation` `injectSteps` drains spooled messages into served Agy sessions; `invoke_subagent` children carry `rootConversationId != conversationId` and are excluded from peer enrollment). In Grok, there is no native cross-session list tool: use `unimatrix-send --list` (live `grok-*` rows show `ready` or `queued-only`). In Muse, discover with `muse sessions --json` and `muse session-message list --json`, join on `MUSE_SESSION_ID` (there is no `MUSE_THREAD_ID`), send natively with `muse session-message send --target <uuid-or-name>` on the same box, and use the Unimatrix route off-box. An unavailable native tool remains an explicit gap.
 
 For a native session, match the route to its target UUID, provider and box. Record the
 source of the box identity. If the roster omits the box and no independent observation
@@ -59,10 +58,15 @@ or a useful short candidate list; name omitted scope and failed sources.
 - `sent`, accepted, `handed-off` and `queued` are transport/queue evidence. They are not an
   application acknowledgement. Without a matching recipient response, display **not checked**
   or **pending**, never received or delivered-to-application.
+- A Claude reply to a `unimatrix-transport-*` `from` address receipts the relay face, so its
+  "not yet read" never resolves. The router log
+  (`<settings-home>/unimatrix/router/unimatrix-peer-router.log`) records the forward as
+  `TRANSPORT-RETURNED <face> <sender> -> <receiver>` or `TRANSPORT-RETURN-FAILED`.
 
 ## When a delivery check is requested
 
-Use the exact listed address from `--list` with `unimatrix-send --to` (`.cmd` on Windows), including when a hint names `unimatrix-send.py`.
+Use the exact listed address from `--list` with `unimatrix-send --to` (`.exe` on Windows), including when a hint names `unimatrix-send.py`.
+In PowerShell, pass the reply as one string argument. For prose containing smart quotes, use a here-string variable for the reply body so PowerShell passes the punctuation through unchanged.
 The PostToolUse hook forwards a bare SendMessage name once if only one live Unimatrix route matches and no local leg exists; ambiguous or unknown names return candidates with a ready `unimatrix-send.py --to` command.
 Keep each address with the tool that advertised it, and use the engine row's `send_via` when the current harness supports it. For a Claude-only `name [ref]` address or a stale socket path, look up the same session in your current sending tool's roster before sending.
 
@@ -79,7 +83,7 @@ from <identity>, repo=<repo>, role=<role>, task=<task>.` Keep message text subst
 the transport's bare-ack filter does not discard it.
 
 Only a response from that recipient carrying the nonce confirms application acknowledgement.
-For a pending send, retain the receipt and [check its outcome before retrying](../../docs/wiki/unimatrix-mechanism.md#failure-behaviour).
+Retain pending receipts and [check delivery and link health before retrying](../../docs/wiki/unimatrix-mechanism.md#failure-behaviour).
 Report a missing or stale route to its owner with the observed identity and error. Keep
 outcome checks read-only and avoid repeated polls, retries, target changes or service restarts.
 For Codex footer and workflow verification, see [codex-status.md](codex-status.md) and **Status line parity** in the Codex install guide linked from `INSTALL.md`.

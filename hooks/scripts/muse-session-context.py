@@ -40,4 +40,10 @@ def render_context(payload, role, ue_route=None) -> str:
         return _codex().render_context(payload, role, ue_route, codex_host=False)
     if role not in ("worker", "workflow-agent", "reviewer"):
         return "Coordinator role is unknown. Follow the assigned task; do not infer EM or top-level workflow authority."
-    return f"Coordinator audience: {role}. Use live-peers for exact live identities and route/ACK evidence."
+    worker = _codex()._read(_codex()._PLUGIN / "snippets" / "agent-role-worker.md")
+    return f"{worker}\n\nCoordinator audience: {role}. Use live-peers for exact live identities and route/ACK evidence."
+
+
+def event_advisory(payload, role) -> str:
+    """Per-event advisory for Muse's proven events (UserPromptSubmit, Stop): mirror the codex adapter."""
+    return _codex().event_advisory(payload, role)

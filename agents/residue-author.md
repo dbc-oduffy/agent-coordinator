@@ -2,7 +2,7 @@
 name: residue-author
 omitClaudeMd: true
 executes-rows: false
-description: "Authors /mise-prep residue: capabilities, appends, census rewrites; never decides scope."
+description: "Authors /mise-prep residue; never decides scope."
 model: sonnet
 effort: low
 color: cyan

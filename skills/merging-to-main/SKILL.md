@@ -1,6 +1,6 @@
 ---
 name: merging-to-main
-description: Keyword-gated by name. Merge a ready branch to main via PR.
+description: "Keyword-gated. Validate and merge via PR."
 argument-hint: "[--force] [--force-merge-active-branch]"
 version: 2.0.0
 allowed-tools: ["Read","Write","Edit","Bash","Grep","Glob","Agent","Skill","AskUserQuestion","TaskCreate","TaskUpdate","TaskGet","TaskList"]
@@ -53,9 +53,15 @@ Resolve the branch via `coordinator-current-branch`, then `coordinator-invoke pu
 
 ## Step 3: Release Surface (your call)
 
-`d6`/`d3`/`d5`/`d1`/`d2` are directives (illegal-path scan, coverage gate, portability sweep,
+`d6`/`d5`/`d1`/`d2` are directives (illegal-path scan, portability sweep,
 tag-prefix resolution, release-tag plan); `d2` only plans the tag: nothing is created or pushed
 until Step 7. Judgment:
+
+**Reviewer coverage.** `merge-gate-and-pr coverage-gate --repo-root . --commit-range origin/main..HEAD`
+reports which commits lack reviewer receipts. Read the effective `main` rules with
+`gh api repos/<owner>/<repo>/rules/branches/main`. A required review-coverage status gates the PR
+when the effective rules include it. Report missing receipts and resolve open review findings,
+checkout custody, and exact-head validation through their respective gates.
 
 **Ship verdict (`ship_verdict`).** EM decides and records it:
 `**Ship verdict:** [ship | ship-behind-flag | hold | split | spike-only] — [rationale]`.

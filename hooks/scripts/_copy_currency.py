@@ -289,7 +289,8 @@ def _cell(verdicts: Iterable[CopyVerdict], copy: str, axis: str) -> str:
 def render_copies_lines(verdicts: Iterable[CopyVerdict]) -> list[str]:
     """Pinned `Copies:` banner: one summary line, then a detail line per non-current verdict.
 
-    A (copy, axis) cell with no verdict renders could-not-check, never current.
+    Returns [] when every cell is current. A (copy, axis) cell with no verdict
+    renders could-not-check, never current.
     """
     vs = list(verdicts)
     head = (
@@ -300,6 +301,17 @@ def render_copies_lines(verdicts: Iterable[CopyVerdict]) -> list[str]:
         f"completeness={_cell(vs, 'plugin-mirror', COMPLETENESS)}; "
         f"capability-index currency={_cell(vs, 'capability-index', CURRENCY)}"
     )
+    if all(
+        _cell(vs, copy, axis) == CURRENT
+        for copy, axis in (
+            ("engine-mirror", CURRENCY),
+            ("engine-mirror", COMPLETENESS),
+            ("plugin-mirror", CURRENCY),
+            ("plugin-mirror", COMPLETENESS),
+            ("capability-index", CURRENCY),
+        )
+    ):
+        return []
     lines = [head]
     for v in vs:
         if v.state != CURRENT:

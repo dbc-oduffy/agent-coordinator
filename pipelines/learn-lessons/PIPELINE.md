@@ -8,7 +8,7 @@ and the grind spawn agents; prepare and finalize are `lessons_mechanical.py`, `a
 | Leg | Component | Reads | Writes |
 |---|---|---|---|
 | prepare | `lessons_mechanical.py prepare --repo-root R [--run-dir D] [--dry-run] [--age-cutoff Y-M-D \| --age-days N]` (`--repo-root` is required, never cwd) | `R/state/lessons` | `D/prepared.json`, `D/synth-batch-NN.json`; closure moves under `R/archive/lessons` |
-| triage | `lessons-triage.workflow.js`, args `{prepared, budget_tokens}` | `prepared` inline | returns `synth_results`, `budget_ledger` |
+| triage | `lessons-triage.workflow.js`, args `{prepared}` by default | `prepared` inline | returns `synth_results`, `budget_ledger` |
 | finalize | `lessons_mechanical.py finalize --run-dir D [--budget-tokens N]` | `D/prepared.json`, `D/synth-results.json`, `D/budget-ledger.json` | `D/records/<id>.json`, `D/finalize-report.json`; an upheld `wiki-new`'s page, `_index.md` link and register row in `R` |
 | grind | the `lessons` queue-grind profile, `budget_tokens` = `remaining_budget` | `residue_for_grind` | `D/records/` |
 
@@ -56,6 +56,9 @@ report lists it under `unrefuted`, and it is still owed. A `wiki-new`
   the slug in words; a `[[link]]` naming an existing wiki page becomes a relative markdown link.
 - Budget is measured input plus output tokens. A call is admitted only while measured spend plus its
   projected cost fits `budget_tokens`; a refused call hands its rows back `budget-exhausted`.
+  Prepare sizes the default triage cap from packed bytes and rows. The default ledger also carries
+  the full slice ceiling for finalize to subtract measured spend before admitting code grind.
+  An explicit `args.budget_tokens` remains the total cap unless finalize gets its own explicit override.
 - `finalize-report.json`: `residue_for_grind`, `unrefuted`, `budget_exhausted`, `handed_back`, `malformed`, `deferred`,
   `remaining_budget`, `agent_spawns`, `grind_seeds`, `unappliable`. `remaining_budget` is the grind's
   `budget_tokens`. `grind_seeds` holds one `{id, verdict, target, evidence, tests}` per refute-upheld

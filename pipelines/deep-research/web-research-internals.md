@@ -57,12 +57,12 @@ Fire one background `Workflow` emitted by `emit-dispatch-workflow --pipeline web
 - **Scout stage (if needed):** `needs_scout=true`; gap-specific queries, corpus to `{scratch-dir}/gap-corpus.md`. Omit when no scout is needed.
 - **Gap-specialist stage (1-3):** one per letter in `--list gaps` (letters start after pass 1's last — e.g., A-D used → gap-specialists use E-G), rendered from `gap-specialist-prompt-template.md`. The brief's gap table carries, per gap letter: gap id, description, type, severity, suggested queries, and relevant pass-1 topic letter; plus the research question and project context. Peers are mailbox roles `gap-{letter}`.
 - **Rebuttal stage:** a continuation per gap-specialist whose letter appears in a peer's returned `challenged` list.
-- **Merge sweep:** `{ model: 'mistral-large-4', agentType: 'coordinator:research-synthesizer', label: 'sweep-t2' }` after the rebuttal stage returns.
+- **Merge sweep:** `{ agentType: 'coordinator:research-synthesizer', label: 'sweep-t2' }` after the rebuttal stage returns.
 
 **Merge-mode sweep prompt** must include: `[MERGE_MODE: true]`, pass 1 synthesis path, gap report path, gap-specialist output paths, delta output path = `{scratch-dir}/deepening-delta.md`.
 
 ### Announce
-> "Deepening pass (pass 2) fired: {scout status} + {N} gap-specialists + 1 Opus merge sweep. Gap-specialists fill targeted gaps (~3-8 min each), then the sweep produces a delta. I'll be notified when the Workflow completes."
+> "Deepening pass (pass 2) fired: {scout status} + {N} gap-specialists + 1 merge sweep. Gap-specialists fill targeted gaps (~3-8 min each), then the sweep produces a delta. I'll be notified when the Workflow completes."
 
 EM is freed again. Do not poll.
 

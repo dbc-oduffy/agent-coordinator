@@ -4,12 +4,12 @@ class: protected
 order: 5
 situation: entry
 ---
-A home session normally enters through `session-start-group-em-autoenter.py`. Typing `/group-em` triggers `group-em-autofire.py` on hosts with that hook. If standing is absent, a non-Claude session (Codex, Agy, Grok, Vibe, Muse) the PM started in the Group EM home runs the installed `group-em-enter --repo <home> --session-id <your sid> --home-start --json` there (`$CODEX_SESSION_ID`, `$ANTIGRAVITY_CONVERSATION_ID`, `$VIBE_SESSION_ID`, or `$COORDINATOR_SESSION_ID`). The engine verifies the session's start directory. For prompt-based entry, supply the actual human prompt ID with `--prompt-id`. Exit 8 means the evidence was refused.
+A home session normally enters through `session-start-group-em-autoenter.py`. Typing `/group-em` triggers `group-em-autofire.py` on hosts with that hook. If standing is absent, a non-Claude session (Codex, Agy, Grok, Vibe, Muse) the PM started in the Group EM home runs the installed `group-em-enter --repo <home> --session-id <your sid> --home-start --json` there (`$CODEX_SESSION_ID`, `$ANTIGRAVITY_CONVERSATION_ID`, `$VIBE_SESSION_ID`, `$MUSE_SESSION_ID`, or `$COORDINATOR_SESSION_ID`). The engine verifies the session's start directory. For prompt-based entry, supply the actual human prompt ID with `--prompt-id`. Exit 8 means the evidence was refused.
 
 PowerShell in the Group EM home can pass the same evidence directly to the installed engine:
 
 ```powershell
-$sid = if ($env:CODEX_SESSION_ID) { $env:CODEX_SESSION_ID } elseif ($env:ANTIGRAVITY_CONVERSATION_ID) { $env:ANTIGRAVITY_CONVERSATION_ID } elseif ($env:VIBE_SESSION_ID) { $env:VIBE_SESSION_ID } else { $env:COORDINATOR_SESSION_ID }
+$sid = if ($env:CODEX_SESSION_ID) { $env:CODEX_SESSION_ID } elseif ($env:ANTIGRAVITY_CONVERSATION_ID) { $env:ANTIGRAVITY_CONVERSATION_ID } elseif ($env:VIBE_SESSION_ID) { $env:VIBE_SESSION_ID } elseif ($env:MUSE_SESSION_ID) { $env:MUSE_SESSION_ID } else { $env:COORDINATOR_SESSION_ID }
 $paramsPath = Join-Path (Get-Location) '.coordinator-local/group-em-enter.json'
 New-Item -ItemType Directory -Force (Split-Path $paramsPath) | Out-Null
 @{repo_root=(Get-Location).Path; caller_session_id=$sid; entry_evidence='home-start'} |

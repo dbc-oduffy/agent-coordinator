@@ -58,6 +58,12 @@ except Exception:
     def ensure_session_dir(session_dir, session_id) -> bool:
         return False
 
+try:
+    from _em_turn_state import open_turn  # noqa: E402
+except Exception:
+    def open_turn(hub, session_id, task) -> bool:
+        return False
+
 # Same path-traversal guard charset as the sibling UserPromptSubmit hook.
 _ID_CHARSET_RE = re.compile(r"^[A-Za-z0-9_@-]+$")
 
@@ -83,7 +89,7 @@ _LONG_PROMPT_CHARS = 240
 REMINDER_TEXT = (
     "EM nag: this prompt reads like novel work of uncertain size (above the "
     "XS stop-rule). Dispatch is the default: submit it through the engine "
-    "(engine_ask.submit via coordinator-invoke / workflow.fire) rather than "
+    "(Workflow engine-ask; engine_ask.submit via coordinator-invoke / workflow.fire) rather than "
     "hand-doing it -- see the sizing skill's dispatch-is-the-default rule."
 )
 
@@ -180,8 +186,17 @@ def main(argv: list) -> int:
     except Exception:
         return 0
 
+    agent_id = payload.get("agent_id")
+    if isinstance(agent_id, str):
+        if agent_id.strip():
+            return 0
+    elif agent_id:
+        return 0
+
     prompt = payload.get("prompt")
     if not isinstance(prompt, str) or not prompt.strip():
+        return 0
+    if prompt.lstrip().startswith("WORKER ROLE"):
         return 0
 
     # No session id means the parentage question cannot be answered; the
@@ -200,6 +215,10 @@ def main(argv: list) -> int:
 
     if _is_dispatched_child(hub, session_id):
         return 0
+    try:
+        open_turn(hub, session_id, task=_is_novel_work(prompt))
+    except Exception:
+        pass
     if _already_barked(hub, session_id):
         return 0
     if not _is_novel_work(prompt):

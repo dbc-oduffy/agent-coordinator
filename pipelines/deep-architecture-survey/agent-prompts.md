@@ -804,11 +804,14 @@ system's report confirms the connection. Flag any one-sided connections (System 
 it calls System B, but System B's report doesn't list that entry point).
 
 Every path in the atlas is repo-root-relative (no leading `/`, no `./`, no drive letter).
-List each system's connected systems in a `connected_systems: [names]` frontmatter list.
-After writing the artifacts, run `python3 atlas_anchor_reciprocity.py --repo-root <repo root>`
-(from this pipeline directory); fix every one-sided pair or non-relative path it prints, or
-record the pair under `one_sided_connections: [names]` in the system's frontmatter. Exit 0 is
-required before DONE.
+System-page shards use `dependencies` for directional dependencies on other systems in the
+inventory, `external_dependencies` for cross-repo targets, and `connected_systems` for connections
+confirmed on both pages. Use exact inventory slugs. Keep runtime dependencies directional even
+when the target page links back to its caller.
+
+The cross-system agent runs `python3 atlas_anchor_reciprocity.py --repo-root <repo root>` as a
+read-only check from this pipeline directory. Return one-sided pairs in `one_sided_connections`
+and invalid paths in `notes` for the EM's postflight. Only the per-system shards write system pages.
 
 ### 2. Produce Atlas Artifacts
 
@@ -888,6 +891,9 @@ Each cell = number of cross-system function calls between the two systems.
 
 **Artifact 4: file-index.md**
 
+When the cross-system brief declares the repository-generated index, its generator owns this
+artifact. Use the supplied discovery census counts for the systems index.
+
 <!-- C4 (example-initiative-tc-3): emit YAML frontmatter; move date to last_mapped:; keep file count and
      exclusion notes as >-quoted descriptor lines. Do NOT use the old "> Generated: [date] |" format. -->
 
@@ -937,7 +943,8 @@ No grade or status fields in YAML frontmatter — weekly-architecture-audit adds
 
 - Every system must appear in the systems-index.md and have a per-system file.
   No system is skipped.
-- Every tracked file must appear in file-index.md. No file is unaccounted for.
+- Follow the repository's file index mode. For a generated index, report census counts in the
+  systems index and leave `file-index.md` to its generator.
 - Validate connections bidirectionally — if A calls B, B should list that entry point
 - Flag one-sided connections as potential inventory errors (note in system's atlas page)
 - The cross-system map must show ALL systems, even if they have zero cross-system connections
@@ -1022,6 +1029,9 @@ to produce a complete, current view of the repository's architecture.
 - Regenerate from the union of all boundary catalogs.
 
 **Artifact 4: file-index.md**
+
+When the cross-system brief declares the repository-generated index, its generator owns this
+artifact. Use the supplied discovery census counts for the systems index.
 - Emit YAML frontmatter: last_mapped: [today] (mode: omitted — file-index has no Mode field) (see Phase 3 Artifact 4 template)
 - Update the file index to reflect:
   - New files added in churned systems
@@ -1053,7 +1063,8 @@ Do NOT add or change grade or status fields.
 ## Rules
 
 - Every system must appear in the systems-index.md. No system is skipped.
-- Every tracked file must appear in file-index.md after the update.
+- Apply the repository's file index mode after the update. For a generated index, report census
+  counts and leave `file-index.md` to its generator.
 - Preserve stable system atlas pages verbatim — do not rephrase or reorganize
 - Validate cross-system connections bidirectionally
 - The cross-system map and connectivity matrix must reflect the CURRENT state of ALL systems

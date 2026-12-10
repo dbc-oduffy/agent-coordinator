@@ -28,14 +28,13 @@ installed later works with no rerun. A family is **detected** when its CLI answe
 2. **Environment wiring** (Step 2), with the one `--plan` and one `--answers` document.
 3. **Engine** (Step 3).
 
-**The questionnaire, asked once** (Step 2, "Ask the human once"): add one host question for
-every host decision the `--plan` output carries, detected or not, to that single message,
-with `enrol` as the recommended answer. The host decision ids, verbatim, are
+In Step 2, include the host decisions emitted by `--plan` in the same questionnaire as
+the other emitted decisions. Use the emitted options and defaults. Host decision IDs are
 `codex_runtime`, `agy_runtime`, `grok_runtime`, `muse_runtime` and `vibe_runtime`; each is
 answered `enrol` or `skip`. An `enrol` for an absent CLI is staged by the installer and
 enrolled when the CLI appears; only `skip` leaves a family unwired. Vibe's host key
-is `mistral`. `--answers` takes the decision ids plus `consent` and `plan_id`; any other key
-is refused. Claude Code has no decision: its leg is the plugin install of Step 1d. A
+is `mistral`. Build `--answers` from the plan's `answers_shape`. Claude Code's leg is the
+plugin install of Step 1d. A
 decision the `--plan` output omits means that engine revision cannot enrol the family: record
 it as unavailable and still run the family's Step 5 leg.
 

@@ -95,6 +95,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import sys
 import threading
 import unicodedata
@@ -161,6 +162,16 @@ _REPO_SNIPPET_SOFT_CAP_BYTES = 815
 
 
 _GENERAL_WORK_ROLE_SNIPPET = "agent-role-em-general-work.md"
+
+_HTML_COMMENT_RE = re.compile(r"<!--.*?-->", re.DOTALL)
+_BLANK_RUN_RE = re.compile(r"\n{3,}")
+
+
+def _strip_html_comments(text: str) -> str:
+    """Drop `<!-- ... -->` spans and collapse the blank runs they leave behind."""
+    if "<!--" not in text:
+        return text
+    return _BLANK_RUN_RE.sub("\n\n", _HTML_COMMENT_RE.sub("", text))
 
 
 def _is_general_work_root(repo_root: Path | None) -> bool:
@@ -608,6 +619,9 @@ def main(argv: list) -> int:
     except Exception:
         pass  # a malformed payload only costs the REPO slot, never the PLUGIN ones
 
+    if payload.get("agent_id"):
+        return 0  # an agent_id-bearing session is a dispatched child, never the EM channel
+
     repo_root = _consumer_repo_root(payload)
 
     general_work = _is_general_work_root(repo_root)
@@ -631,6 +645,8 @@ def main(argv: list) -> int:
         except OSError as exc:
             _w(_compose_missing_snippet_banner(rel_path, snippet_path, exc, root))
             continue  # one missing manifest entry must not swallow the rest
+
+        snippet_text = _strip_html_comments(snippet_text)
 
         if root == _ROOT_REPO and len(snippet_text.encode("utf-8")) > _REPO_SNIPPET_SOFT_CAP_BYTES:
             _w(_compose_oversize_repo_banner(rel_path, len(snippet_text.encode("utf-8"))))

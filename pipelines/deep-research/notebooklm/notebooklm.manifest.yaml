@@ -100,7 +100,7 @@ stages:
   - id: sweep
     phase: Sweep
     agent_type: "coordinator:research-sweep"
-    model: opus
+    model: sonnet
     template: sweep-prompt-template.md
     web_caller: true
     depends_on: [claims-gate]

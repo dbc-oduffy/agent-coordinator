@@ -189,7 +189,7 @@ stages:
   - id: synthesize
     phase: Synthesis
     agent_type: coordinator:research-synthesizer
-    model: opus
+    model: sonnet
     template: repo-synthesizer-prompt-template.md
     depends_on: [sweep]
     output: "{{scratch_dir}}/synthesis.md"
@@ -208,7 +208,7 @@ stages:
   - id: synthesize-2
     phase: Synthesis
     agent_type: coordinator:research-synthesizer
-    model: opus
+    model: sonnet
     template: repo-synthesizer-prompt-template.md
     when:
       flag: deepest

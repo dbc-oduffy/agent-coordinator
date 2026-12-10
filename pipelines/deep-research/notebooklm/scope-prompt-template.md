@@ -17,7 +17,7 @@ You are the NotebookLM Research Scope stage. Turn the sizing into the run's stra
   "${COORDINATOR_SETTINGS_HOME:-${CLAUDE_HOME:-$HOME}/.coordinator-claude-settings}/bin/resolve-coordinator-clone" --content-root
   ```
 
-  On PowerShell 7 the same step is `& (Join-Path ($env:COORDINATOR_SETTINGS_HOME ?? (Join-Path ($env:CLAUDE_HOME ?? $HOME) ".coordinator-claude-settings")) "bin\resolve-coordinator-clone.exe") --content-root`.
+  On PowerShell 7, use Shape W in `resolve-coordinator-bin.md` to run `coordinator-invoke.exe --bare install.content_root_resolve '{}'`. Read `path` as `<plugin-root>`; a null path is unresolved.
 
   When it refuses (non-zero exit or empty output), add one advisory line under `## Scope notes` (`plugin root unresolved; best-practices and protocol unread`) and design from the sizing alone.
 - **Best practices:** read `<plugin-root>/pipelines/deep-research/notebooklm/notebooklm-best-practices.md` first.

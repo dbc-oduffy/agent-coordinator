@@ -153,6 +153,10 @@ def _arm_deadline(seconds: float) -> None:
 SCHEMA_EXPECTED = 1
 
 
+_SETTINGS_DIR_NAME = ".agent-coordinator-settings"
+_LEGACY_SETTINGS_DIR_NAME = ".coordinator-claude-settings"
+
+
 def _settings_home() -> str:
     """Return the coordinator settings-home root path.
 
@@ -165,7 +169,8 @@ def _settings_home() -> str:
     Precedence (most-specific first):
       1. COORDINATOR_SETTINGS_HOME — explicit override (sandboxes/CI/XDG users).
          Non-empty; malformed/empty values are treated as unset.
-      2. ${CLAUDE_HOME:-$HOME}/.coordinator-claude-settings — sibling to ~/.claude.
+      2. ${CLAUDE_HOME:-$HOME}/.agent-coordinator-settings, else the legacy .coordinator-claude-settings;
+         a legacy-named override maps to the new home when it exists.
 
     Note: MACHINE_LOCAL_REGISTRY_DIR is a DEEPER registry-dir override handled
     in _registry_dir() (rung-1, above this function). This function resolves the
@@ -178,15 +183,24 @@ def _settings_home() -> str:
     RAG-bait: settings-home inline seam; COORDINATOR_SETTINGS_HOME; CLAUDE_HOME redirect
     """
     override = os.environ.get("COORDINATOR_SETTINGS_HOME")
-    if override:
+    if override and os.path.basename(os.path.normpath(override)) != _LEGACY_SETTINGS_DIR_NAME:
         return override
-    # Path.home(), not os.path.expanduser("~") -- both honour USERPROFILE on
-    # Windows, but expanduser silently returns the literal string "~" when
-    # every rung (USERPROFILE, HOMEDRIVE+HOMEPATH, HOME) is unset, which
-    # yields a cwd-relative settings-home and writes artifacts at the drive
-    # root. Path.home() raises RuntimeError in that case instead.
-    home = os.environ.get("CLAUDE_HOME") or str(Path.home())
-    return os.path.join(home, ".coordinator-claude-settings")
+    # Path.home(), not os.path.expanduser("~"): expanduser silently returns the
+    # literal "~" when every home rung is unset; Path.home() raises instead.
+    try:
+        home = os.environ.get("CLAUDE_HOME") or str(Path.home())
+    except RuntimeError:
+        if override:
+            return override
+        raise
+    new = os.path.join(home, _SETTINGS_DIR_NAME)
+    legacy = os.path.join(home, _LEGACY_SETTINGS_DIR_NAME)
+    # invariant: a legacy-named override (inherited from a pre-cutover session env) or the
+    # default resolves to the new home whenever it exists, mirroring agent-klabauter's
+    # _settings_home._stale_legacy_override; any other override is honoured verbatim.
+    if override and os.path.normcase(os.path.normpath(override)) != os.path.normcase(os.path.normpath(legacy)):
+        return override
+    return new if os.path.isdir(new) else legacy
 
 
 class AmbiguousRepoMatch(Exception):

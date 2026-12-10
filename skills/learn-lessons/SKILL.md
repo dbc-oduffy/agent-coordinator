@@ -1,6 +1,6 @@
 ---
 name: learn-lessons
-description: "Process lessons/ entries as doctrine change-requests."
+description: "Turn lesson entries into doctrine changes."
 version: 1.0.0
 allowed-tools: ["Read","Write","Edit","Bash","Grep","Glob","Agent","Skill","AskUserQuestion","TaskCreate","TaskUpdate","TaskGet","TaskList"]
 ---
@@ -71,7 +71,7 @@ One flow per run kind: `pre-run directives → emit → fire → consume hand-ba
 - **local:** `prepare -> triage workflow -> finalize -> bounded grind` via
   `coordinator/pipelines/learn-lessons/lessons_mechanical.py` (contract: `coordinator/pipelines/learn-lessons/PIPELINE.md`); no agent before the triage workflow.
   `lessons_mechanical.py prepare --repo-root <repo> --run-dir <run_dir>` → fire
-  `lessons-triage.workflow.js` (args `{prepared, budget_tokens}`, saving `synth-results.json` and
+  `lessons-triage.workflow.js` (args `{prepared}` by default, saving `synth-results.json` and
   `budget-ledger.json`) → `lessons_mechanical.py finalize --run-dir <run_dir>` (reports
   `residue_for_grind`, `remaining_budget`). Empty residue: Phase 8 report. Non-empty: emit
   `emit-dispatch-workflow --queue state/lessons --profile lessons --appetite standard` over that residue only, fire the printed `Workflow` call

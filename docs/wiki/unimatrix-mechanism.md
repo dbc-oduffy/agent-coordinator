@@ -204,9 +204,9 @@ workflow, save its submitted fire ID as `{"fire_id":"<id>"}` in `fire.json` and 
 `coordinator-invoke workflow.fire_status --params-file fire.json` from the submitting repository.
 Read `result.state`, `result.outcome`, `result.exit_code` and `result.landing` together.
 
-`unimatrix-doctor.py` exit 1 for a missing signed membership snapshot does not by itself mean
-live links are down; check the links before reinstalling. A `unimatrix.far_boxes` entry stored as
-`user@ip` is the legacy shape the doctor flags; migrate it to `<box>-lan`.
+Run the installed `unimatrix-doctor` launcher (`unimatrix-doctor.exe` on Windows) for link diagnosis.
+For a missing signed membership snapshot, check link evidence before reinstalling.
+Use `<box>-lan` entries in `unimatrix.far_boxes`.
 
 ## Failure behaviour
 
@@ -228,13 +228,14 @@ queue.
 
 `delivered` means the far relay flushed the line to the session's socket and recorded its
 receipt.
-`unimatrix-doctor.py confirm <mirror-name>` asks the far relay for its receipt of the last
+`unimatrix-doctor confirm <mirror-name>` asks the far relay for its receipt of the last
 delivery's digest: `CONFIRMED` (exit 0) or `UNCONFIRMED` with the reason (exit 1). A far relay
 without `receipts` mode prints `UNCONFIRMED: the far relay lacks receipts; upgrade it` (exit 1).
 
 For an uncertain send, retain the exact peer, timestamp, message ID and wire digest
 when available. Check the original recipient for the nonce. `unimatrix-send --status`
-queries Vibe only. For a mirrored send, match any relay receipt to the original digest.
+queries Vibe only. For an aged Codex queue entry, preserve its identifier and use the original peer's
+matching reply for application receipt. For a mirrored send, match any relay receipt to the original digest.
 Retry only after a confirmed pre-enqueue refusal. Keep an unknown outcome pending and
 give the transport owner the evidence. A recipient's matching reply confirms application
 receipt.

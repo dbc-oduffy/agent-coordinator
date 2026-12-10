@@ -172,6 +172,8 @@ REGISTRY: Tuple[StartGuard, ...] = (
                frozenset({"startup", "resume", "compact"})),
     StartGuard("session_start_prune_system_temp", "session-start-prune-system-temp.py",
                frozenset({"startup", "resume", "compact"})),
+    StartGuard("session_start_prune_run_store", "session-start-prune-run-store.py",
+               frozenset({"startup", "resume", "compact"})),
     # Index freshness: one local `freshness-verdict`; writes the verdict cache the sync banner and the
     # sweep preconditions read. On stale/absent it starts a detached `refresh-from-release` and never
     # waits on it, so sweep_boot's budget is untouched.

@@ -1,6 +1,6 @@
 ---
 name: distill
-description: "Distill session artifacts to wiki; archive specs, drop scratch."
+description: "Harvest session knowledge into the wiki."
 allowed-tools: ["Read", "Write", "Edit", "Bash", "Grep", "Glob", "Agent"]
 argument-hint: "[--dry-run] [--no-delete] [--min-convergence=N] [path]"
 ---
@@ -18,11 +18,23 @@ guard schemas live below (they gate an irreversible `git rm`); rationale: the `d
 
 ## Pre-dispatch
 
+For an off-box continuation, verify the sender's scope, prepared and sidecar checksums after
+transfer. Stage the scope and sidecars under the same run ID. Keep the original prepared files
+outside that destination and run `distill_mechanical.py rebase-prepared --repo-root <destination>
+--input-file <transferred-prepared-NN.json> --sha256 <sender-sha256>` for each shard. The command
+writes a destination prepared shard with the same scope and local synth paths. Use the reported
+path as `prepared_path` for the destination's native `distill.launch_args`.
+
 Freshness is a standing invariant (`A-FRESHNESS-THE-OPERATOR-MUST-REMEMBER-IS-NOT-MAINTAINED`).
 Before the Workflow dispatches, run every check registered for `distill` in
 `coordinator/skill-preconditions.yaml` and state each verdict in the dispatch brief. Stale or
 missing: the entry's `on_stale` applies (`queue` = one line in the brief and the report, never a
 reindex).
+
+For a Codex session using `skill.preconditions`, resolve the plugin root before the call. If the
+reply has `registry_found: false`, retry with `CLAUDE_PLUGIN_ROOT` set for that process to the
+resolved plugin directory containing `skill-preconditions.yaml`. An empty result with a missing
+registry leaves the freshness check unverified.
 
 ## Execution vehicle
 
@@ -33,6 +45,7 @@ The triage doors are `project-rag` CLI verbs resolved through `machine-local get
 
 1. **Prepare (script):** first `python3 ${CLAUDE_PLUGIN_ROOT}/pipelines/artifact-distillation/mechanical_disposition.py state/scratch/artifact-distillation/<run-id>/input.json <repo-root> --pointer-index state/scratch/artifact-distillation/<run-id>/pointers.jsonl --pointer-page docs/pointer-index/durable-pointer-index.md --sha <HEAD sha> --widen` writes the zero-token pointer index over every non-captured scope row plus every tracked `archive/` and `state/` doc the scope never admits (the deep backlog) and merges it into the tracked page `docs/pointer-index/durable-pointer-index.md` (path, line span, sha, tag; the page is the coverage, never a capture, so commit it with the run); then `python3 ${CLAUDE_PLUGIN_ROOT}/pipelines/artifact-distillation/distill_mechanical.py prepare --repo-root <repo-root> --input-file <workflow_input_path> --pointer-index state/scratch/artifact-distillation/<run-id>/pointers.jsonl` writes `state/scratch/artifact-distillation/<run-id>/prepared.json` (load, clusters, source hashes, candidates). When one launch (script plus prepared) would exceed the launch budget, prepare instead writes `prepared-NN.json` per shard plus `shards.json` and reports `shards` (path and launch bytes each); there is no `prepared.json`.
 2. **Workflow (judgment only):** fire `distill-harvest.workflow.js` through `distill.launch_args` with `workflow_script: <coordinator-content-repo>/coordinator/pipelines/artifact-distillation/distill-harvest.workflow.js` and `prepared_path` set to that repo-relative `state/scratch/artifact-distillation/<run-id>/prepared.json` (the op inlines it as `args.prepared`; never a hand-built args file); synth is at most 3 single-turn, no-tool `distill-synth` calls over `prepared.synth.payloads`; it returns a finalize manifest carrying `synth_results`. When prepare reported `shards`, fire the Workflow once per shard, each through `distill.launch_args` with that shard's `prepared_path` (the op suffixes that shard's launcher and args `-NN`, so shards never overwrite each other); each return is one shard manifest, passed to finalize as its own `--manifest`. A leg-2 resume re-runs step 1 with `--verdicts <saved distill.curate_clusters return>` and the same `--run-id`, then launches with that `prepared.json` (the return rides at `prepared.curated`); `clustering-and-consolidation.md` § Curated-input channels. Tripwire: A-WORKFLOW-LAUNCH-CHECKS-ITS-AGENT-TYPES-AGAINST-THE-SESSION-ROSTER.
+   Omit `leg` for the first launch. The operator accepts an explicit `leg` only for continuation.
 3. **Finalize (script):** `python3 ${CLAUDE_PLUGIN_ROOT}/pipelines/artifact-distillation/distill_mechanical.py finalize --repo-root <repo-root> --manifest <manifest.json>` (sharded: one `--manifest` per shard return, merged into `merged-manifest.json` against `shards.json`) splices the synth results (cite-checked; a decision nugget lands as a wiki op, never a record), then runs promote, verify-citations, archive, scratch drop and index regen; exit 1 names the halted phase. It writes `state/scratch/artifact-distillation/<run-id>/promoted.json` and `state/scratch/artifact-distillation/<run-id>/splice-report.json` and names them in its report.
 4. **Continue (engine op):** `coordinator-invoke distill.launch_args` with `{leg: 2, run_id, repo_root, workflow_script (as in step 2), promoted_path, splice_report_path}` (those two repo-relative paths) writes `launch-args-leg2.json`; sharded, add shard 0's `prepared_path` (or `shard: "00"`) so leg 2 reads that shard's leg-1 args and writes `launch-args-leg2-00.json`. Re-fire the Workflow from it, resuming shard 0's runId only (shards 1..N-1 end at promote-ready and are never resumed). Never hand-compose the leg-2 args.
 
@@ -63,6 +76,7 @@ in path] into wiki documents."
 | Enriched stubs, reviewer outputs, integrator triage, docs-checker reports | Delete — recoverable via git |
 | Wiki entries | Write/update, provenance frontmatter |
 | Archived handoffs | **Not a cohort** — never harvested, never deleted here; bounded outlier scan only (pruning is `/update-docs` Phase 8b) |
+| Terminal `state/warp/<run>` run records (`run-outcome.json` present, `halted.json` not `HALT_PARKED`) | Harvest halt causes, findings and outcomes → wiki/lessons, log `DISTILLED`/`PROMOTE`/`EPHEMERAL` = consumed (`PRESERVE`/`SKIP` keeps the run); `distill.apply_disposal` then calls `warp.consumed_cleanup` itself on its success path, no manual step (`WARP-RUN-RECORDS-ARE-HARVESTED-BEFORE-PRUNED`) |
 | Batons | Exhaust, never harvest — see § Baton fate below |
 
 **Reading a plan's outcome.** For a canonical plan/spec carrying a `## Tasks` spine, fold its

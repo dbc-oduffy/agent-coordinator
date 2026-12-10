@@ -2,7 +2,7 @@
 name: lean-editor
 omitClaudeMd: true
 executes-rows: false
-description: "Lean edit worker: Read, Grep, Glob, Edit, Write, shell. Applies the brief's edits; never commits."
+description: "Lean edit worker: applies the brief's edits; no commits."
 model: sonnet
 effort: low
 tools: ["Read", "Grep", "Glob", "Edit", "Write", "Bash", "PowerShell"]

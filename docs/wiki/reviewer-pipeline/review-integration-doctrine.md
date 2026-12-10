@@ -36,9 +36,9 @@ changes for the workstream it blocks
 
 ## Verdicts
 
-Plan review returns `APPROVED` or `BLOCKED`: apply everything. The verdict describes the plan as it
-stands after the reviewer's own edits: every finding applied and re-verified is `APPROVED`, whatever
-its severity, and `BLOCKED` means only that something remains the reviewer could not fix itself (a
+Plan review returns `APPROVED`, `APPROVED_AFTER_FIX` or `BLOCKED`: apply everything. The verdict describes the plan as it
+stands after the reviewer's own edits: no findings is `APPROVED`; every blocking finding applied and re-verified is
+`APPROVED_AFTER_FIX` with the applied list, whatever its severity, and the plan is never re-authored; `BLOCKED` means only that something remains the reviewer could not fix itself (a
 decision it does not own), each item named in the sidecar with `heldBy` naming who holds the answer
 (the APM or a domain reviewer, never the EM). There is no plan-review `WARN`; code
 review and the other checkers keep their own verdict sets.

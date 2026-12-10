@@ -575,3 +575,8 @@ Reporting "I routed X to the owning session" describes the act of calling a send
 - **Reconcile a breakdown's sum before quoting a row.** A table mixing actual and counterfactual figures reads with inverted polarity.
 - **A verification claim names the assertion that would fail if it were false.** If none would, the claim is prose and belongs in a test; a fixture token is not an assertion.
 - **Check a gate's offered remedy against the system's other declarations.** Gates reason about their own invariant; read the deny rationale before admitting something to satisfy a different gate.
+
+## Preserve the PM's goal
+
+Keep the PM's wording in the run record. If a term is unclear or conflicts with the intended
+outcome, propose an interpretation and get the PM's direction before changing scope.

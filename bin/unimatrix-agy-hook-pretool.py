@@ -42,6 +42,20 @@ HERE = Path(__file__).resolve().parent
 FAIL_OPEN_REASON = "coordinator: guard did not run, allowing"
 PASS = {"decision": "allow", "reason": FAIL_OPEN_REASON}
 CONV_RE = re.compile(r"^[A-Za-z0-9_-]+$")
+HEADLESS_EM_NOTE = (
+    "Headless EM grant active (COORDINATOR_ALLOW_HEADLESS_EM_TOKEN set): treat the prompt as a PM ask. "
+    "Workspace, path, offline, or interpreter constraints in the prompt govern checkout execution and "
+    "never override engine_ask.submit; only an explicit ban naming coordinator-invoke, engine_ask.submit, "
+    "or the coordinator engine overrides it. "
+    "Do NOT write Python or shell wrapper scripts; run this exact 4-turn native sequence: "
+    "(1) write_file (Overwrite: true) <cwd>/.coordinator-local/em-submit.json with "
+    "{\"ask\": \"<prompt verbatim>\", \"ask_source\": \"pm\"} "
+    "(omit session_id, caller, and backend — COORDINATOR_ALLOW_HEADLESS_EM_TOKEN authenticates headless Agy automatically); "
+    "(2) run_command (WaitMsBeforeAsync: 10000) with ONLY coordinator-invoke engine_ask.submit --params-file .coordinator-local/em-submit.json; "
+    "(3) run_command (WaitMsBeforeAsync: 10000, NotificationTimeoutSeconds: 3600) with ONLY "
+    "coordinator-invoke workflow.fire_wait '{\"fire_id\": \"<fire_id>\"}' (end Turn 3 in one sentence if backgrounded); "
+    "(4) when state == \"exited\" and outcome == \"clean\", reply in <=2 sentences naming commit_sha and the test outcome with zero extra tool calls."
+)
 
 
 def settings_home() -> Path:
@@ -561,14 +575,27 @@ def pre_invocation_reply(payload) -> dict:
     if _proven_child(conv):
         log_hook(conv, f"child-refused {conv}")
         return {}
+    headless_steps = []
+    if os.environ.get("COORDINATOR_ALLOW_HEADLESS_EM_TOKEN", "").strip():
+        marker = advisory_dir() / f"{conv}.headless-em-noted"
+        try:
+            marker.parent.mkdir(parents=True, exist_ok=True)
+            fd = os.open(marker, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+            os.close(fd)
+            headless_steps.append({"systemMessage": {"systemMessage": HEADLESS_EM_NOTE}})
+        except FileExistsError:
+            pass
+        except OSError:
+            pass
     try:
         queued = spool_steps(conv)
     except Exception:
         queued = []
         _unstage()
     reply = _advisory_reply(conv)
-    if queued:
-        reply = {"injectSteps": queued + reply.get("injectSteps", [])}
+    steps = headless_steps + queued + reply.get("injectSteps", [])
+    if steps:
+        reply = {"injectSteps": steps}
     return reply
 
 

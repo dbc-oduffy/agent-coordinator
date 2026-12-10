@@ -1,7 +1,7 @@
 ---
 name: objective-reacher
 executes-rows: false
-description: "Delta plan for only a run objective's failing falsifier axes; never declares done."
+description: "Delta plan for a run objective's failing axes."
 # frontier role: stays on mistral-large-4 per PM ruling 2026-12-02 (zai-glm-5-3 is workhorse/default)
 model: opus
 effort: medium

@@ -2,7 +2,7 @@
 name: lean-web
 omitClaudeMd: true
 executes-rows: false
-description: "Lean web worker: Read, Write, WebSearch, WebFetch. Researches the brief's question; writes one file."
+description: "Lean web worker: researches one question, writes a file."
 model: sonnet
 effort: low
 tools: ["Read", "Write", "WebSearch", "WebFetch"]

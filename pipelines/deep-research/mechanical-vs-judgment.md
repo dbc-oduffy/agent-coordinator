@@ -14,7 +14,7 @@
 | 2 | Specialist research | A web | judgment | `specialist-prompt-template.md:50-141` — deep-read, adversarial search, peer cross-pollination, converge | refute | |
 | 3 | Fidelity relay | A web | judgment | `specialist-prompt-template.md:151-203` — misrepresentation check with bloat-guard discriminator | refute | |
 | 4 | Gap specialist (Team 2) | A web | judgment | `gap-specialist-prompt-template.md:64-102` — targeted research on one gap target | refute | |
-| 5 | Sweep / frame | A web | judgment | no template; `web-driver.md:12` — Opus reads specialist outputs, fills negative space, frames document | refute | |
+| 5 | Sweep / frame | A web | judgment | no template; `web-driver.md:12` — the sweep reads specialist outputs, fills negative space, frames document | refute | |
 | 6 | Claims merge | A web | mechanical | `web-driver.md:193-195` — `claims-emit` writes the durable pair | **ported** (live) | |
 | 7 | Source scout | B repo | hybrid | inventory `repo-scout-prompt-template.md:99-117` is per-file structured extraction; comparison-file match `:31-44` is self-described "mechanical pattern-matching" | owned by the repo-scout verdict (row 24) | not derived here |
 | 8 | Holistic survey | B repo | judgment | `repo-survey-prompt-template.md:31-54` — read broadly, write a senior-engineer assessment | refute | |

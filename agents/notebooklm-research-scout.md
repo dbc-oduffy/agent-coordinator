@@ -2,7 +2,7 @@
 name: notebooklm-research-scout
 omitClaudeMd: true
 executes-rows: false
-description: "Haiku NotebookLM scout: finds sources per topic, writes sources.md."
+description: "NotebookLM scout: finds sources per topic."
 model: haiku
 effort: low
 tools: ["WebSearch", "WebFetch", "Read", "Write", "Bash", "PowerShell"]

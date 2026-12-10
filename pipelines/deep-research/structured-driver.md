@@ -1,5 +1,5 @@
 ---
-description: "EM-fired on a sizing; never fired from a subagent. Pipeline C (Structured Research) as a chatty Workflow — schema-conforming research with a Haiku scout, Sonnet verifiers, and an Opus synthesizer, run as ordered stages of one background Workflow. EM reads spec, pre-processes into scout-brief.md, fires the Workflow, and is freed. The Workflow handles everything autonomously."
+description: "EM-fired on a sizing; never fired from a subagent. Pipeline C (Structured Research) as a chatty Workflow — schema-conforming research with a Haiku scout, Sonnet verifiers, and a synthesizer, run as ordered stages of one background Workflow. EM reads spec, pre-processes into scout-brief.md, fires the Workflow, and is freed. The Workflow handles everything autonomously."
 allowed-tools: ["Workflow", "Agent", "Read", "Write", "Edit", "Bash", "Glob", "Grep"]
 argument-hint: "<spec-path> <subject-key>"
 ---
@@ -9,7 +9,7 @@ argument-hint: "<spec-path> <subject-key>"
 The EM reads the spec and pre-processes it, fires ONE background `Workflow`, and is **freed**. The Workflow's script runs the stages in order:
 - **Haiku scout** (1) — executes spec-derived search queries from scout-brief.md, maps findings to schema fields, writes per-topic discovery files
 - **Sonnet verifiers** (1-5) — start after the scout returns, verify per-topic findings, compare against existing data, challenge peers' schema field values through mailbox files, produce schema field tables with change types (CONFIRMED/UPDATED/NEW/REFUTED/CONTESTED). A rebuttal round answers the challenges.
-- **Opus synthesizer** (1, the overseer) — starts after all verifier stages return, writes skeleton output immediately, cross-reconciles, resolves CONTESTED fields, validates schema, and overwrites with final output
+- **Synthesizer** (1, the overseer) — starts after all verifier stages return, writes skeleton output immediately, cross-reconciles, resolves CONTESTED fields, validates schema, and overwrites with final output
 
 The scout handles mechanical source discovery so verifiers can focus on schema-mapped verification. Verifiers self-govern their timing (floor, diminishing returns, ceiling), self-check acceptance criteria and gate rules embedded in their prompts, and actively challenge each other's schema field values. The EM does not monitor. When the Workflow's task notification arrives with the synthesizer's return value, the EM validates schema conformance via a hard file-existence gate and does cleanup.
 
@@ -155,7 +155,7 @@ When the Workflow's task notification arrives carrying the synthesizer's return 
 
 1. **File-existence gate (HARD GATE):** Check whether the structured data file exists at `{output-path}`:
    <!-- NOTE: The synthesizer writes a schema-invalid skeleton immediately for crash insurance, then overwrites with the final valid output. This gate checks file-existence only — NOT schema validity; schema validity is step 2's job, run once the skeleton window has closed. Validating here, during the synthesis window, would cause false failures against the skeleton. -->
-   - If **missing**: schema validation FAILED. Do NOT archive. Fire a correction Workflow: one `agent()` (`coordinator:structured-synthesizer`, `opus`) as a continuation of the synthesizer, briefed with this correction and the paths to `{scratch-dir}/*-findings.md` and its prior annotations:
+   - If **missing**: schema validation FAILED. Do NOT archive. Fire a correction Workflow: one `agent()` (`coordinator:structured-synthesizer`) as a continuation of the synthesizer, briefed with this correction and the paths to `{scratch-dir}/*-findings.md` and its prior annotations:
      > "OUTPUT FILE MISSING: Expected structured data at {output-path}. You must write schema-conforming YAML/JSON to this path. Your annotations at synthesis-annotations.md are supplementary — the structured data file IS the deliverable."
      Re-validate from step 1 when it returns.
    - If **exists**: proceed to content validation.

@@ -2,7 +2,7 @@
 name: research-worker
 omitClaudeMd: true
 executes-rows: false
-description: "NotebookLM worker: ingests scout sources, queries, writes {letter}-claims.json."
+description: "NotebookLM worker: ingests sources, writes claims."
 model: sonnet
 effort: low
 tools: ["Read", "Write", "Glob", "Edit", "Bash", "PowerShell", "ToolSearch", "mcp__gemini-notebook-mcp__*", "mcp__notebooklm-mcp__*"]

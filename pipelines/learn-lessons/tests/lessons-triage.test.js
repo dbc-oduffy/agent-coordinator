@@ -97,6 +97,20 @@ test('budget stop: budget 0 admits no call', async () => {
   assert.equal(result.handed_back.length, 12);
 });
 
+test('default packed triage carries the slice ceiling while explicit budgets retain their cap', async () => {
+  const prepared = { budget_tokens: 12000, slice_budget_tokens: 600000 };
+  const batches = payloads(1, 2);
+  const normal = await run({ prepared, batches });
+  assert.equal(normal.calls.length, 2);
+  assert.equal(normal.result.budget_ledger.budget_tokens, 12000);
+  assert.equal(normal.result.budget_ledger.slice_budget_tokens, 600000);
+
+  const explicit = await run({ prepared, batches, budget: 0 });
+  assert.equal(explicit.calls.length, 0);
+  assert.equal(explicit.result.budget_ledger.budget_tokens, 0);
+  assert.equal(explicit.result.budget_ledger.slice_budget_tokens, undefined);
+});
+
 test('budget stop: an underestimated triage call that overspends makes the refute refused, never an unrefuted close', async () => {
   const { result, calls } = await run({
     budget: 9000,
@@ -116,8 +130,11 @@ test('budget stop: an underestimated triage call that overspends makes the refut
 test('every admitted triage call is followed by its refute call; calls are single-turn, no-tool, sonnet, schema-forced', async () => {
   const { result, calls } = await run({ budget: 600000 });
   assert.deepEqual(calls.map((c) => c.opts.label), ['triage-1', 'refute-1', 'triage-2', 'refute-2', 'triage-3', 'refute-3']);
+  const agentDefinition = fs.readFileSync(path.join(__dirname, '..', '..', '..', 'agents', 'distill-synth.md'), 'utf8');
+  assert.match(agentDefinition, /^model: sonnet$/m);
+  assert.match(agentDefinition, /^tools: \[\]$/m);
   for (const c of calls) {
-    assert.equal(c.opts.model, 'sonnet');
+    assert.equal(c.opts.model, undefined);
     assert.equal(c.opts.agentType, 'coordinator:distill-synth');
     assert.ok(c.opts.schema, 'schema passed');
     assert.ok(/You have no tools/.test(c.brief));

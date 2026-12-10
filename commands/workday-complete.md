@@ -1,6 +1,6 @@
 ---
 name: workday-complete
-description: "End-of-day wrap: validate, consolidate, review, changelog."
+description: "Close or backfill daily work records."
 allowed-tools: ["Read", "Write", "Edit", "Bash", "Grep", "Glob", "Skill"]
 argument-hint: "[optional summary of the day]"
 ---

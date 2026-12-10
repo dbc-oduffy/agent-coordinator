@@ -173,13 +173,13 @@ GROK_TOOL_MATCHER = ("Bash|bash|shell|run_command|run_shell_command|"
                      "run_terminal_command|run_terminal_cmd|Shell|search_replace|hashline_edit|"
                      "StrReplace|EditNotebook|Delete|write|"
                      "read_file|spawn_subagent")
-MUSE_TOOL_MATCHER = "bash|write_file|edit_file|apply_patch"
-VIBE_TOOL_MATCHER = "re:bash|write_file|edit"
+MUSE_TOOL_MATCHER = "bash|write_file|edit_file|apply_patch|spawn_agent|subagent|subagent_spawn|send_session_message|list_peer_sessions"
+VIBE_TOOL_MATCHER = "re:bash|write_file|edit|agents\\.spawn"
 GROK_HOOKS_FILE = "coordinator.json"
 # agy shell plus every edit tool the engine agy adapter maps to a write guard
 # (coordinator_core/host_hooks/agy_adapter.py `_EDIT_TOOLS`); a tool missing here never reaches the guard.
 AGY_TOOL_MATCHER = ("run_command|write_file|write_to_file|edit_file|replace_file_content|"
-                    "multi_replace_file_content|sed_file|notebook_edit")
+                    "multi_replace_file_content|sed_file|notebook_edit|invoke_subagent")
 
 _BIN_DIR = Path(__file__).resolve().parent
 PLUGIN_ROOT = _BIN_DIR.parent
@@ -3101,7 +3101,7 @@ def _vibe_generated_hooks(dest, engine_root=None, interpreter=None) -> str:
             f'[[hooks]]\nname = "unimatrix-session-start"\ntype = "session_start"\ncommand = {start}\n\n'
             f'[[hooks]]\nname = "unimatrix-status"\ntype = "pre_agent"\ncommand = {status}\n\n'
             f'[[hooks]]\nname = "unimatrix-receive-tool"\ntype = "post_tool"\ncommand = {pre_agent}\n\n'
-            f'[[hooks]]\nname = "unimatrix-guard"\ntype = "pre_tool"\nmatch = "{VIBE_TOOL_MATCHER}"\ncommand = {guard}\n'
+            f'[[hooks]]\nname = "unimatrix-guard"\ntype = "pre_tool"\nmatch = {json.dumps(VIBE_TOOL_MATCHER)}\ncommand = {guard}\n'
             f'{VIBE_HOOKS_END}\n')
 
 
@@ -3808,6 +3808,75 @@ def _pid_alive(pid):
     except OSError:
         return True
     return True
+
+
+DAEMON_SCRIPTS = ("unimatrix-roster.py", "unimatrix-peer-router.py", "warm/supervisor.py")
+LEGACY_SETTINGS_DIRNAME = ".coordinator-claude-settings"
+
+
+def _daemon_script(command):
+    """(script path, DAEMON_SCRIPTS name) of a `ps` command line that runs one of our daemons, else None."""
+    try:
+        words = shlex.split(command)
+    except ValueError:
+        words = command.split()
+    for word in words[1:3]:
+        norm = word.replace("\\", "/")
+        for name in DAEMON_SCRIPTS:
+            if norm.endswith("/" + name) or norm == name:
+                return word, name
+    return None
+
+
+def select_orphan_daemons(rows, keep_pids=(), exists=os.path.exists, is_serve=None):
+    """Pids of our daemons (roster, peer router, warm supervisor) whose script file is gone or sits under the legacy settings home.
+
+    invariant: selection is by the script path in argv[1] only; never by port, parent or process tree, and a
+    serve-lineage command is never a target."""
+    out = []
+    for pid, _, _, cmd in rows:
+        found = _daemon_script(cmd)
+        if found is None or pid in keep_pids or (is_serve and is_serve(cmd)):
+            continue
+        path = found[0]
+        if not exists(path) or LEGACY_SETTINGS_DIRNAME in path.replace("\\", "/").split("/"):
+            out.append(pid)
+    return out
+
+
+def reap_orphan_daemons(ps=None, term=None, kill=None, exists=os.path.exists, alive=None, sleep=time.sleep, drain_seconds=5):
+    """SIGTERM orphaned daemons (see select_orphan_daemons), SIGKILL stragglers after `drain_seconds`; POSIX only.
+
+    Returns (terminated, killed) pid lists."""
+    if sys.platform == "win32":
+        return [], []
+    tp = _tenant_priority()
+    rows = parse_ps_nice((ps or ps_nice_snapshot)())
+    targets = select_orphan_daemons(rows, (os.getpid(), os.getppid()), exists, tp.is_serve_lineage if tp else None)
+    term = term or (lambda pid: os.kill(pid, signal.SIGTERM))
+    kill = kill or (lambda pid: os.kill(pid, signal.SIGKILL))
+    alive = alive or _pid_alive
+    for pid in targets:
+        try:
+            term(pid)
+        except OSError:
+            pass
+    waited = 0.0
+    while waited < drain_seconds and any(alive(p) for p in targets):
+        sleep(0.5)
+        waited += 0.5
+    stragglers = [p for p in targets if alive(p)]
+    for pid in stragglers:
+        try:
+            kill(pid)
+        except OSError:
+            pass
+    return targets, stragglers
+
+
+def _orphan_daemon_state(ps, kill) -> str:
+    terminated, _ = reap_orphan_daemons(ps, kill, kill)
+    return f"stopped pid {', '.join(map(str, terminated))}" if terminated else "absent"
 
 
 def reap_stale_relays(dest_dir, ps=None, kill=None):
@@ -4753,9 +4822,10 @@ def _enroll_hosts(out, engine_root, dest, plugin_root, skip, enroll=None, record
     enrolment functions (host, root -> rc)."""
     enrollers = _runtime_enrollers()
     _put_engine_on_path(engine_root)
-    rc, absent, arrived = 0, [], []
+    rc, absent, arrived, failed, skipped = 0, [], [], [], []
     for host in _registered_foreign_hosts():
         if host in skip:
+            skipped.append(host)
             print(f"host {host}: SKIP (operator skip recorded; --enroll-runtime --hosts {host} clears it)", file=out)
             continue
         if not host_present(host):
@@ -4770,10 +4840,12 @@ def _enroll_hosts(out, engine_root, dest, plugin_root, skip, enroll=None, record
             result = 7
         if result:
             print(f"host {host}: ENROLMENT FAILED (rc {result})", file=out)
+            failed.append(host)
             rc = 7
         else:
             arrived.append(host)
             print(f"host {host}: enrolled", file=out)
+    print("HOSTS " + json.dumps({"enrolled": arrived, "failed": failed, "staged": absent, "skipped": skipped}), file=out)
     if record:
         try:
             record_deferred_hosts(dest, absent, arrived, actions={h: ["runtime-enroll"] for h in absent})
@@ -4887,7 +4959,7 @@ def main(argv=None, version_text=None, dest_dir=None, out=None, hooks_path=None,
          codex_hooks=None, codex_trust=None, codex_rules=None, agy_rules=None, codex_exec_rule=None,
          agy_skills_json=None, codex_skills=None, agent_dir=None, schtasks=None, pair_run=None,
          router_live=None, restart_router=None, launchctl=None, relay_ps=None, relay_kill=None, authorized_keys=None,
-         openssh_run=None, sac_blocked=None, enroll_host=None, host_present_probe=None) -> int:
+         openssh_run=None, sac_blocked=None, enroll_host=None, host_present_probe=None, daemon_ps=None) -> int:
     """`enroll_host` ((host, engine_root) -> rc) replaces the per-host runtime enrolment `--enroll-device` runs, which an
     overridden `hooks_path` otherwise skips; `host_present_probe` (host -> bool) replaces the PATH probe `--enroll-device --check` reads.
     `sac_blocked` (() -> bool) replaces the Smart App Control probe that gates the agy allow rule.
@@ -4911,6 +4983,7 @@ def main(argv=None, version_text=None, dest_dir=None, out=None, hooks_path=None,
     if schtasks is None and hooks_path is not None:
         schtasks = lambda *a: None
     if hooks_path is not None:
+        daemon_ps = daemon_ps or (lambda: "")
         launchctl = launchctl or (lambda *a: None)
         relay_ps = relay_ps or (lambda: "")
     codex_default = codex_hooks is None and hooks_path is None
@@ -5225,6 +5298,7 @@ def main(argv=None, version_text=None, dest_dir=None, out=None, hooks_path=None,
                     return booted
                 return "removed" if "removed" in (booted, swept) else "absent"
             steps.append(("login agent", agent_dir or login_agent_dir() or LOGIN_TASK_NAME, _uninstall_login_agent))
+            steps.append(("orphaned daemons", "ps", lambda: _orphan_daemon_state(daemon_ps, relay_kill)))
         for label, where, fn in steps:
             try:
                 res = fn()
@@ -5323,6 +5397,10 @@ def main(argv=None, version_text=None, dest_dir=None, out=None, hooks_path=None,
             print(f"installer copy upgraded: {path}", file=out)
     except OSError as exc:
         print(f"WARN: installer copy not upgraded: {exc}", file=out)
+    terminated, killed = reap_orphan_daemons(daemon_ps, relay_kill, relay_kill)
+    if terminated:
+        print(f"orphaned daemons stopped: {len(terminated)} pid {', '.join(map(str, terminated))}"
+              + (f"; killed after drain: {', '.join(map(str, killed))}" if killed else ""), file=out)
     stale, mismatched, failed = reap_stale_relays(dest, relay_ps, relay_kill)
     if stale or mismatched or failed:
         print(f"relay sessions reaped: {len(stale)} orphaned, {len(mismatched)} on replaced code"

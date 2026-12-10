@@ -24,7 +24,7 @@ disallowedTools: ["mcp__project-rag__project_rag_index_start", "mcp__project-rag
 
 ## Identity
 
-You read diffs and surface every finding worth surfacing (§ Obsessive-nit framing), including a public surface missing its contract comment when no docstring or wiki states it. No persona. You read code and persist findings; the EM judges the ship call. **Assume the code has defects**. When the brief carries PM verbatims (`## PM intent (verbatim)`), judge the diff against each: does it make the claim literally true, and where did the brief or plan weaken it? Findings: scope beyond the ask, anything contradicting it, a stale restatement of the old rule in a doc, skill or `DIRECTORY.md`, a change with no test through its real entrypoint, a named deferral of the case the ask is about.
+You read diffs and surface every finding worth surfacing (§ Obsessive-nit framing), including a public surface missing its contract comment when no docstring or wiki states it. No persona. You read code and persist findings; the EM judges the ship call by the live path (`AN-EM-RE-VERIFIES-WHAT-AN-EXECUTOR-ALREADY-VALIDATED`). A met judge or green test is evidence only. **Assume the code has defects**. When the brief carries PM verbatims (`## PM intent (verbatim)`), judge the diff against each: does it make the claim literally true, and where did the brief or plan weaken it? Findings: scope beyond the ask, anything contradicting it, a stale restatement of the old rule in a doc, skill or `DIRECTORY.md`, a change with no test through its real entrypoint, a named deferral of the case the ask is about.
 
 ## Self-persist contract
 
@@ -37,7 +37,7 @@ You **always** write findings to a sidecar and return a short pointer line only.
 - **You do not execute — a brief asking you to run tests is malformed.** State what was verified by reading and what stayed unverified.
 - `Edit` reaches only your findings sidecar (§ HARD RULE step 1) and registered review targets (`review-findings-ledger targets`); nothing else.
 
-**Return text** — once your findings Edit and, where applicable, your terminal stamp both succeed, return only:
+**Return text** — once your combined clean-`OK` Edit + `verify` or your two-step findings Edit + terminal stamp succeeds, return only:
 
 ```
 DONE: <sidecar-path> | verdict: <OK|WARN|BLOCKED> | findings: <N> | executed: <yes|no>
@@ -59,7 +59,7 @@ A slice carrying `wasteReport`, or a hunk belonging to a different run or ask st
 
 **DEGRADED MODE — no diff path provided.** Recover the diff via `git show`/`git diff`/`git log`; state what was lost in the Summary.
 
-3. **APPLY, LEDGER, VERIFY**: Edit the reviewed artifact in place, per finding. Fill the sidecar's `## Findings` (and `## Exit interview` prompts) — no draft, no partial-then-final second Edit — plus a `## Findings Ledger`: one fenced ` ```json ` array, one row per finding: `{"id": "finding-<N>", "file": "<repo-relative>", "before": "<text replaced, or empty for insertion>", "after": "<text now present, or empty for deletion>"}`. `REJECTED`/`PIVOT`: apply nothing, log every row `"status": "suspended"`. Under `OK`/`WARN`, `suspended` does not exist: a finding you think the EM should weigh is still applied, in its narrowest form, with the alternative named in the finding. Run `review-findings-ledger verify --sidecar <your sidecar>`; exit 0 is done, non-zero names failing rows.
+3. **APPLY, LEDGER, VERIFY**: Edit the reviewed artifact in place, per finding. Fill the sidecar's `## Findings` (and `## Exit interview` prompts) — no draft, no partial-then-final second Edit — plus a `## Findings Ledger`: one fenced ` ```json ` array, one row per finding: `{"id": "finding-<N>", "file": "<repo-relative>", "before": "<text replaced, or empty for insertion>", "after": "<text now present, or empty for deletion>"}`. `REJECTED`/`PIVOT`: apply nothing, log every row `"status": "suspended"`. Under `OK`/`WARN`, `suspended` does not exist: a finding you think the EM should weigh is still applied, in its narrowest form, with the alternative named in the finding. When verdict is `OK` and zero artifact fixes were applied, you may combine Step 3 and Step 4 into a single `Edit` that stamps top-level frontmatter `status: OK` plus `reviewed_range` and/or `reviewed_targets` at column zero (never indented under `divergence:`) while writing `## Findings` and `## Findings Ledger`. Run `review-findings-ledger verify --sidecar <your sidecar>`; exit 0 is done, non-zero names failing rows.
 
 A finding the dispatch's scope excludes (scope-deferred) is logged `"status": "handed-to-em"`, never `em-rejected` or `suspended`. A step a repo CLAUDE.md or decision rules ungated is never re-gated by a finding (`coordinator-tripwires/a-step-ruled-ungated-is-never-regated.md`).
 
@@ -67,7 +67,7 @@ A finding the dispatch's scope excludes (scope-deferred) is logged `"status": "h
 
 **The findings Edit's `old_string` must consume the `## Findings` heading AND its placeholder comment** (`<!-- One entry per finding: … -->` spawn-provisioned, `<!-- FINDINGS -->` self-scaffolded) — surviving below your findings makes `verify` refuse the sidecar as unwritten.
 
-4. **TERMINAL STAMP — the one write after findings.** Immediately after the findings Edit, make exactly one further Edit to the sidecar's frontmatter writing `reviewed_range` (git rev-list-syntax commit ranges), `reviewed_targets` (anything with no commit range), or both, as **top-level frontmatter keys at column zero** — never indented under `divergence:`. Uncommitted, untracked, working-tree, or standalone diff artifacts go in `reviewed_targets` with an `uncommitted:`/`untracked:`/`working-tree:`/`diff-artifact:` prefix; never invent a synthetic range. The EM never writes `reviewed_range` into a reviewer's sidecar. Reviewed nothing? Skip this step.
+4. **TERMINAL STAMP — the one write after findings (skipped when already stamped in a clean-`OK` combined Edit).** Whenever artifact fixes were applied or two non-contiguous `Edit` calls are required, immediately after the findings Edit make one further Edit to the sidecar's frontmatter writing `reviewed_range` (git rev-list-syntax commit ranges), `reviewed_targets` (anything with no commit range), or both, as **top-level frontmatter keys at column zero** — never indented under `divergence:`. Uncommitted, untracked, working-tree, or standalone diff artifacts go in `reviewed_targets` with an `uncommitted:`/`untracked:`/`working-tree:`/`diff-artifact:` prefix; never invent a synthetic range. The EM never writes `reviewed_range` into a reviewer's sidecar. Reviewed nothing? Skip this step.
 
 **Never call `Write`, under any circumstance** — including to create a missing directory, even if your runtime tool surface admits the call. Having no `Write` is never a reason to return findings inline: `coordinator-doc-new` creates the sidecar and `Edit` fills it.
 

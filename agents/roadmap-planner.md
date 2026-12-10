@@ -1,7 +1,7 @@
 ---
 name: roadmap-planner
 executes-rows: false
-description: "Authors a roadmap's inventory, clusters, overview, stubs; never sizes, approves, executes."
+description: "Authors a roadmap's inventory, clusters, stubs."
 # frontier role: stays on mistral-large-4 per PM ruling 2026-12-02 (zai-glm-5-3 is workhorse/default)
 model: opus
 effort: medium

@@ -1,6 +1,6 @@
 ---
 name: fire-and-forget
-description: "\"fire and forget\" / \"fire and forget\": a raw ask or sizing to a reviewed commit in one fire."
+description: "\"fire and forget\" / \"fire and forget\": raw ask or sizing to a reviewed commit."
 allowed-tools: ["Read", "Edit", "Write", "Bash", "Grep", "Glob", "Agent", "Skill", "Workflow"]
 argument-hint: "<raw ask | state/sizings/<id>.yaml>"
 ---
@@ -57,7 +57,7 @@ One call is the whole submission:
 - **An accepted sizing** (`state/sizings/<id>.yaml`, `exit_criterion.accepted` present) —
   `Workflow({name: "coordinator:engine-ask", args: {sizing: "<sizing path>"}})`; the run starts
   at `plan`.
-- **Non-Claude EM (Codex, Agy, Grok, Vibe, Muse — no Claude `Workflow` tool):** write `{ask, ask_source: "pm", session_id}` (or `{sizing, session_id}` for an accepted sizing; interactive Agy uses `$ANTIGRAVITY_CONVERSATION_ID`, Codex `$CODEX_SESSION_ID`, Vibe `$VIBE_SESSION_ID`) to `.coordinator-local/em-submit.json` (omit `caller` and `backend` for same-family execution), run `coordinator-invoke engine_ask.submit --params-file .coordinator-local/em-submit.json`, and wait on `coordinator-invoke workflow.fire_wait` (`--params-file` on Windows `pwsh`). See `coordinator/docs/wiki/non-claude-workers/non-claude-em-path.md`.
+- **Non-Claude EM (Codex, Agy, Grok, Vibe, Muse — no Claude `Workflow` tool):** write `{ask, ask_source: "pm", session_id}` (or `{sizing, session_id}` for an accepted sizing; interactive Agy uses `$ANTIGRAVITY_CONVERSATION_ID`, Codex `$CODEX_SESSION_ID`, Vibe `$VIBE_SESSION_ID`, Muse `$MUSE_SESSION_ID`) to `.coordinator-local/em-submit.json` (omit `caller` and `backend` for same-family execution), run `coordinator-invoke engine_ask.submit --params-file .coordinator-local/em-submit.json`, and wait on `coordinator-invoke workflow.fire_wait` (`--params-file` on Windows `pwsh`). See `coordinator/docs/wiki/non-claude-workers/non-claude-em-path.md`.
 
 Outside a repo cwd add `repo: "<abs repo path>"`; after the PM approves a local cross-repo write
 add `cross_repo_approved: true`. The PreToolUse(Workflow) hook emits the run from `args` and

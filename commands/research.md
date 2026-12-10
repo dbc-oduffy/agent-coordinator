@@ -1,6 +1,6 @@
 ---
 name: research
-description: "Run an engine-routed research lane. For new research asks, use engine ask."
+description: "Engine-routed research lane; new asks use engine ask."
 allowed-tools: ["Agent", "Read", "Write", "Edit", "Bash", "Glob", "Grep", "Workflow"]
 argument-hint: "--sizing <path> | --ask \"<question>\" [--target web|repo=PATH|local=PROBE] ... [--split|--combine]"
 ---

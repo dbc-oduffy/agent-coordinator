@@ -2,8 +2,8 @@
 name: lean-notebooklm-preflight
 omitClaudeMd: true
 executes-rows: false
-description: "Check that the NotebookLM command and query tool are available."
-model: sonnet
+description: "NotebookLM preflight: checks command and query tool."
+model: haiku
 effort: low
 tools: ["Read", "Write", "Bash", "PowerShell", "ToolSearch", "mcp__gemini-notebook-mcp__notebook_query"]
 access-mode: read-write

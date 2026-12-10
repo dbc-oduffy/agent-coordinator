@@ -16,6 +16,8 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
+import shlex
 import sys
 from pathlib import Path
 from typing import Mapping, NamedTuple
@@ -212,6 +214,32 @@ def check_agents_md(layout: dict) -> Check:
     return Check("agents_md", True, f"managed coordinator-doctrine block in {path}")
 
 
+def _matches_agy_status_command(command: object) -> bool:
+    if not isinstance(command, str) or any(char in command for char in ("\0", "\r", "\n", "$(", "`")):
+        return False
+    lexer = shlex.shlex(command, posix=True, punctuation_chars=True)
+    lexer.whitespace_split = True
+    lexer.commenters = ""
+    if re.search(r"[A-Za-z]:\\|\\\\", command):
+        lexer.escape = ""
+    try:
+        argv = list(lexer)
+    except ValueError:
+        return False
+    if not argv or not all(argv) or argv[-1] != "agy":
+        return False
+
+    executable = argv[0].replace("\\", "/").rsplit("/", 1)[-1]
+    if len(argv) == 2:
+        return executable == "statusline" or executable.casefold() == "statusline.exe"
+    if len(argv) != 4 or not re.fullmatch(r"python(?:\d+(?:\.\d+)?)?(?:\.exe)?", executable, re.IGNORECASE):
+        return False
+    if argv[1] == "-m":
+        return argv[2] == AGY_STATUS_MOD
+    launcher = argv[1].replace("\\", "/").rsplit("/", 1)[-1]
+    return launcher == AGY_STATUS_LAUNCH and bool(argv[2].strip(lexer.punctuation_chars))
+
+
 def check_status_line(host: str, layout: dict) -> Check:
     if host == "muse":
         for directory in (layout["settings_home"] / "unimatrix", layout["settings_home"] / "bin"):
@@ -229,9 +257,11 @@ def check_status_line(host: str, layout: dict) -> Check:
         except ValueError as error:
             return Check("status_line", False, f"{path} unreadable: {error}")
         sl = data.get("statusLine") if isinstance(data, dict) else None
-        cmd = sl.get("command") if isinstance(sl, dict) else None
-        if sl and sl.get("enabled") is not False and (
-            _references(cmd, AGY_STATUS_LAUNCH) or _references(cmd, AGY_STATUS_MOD)
+        if (
+            isinstance(sl, dict)
+            and sl.get("enabled") is not False
+            and sl.get("type", "") in ("", "command")
+            and _matches_agy_status_command(sl.get("command"))
         ):
             return Check("status_line", True, f"statusLine command in {path}")
         return Check("status_line", False, f"{path}: no coordinator statusLine command")

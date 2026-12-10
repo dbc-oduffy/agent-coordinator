@@ -2,7 +2,7 @@
 name: lean-shell
 omitClaudeMd: true
 executes-rows: false
-description: "Lean shell worker: Bash, PowerShell, Read, Write. Runs the brief's commands; edits no source."
+description: "Lean shell worker: runs the brief's commands."
 model: haiku
 effort: low
 tools: ["Bash", "PowerShell", "Read", "Write"]

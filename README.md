@@ -1,8 +1,12 @@
 # agent-coordinator
 
 **An engineering operating model for AI agents.** You set product direction and decide what ships.
-Your engineering manager coordinates planning, implementation, review and verification. Start with the
-installation guide for your host. [Choose your host](INSTALL.md)
+Your engineering manager coordinates planning, implementation, review and verification.
+
+**Compatible model families:** Agy (Gemini / Antigravity), Muse Code, Grok, Codex and Claude Code.
+All five can install agent-coordinator and run its engine. Claude Code uses the native plugin and
+Workflow. Agy, Muse Code, Grok and Codex use the engine CLI for supported operations.
+[Choose your host](INSTALL.md#pick-your-agent)
 
 agent-coordinator is the doctrine half of a two-repo system: skills, agents, commands, hooks and
 reviewer personas that a model reads. Its companion engine,
@@ -133,10 +137,17 @@ Submit new requests (XS, sizing-only, research-only, or implementation) through 
 | --- | --- | --- |
 | Claude Code | Use `/coordinator:pickup` or `/coordinator:sizing` from the enabled coordinator plugin. `claude plugin list --json` gives the installed cache path. | Submit new asks with `coordinator:engine-ask`; sizing describes the native Workflow route and human discovery. |
 | Codex | Select `$pickup` or `$sizing` from the shared user skill catalog at `~/.agents/skills/`. | Submit new asks as positional JSON to `coordinator-invoke engine_ask.submit` from the registered EM session. Headless submission needs the launcher grant and access to the engine lock directory. |
-| Muse Code | Find `pickup` and `sizing` in `muse skills list --source user`. Both load from `~/.agents/skills/`. | Follow the engine CLI instructions after checking EM registration. The headless grant launcher accepts `muse`; submission through worker completion remains unverified. |
+| Muse Code | Find `pickup` and `sizing` in `muse skills list --source user`. Both load from `~/.agents/skills/`. | Follow the engine CLI instructions after checking EM registration. The headless grant launcher accepts `muse`. Headless submission through worker completion remains unverified. |
 | Mistral Vibe | Find `pickup` and `sizing` in Vibe's local skill catalog under `~/.agents/skills/`. | The engine family is `mistral`. Check registration for the installed release. Headless preparation is available, with grant consumption and worker completion still requiring evidence. |
 | Grok | Start from the packaged pickup and sizing links above. The installed peer instructions live in `$GROK_HOME/rules/unimatrix-peer-doctrine.md`. Native pickup and sizing discovery remains unverified. | The documented CLI route uses `--permission-mode auto` and an absolute-path `--allow` rule for each operation. Pass parameters by file on Windows. |
 | Agy | Find `pickup` and `sizing` in the enrolled `coordinator` plugin catalog (`~/.gemini/config/plugins/coordinator/skills/` or `~/.agents/skills/`). Peer instructions live in `~/.gemini/GEMINI.md`. | Write `{ask, ask_source: "pm", session_id}` (`$ANTIGRAVITY_CONVERSATION_ID`) to `.coordinator-local/em-submit.json` and run `coordinator-invoke engine_ask.submit --params-file .coordinator-local/em-submit.json` from the registered Agy session (using `--params-file` on Windows PowerShell). Verify worker completion at the landed commit. |
+
+Peer messaging was checked against the paired agent-coordinator and agent-klabauter release
+candidates. Live replies were observed for Claude Code and interactive Codex, including Codex
+on the same macOS machine. A headless Codex session needs live Unimatrix registration to send
+peer messages. Agy and Grok have peer messaging wired, with no live round trip observed for this
+release. Muse Code can send outbound messages. Receiving messages while idle remains unverified.
+[Coordinator candidate](https://github.com/dbc-oduffy/agent-coordinator/commit/182bd4cceeae656b8abe1f58a0e3e110d8129d66) · [Engine candidate](https://github.com/dbc-oduffy/agent-klabauter/commit/2062e1d5a661d816eccb63cc147735863bf59144)
 
 Skill discovery, an EM launch grant and successful worker execution are separate checks.
 When a launcher returns only preparation or the engine returns only a minted run ID,

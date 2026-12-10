@@ -1,6 +1,6 @@
 ---
 name: update-docs
-description: "Sync documentation to the current codebase."
+description: "Reconcile docs and handoffs with current evidence."
 allowed-tools: ["Read", "Write", "Edit", "Bash", "Grep", "Glob", "Agent"]
 argument-hint: "[--no-distill]"
 ---
@@ -49,7 +49,7 @@ reindex).
 | 8 (EM script) | `update_docs_bookkeeping.py handoffs` — each `archive-predecessor` row carries the guarded `housekeeping.cycle` params; run per `pipelines/update-docs/handoff-archival.md`. Loop `housekeeping.cycle` while its result `more` is true. On `-32004` with `error.data.reconcile_command`: run it once, re-call only on `not_received`, never blind (`A-CLEAN-RECONCILE-AFTER-AN-INDETERMINATE-IS-NOT-EVIDENCE`). |
 | 8b (EM script, then judgment agent) | `update_docs_bookkeeping.py prune` — PRUNE/KEEP inventory per `pipelines/update-docs/artifact-pruning.md`. `git rm` is EM-scope. The judgment agent takes only its `judgment_needed` rows and returns PRUNE or KEEP with a reason each; no rows, no dispatch. |
 | 9 (EM) | Resolve the whole 8b inventory first: stage every PRUNE `git rm` into the commit, record each KEEP's reason. `coordinator-safe-commit --pathspec-from-file <paths this run wrote or git rm'd> "docs maintenance"` — never `--blanket`: the tree is shared, and a peer's unverified edits would ride along and be pushed; then `coordinator-invoke push.outstanding '{}'` — decides HEAD-ahead-of-upstream and pushes only when it is; warn PM on push failure. The judgment agent MUST NOT run this. |
-| 9b (EM CLI) | `update-docs-probes repomap-gate` — resolves RAG tiering itself, prints the Phase 14 note. |
+| 9b (EM CLI) | Run `update-docs-probes repomap-gate` from the repository root. The gate resolves RAG tiering itself. Use its exit status and diagnostic for Phase 14. |
 | 10 (EM CLI) | If `state/orientation_cache.md` exists: `regenerate-orientation-cache --invoker update-docs`. Never hand-author/patch it. No cache: skip. |
 | 10b (EM CLI) | Only if RAG present and repomap ran as fallback: append `state/repomap-audit.log`. Two consecutive "no" entries → suggest retirement to PM, no auto-action. |
 | 11 | Follow `pipelines/update-docs/atlas-integrity-check.md`; the EM runs its Mechanical layer step first, and a no-producer leg is reported, never handed to an agent. Also surface any RAG-staleness banner and >90-day `last_mapped` drift (informational). |
@@ -77,7 +77,10 @@ reindex).
 | 15 (EM, `~/.claude` only) | Elsewhere: "Phase 15: skipped — not running from ~/.claude." Else follow `pipelines/update-docs/cross-repo-registry-refresh.md`. |
 
 **tasks/ vs state/ (Phases 8b, 13):** `state/` never archived/pruned/deleted except the named
-ops above (11i, 11j, 10). `tasks/` is the aggressive target — dated reports/topic dirs, loose
+ops above (11i, 11j, 10); the 8b `state/warp/` class is reported only (`warp.consumed_cleanup`
+`dry_run`, never a delete; removal is `distill.apply_disposal`'s, of a terminal run — `run-outcome.json`
+present, `halted.json` not `HALT_PARKED` — with a `DISTILLED`/`PROMOTE`/`EPHEMERAL` log row; `PRESERVE`/`SKIP` keeps it;
+`WARP-RUN-RECORDS-ARE-HARVESTED-BEFORE-PRUNED`). `tasks/` is the aggressive target — dated reports/topic dirs, loose
 scratch, `status: superseded`/`archived` frontmatter; UUID flight-recorder dirs are
 Tasks-API-managed, untouched. `state/scratch/<managed-namespace>/` is exempt. Thresholds: wiki.
 
@@ -107,7 +110,7 @@ Append a line only if its condition holds:
 | `**Distillation:**` | threshold fired and `/distill` was chained — omit when "not needed" |
 | `**Cross-Repo Registry:**` | unreachable candidate(s), or skipped (cwd-gated out) — omit when clean |
 | `**Bookkeeping cost:**` | always, when 2c ran or read `no-producer`: the dispatched agent's `total_tokens` from the Agent tool's usage result (measured, never self-reported; `0 agents` when none) plus the op's `preview_chars_total` |
-| `**Repomap gate:**` | Step 9b's `update-docs-probes repomap-gate` hit its 10 s caller timeout — say the repomap was not refreshed; omit when it answered |
+| `**Repomap gate:**` | Step 9b returned a nonzero exit, could not launch, or hit its 10 s caller timeout. Report the diagnostic and say the repomap refresh was unverified. Omit a successful refresh or a fresh-RAG skip. |
 | `**claudemeta Manifest:**` | regenerated on drift — omit when `--check` was clean or the generator is absent |
 
 Every other phase's count/file-list is never its own line — the commit already carries it, and

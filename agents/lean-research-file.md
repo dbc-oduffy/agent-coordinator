@@ -2,7 +2,7 @@
 name: lean-research-file
 omitClaudeMd: true
 executes-rows: false
-description: "Read local sources and write the files named by the research stage."
+description: "Local-file research worker: reads sources, writes files."
 model: sonnet
 effort: low
 tools: ["Read", "Write", "Grep", "Glob", "Bash", "PowerShell"]

@@ -177,7 +177,7 @@ This project uses semantic versioning for the plugin bundle. A change is a **maj
 
 Minor bumps: new commands, new reviewers, new skills, behavioral changes that don't break existing invocations. Patch bumps: documentation, script fixes, style.
 
-The current version compatibility row lives in `README.md` (search "tested with Claude Code"). Update it on every release.
+Review the [supported model families in the public README](README.md) on every release and update the compatibility guidance as needed.
 
 ### Review Checklist for New Agent/Skill PRs
 

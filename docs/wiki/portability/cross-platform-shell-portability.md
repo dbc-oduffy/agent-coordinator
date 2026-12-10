@@ -836,3 +836,13 @@ Two independent defenses, both required: `${tmpfile:-}` so the trap body survive
 
 - **Porting a bash hook to naked Python on Windows — review checklist:** `tempfile.gettempdir()` not `/tmp`; never `os.kill(pid, 0)` as a liveness probe (it terminates on Windows — use `OpenProcess`); write stderr bytes via `sys.stderr.buffer` to avoid CRLF up-conversion; `CREATE_NO_WINDOW` on every subprocess; no internal budget above the hook's own timeout.
 - **The `.sh` extension is the Windows cost, not the shebang.** Kill python-bodied `.sh` files too (extensionless + `.cmd`); a sourced fragment is zero-fork, so replacing it with a spawn adds cost.
+
+## Homebrew Python on macOS
+
+Prefer Homebrew `python3` for the Coordinator installer on macOS. The installer puts engine dependencies
+in `<settings-home>/engine-site`.
+
+## Python environment provisioning
+
+Use the machine interpreter selected by the installer for installs, tests and tooling. If a tool
+requires an isolated virtual environment, name the dependency and obtain PM approval before creating it.

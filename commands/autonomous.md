@@ -1,6 +1,6 @@
 ---
 name: autonomous
-description: "Toggle autonomous mode: the PM-away premise for a legitimate stop."
+description: "Toggle autonomous mode (PM away)."
 allowed-tools: ["Bash"]
 argument-hint: "[on|off]"
 ---

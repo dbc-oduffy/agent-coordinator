@@ -2,8 +2,8 @@
 name: lean-research-shell
 omitClaudeMd: true
 executes-rows: false
-description: "Run the research stage\u2019s specified commands and write its named outputs."
-model: sonnet
+description: "Research-stage shell worker: runs commands, writes outputs."
+model: haiku
 effort: low
 tools: ["Read", "Write", "Bash", "PowerShell"]
 access-mode: read-write

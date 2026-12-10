@@ -1,6 +1,6 @@
 ---
 name: mise-en-place
-description: "Autonomous backlog run: flight-recorder prep, then run-through."
+description: "Autonomous backlog run: prep, then run-through."
 allowed-tools: ["Read", "Edit", "Write", "Bash", "Grep", "Glob", "Agent", "Skill"]
 argument-hint: "[baton-path [AND baton-path]...] [--hibernate]"
 ---

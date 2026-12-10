@@ -66,7 +66,7 @@ stages:
   - id: sweep-t2
     phase: Sweep
     agent_type: coordinator:research-synthesizer
-    model: opus
+    model: sonnet
     template: web-sweep-prompt-template.md
     web_caller: true
     depends_on: [rebuttal]

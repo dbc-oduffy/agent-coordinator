@@ -102,6 +102,8 @@ const INPUT = typeof args === 'string' ? JSON.parse(args) : args
 //   consumeGate: <survey-consume-gate.py stdout> | absent  // incl. structure_path | null (+ structure_unavailable_reason)
 //   chunkTable: [...] | absent                     // leg 2 of the census-fallback flow
 //   symbolsReceipt: <symbols-receipt.schema.json> | absent  // absent -> halt symbols-step-required
+//   analystInventory: <survey_inventory_step.py stdout>  // per-system paths and counts
+//   fileIndexMode: 'generated' | absent            // repo already maintains file-index.md
 //   pluginRoot                                     // optional override
 // Results travel by path: manifests carry *_path fields and counts, never census, chunk-table or
 // analysis payloads.
@@ -113,6 +115,8 @@ const SCALE_TIER = INPUT.scaleTier || 'full'
 const CENSUS_BUCKETS = INPUT.censusBuckets || []
 const EXISTING_ATLAS = INPUT.existingAtlas || {}
 const SYMBOLS_RECEIPT = INPUT.symbolsReceipt || null
+const ANALYST_INVENTORY = INPUT.analystInventory?.systems || {}
+const GENERATED_FILE_INDEX = INPUT.fileIndexMode === 'generated'
 // survey_select_step.py JSON (schema survey-selection/1); refresh requires it, bootstrap ignores it.
 const SELECTION = (INPUT.selection && Array.isArray(INPUT.selection.changed_systems)) ? INPUT.selection : null
 const CHANGED_BY_NAME = new Map((SELECTION ? SELECTION.changed_systems : []).map((c) => [c.name, c]))
@@ -477,7 +481,7 @@ function buildChunkTable(censusResults) {
       const slice = files.slice(i * SUBCHUNK_SIZE, (i + 1) * SUBCHUNK_SIZE)
       const subChunkLabel = subChunkCount > 1 ? String.fromCharCode(65 + i) : '—' // A, B, C... or — for single-chunk systems
       chunks.push({
-        systemName: bucket.bucket_id,
+        systemName: bucket.owner || bucket.bucket_id,
         subChunkLabel,
         files: slice,
         oversizedFiles: oversized.filter((p) => slice.includes(p)),
@@ -601,9 +605,10 @@ const ANALYSIS_SCHEMA = {
   },
 }
 
-function analysisBriefFor(system, symbolsArtifactPath) {
+function analysisBriefFor(system) {
   const suggestedPath = `${SCRATCH_DIR}/${system.systemName}-phase2-sonnet.md`
   const existingPage = EXISTING_ATLAS[system.systemName]
+  const inventory = ANALYST_INVENTORY[system.systemName]
   const refreshNote = existingPage
     ? `\n\nThis is a REFRESH — existing atlas page below. Preserve unchanged sections verbatim; update only what the inventory shows changed.\n\n### Existing Atlas Page\n${existingPage.content}`
     : ''
@@ -624,13 +629,13 @@ ${previewBlock}
 Scale tier: ${SCALE_TIER} (narrative tier: describe boundaries/roles in prose rather than
 enumerate every symbol; full/hybrid tier: standard per-function analysis).
 
-### Phase-1 Symbol Table
-Read ${symbolsArtifactPath} directly (Read tool) — it is the \`{"files": [...]}\` envelope
-\`cartography.symbols\` returns, one entry per file across the whole run. Filter it down to the
-entries whose "path" is one of this system's files: ${JSON.stringify(system.files)}. Use those
-entries as your function-level inventory (classes, functions, constants); determine caller/callee
-and cross-subsystem relationships yourself by reading the source files directly where the symbol
-table alone does not make a relationship explicit.
+### Phase-1 Symbol Inventory
+This system has ${inventory.files} paths, with ${inventory.inventoried} inventoried and
+${inventory.unsupported} unsupported. Extension counts: ${JSON.stringify(inventory.common_extensions || {})}.
+Use ${inventory.rows_path}, which has one JSONL row per file, with symbol counts and bounded examples.
+Read at most 40 rows at a time or filter the JSONL by path or symbol name before reading it.
+Use source files and Project RAG symbol and relationship queries to confirm boundaries, callers and callees.
+Cover the whole system. Use the inventory to account for paths outside the capabilities of the symbol extractor.
 ${refreshNote}
 
 Produce the full system analysis per the Phase-2 Discovery template in
@@ -648,7 +653,7 @@ Write your complete analysis to: ${suggestedPath}. Return the real path as analy
 is RESEARCH ONLY — do not modify any source file.`
 }
 
-async function phaseTwoAnalysis(systems, symbolsArtifactPath) {
+async function phaseTwoAnalysis(systems) {
   phase('analysis')
   if (systems.length === 0) {
     log('analysis: no systems to dispatch — halting')
@@ -656,7 +661,7 @@ async function phaseTwoAnalysis(systems, symbolsArtifactPath) {
   }
   return drainLowCap(
     systems,
-    (system) => agent(analysisBriefFor(system, symbolsArtifactPath), {
+    (system) => agent(analysisBriefFor(system), {
       schema: ANALYSIS_SCHEMA,
       agentType: 'coordinator:executor',
       phase: 'analysis',
@@ -702,8 +707,10 @@ const SHARD_MODEL = 'sonnet'
 const PLUGIN_ROOT = INPUT.pluginRoot || `${REPO_ROOT}/coordinator`
 const ANALYSIS_RESULTS_PATH = `${SCRATCH_DIR}/analysis-results.json`
 
-const PATH_RULE = `Every path you write into the atlas (frontmatter and body alike) is repo-root-relative:
-no leading \`/\`, no \`./\`, no drive letter, no home-directory prefix.`
+const PATH_RULE = `Cite repository files by their exact path from the repository root (no leading
+slash or dot segment, drive letter, home prefix, or ellipsis). Use the source evidence for that
+path. For external components, historical snapshots, and runtime-only records, name the owner
+and cite an external link or the local code that defines the contract.`
 
 const SYNTHESIS_CONDENSE = `If the analyst pages you Read are large (approaching ~80K tokens / ~300KB combined), apply the
 condense-analyst-pages extraction in coordinator/pipelines/deep-architecture-survey/agent-prompts.md
@@ -739,6 +746,10 @@ forward from the existing page at that path if one exists and is never written b
 grade or status fields — this is discovery, not weekly-architecture-audit.
 
 ${PATH_RULE}
+Use exact system slugs from the system inventory, including unchanged systems during refresh.
+Use dependencies for outgoing dependencies on other census systems and external_dependencies
+for cross-repo targets. Use connected_systems for connections confirmed on both endpoints.
+Label declaration-only and untraced edges so they are distinguishable from verified calls.
 
 Do NOT write any other file, any code, or modify any source file. Return artifacts_written
 listing the path you wrote, and systems_count 1.`
@@ -750,8 +761,13 @@ function synthesisCrossSystemBriefFor(systems) {
     .map((s) => `- ${s.system_name}: analysis ${s.analysis_path}, page docs/architecture/systems/${s.system_name}.md`)
     .join('\n')
   const stableBlock = (MODE === 'refresh' && SELECTION)
-    ? `\nThis is a REFRESH scoped to the changed systems above. Stable systems (${STABLE_SYSTEMS.length}) were not re-analysed and their pages are not rewritten: ${JSON.stringify(STABLE_SYSTEMS)}.\nThe existing cross-system pages (docs/architecture/systems-index.md, cross-system-map.md, connectivity-matrix.md, file-index.md) are the baseline: Read them and update only the rows and connections the changed systems touch; read a stable system's page under docs/architecture/systems/ only to validate a connection, never to rewrite it.\n`
+    ? `\nThis is a REFRESH scoped to the changed systems above. Stable systems (${STABLE_SYSTEMS.length}) were not re-analysed and their pages are not rewritten: ${JSON.stringify(STABLE_SYSTEMS)}.\nRead the existing pages this brief assigns and update the rows and connections the changed systems touch. Read a stable system's page under docs/architecture/systems/ to validate connections without rewriting it.\n`
     : ''
+  const fileIndexInstructions = GENERATED_FILE_INDEX
+    ? 'The repository generates docs/architecture/file-index.md. Leave that artifact to its generator. Use the per-system census counts below for the discovery index and distinguish its scope from the generated file index.'
+    : 'Write docs/architecture/file-index.md from the census, covering each tracked file in scope.'
+  const censusCounts = Object.entries(ANALYST_INVENTORY).map(([name, row]) =>
+    `- ${name}: ${row.files} paths, ${row.inventoried} inventoried, ${row.unsupported} unsupported`).join('\n')
   return COMMON + `
 
 You are the cross-system synthesis agent (Phase-3 of the /architecture-survey Workflow). You are a
@@ -766,13 +782,16 @@ ${SYNTHESIS_CONDENSE}
 
 Write these files per coordinator/pipelines/deep-architecture-survey/agent-prompts.md § Phase 3:
 docs/architecture/systems-index.md, docs/architecture/cross-system-map.md,
-docs/architecture/connectivity-matrix.md, docs/architecture/file-index.md. Every system must appear
-in systems-index.md. Every tracked file must appear in file-index.md. Validate cross-system
-connections bidirectionally across the system pages.
+docs/architecture/connectivity-matrix.md. Include every census system in systems-index.md. Validate
+cross-system connections bidirectionally across the system pages.
 
-Then run \`python3 ${PLUGIN_ROOT}/pipelines/deep-architecture-survey/atlas_anchor_reciprocity.py --repo-root ${REPO_ROOT}\`
-and fix every one-sided pair or non-repo-root-relative path it lists in the system pages; record
-any pair you cannot fix under one_sided_connections.
+${fileIndexInstructions}
+${censusCounts}
+
+Run \`python3 ${PLUGIN_ROOT}/pipelines/deep-architecture-survey/atlas_anchor_reciprocity.py --repo-root ${REPO_ROOT}\`
+as a read-only check. Record any one-sided pair under one_sided_connections and invalid paths
+under notes for the EM's postflight. Per-system pages are read-only
+for this agent. A directional dependency can have a backlink without a reverse dependency.
 
 ${PATH_RULE}
 
@@ -939,8 +958,6 @@ if (chunkTable.length === 0) {
   }
 }
 
-const symbolsExtraction = phaseOneSymbolsExtraction(chunkTable)
-
 // Pointer facts shared by every manifest from here on: counts and paths, never the payloads.
 const chunkTablePath = (SYMBOLS_RECEIPT && SYMBOLS_RECEIPT.chunk_table_path) || null
 const payloadPointers = {
@@ -950,6 +967,35 @@ const payloadPointers = {
   census_bucket_count: censusResults.length,
 }
 
+if (MODE === 'refresh') {
+  const present = new Set(chunkTable.map((chunk) => chunk.systemName))
+  const missing = SELECTION.changed_systems.map((system) => system.name).filter((name) => !present.has(name))
+  if (missing.length > 0) {
+    return {
+      phase_reached: 'selection',
+      halted: 'selection-census-mismatch',
+      run_id: RUN_ID,
+      missing_changed_systems: missing,
+      ...consumeGateStatus,
+      ...payloadPointers,
+      ...selectionManifest(0),
+      resume_hint: 'Reconcile omitted or retired systems in the selector and census before refreshing the atlas.',
+    }
+  }
+  if (CHANGED_BY_NAME.size === 0) {
+    return {
+      phase_reached: 'selection',
+      no_changes: true,
+      run_id: RUN_ID,
+      mode: MODE,
+      ...consumeGateStatus,
+      ...selectionManifest(0),
+      note: 'The selector found no changed systems.',
+    }
+  }
+}
+
+const symbolsExtraction = phaseOneSymbolsExtraction(chunkTable)
 if (symbolsExtraction.halted) {
   // 'symbols-step-required' is the census-fallback leg-1 end: the EM runs the symbols step over
   // census_dir and re-invokes with chunkTable + symbolsReceipt. Every other label is the receipt's
@@ -968,9 +1014,7 @@ if (symbolsExtraction.halted) {
   }
 }
 
-// In-JS regroup — zero agent cost. Builds the per-system file-list bundle Phase-2 needs; the
-// symbol table itself is read directly by each analysis agent from
-// symbolsExtraction.symbolsArtifactPath, never pasted through this script.
+// In-JS regroup verifies per-system counts while dispatch prompts carry inventory paths.
 const systemsGrouped = groupChunksBySystem(chunkTable)
 const allSystemsWithFiles = systemsGrouped.map((s) => ({
   systemName: s.systemName,
@@ -985,11 +1029,25 @@ const systemsWithFiles = (MODE === 'refresh' && SELECTION)
     .map((s) => ({ ...s, plans: CHANGED_BY_NAME.get(s.systemName).plans || [] }))
   : allSystemsWithFiles
 
-if (MODE === 'refresh' && SELECTION) {
-  const missing = SELECTION.changed_systems.map((c) => c.name).filter((n) => !allSystemsWithFiles.some((s) => s.systemName === n))
-  if (missing.length > 0) {
-    log(`selection: ${missing.length} changed system(s) have no chunk-table entry and are not analysed: ${missing.join(', ')}`)
+const invalidInventory = systemsWithFiles.filter((system) => {
+  const inventory = ANALYST_INVENTORY[system.systemName]
+  return !inventory || typeof inventory.rows_path !== 'string' || !inventory.rows_path
+    || inventory.files !== system.files.length || inventory.inventoried + inventory.unsupported !== inventory.files
+})
+if (invalidInventory.length || (INPUT.analystInventory?.source_commit || null) !== (SYMBOLS_RECEIPT.source_commit || null)) {
+  return {
+    phase_reached: 'inventory',
+    halted: 'analyst-inventory-required',
+    run_id: RUN_ID,
+    missing_or_mismatched_systems: invalidInventory.map((system) => system.systemName),
+    ...consumeGateStatus,
+    ...payloadPointers,
+    ...selectionManifest(0),
+    resume_hint: 'Run survey_inventory_step.py over the matching symbols receipt and write its result as analystInventory in a new immutable leg file before launching.',
   }
+}
+
+if (MODE === 'refresh' && SELECTION) {
   log(`selection: refresh scoped to ${systemsWithFiles.length} changed system(s); ${STABLE_SYSTEMS.length} stable page(s) are neither analysed, synthesised nor inlined`)
 }
 
@@ -1011,19 +1069,7 @@ if (MODE === 'refresh' && SELECTION && churnResult && typeof churnResult === 'ob
   }
 }
 
-if (MODE === 'refresh' && SELECTION && systemsWithFiles.length === 0) {
-  return {
-    phase_reached: 'selection',
-    no_changes: true,
-    run_id: RUN_ID,
-    mode: MODE,
-    ...consumeGateStatus,
-    ...selectionManifest(0),
-    note: 'selection carries no changed system present in the chunk table; nothing to regenerate',
-  }
-}
-
-const analysisResults = await phaseTwoAnalysis(systemsWithFiles, symbolsExtraction.symbolsArtifactPath)
+const analysisResults = await phaseTwoAnalysis(systemsWithFiles)
 const failedAnalysisSystems = systemsWithFiles
   .map((s) => s.systemName)
   .filter((name) => !analysisResults.some((r) => r.system_name === name))
@@ -1076,6 +1122,19 @@ const synthesisPointers = {
   symbols_inventoried_count: symbolsExtraction.inventoriedCount,
   symbols_excluded_by_extension: symbolsExtraction.excludedByExtension,
   completed_analysis_systems: analysisResults.map((r) => r.system_name),
+}
+
+const crossSystemWrites = synthesisResult?.crossSystem?.artifacts_written
+const reportedIndexWrite = GENERATED_FILE_INDEX && Array.isArray(crossSystemWrites)
+  && crossSystemWrites.some((path) => typeof path === 'string' && path.replaceAll('\\', '/').endsWith('docs/architecture/file-index.md'))
+if (reportedIndexWrite) {
+  return {
+    phase_reached: 'synthesis',
+    halted: 'generated-file-index-written-by-agent',
+    run_id: RUN_ID,
+    ...synthesisPointers,
+    resume_hint: 'Compare the agent write with the tracked index, reconcile it with the repository generator, then recheck the atlas artifacts.',
+  }
 }
 
 if (!synthesisResult || synthesisResult.failedShards.length > 0 || (synthesisResult.emptyShards.length === 0 && !synthesisResult.crossSystem)) {

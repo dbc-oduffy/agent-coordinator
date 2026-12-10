@@ -75,7 +75,7 @@ stages:
   - id: sweep
     phase: Sweep
     agent_type: coordinator:research-synthesizer
-    model: opus
+    model: sonnet
     template: web-sweep-prompt-template.md
     web_caller: true
     depends_on: [rebuttal]
@@ -102,7 +102,7 @@ stages:
   - id: sweep-continuation
     phase: Relay
     agent_type: coordinator:research-synthesizer
-    model: opus
+    model: sonnet
     template: web-sweep-prompt-template.md
     when:
       return: stage.sweep.return.deepeningRecommended

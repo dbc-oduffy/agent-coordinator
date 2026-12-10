@@ -34,6 +34,7 @@ agent_spawns: 0 and per-phase wall seconds.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import posixpath
@@ -44,7 +45,7 @@ import sys
 import types
 import time
 from datetime import datetime, timezone
-from pathlib import Path
+from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Dict, List, Optional, Tuple, Union
 
 BIN_DIR = Path(__file__).resolve().parents[2] / "bin"
@@ -935,28 +936,38 @@ def payload_schema(payload: dict) -> dict:
     """
     ids_by_key: Dict[str, List[str]] = {}
     judge_only: set = set()
+    needs_title: set = set()
     for t in payload.get("topics", []):
         have = ids_by_key.setdefault(t["topic_key"], [])
         have += [i for i in t.get("cite_ids", []) if i not in have]
         if t.get("judge_only"):
             judge_only.add(t["topic_key"])
+        if t.get("needs_page_title"):
+            needs_title.add(t["topic_key"])
     shared = _synth_topic_schema()
     shared["properties"]["topic_key"] = {"enum": list(ids_by_key)}
-    shared["anyOf"] = [_topic_cite_variant(k, v, k in judge_only) for k, v in ids_by_key.items()]
+    shared["anyOf"] = [
+        _topic_cite_variant(k, v, k in judge_only, k in needs_title)
+        for k, v in ids_by_key.items()
+    ]
     return {"type": "object", "required": ["topics"],
             "properties": {"topics": {"type": "array", "items": shared}}}
 
 
-def _topic_cite_variant(key: str, ids: List[str], judge_only: bool = False) -> dict:
+def _topic_cite_variant(key: str, ids: List[str], judge_only: bool = False, needs_title: bool = False) -> dict:
     """The per-topic constraint alone: topic_key const and cite enums; the op shape lives once in the shared items schema.
 
     A judge-only topic has no page to splice onto, so its ops stay empty.
     """
     cite = {"enum": list(ids)} if ids else {"type": "string"}
-    return {"properties": {
+    variant = {"properties": {
         "topic_key": {"const": key},
         "ops": _NO_ITEMS if judge_only else {"items": {"properties": {"cites": {"items": cite}}}},
         "nugget_reasons": {"items": {"properties": {"nugget_id": cite}}}}}
+    if needs_title and not judge_only:
+        variant["if"] = {"properties": {"ops": {"minItems": 1}}, "required": ["ops"]}
+        variant["then"] = {"required": ["page_title"], "properties": {"page_title": {"minLength": 1}}}
+    return variant
 
 
 SYNTH_SCHEMA = {"type": "object", "required": ["topics"],
@@ -1093,8 +1104,11 @@ def synth_inputs(clusters: List[dict], repo: Path) -> List[dict]:
         page = inside(repo, c["wikiPath"])
         outline = page_outline(page.read_text(encoding="utf-8", errors="replace")) \
             if c.get("homed") and page.is_file() else {"headings": [], "gotchas": []}
-        split_into({"topic_key": c["topicKey"], "wiki_path": c["wikiPath"], "new_page": not page.is_file(),
-                    "outline": outline}, nuggets)
+        head = {"topic_key": c["topicKey"], "wiki_path": c["wikiPath"], "new_page": not page.is_file(),
+                "outline": outline}
+        if c.get("per_nugget"):
+            head["needs_page_title"] = True
+        split_into(head, nuggets)
     for key in sorted(batches):
         split_into({"topic_key": key, "judge_only": True}, batches[key])
     return out
@@ -1829,7 +1843,8 @@ def apply_synth(results: List[object], prepared: dict, repo: Path, out_dir: Path
         staged = out_dir / "staged" / f"{entry['slug']}.md"
         staged.parent.mkdir(parents=True, exist_ok=True)
         staged.write_text(splice_ops(base, entry["ops"], entry["title"]), encoding="utf-8")
-        rows.append({"staged": staged.relative_to(repo).as_posix(), "target": entry["target"],
+        staged_path = staged.relative_to(repo) if staged.is_relative_to(repo) else staged
+        rows.append({"staged": staged_path.as_posix(), "target": entry["target"],
                      "topic_key": entry["topic_key"], "homed": entry["homed"]})
     landed = set(ops_by_topic)
     dispositions = []
@@ -2494,9 +2509,64 @@ def finalize(repo: Path, manifest_file: Union[Path, List[Path]], run_id: Optiona
 
 # --------------------------------------------------------------------------- cli
 
+def rebase_prepared(repo: Path, input_file: Path, expected_sha256: str) -> dict:
+    try:
+        original = input_file.read_bytes()
+        source_sha = hashlib.sha256(original).hexdigest()
+        if source_sha != expected_sha256.lower():
+            raise ValueError("prepared SHA256 differs from the sender receipt")
+        prepared = json.loads(original)
+        if not isinstance(prepared, dict) or not re.fullmatch(r"prepared(?:-\d+)?\.json", input_file.name):
+            raise ValueError("expected a prepared.json or prepared-NN.json object")
+        run_id = check_run_id(prepared["runId"])
+        source_root = prepared["repoRoot"]
+        pure_path = PureWindowsPath if PureWindowsPath(source_root).drive else PurePosixPath
+        old_run = pure_path(source_root) / SCRATCH_ROOT / run_id
+        new_run = (repo / SCRATCH_ROOT / run_id).resolve()
+        if not pure_path(source_root).is_absolute() or not new_run.is_relative_to(repo):
+            raise ValueError("source or destination run root is invalid")
+        if not (new_run / "input.json").is_file():
+            raise ValueError("destination is missing the transferred scope input.json")
+
+        def rebase(path: str) -> str:
+            path_from_source = pure_path(path)
+            relative = path_from_source.relative_to(old_run) if path_from_source.is_absolute() else path_from_source
+            if not relative.parts or ".." in relative.parts or relative.anchor:
+                raise ValueError(f"invalid path in prepared synth input: {path}")
+            target = new_run.joinpath(*relative.parts).resolve()
+            if not target.is_relative_to(new_run) or not target.is_file():
+                raise ValueError(f"destination synth input missing or outside the run: {relative}")
+            return target.as_posix()
+
+        synth = prepared["synth"]
+        batches = [rebase(path) for path in synth["batches"]]
+        topics = {topic: rebase(path) for topic, path in synth["topic_files"].items()}
+        updated = {**prepared, "repoRoot": repo.as_posix(),
+                   "synth": {**synth, "batches": batches, "topic_files": topics}}
+        serialized = (json.dumps(updated, indent=2, sort_keys=True) + "\n").encode("utf-8")
+        output = new_run / input_file.name
+        if output.is_symlink():
+            raise ValueError(f"destination prepared file is a symlink: {output}")
+        try:
+            with output.open("xb") as stream:
+                stream.write(serialized)
+        except FileExistsError:
+            if output.read_bytes() != serialized:
+                raise ValueError(f"destination already holds different prepared bytes: {output}") from None
+    except (AttributeError, KeyError, TypeError, OSError, ValueError) as exc:
+        raise DriverError("unusable-input", str(exc)) from exc
+    return {"status": "ok", "run_id": run_id, "agent_spawns": 0, "source_sha256": source_sha,
+            "prepared_path": output.relative_to(repo).as_posix(), "args_source_paths": len(batches) + len(topics),
+            "prepared_sha256": hashlib.sha256(serialized).hexdigest()}
+
+
 def main(argv: List[str]) -> int:
     ap = argparse.ArgumentParser(prog="distill_mechanical.py", description=__doc__.split("\n")[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
+    rebase = sub.add_parser("rebase-prepared")
+    rebase.add_argument("--repo-root", required=True)
+    rebase.add_argument("--input-file", required=True)
+    rebase.add_argument("--sha256", required=True)
     for name in ("prepare", "finalize"):
         p = sub.add_parser(name)
         p.add_argument("--repo-root", required=True)
@@ -2516,9 +2586,12 @@ def main(argv: List[str]) -> int:
             p.add_argument("--invoke-bin")
     ns = ap.parse_args(argv)
     repo = Path(ns.repo_root).resolve()
-    out_dir = Path(ns.out_dir).resolve() if ns.out_dir else None
+    out_dir_arg = getattr(ns, "out_dir", None)
+    out_dir = Path(out_dir_arg).resolve() if out_dir_arg else None
     try:
-        if ns.cmd == "prepare":
+        if ns.cmd == "rebase-prepared":
+            result = rebase_prepared(repo, Path(ns.input_file), ns.sha256)
+        elif ns.cmd == "prepare":
             result = prepare(repo, Path(ns.input_file).resolve(),
                              Path(ns.nuggets).resolve() if ns.nuggets else None,
                              Path(ns.verdicts).resolve() if ns.verdicts else None,

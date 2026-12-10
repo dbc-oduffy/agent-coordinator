@@ -2,7 +2,7 @@
 name: exit-criterion-judge
 omitClaudeMd: true
 executes-rows: false
-description: "Terminal judge: is a run's prime exit criterion met or not_met."
+description: "Terminal judge: is the prime exit criterion met."
 model: sonnet
 effort: low
 color: red

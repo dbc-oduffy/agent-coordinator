@@ -90,9 +90,10 @@ from __future__ import annotations
 _BOOTSTRAP_NOTICE = (
     "try:\n"
     " s=os.environ['CLAUDE_CODE_SESSION_ID'];import json,re;assert re.fullmatch('[A-Za-z0-9_-]+',s)\n"
-    " d=os.path.join(os.environ.get('COORDINATOR_SETTINGS_HOME')or os.path.join("
-    "os.environ.get('CLAUDE_HOME')or os.path.expanduser('~'),'.coordinator-claude-settings'),'hook-seam-notified')\n"
-    " os.makedirs(d,exist_ok=True);open(os.path.join(d,s+'.bootstrap.flag'),'x').close()\n"
+    " p=os.path;h=os.environ.get('CLAUDE_HOME')or p.expanduser('~');e=os.environ.get('COORDINATOR_SETTINGS_HOME')\n"
+    " L=p.join(h,'.coordinator-claude-settings');N=p.join(h,'.agent-coordinator-settings')\n"
+    " d=p.join(e if e and e!=L else N if p.isdir(N)else L,'hook-seam-notified')\n"
+    " os.makedirs(d,exist_ok=True);open(p.join(d,s+'.bootstrap.flag'),'x').close()\n"
     " print(json.dumps({'systemMessage':'Coordinator checks did not run: a plugin file is missing ('+b+'). "
     "Your work is unaffected; automatic checks were skipped. "
     "Update or reinstall the plugin, then run /reload-plugins.'}))\n"

@@ -30,6 +30,7 @@
     },
     "artifact_path": { "type": "string" },
     "chunk_table_path": { "type": "string" },
+    "source_commit": { "type": "string", "pattern": "^(?:[a-f0-9]{40}|[a-f0-9]{64})$" },
     "total_files": { "type": "integer", "minimum": 0 },
     "requested_files": { "type": "integer", "minimum": 0 },
     "unavailable_count": { "type": "integer", "minimum": 0 },

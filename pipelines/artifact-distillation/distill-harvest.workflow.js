@@ -499,9 +499,10 @@ Return the schema object: one entry per topic in the payload, topic_key copied e
 - State each rule as it stands: no "was once", "superseded" or was-X-now-Y prose, no run, nugget or ` +
     `pipeline references, no commit shas. A backticked repo path is checked against HEAD and an op naming a ` +
     `path absent there is rejected.
-- A page with new_page true does not exist yet: give section ops only; finalize scaffolds its title and nav.
+- A page with new_page true does not exist yet; finalize scaffolds it from the section ops.
+- When needs_page_title is true and you return ops, include page_title, a content-based title for the new page.
 - A DECISION nugget is an ordinary nugget: land it as an op, stating the rule and its reason as it stands on ` +
-    `the topic's page. A per-nugget topic (topic_key starting nugget-) that lands an op names its page with page_title.
+    `the topic's page.
 - Every cite is one of that topic's cite_ids; the schema refuses any other.
 - A topic you cannot synthesize gets empty ops and a no_ops_reason: 'nothing-new-vs-page' (the ` +
     `page already states it), 'all-nuggets-duplicate' (the nuggets restate each other), ` +

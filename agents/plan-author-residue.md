@@ -2,7 +2,7 @@
 name: plan-author-residue
 omitClaudeMd: true
 executes-rows: false
-description: "Amends plans in place: /mise-prep capabilities, appends; never authors one."
+description: "Amends plans in place for /mise-prep; never authors."
 model: sonnet
 effort: medium
 color: cyan

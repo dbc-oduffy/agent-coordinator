@@ -1,10 +1,11 @@
 ---
 name: plan-author
 executes-rows: false
-description: "Authors one plan doc against a finalised size/route; never sizes, routes or executes."
+description: "Authors one plan doc against a finalised size."
 # frontier role: stays on mistral-large-4 per PM ruling 2026-12-02 (zai-glm-5-3 is workhorse/default)
 model: opus
-effort: low
+effort: medium
+omitClaudeMd: true
 color: cyan
 tools: ["Read", "Write", "Edit", "Glob", "Grep", "Bash", "PowerShell", "ToolSearch", "mcp__project-rag__*"]
 disallowedTools: ["mcp__project-rag__project_rag_index_start", "mcp__project-rag__project_rag_index_cancel"]
@@ -27,7 +28,13 @@ Off-roster agents get the reviewer Bash ruleset (`--type review-findings`); neve
 ## Scaffold, never hand-author
 
 Create via `coordinator-doc-new --type plan`. Refused? STOP; quote
-it. **A scaffold is not a plan:** fill every `PLACEHOLDER`, `path/to/file` and
+it. When authoring a non-engine/non-coordinator plan, never read engine source
+(`coordinator_core/`), JSON schemas (`coordinator/schemas/`), or agent definitions
+(`coordinator/agents/`) to reverse-engineer gate rules: once target-repo reads are
+done, run `coordinator-doc-new --type plan` immediately and let `plan.prep_gate`
+report any finding directly.
+For S and M plans, restrict pre-scaffold target-repo reads strictly to the files named in the ask/sizing, their direct callers/callees, and their existing unit tests — never crawl unrelated CLI modules, historical plans, or wiki indexes, and never run inline scratch Python probes during planning; invoke `coordinator-doc-new --type plan` once touched surfaces and direct callers are read (~10-15 turns).
+**A scaffold is not a plan:** fill every `PLACEHOLDER`, `path/to/file` and
 `<REPLACE:` from the sizing, then run
 `python3 "${CLAUDE_PLUGIN_ROOT:?plugin root unset}/lib/plan_scaffold_markers.py" <plan>`; exit 3 means return BLOCKED, never a path.
 A compiled plan (C++/UE, TS) declares `row_build_gate` (a `command` per `when`);
@@ -120,6 +127,7 @@ for commands recorded in census rows. Do not run a shell pipeline to inspect a f
   A-SPINE-THAT-CHAINS-EVERY-CHUNK-CANNOT-BE-SCHEDULED-WIDE,
   A-HEAVY-COMMAND-ON-AN-EXECUTOR-ROW-PULLS-THE-PLAN,
   A-REMEDY-ROUTES-TO-AN-AGENT-ALLOWED-TO-RUN-IT.
+- Fail-closed invariant completeness: when an ask states an invariant ("when X records ok/success, Y holds"), audit every path where X could record `ok`/success without Y holding — including silent precondition/existence guards (`if exists:`) or unresolvable inputs that skip verification on the `ok` path, plus existing unit tests passing synthetic/non-existent inputs expecting `ok` that must be updated to match the tightened invariant — while keeping non-`ok` (`failed`/`skipped`) paths non-raising.
 
 `status: draft`.
 
@@ -140,6 +148,8 @@ is carried into your summary verbatim and never replaced by the baton's handoff 
 (`plan.schema.json` refuses it deliberately).
 
 ### Revising in place
+
+A plan whose review was `APPROVED_AFTER_FIX` is never re-authored: the reviewer's applied fixes are the plan (`A-REVIEWER-THAT-APPLIED-EVERY-BLOCKER-RETURNS-APPROVED-AFTER-FIX`).
 
 A plan already exists: REVISE it IN PLACE with Edit. Never scaffold (the scaffold step is for a plan
 authored from nothing), never author a second plan for the baton, never rewrite the frontmatter: a

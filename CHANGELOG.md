@@ -4,6 +4,10 @@ All notable changes to agent-coordinator are documented here.
 
 ## [Unreleased]
 
+## [0.1.6] — 2026-12-08
+
+- Codex discovers handoff and workstream completion alongside pickup and sizing. macOS setup checks that the Python interpreter it will use meets the 3.11 minimum.
+
 ## [0.1.5] — 2026-12-05
 
 - **Status line & peer parity:** unified `<settings-home>/bin/statusline` across Claude, Codex, Grok, Agy, and Vibe with pre-compaction context-gauge percentage, shared `bin/lib` mirror sync from `agent-klabauter` (`738d89780e`), and top-level conversation filtering so subagents never enroll as Unimatrix peers.

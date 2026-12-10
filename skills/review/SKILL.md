@@ -1,6 +1,6 @@
 ---
 name: review
-description: Review a plan, diff, or roadmap slice; findings land on it.
+description: "Review plans, diffs, or roadmap slices."
 version: 2.0.0
 argument-hint: "--surface plan|diff|roadmap"
 allowed-tools: ["Read","Write","Edit","Bash","Grep","Glob","Agent","Skill","AskUserQuestion","TaskCreate","TaskUpdate","TaskGet","TaskList"]
@@ -40,7 +40,7 @@ No producer automates reviewer selection yet:
 
 **Persist findings on the pre-provisioned sidecar** (`state/subagent-share/<session>/<provision_key>.md`) via **Edit**, never a Bash redirect.
 
-**Persona/Opus reviewer** applies every finding in place, writes the `## Findings Ledger`, runs `review-findings-ledger verify --sidecar <path>`, returns `DONE: <sidecar-path> | verdict: <OK|WARN|BLOCKED> | findings: <N>`. Each chained reviewer gets its own sidecar; an unfilled one is BLOCKED at intake.
+**Persona/Opus reviewer** applies every finding in place, writes the `## Findings Ledger`, runs `review-findings-ledger verify --sidecar <path>`, returns `DONE: <sidecar-path> | verdict: <OK|WARN|BLOCKED> | findings: <N>`; a plan reviewer's verdicts are `APPROVED|APPROVED_AFTER_FIX|BLOCKED` (`A-REVIEWER-THAT-APPLIED-EVERY-BLOCKER-RETURNS-APPROVED-AFTER-FIX`). Each chained reviewer gets its own sidecar; an unfilled one is BLOCKED at intake.
 
 ### A.3 — Sequencing
 

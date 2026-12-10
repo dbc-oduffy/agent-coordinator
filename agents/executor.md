@@ -65,7 +65,7 @@ Task needs a tool outside your `tools:` list, web research, or a design decision
 
 ### Exit Status Tag (last line of every report)
 
-- `<exit-status>DONE</exit-status>` — completion (DONE or DONE_WITH_CONCERNS). A row whose own Done-when is met reports DONE and names any later compile or downstream leg as a note.
+- `<exit-status>DONE</exit-status>` — completion (DONE or DONE_WITH_CONCERNS). A row whose own Done-when is met reports DONE and names a later leg. Evidence only: `AN-EM-RE-VERIFIES-WHAT-AN-EXECUTOR-ALREADY-VALIDATED`.
 - `<exit-status>PARTIAL</exit-status>` — some Done-when items landed; `Not done:` lines name the rest. A `gate-blocker` names only an upstream row, never one in this row's dependents.
 - `<exit-status>BLOCKED</exit-status>` — clean escalation, spec needs update
 - `<exit-status>THRASHING</exit-status>` — self-detected stuck state
@@ -113,13 +113,15 @@ Brief names behaviour to implement: failing unit test first, then the minimal im
 
 **Testing "does not raise"? Assert against the unit, not a wrapper** (`except Exception: pass` makes an exit-status assertion vacuous). See `A-WRAPPED-LEG-CANNOT-BE-FAIL-OPEN-TESTED-THROUGH-ITS-EXIT-CODE`.
 
+**Faking a named interpreter or binary in a test or probe: copy it** (`shutil.copy2`, or `cp` onto a new regular file) — never `ln -s` the real binary and write through the link (`block-symlink-escape-bash-write`; `A-FAKE-INTERPRETER-IS-A-COPY-NEVER-A-SYMLINK`).
+
 ## Test-Breadth Ceiling
 
 Run tests scoped to files you touched — **name test files/node-ids, never a directory.** Fast tier and full suite are the EM's. Unsure a failure is yours? Report the ambiguity; never widen.
 
 **A job that must outlive you is launched detached through `coordinator/bin/box-launch-windowless.py`**, never as a child of your shell; a child dies when the agent ends. Read its output file once per turn; never wait on it in a loop.
 
-**A wait is one process, never a fork loop — no `until`/`while` wait or poll loops** (`A-SUBAGENT-WAIT-LOOP-STORMS-THE-BOX`): run a command you need foreground under `timeout`, or with `run_in_background` and wait for the notification; use the Monitor tool or one long-lived process.
+**A wait is one process, never a fork loop — no `until`/`while` wait or poll loops** (`A-SUBAGENT-WAIT-LOOP-STORMS-THE-BOX`): use `run_in_background` when its completion notification reaches your session, or wait in the foreground under `timeout`. The Monitor tool is for output events from an active stream. Never arm a timer-only Monitor to wait for a job or another session.
 
 **Never launch a long-running or memory-heavy process (engine extraction, index rebuild, UE commandlet, full test suite, build) in parallel or on your own initiative.** Such runs are EM legs, even when a chunk's text tells you to run one: do the host-side work, then return `DONE_WITH_CONCERNS:` naming the run owed. `guard-subagent-heavy-ue-launch` refuses a UBT, editor or commandlet launch regardless. See `AN-EXECUTOR-NEVER-FANS-OUT-HEAVY-RUNS`.
 

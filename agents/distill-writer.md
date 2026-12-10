@@ -2,7 +2,7 @@
 name: distill-writer
 omitClaudeMd: true
 executes-rows: false
-description: "Batch worker for distill-harvest judgment legs: scan, triage, homing and page edits as the dispatch prompt specifies."
+description: "Batch worker for distill-harvest judgment legs."
 model: sonnet
 effort: low
 color: green

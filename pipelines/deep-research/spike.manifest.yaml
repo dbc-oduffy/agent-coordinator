@@ -21,7 +21,7 @@ stages:
   - id: verdict
     phase: Synthesis
     agent_type: coordinator:structured-synthesizer
-    model: opus
+    model: sonnet
     template: spike-verdict-prompt-template.md
     depends_on: [research, empirical]
     output: "{{scratch_dir}}/verdict.md"

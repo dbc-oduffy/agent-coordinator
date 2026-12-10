@@ -19,7 +19,7 @@ export const meta = {
   name: 'lessons-triage',
   description: '/learn-lessons triage: <=3 single-turn no-tool Sonnet triage calls, each followed by one refute call, under a measured hard token budget',
   phases: [
-    { title: 'load', detail: 'no agent: args.prepared (the inline payload `lessons_mechanical.py prepare` writes) supplies synth.payloads and synth.schema; args.budget_tokens (default 600000) is the hard cap' },
+    { title: 'load', detail: 'no agent: args.prepared supplies the payloads, schema and packed triage cap; args.budget_tokens can explicitly override that cap' },
     { title: 'triage', detail: 'one single-turn no-tool Sonnet call per payload in sequence, each admitted only while measured spend + projected cost <= budget_tokens' },
     { title: 'refute', detail: 'one single-turn no-tool Sonnet call per admitted triage batch, same ledger and admit() gate; a batch whose refute is refused hands its rows back budget-exhausted' },
   ],
@@ -200,7 +200,8 @@ function haltOf(halted, detail) {
   return { phase_reached: 'load', halted, detail }
 }
 
-const rawBudget = INPUT && INPUT.budget_tokens !== undefined ? INPUT.budget_tokens : PREPARED && PREPARED.budget_tokens
+const hasExplicitBudget = INPUT && INPUT.budget_tokens !== undefined
+const rawBudget = hasExplicitBudget ? INPUT.budget_tokens : PREPARED && PREPARED.budget_tokens
 const BUDGET = rawBudget === undefined || rawBudget === null ? DEFAULT_BUDGET : rawBudget
 
 if (!PREPARED || typeof PREPARED !== 'object' || Array.isArray(PREPARED)) {
@@ -216,6 +217,9 @@ if (!SYNTH || !Array.isArray(SYNTH.payloads) || !SYNTH.schema) {
 }
 
 const ledger = new BudgetLedger(Math.floor(BUDGET))
+const defaultSliceBudget = !hasExplicitBudget && Number.isInteger(PREPARED.slice_budget_tokens)
+  && PREPARED.slice_budget_tokens >= BUDGET && PREPARED.slice_budget_tokens <= DEFAULT_BUDGET
+  ? PREPARED.slice_budget_tokens : null
 const PAYLOADS = SYNTH.payloads.slice(0, MAX_SYNTH_CALLS)
 const handedBack = []
 const synthResults = []
@@ -298,6 +302,6 @@ return {
   run_id: PREPARED.runId || (INPUT && INPUT.runId) || null,
   synth_results: synthResults,
   handed_back: handedBack,
-  budget_ledger: ledger.toDict(),
+  budget_ledger: { ...ledger.toDict(), ...(defaultSliceBudget === null ? {} : { slice_budget_tokens: defaultSliceBudget }) },
   calls: ledger.calls,
 }

@@ -2,7 +2,7 @@
 name: lesson-synth
 omitClaudeMd: true
 executes-rows: false
-description: "Single-turn, tool-less synth for lessons-synth: one prepared lesson payload in, one verdict per lesson out."
+description: "Tool-less synth for lessons-synth payloads."
 model: sonnet
 effort: low
 color: green

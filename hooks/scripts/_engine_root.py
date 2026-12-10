@@ -27,14 +27,9 @@ Spec: 2026-07-22 executable-surface-migration break-class fix (coordinator
 `bin`/`lib`/`scripts`/`tests` relocated to the engine repo; `coordinator/schemas/`
 stayed here). Negative-spec: the previous per-hook ladder read a registry path
 built from the home directory joined with a literal `machine-local` segment
-under a literal dot-claude segment — that path does not exist on this fleet's
-machines; the real registry lives under
-`${COORDINATOR_SETTINGS_HOME:-${CLAUDE_HOME:-$HOME}/.coordinator-claude-settings}/machine-local/`
-(note the brace nesting: the `.coordinator-claude-settings` suffix applies
-ONLY to the `${CLAUDE_HOME:-$HOME}` fallback, never to an explicit
-COORDINATOR_SETTINGS_HOME override — see `_settings_home_registry_dir`'s
-negative-spec for the bug this fixes). That stale construction must never
-reappear (guarded by a grep-based test).
+under a literal dot-claude segment. The real registry lives under the resolved
+settings home at `machine-local/`. An explicit COORDINATOR_SETTINGS_HOME
+already names the settings home.
 """
 
 from __future__ import annotations
@@ -46,49 +41,27 @@ from pathlib import Path
 
 
 def _settings_home_registry_dir() -> Path:
-    """Resolve the machine-local registry directory per the documented
-    precedence, matching `coordinator-settings-home` (the settings-home CLI
-    entrypoint) and `project-orientation.py::_settings_home()` bit-for-bit:
-
-      - COORDINATOR_SETTINGS_HOME, when set, IS the settings-home root
-        already — used AS-IS, with no further suffix appended.
-      - otherwise CLAUDE_HOME (or HOME) joined with the fixed
-        `.coordinator-claude-settings` suffix.
-
-    Either way, `machine-local` is then appended to reach the registry dir.
-
-    Negative-spec: an earlier version of this function treated
-    COORDINATOR_SETTINGS_HOME the same as CLAUDE_HOME/HOME — i.e. as a
-    directory `.coordinator-claude-settings` should be appended to. That is
-    wrong: when COORDINATOR_SETTINGS_HOME is explicitly set (the documented
-    override rung), it already points AT the settings home, so appending the
-    suffix again produced a doubled, nonexistent
-    `<value>/.coordinator-claude-settings/machine-local` path.
-    """
+    """Return the registry directory under the resolved settings home."""
     return _settings_home() / "machine-local"
 
 
 def _settings_home() -> Path:
-    """The settings-home ROOT, per the precedence documented on
-    `_settings_home_registry_dir` (which is this joined with `machine-local`).
-
-    Split out when the resolved-engine rung landed: that rung needs the root
-    itself, not the registry subdirectory, and duplicating the ladder is
-    exactly how this module's 22 copy-pasted predecessors drifted.
-
-    `Path.home()`, never a bare `$HOME` read: a literal `${CLAUDE_HOME:-$HOME}`
-    transliteration resolves EMPTY on native Windows shells and mints a
-    cwd-relative settings home. Two sibling resolvers on the engine plane have
-    already been bitten by that exact bug.
-
-    coordinator/tests/test_settings_home_ladder_parity.py is the guard that
-    keeps this copy in step with templates/bin/_machine_local.py::_settings_home.
-    """
+    """Mirror the machine-local settings-home ladder without importing the engine."""
     override = os.environ.get("COORDINATOR_SETTINGS_HOME")
-    if override:
+    legacy_name = ".coordinator-claude-settings"
+    if override and os.path.basename(os.path.normpath(override)) != legacy_name:
         return Path(override)
-    base = os.environ.get("CLAUDE_HOME") or str(Path.home())
-    return Path(base) / ".coordinator-claude-settings"
+    try:
+        base = Path(os.environ.get("CLAUDE_HOME") or Path.home())
+    except RuntimeError:
+        if override:
+            return Path(override)
+        raise
+    current = base / ".agent-coordinator-settings"
+    legacy = base / legacy_name
+    if override and os.path.normcase(os.path.normpath(override)) != os.path.normcase(os.path.normpath(legacy)):
+        return Path(override)
+    return current if current.is_dir() else legacy
 
 
 # Resolution classes returned alongside the root by

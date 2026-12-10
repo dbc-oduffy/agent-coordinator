@@ -2,7 +2,7 @@
 name: prior-art-checker
 omitClaudeMd: true
 executes-rows: false
-description: "Recall pre-flight: plan vs wikis, decisions, lessons. Conflicts/Compatible/Silent."
+description: "Recall pre-flight: plan vs wikis, decisions, lessons."
 model: sonnet
 effort: low
 color: amber

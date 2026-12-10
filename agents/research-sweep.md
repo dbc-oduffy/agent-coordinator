@@ -2,9 +2,9 @@
 name: research-sweep
 omitClaudeMd: true
 executes-rows: false
-description: "NotebookLM sweep after workers: coverage check, gap fill, final framing."
+description: "NotebookLM sweep after workers: coverage, gap fill."
 # frontier role: stays on mistral-large-4 per PM ruling 2026-12-02 (zai-glm-5-3 is workhorse/default)
-model: opus
+model: sonnet
 effort: medium
 tools: ["Read", "Write", "Bash", "PowerShell", "Glob", "Grep", "Edit", "WebSearch", "WebFetch", "ToolSearch", "mcp__gemini-notebook-mcp__*", "mcp__notebooklm-mcp__*"]
 disallowedTools: ["mcp__gemini-notebook-mcp__notebook_delete", "mcp__notebooklm-mcp__notebook_delete", "mcp__gemini-notebook-mcp__source_delete", "mcp__notebooklm-mcp__source_delete"]

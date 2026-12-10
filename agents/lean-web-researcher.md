@@ -2,7 +2,7 @@
 name: lean-web-researcher
 omitClaudeMd: true
 executes-rows: false
-description: "Check public sources and write the named research or grounding report."
+description: "Web researcher: public sources into a named report."
 model: sonnet
 effort: low
 tools: ["Read", "Write", "Glob", "WebSearch", "WebFetch", "Bash", "PowerShell"]

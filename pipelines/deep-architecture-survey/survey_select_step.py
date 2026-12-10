@@ -14,13 +14,14 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
-from typing import Callable, Sequence
+from typing import Protocol, Sequence
 
 import yaml
 
 # Script first: a model reads a bounded preview of a plan, never the whole backlog.
 PREVIEW_CAP_CHARS = 10000
 MAX_PLANS_PER_SYSTEM = 5
+PLAN_BATCH_SIZE = 64
 EMPTY_TREE_SHA = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
 SCHEMA = "survey-selection/1"
 PLAN_ROOTS = ("docs/plans", "archive")
@@ -45,29 +46,30 @@ class GitError(Exception):
     """A git argv exited non-zero."""
 
 
-# The one git seam: argv (without the leading `git`) in, stdout out, GitError on non-zero exit.
-GitReader = Callable[[Sequence[str]], str]
+class GitReader(Protocol):
+    def __call__(self, argv: Sequence[str], *, stdin: bytes | None = None) -> bytes: ...
 
 
 def subprocess_git_reader(repo_root: Path) -> GitReader:
     """Production reader: runs git against `repo_root` with an argument list, no shell."""
 
-    def read(argv: Sequence[str]) -> str:
+    def read(argv: Sequence[str], *, stdin: bytes | None = None) -> bytes:
         proc = subprocess.run(
             ["git", "-C", str(repo_root), *argv],
+            input=stdin,
             capture_output=True,
             creationflags=_no_console(),
         )
         if proc.returncode != 0:
             raise GitError(proc.stderr.decode("utf-8", "replace").strip())
-        return proc.stdout.decode("utf-8", "replace")
+        return proc.stdout
 
     return read
 
 
 def _try(git: GitReader, *argv: str) -> str | None:
     try:
-        return git(argv)
+        return git(argv).decode("utf-8", "replace")
     except GitError:
         return None
 
@@ -145,15 +147,36 @@ def plan_events(git: GitReader, since: str) -> list:
     return events
 
 
-def read_plan(git: GitReader, path: str, status: str, commit: str) -> tuple[str, str] | None:
-    """Return (sha, text). A deleted plan is read at the deleting commit's parent."""
-    sha = f"{commit}^" if status == "D" else commit
-    text = _try(git, "show", f"{sha}:{path}")
-    if text is None:
-        return None
-    if status == "D":
-        sha = (_try(git, "rev-parse", sha) or "").strip() or sha
-    return sha, text
+def _read_git_objects(git: GitReader, refs: list[str]) -> list[tuple[str, bytes] | None]:
+    request = "".join(f"{ref}\n" for ref in refs).encode("utf-8")
+    response = git(("cat-file", "--batch"), stdin=request)
+    results = []
+    offset = 0
+    for _ in refs:
+        end = response.index(b"\n", offset)
+        header = response[offset:end]
+        offset = end + 1
+        if header.endswith(b" missing"):
+            results.append(None)
+            continue
+        oid, _, size = header.split()
+        end = offset + int(size)
+        results.append((oid.decode("ascii"), response[offset:end]))
+        offset = end + 1
+    return results
+
+
+def read_plans(git: GitReader, events: list):
+    for offset in range(0, len(events), PLAN_BATCH_SIZE):
+        batch = events[offset:offset + PLAN_BATCH_SIZE]
+        revisions = [f"{commit}^" if status == "D" else commit for _, status, commit, _ in batch]
+        refs = [f"{rev}:{path}" for rev, (path, _, _, _) in zip(revisions, batch)]
+        parents = list(dict.fromkeys(rev for rev in revisions if rev.endswith("^")))
+        objects = _read_git_objects(git, refs + parents)
+        parent_shas = {rev: obj[0] for rev, obj in zip(parents, objects[len(refs):]) if obj is not None}
+        for event, rev, obj in zip(batch, revisions, objects[:len(refs)]):
+            if obj is not None:
+                yield event, parent_shas.get(rev, rev), obj[1].decode("utf-8", "replace")
 
 
 def spine_writes(text: str) -> list | None:
@@ -202,11 +225,7 @@ def touches(writes: list, dirs: list) -> bool:
 
 def collect_plans(git: GitReader, repo_root: Path, since: str) -> tuple[list, int]:
     plans, without_spine = [], 0
-    for path, status, commit, recency in plan_events(git, since):
-        got = read_plan(git, path, status, commit)
-        if got is None:
-            continue
-        sha, text = got
+    for (path, status, _, recency), sha, text in read_plans(git, plan_events(git, since)):
         writes = spine_writes(text)
         if writes is None:
             without_spine += 1
@@ -304,7 +323,12 @@ def main(argv: list | None = None, git: GitReader | None = None) -> int:
     except (OSError, ValueError) as exc:
         sys.stderr.write(f"system dirs input error: {exc}\n")
         return 2
-    print(json.dumps(select(git, repo_root, args.run_id, since, system_dirs), indent=2))
+    try:
+        result = select(git, repo_root, args.run_id, since, system_dirs)
+    except (GitError, ValueError) as exc:
+        sys.stderr.write(f"survey selection failed: {exc}\n")
+        return 2
+    print(json.dumps(result, indent=2))
     return 0
 
 

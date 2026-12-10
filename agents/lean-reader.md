@@ -2,7 +2,7 @@
 name: lean-reader
 omitClaudeMd: true
 executes-rows: false
-description: "Lean read-only worker: Read, Grep, Glob. Answers from files; edits nothing."
+description: "Lean read-only worker: answers from files."
 model: sonnet
 effort: low
 tools: ["Read", "Grep", "Glob"]

@@ -2,7 +2,7 @@
 name: research-specialist
 omitClaudeMd: true
 executes-rows: false
-description: "Web-research specialist: deep-reads scout sources, writes claims.json."
+description: "Web-research specialist: deep-reads sources, claims."
 model: sonnet
 effort: medium
 tools: ["Read", "Write", "Bash", "PowerShell", "Glob", "Grep", "Edit", "ToolSearch", "WebSearch", "WebFetch", "SendMessage", "mcp__project-rag__*"]

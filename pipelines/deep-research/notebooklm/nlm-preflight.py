@@ -1,4 +1,4 @@
-"""NotebookLM preflight: a real `nlm notebook list` call plus the user-scope MCP registration.
+"""NotebookLM preflight: a real `nlm notebook list` call plus the MCP registration at any scope.
 
 Prints one JSON object {ok, remedy, checks} and always exits 0; the calling stage reads `ok`.
 Never use `nlm login --check`: it passes on expired auth.
@@ -67,7 +67,7 @@ def subprocess_runner(argv: list[str]) -> tuple[int, str]:
 
 
 def read_user_mcp_keys(config_path: Path) -> set[str] | None:
-    """Keys of top-level mcpServers in the user-scope config; None when unreadable."""
+    """Keys of top-level mcpServers in the host config (user scope); None when unreadable."""
     try:
         data = json.loads(config_path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -77,13 +77,44 @@ def read_user_mcp_keys(config_path: Path) -> set[str] | None:
 
 
 def read_user_mcp_servers(config_path: Path) -> dict:
-    """Top-level mcpServers entries of the user-scope config; {} when unreadable."""
+    """Top-level mcpServers entries of the host config (user scope); {} when unreadable."""
     try:
         data = json.loads(config_path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return {}
     servers = data.get("mcpServers") if isinstance(data, dict) else None
     return servers if isinstance(servers, dict) else {}
+
+
+def read_project_scoped_servers(config_path: Path, project_dir: Path) -> dict:
+    """mcpServers registered for `project_dir` or an ancestor: local scope
+    (config projects[<dir>].mcpServers) and project scope (<dir>/.mcp.json). Nearest directory
+    wins, local beats project within one directory; {} when neither is readable."""
+    try:
+        data = json.loads(config_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        data = None
+    projects = data.get("projects") if isinstance(data, dict) else None
+    projects = projects if isinstance(projects, dict) else {}
+    merged: dict = {}
+    for directory in reversed([project_dir, *project_dir.parents]):
+        shared = read_user_mcp_servers(directory / ".mcp.json")
+        entry = projects.get(str(directory))
+        local = entry.get("mcpServers") if isinstance(entry, dict) else None
+        merged.update(shared)
+        if isinstance(local, dict):
+            merged.update(local)
+    return merged
+
+
+def read_scoped_mcp_servers(config_path: Path, project_dir: Path | None) -> dict | None:
+    """User, project and local scope entries merged (local > project > user); None when the user
+    config is unreadable and no project-scoped entry exists."""
+    user = read_user_mcp_keys(config_path)
+    scoped = read_project_scoped_servers(config_path, project_dir) if project_dir else {}
+    if user is None and not scoped:
+        return None
+    return {**read_user_mcp_servers(config_path), **scoped}
 
 
 def subprocess_probe(argv: list[str], env: dict[str, str]) -> tuple[int, str]:
@@ -168,6 +199,7 @@ def resolve_host_and_config(
     host: str | None = None,
     env: Mapping[str, str] | None = None,
     home: Path | None = None,
+    project_dir: Path | None = None,
 ) -> tuple[str, Path]:
     """Resolve `(host, config_path)` from `--host`, Agy env vars, or MCP config presence."""
     env = os.environ if env is None else env
@@ -183,6 +215,9 @@ def resolve_host_and_config(
     ).strip():
         return "agy", agy_cfg
     claude_keys = read_user_mcp_keys(claude_cfg)
+    if project_dir is not None:
+        scoped = read_project_scoped_servers(claude_cfg, project_dir)
+        claude_keys = {*(claude_keys or ()), *scoped} if (claude_keys is not None or scoped) else None
     agy_keys = read_user_mcp_keys(agy_cfg)
     if (claude_keys is None or GOOD_KEY not in claude_keys) and (
         agy_keys is not None and GOOD_KEY in agy_keys
@@ -279,14 +314,24 @@ def main(
     probe: Probe | None = subprocess_probe,
     env: Mapping[str, str] | None = None,
     home: Path | None = None,
+    project_dir: Path | None = None,
 ) -> int:
     parser = argparse.ArgumentParser(description="NotebookLM MCP preflight")
     parser.add_argument("--host", choices=HOSTS, default=None)
     args = parser.parse_args(argv)
     resolved_home = Path.home() if home is None else home
-    host, config = resolve_host_and_config(args.host, env=env, home=resolved_home)
-    keys = read_user_mcp_keys(config)
-    servers = read_user_mcp_servers(config)
+    project = Path.cwd() if project_dir is None else project_dir
+    host, config = resolve_host_and_config(
+        args.host, env=env, home=resolved_home, project_dir=project
+    )
+    # agy's CLI has no project scope: only the claude host reads local and project registrations.
+    if host == "claude":
+        servers = read_scoped_mcp_servers(config, project)
+        keys = None if servers is None else set(servers)
+        servers = servers or {}
+    else:
+        keys = read_user_mcp_keys(config)
+        servers = read_user_mcp_servers(config)
     hint = read_user_mcp_servers(resolved_home / ".claude.json") if host == "agy" else None
     print(
         json.dumps(

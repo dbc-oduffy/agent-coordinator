@@ -901,6 +901,11 @@ def main(argv: Optional[List[str]] = None) -> int:
     stamped with SHA (the commit the sections were read at). --widen adds pointer-only rows for every tracked
     archive/ and state/ doc the manifest lacks (widen_rows). repo_root defaults to this file's repository."""
     args = list(sys.argv[1:] if argv is None else argv)
+    usage = ("usage: mechanical_disposition.py input.json [repo_root] [--pointer-index OUT.jsonl] "
+             "[--pointer-page PAGE.md --sha SHA] [--widen]")
+    if args in (["-h"], ["--help"]):
+        print(usage)
+        return 0
     out_path = _take_flag(args, "--pointer-index")
     page_path = _take_flag(args, "--pointer-page")
     widen = "--widen" in args
@@ -908,8 +913,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         args.remove("--widen")
     sha = _take_flag(args, "--sha")
     if not args or (page_path is None) != (sha is None):
-        print("usage: mechanical_disposition.py input.json [repo_root] [--pointer-index OUT.jsonl] "
-              "[--pointer-page PAGE.md --sha SHA] [--widen]", file=sys.stderr)
+        print(usage, file=sys.stderr)
         return 2
     root = Path(args[1]) if len(args) > 1 else Path(__file__).resolve().parents[3]
     manifest = json.loads(Path(args[0]).read_text(encoding="utf-8"))

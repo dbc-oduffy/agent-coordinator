@@ -76,6 +76,8 @@ PRIOR_ART_ONELINER_CHARS = 160
 WIKI_ROOTS = ("docs/wiki", "coordinator/docs/wiki")
 WIKI_SCAN_MAX_FILES = 3000
 _BATCH_OVERHEAD_BYTES = 64
+_TRIAGE_BATCH_HEADROOM_TOKENS = 8000
+_TRIAGE_ROW_HEADROOM_TOKENS = 512
 
 SCRIPT_APPLIABLE = ("discard", "dedupe", "wiki-append", "wiki-new")
 CODE_EDIT_VERDICTS = ("agent-prompt-edit", "hook-edit", "script-edit", "snippet-sync-update",
@@ -739,8 +741,13 @@ def prepare(repo: Path, run_dir: Optional[Path], run_id: Optional[str], dry_run:
     payloads = [{"batch_id": batch_name(i), "file": batch_file(i), "lessons": b}
                 for i, b in enumerate(kept, 1)]
     sizes = [len(_dumps(p["lessons"]).encode("utf-8")) + _BATCH_OVERHEAD_BYTES for p in payloads]
+    triage_budget = min(lc.DEFAULT_BUDGET, sum(
+        _TRIAGE_BATCH_HEADROOM_TOKENS + (size + 1) // 2 + _TRIAGE_ROW_HEADROOM_TOKENS * len(p["lessons"])
+        for p, size in zip(payloads, sizes)
+    ))
     report["seconds"]["pack"] = round(time.monotonic() - t0, 3)
     report.update({"residue": len(entries), "unreadable": unreadable, "deferred": deferred,
+                   "budget_tokens": triage_budget, "slice_budget_tokens": lc.DEFAULT_BUDGET,
                    "batches": [{"batch_id": p["batch_id"], "file": p["file"], "lessons": len(p["lessons"]),
                                 "bytes": s} for p, s in zip(payloads, sizes)]})
     if dry_run:
@@ -751,7 +758,8 @@ def prepare(repo: Path, run_dir: Optional[Path], run_id: Optional[str], dry_run:
         (out / str(p["file"])).write_text(_dumps({"batch_id": p["batch_id"], "lessons": p["lessons"]}) + "\n",
                                           encoding="utf-8")
     write_json(out / "prepared.json", {
-        "runId": rid, "repo": str(repo), "budget_tokens": lc.DEFAULT_BUDGET,
+        "runId": rid, "repo": str(repo), "budget_tokens": triage_budget,
+        "slice_budget_tokens": lc.DEFAULT_BUDGET,
         "synth": {"payloads": payloads, "schema": lc.TRIAGE_SCHEMA},
         "deferred": deferred, "unreadable": unreadable, "malformed": malformed,
         "mechanical": report["mechanical"], "age_sweep": report["age_sweep"],
@@ -1161,10 +1169,13 @@ def _remaining(ledger: object, budget_override: Optional[int]) -> int:
     if not isinstance(ledger, dict):
         raise DriverError("unusable-input", "budget-ledger.json must be an object")
     spent = ledger.get("spent")
-    if budget_override is not None:
+    slice_budget = budget_override if budget_override is not None else ledger.get("slice_budget_tokens")
+    if slice_budget is not None:
         if not isinstance(spent, (int, float)) or isinstance(spent, bool):
             raise DriverError("unusable-input", "budget-ledger.json carries no measured `spent`")
-        return max(int(budget_override) - int(spent), 0)
+        if isinstance(slice_budget, bool) or not isinstance(slice_budget, int) or slice_budget < 0:
+            raise DriverError("unusable-input", "budget-ledger.json carries an invalid slice ceiling")
+        return max(slice_budget - int(spent), 0)
     remaining = ledger.get("remaining")
     if isinstance(remaining, bool) or not isinstance(remaining, (int, float)) or remaining < 0:
         raise DriverError("unusable-input", "budget-ledger.json carries no `remaining`")

@@ -1,6 +1,6 @@
 ---
 name: architecture-audit
-description: "Rotational arch audit: score systems, audit the top. No code edits."
+description: "Rotate architecture audits. Read-only."
 allowed-tools: ["Read", "Write", "Edit", "Bash", "Grep", "Glob", "Agent"]
 argument-hint: "[system-name]"
 ---

@@ -2,7 +2,7 @@
 name: research-scout
 omitClaudeMd: true
 executes-rows: false
-description: "Web-research scout: runs scope.md queries, writes the source corpus."
+description: "Web-research scout: runs scope queries, writes sources."
 model: haiku
 effort: low
 tools: ["WebSearch", "WebFetch", "Write", "Read", "Bash", "PowerShell", "ToolSearch", "TaskUpdate", "mcp__project-rag__*"]

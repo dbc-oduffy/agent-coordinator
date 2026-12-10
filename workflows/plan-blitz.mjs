@@ -499,15 +499,15 @@ const REVIEWER_CALL_TYPES = new Set([
 // reviewer type chosen at run time dispatches through one literal agent() call per type.
 function reviewerCall(type, p, o) {
   switch (type) {
-    case 'coordinator:plan-reviewer': return agent(p, { label: 'reviewer-call', ...o, agentType: 'coordinator:plan-reviewer' })
-    case 'coordinator:staff-eng': return agent(p, { label: 'reviewer-call', ...o, agentType: 'coordinator:staff-eng' })
-    case 'coordinator:apm': return agent(p, { label: 'reviewer-call', ...o, agentType: 'coordinator:apm' })
-    case 'coordinator:eng-director': return agent(p, { label: 'reviewer-call', ...o, agentType: 'coordinator:eng-director' })
-    case 'coordinator:staff-data-sci': return agent(p, { label: 'reviewer-call', ...o, agentType: 'coordinator:staff-data-sci' })
-    case 'coordinator:senior-front-end': return agent(p, { label: 'reviewer-call', ...o, agentType: 'coordinator:senior-front-end' })
-    case 'coordinator:staff-ux': return agent(p, { label: 'reviewer-call', ...o, agentType: 'coordinator:staff-ux' })
-    case 'coordinator:docs-checker': return agent(p, { label: 'reviewer-call', ...o, agentType: 'coordinator:docs-checker' })
-    case 'game-dev:staff-game-dev': return agent(p, { label: 'reviewer-call', ...o, agentType: 'game-dev:staff-game-dev' })
+    case 'coordinator:plan-reviewer': return agent(p, { label: 'reviewer-call', effort: 'low', ...o, agentType: 'coordinator:plan-reviewer' })
+    case 'coordinator:staff-eng': return agent(p, { label: 'reviewer-call', effort: 'low', ...o, agentType: 'coordinator:staff-eng' })
+    case 'coordinator:apm': return agent(p, { label: 'reviewer-call', effort: 'low', ...o, agentType: 'coordinator:apm' })
+    case 'coordinator:eng-director': return agent(p, { label: 'reviewer-call', effort: 'low', ...o, agentType: 'coordinator:eng-director' })
+    case 'coordinator:staff-data-sci': return agent(p, { label: 'reviewer-call', effort: 'low', ...o, agentType: 'coordinator:staff-data-sci' })
+    case 'coordinator:senior-front-end': return agent(p, { label: 'reviewer-call', effort: 'low', ...o, agentType: 'coordinator:senior-front-end' })
+    case 'coordinator:staff-ux': return agent(p, { label: 'reviewer-call', effort: 'low', ...o, agentType: 'coordinator:staff-ux' })
+    case 'coordinator:docs-checker': return agent(p, { label: 'reviewer-call', effort: 'low', ...o, agentType: 'coordinator:docs-checker' })
+    case 'game-dev:staff-game-dev': return agent(p, { label: 'reviewer-call', effort: 'low', ...o, agentType: 'game-dev:staff-game-dev' })
     default: throw new Error(`no reviewerCall case for ${type}`)
   }
 }
@@ -1002,6 +1002,7 @@ ${MID_RUN_DIRECTION_RULE}
 ${TRAIL_RULE(sidecarFor(trailDir, baton.id, 'sizing'))}`,
     {
       agentType: 'coordinator:lean-editor',
+      effort: 'low',
       label: `size:${baton.id}`,
       phase: 'Size',
       schema: SIZING_SCHEMA,
@@ -1563,7 +1564,7 @@ Write exactly this JSON to \`${paramsFile}\` (if your role bars the write tool, 
 
 Return the reply verbatim as \`readinessVerdict\`. If it fails, run it once more; if that fails too, return that run's output VERBATIM (prefixed \`exit <n>: \`) as \`readinessError\`.
 ${readyOpHostStep(READY_OP, params.plan, readyOpFile)}${REPO_ROOT_RULE}`,
-    { agentType: 'coordinator:lean-editor', label: `readiness-rerun:${baton.id}`, phase: 'Review', schema: READINESS_HOST_SCHEMA },
+    { agentType: 'coordinator:lean-editor', effort: 'low', label: `readiness-rerun:${baton.id}`, phase: 'Review', schema: READINESS_HOST_SCHEMA },
   ))
   if (!hosted) return fail('the re-run host returned nothing', 1)
   if (typeof hosted.readinessError === 'string' && hosted.readinessError.trim()) {
@@ -1691,6 +1692,7 @@ ${MID_RUN_DIRECTION_RULE}
 ${REVIEW_SIDECAR_RULE(sidecarFor(trailDir, baton.id, `review-${reviewer}-pointer`), reviewer)}${chattyBrief || ''}`,
     { label: `review:${baton.id}:${reviewer}${roleSuffix}`,
       phase: 'Review',
+      effort: 'low',
       schema: REVIEW_SCHEMA,
     },
   ))
@@ -1781,7 +1783,7 @@ or "your", read the last reviewer, ${last.reviewer}: its verdict is ${last.raw},
 and its entry is {"reviewer":"${last.reviewer}","verdict":"${last.raw}","ledger":"${last.sidecarPath}"}. Return only the
 readiness fields.
 ${readinessStep(hostInput, plan.planPath, last.reviewer, readyOp, files, retry)}${REPO_ROOT_RULE}`,
-    { agentType: 'coordinator:lean-editor', label: `readiness-host:${baton.id}`, phase: 'Review', schema: READINESS_HOST_SCHEMA, ...(retry && { label: `readiness-reask:${baton.id}` }) },
+    { agentType: 'coordinator:lean-editor', effort: 'low', label: `readiness-host:${baton.id}`, phase: 'Review', schema: READINESS_HOST_SCHEMA, ...(retry && { label: `readiness-reask:${baton.id}` }) },
   ))
   if (hosted || retry) {
     for (const key of Object.keys(READINESS_HOST_SCHEMA.properties)) {
@@ -1804,7 +1806,7 @@ async function chattyReviewWave({ baton, decision, plan, trailDir, premise, prio
 
   const overseer = await trackAgent('chatty-overseer', agent(
     `${cfg.overseerPrompt}${REPO_ROOT_RULE}`,
-    { agentType: 'coordinator:lean-editor', label: `chatty-overseer:${baton.id}`, ...phase },
+    { agentType: 'coordinator:lean-editor', effort: 'low', label: `chatty-overseer:${baton.id}`, ...phase },
   ))
   if (!overseer) {
     agentIncidents.push({ role: `chatty-overseer:${baton.id}`, kind: 'wave-unavailable', detail: 'the overseer returned nothing; the reviewers run sequentially' })
@@ -1821,7 +1823,7 @@ async function chattyReviewWave({ baton, decision, plan, trailDir, premise, prio
 
   const survey = await trackAgent('chatty-survey', agent(
     `${cfg.surveyPrompt}${REPO_ROOT_RULE}`,
-    { agentType: 'coordinator:lean-editor', label: `chatty-survey:${baton.id}`, ...phase, schema: SURVEY_SCHEMA },
+    { agentType: 'coordinator:lean-editor', effort: 'low', label: `chatty-survey:${baton.id}`, ...phase, schema: SURVEY_SCHEMA },
   ))
   const owed = new Set(((survey && survey.continuations) || []).map((c) => c.role))
   const resolved = await Promise.all(reviewers.map(async (reviewer, i) => {
@@ -1836,7 +1838,7 @@ You continue the review of ${plan.planPath} for baton ${baton.id} ("${baton.titl
 predecessor left unread. Keep its ledger ${prior.sidecarPath}, apply what the mail requires by Edit,
 verify with \`review-findings-ledger verify\`, and return a reviewer's result with sidecarPath ${prior.sidecarPath}.
 ${CLI_RESOLUTION_RULE}${REPO_ROOT_RULE}${brief}`,
-      { label: `review-continuation:${baton.id}:${slot}`, ...phase, schema: REVIEW_SCHEMA },
+      { effort: 'low', label: `review-continuation:${baton.id}:${slot}`, ...phase, schema: REVIEW_SCHEMA },
     ))
     if (!result) return prior
     checkSidecarPath(baton.id, `review-${reviewer}`, result.sidecarPath)
@@ -1848,7 +1850,7 @@ ${CLI_RESOLUTION_RULE}${REPO_ROOT_RULE}${brief}`,
 
   await trackAgent('chatty-summary', agent(
     `${cfg.summaryPrompt}${REPO_ROOT_RULE}`,
-    { agentType: 'coordinator:lean-editor', label: `chatty-summary:${baton.id}`, ...phase },
+    { agentType: 'coordinator:lean-editor', effort: 'low', label: `chatty-summary:${baton.id}`, ...phase },
   ))
   return { reviews, hostParams }
 }
@@ -2050,7 +2052,7 @@ verify reports as not landed. Report what the verify says.
 ${REPO_ROOT_RULE}
 ${MID_RUN_DIRECTION_RULE}
 ${TRAIL_RULE(sidecarFor(trailDir, baton.id, 'ledger-verify'))}`,
-    { agentType: 'coordinator:lean-editor', label: `ledger-verify:${baton.id}`, phase: 'Review', schema: LEDGER_VERIFY_SCHEMA },
+    { agentType: 'coordinator:lean-editor', effort: 'low', label: `ledger-verify:${baton.id}`, phase: 'Review', schema: LEDGER_VERIFY_SCHEMA },
   ))
 }
 
@@ -2066,7 +2068,7 @@ now, re-derive the fix against the current text, apply it by exact-text Edit, an
 
 Return in \`unapplied\` the ids of any row that still did not land after that (empty when all landed).
 ${CLI_RESOLUTION_RULE}${REPO_ROOT_RULE}`,
-    { label: `reapply:${baton.id}:${entryTag(entry)}`, phase: 'Review', schema: LEDGER_REAPPLY_SCHEMA },
+    { effort: 'low', label: `reapply:${baton.id}:${entryTag(entry)}`, phase: 'Review', schema: LEDGER_REAPPLY_SCHEMA },
   ))
 }
 
@@ -3044,7 +3046,7 @@ ${REPO_ROOT_RULE}
 ${TRAIL_RULE(sidecarFor(trailDir, baton.id, 'plan-prep-gate'))}
 Return \`sidecarPath\` only at the top level. If you include a \`tldr\` object, use \`tldr.sidecar\` for its path.
 Keep \`sidecarPath\` out of \`tldr\`.`,
-    { agentType: 'coordinator:lean-shell', label: `plan-prep-gate:${baton.id}`, phase: 'Plan', schema: PLAN_PREP_GATE_SCHEMA },
+    { agentType: 'coordinator:lean-shell', effort: 'low', label: `plan-prep-gate:${baton.id}`, phase: 'Plan', schema: PLAN_PREP_GATE_SCHEMA },
   ))
   if (reply) PLAN_HOST_REPLIES.set(plan.planPath, reply)
   return reply
@@ -3120,6 +3122,7 @@ ${MID_RUN_DIRECTION_RULE}
 ${TRAIL_RULE(sidecarFor(trailDir, baton.id, 'prep-gate-revise'))}`,
     // Enricher, not executor: block_subagent_plan_body_write denies an executor plan-body edits.
     { agentType: 'coordinator:enricher',
+      effort: 'low',
       label: `prep-gate:${baton.id}`,
       phase: 'Review',
       schema: PREP_GATE_REVISE_SCHEMA,
@@ -3244,7 +3247,7 @@ Return the op's reply verbatim as \`afterReadiness\`. If it fails (non-zero exit
 envelope), omit it and put the run's output VERBATIM (stderr, else stdout, prefixed \`exit <n>: \`) in \`afterError\`.
 Run the op once only.
 ${REPO_ROOT_RULE}`,
-    { agentType: 'coordinator:lean-editor', label: `post-repair-reask:${baton.id}`, phase: 'Review', schema: POST_REPAIR_REASK_SCHEMA },
+    { agentType: 'coordinator:lean-editor', effort: 'low', label: `post-repair-reask:${baton.id}`, phase: 'Review', schema: POST_REPAIR_REASK_SCHEMA },
   ))
 }
 
@@ -3375,6 +3378,7 @@ ${MID_RUN_DIRECTION_RULE}
 ${TRAIL_RULE(sidecarFor(trailDir, baton.id, 'judgment-resolve'))}`,
     // Brief inlines plan-author.md § Judgment resolve; no persona load.
     { agentType: 'coordinator:lean-editor',
+      effort: 'low',
       label: `judgment-resolve:${baton.id}`,
       phase: 'Review',
       schema: JUDGMENT_RESOLVE_SCHEMA,
@@ -3877,6 +3881,7 @@ ${REPO_ROOT_RULE}
 ${MID_RUN_DIRECTION_RULE}
 ${TRAIL_RULE(sidecarFor(trailDir, `wave-${waveIndex}`, 'pm-adjudication'))}`,
       { agentType: 'coordinator:lean-editor',
+        effort: 'low',
         label: 'adjudicate:wave',
         phase: 'Adjudicate',
         schema: ADJUDICATION_BATCH_SCHEMA,

@@ -2,7 +2,7 @@
 name: plan-coverage-checker
 omitClaudeMd: true
 executes-rows: false
-description: "Mechanical plan check: slate vs oracle, deferral ratification, task-spine. No fixes."
+description: "Mechanical plan coverage check; no fixes."
 model: sonnet
 effort: low
 color: teal

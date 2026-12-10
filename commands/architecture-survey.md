@@ -25,11 +25,14 @@ Announce the resolved mode before starting.
 
 ## Phase 0: Scope (YOU)
 
-0. Preflight, before any other step: run
-   `python3 ${CLAUDE_PLUGIN_ROOT}/pipelines/deep-architecture-survey/survey_symbols_step.py --preflight-only`
-   (it runs `import symbol_extract`). Exit 3 → STOP and show the PM its install line,
-   `python3 -m pip install ".[tree-sitter]"` run from the symbol-extract package. Never start the
-   survey past a failed preflight.
+0. Choose the run ID and resolve the published engine root before preflight. From the repo root, run
+   `python3 <plugin-root>/pipelines/deep-architecture-survey/survey_symbols_step.py --repo-root . --engine-root <published-engine-root> --run-id <run-id> --preflight-only`.
+   Preflight checks both import and TypeScript extraction through the published engine. Exit 3
+   means `symbol_extract` cannot import. Exit 5 means the extraction probe failed, with the reason
+   on stderr. A failed preflight reports its `symbols-preflight-receipt.json` path on stdout.
+   Follow project-rag's `packaging/symbol-extract/README.md` and run
+   `python3 -m pip install ".[tree-sitter]"` from its package directory. Check the interpreter
+   running this step and the interpreter serving `cartography.symbols`, then repeat preflight.
 1. Read `DIRECTORY.md` if present; proceed silently if absent.
 2. Discriminate scope from PM phrasing — targeted single-system / atlas-wide refresh /
    bootstrap. Classification rules: `coordinator/docs/wiki/skills-corpus/architecture-survey-residue.md` § Scope-calibration detail.
@@ -40,7 +43,7 @@ Announce the resolved mode before starting.
    plans, ~10k-character previews by path, stable systems) goes into `survey-input.json` as
    `selection`; no hand churn-marking. Only changed systems are analysed, synthesised and reviewed.
 5. Select scale tier from `counts.bucketed_total`. Threshold table: `coordinator/docs/wiki/skills-corpus/architecture-survey-residue.md` § Scale-tier threshold rationale.
-6. Generate run ID, create the scratch dir.
+6. Create the scratch directory for the run ID chosen in preflight.
 7. Run the consume-gate script through its settings-home launcher (`snippets/resolve-coordinator-bin.md`):
    `"${COORDINATOR_SETTINGS_HOME:-$HOME/.coordinator-claude-settings}/bin/survey-consume-gate"` (PowerShell: `& "$env:COORDINATOR_SETTINGS_HOME\bin\survey-consume-gate.exe"`, same arguments), feeding it the JSON config
    (`repo_root`, `agent_klabauter_root`, `run_id`, `census_buckets`, `mode`, `since`, `system_dirs`,
@@ -50,7 +53,16 @@ Announce the resolved mode before starting.
    (`chunk_table.source: "tree"`) and the census wave is skipped. The agentic census wave is
    reached only when the gate declines or its output is absent/malformed — a designed, costlier path.
 8. Run `survey_symbols_step.py` (same directory as the Workflow) over the consume-gate output;
-   it performs the symbols extraction EM-side and writes the receipt. Write `survey-input.json`
+   it performs the symbols extraction EM-side and writes the receipt. When the inventory is pinned
+   to a commit, pass `--source-commit <full-sha>`. Every census file must exist at that commit.
+   The step extracts those committed bytes in owned scratch and records the source commit in its receipt.
+   Run `survey_inventory_step.py --symbols-receipt <symbols-receipt.json>` over the successful
+   receipt. It writes line-oriented per-system inventory and prints a compact manifest. Include this
+   manifest as `analystInventory` in `survey-input.json`.
+   When the repo maintains `docs/architecture/file-index.md` with a generator, run that generator
+   and set `fileIndexMode` to `generated`. The Workflow refreshes the discovery index and maps.
+   The analyst manifest supplies the discovery census counts independently of the generated index.
+   Write `survey-input.json`
    under the scratch dir — the consume-gate output verbatim (its `structure_path`, or null plus
    `structure_unavailable_reason`, reaches the synthesis agents from there), the receipt as
    `symbolsReceipt`, and `existingAtlas` — in a per-leg directory `<run-dir>/leg-N/survey-input.json`,
@@ -61,8 +73,10 @@ manifest → surface a re-bootstrap recommendation to the PM in the Phase 5 repo
 the PM's call, not yours.
 <!-- engine-gap: field=cartography.churn.emergent producer=unknown memo=cartography-churn-live-caller-and-workday-start-staleness.md -->
 
-**A churn-related decline is this defect, not the designed path above** — the `cartography.churn`
-op step 7 calls was deleted engine-side, so refresh silently takes the costlier fallback.
+The published engine reports `churn_result.skipped` while `cartography.churn` is unavailable.
+Use the step 4 selector for changed systems. A skipped churn receipt can accompany a valid tree census.
+`selection-census-mismatch` lists changed systems missing from the census. Reconcile the scope or
+retired systems before refreshing the atlas.
 
 ## Phase 0.5-3: Invoke the Workflow
 
@@ -85,7 +99,8 @@ POSIX: run `sha256sum` (macOS: `shasum -a 256`) on `$argsFile` and take the firs
 The Workflow owns the whole extraction-through-synthesis
 pipeline end to end — never hand-orchestrate it. When it returns `symbols-step-required` (the
 census-fallback first leg), run `survey_symbols_step.py` with `--census-dir` set to the returned
-`census_dir`, then launch leg 2 from a new `leg-N` file with the new receipt (fresh hash, no `resumeFromRunId`). Resume a
+`census_dir`, then generate `analystInventory` from the new receipt and launch leg 2 from a new
+`leg-N` file (fresh hash, no `resumeFromRunId`). Resume a
 rate-limit wipe on the same leg, script and args: `resumeFromRunId` stays a top-level Workflow argument. Read the returned manifest (paths plus counts); it writes every atlas
 artifact. Mechanism detail: `coordinator/docs/wiki/skills-corpus/architecture-survey-residue.md` § What the Workflow actually does, phase by phase.
 
@@ -97,6 +112,9 @@ neither stage can run inside it. Why: `coordinator/docs/wiki/em-operating-model/
 1. Check the emitted atlas pages' citations with the engine-side `check-doctrine-citations` CLI,
    which HAS a settings-home launcher — Shape W shown, Shape A/B on a POSIX host:
    `& "$env:COORDINATOR_SETTINGS_HOME\bin\check-doctrine-citations.exe" --corpus docs/architecture`
+   If default trees are unresolved, rerun with `--no-default-trees`, explicit `--tree` roots for
+   `content_root` (the DoE checkout), `doe_coordinator` (its plugin directory) and
+   `agent-klabauter` (the stamped serving checkout), and `--plugin-root` set to the resolved plugin directory.
    Record exit status and every listed unresolvable/ambiguous citation for Phase 5's report — a
    non-zero exit means the run does not report clean.
 

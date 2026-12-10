@@ -38,11 +38,12 @@ and the receipt on disk may be from an earlier run.
 |---|---|
 | `git` | Required to begin. |
 | `bash` | No version floor (macOS 3.2 is fine). |
-| **Python 3.11+: Homebrew `python3` on macOS** | `brew install python`; the engine puts its dependencies in `<settings-home>/engine-site`, so PEP-668 is no obstacle. No venv. Linux: the distro `python3`; Windows: python.org. Bare `python3` must resolve to it (§ Python, below). Floor 3.11 (`tomllib`). |
+| **Python 3.11+** | macOS: Homebrew or python.org. Linux: the distro `python3`. Windows: python.org. See § Python below for interpreter selection. The engine keeps dependencies in `<settings-home>/engine-site`, so Homebrew's PEP-668 marker is no obstacle. No venv. |
 | `gh` | Required — clone auth and merge/release ceremonies. `gh auth login` first. No brew: § `gh` without Homebrew. |
 | `jq` / `node` 18+ | Optional / ceremony-gate JS suite only. |
 | **Windows only:** Smart App Control, App Execution Alias | Disable the Python App Execution Alias stubs (§ Python). Know Smart App Control's state before choosing the forwarder route: it blocks the unsigned `.exe` forwarders (§ Windows: Smart App Control). |
 | NotebookLM MCP | Optional (deep-research Pipeline D); registers as `gemini-notebook-mcp`. Supported layouts and the exact registration command: § NotebookLM. The walk-through does not install or register it. |
+| Context7 MCP | Optional documentation lookup. If enabled, complete sign-in through `/mcp` on hosts that provide that command. |
 | **The engine** | One hard dependency, not part of this clone. Installed at § Step 3, **after** the environment wiring (Step 2). |
 
 ### Linux preflight and optional tools
@@ -99,16 +100,23 @@ Use the same profile for setup and launch. Vibe uses `VIBE_HOME` if set and
 
 ### Python — decide before installing anything
 
-**macOS: Homebrew `python3`.** `brew install python`, and make bare `python3` (the name every hook
-and forwarder spawns) resolve to `/opt/homebrew/bin/python3`. The engine installs its dependencies
+**macOS Python.** With Homebrew, run `brew install python` and make bare `python3` resolve to
+`/opt/homebrew/bin/python3`. Hooks and forwarders use the bare name. The engine installs its dependencies
 into `<settings-home>/engine-site`, not the interpreter's site-packages, so Homebrew's PEP-668
 marker does not block it. No venv. Apple's `/usr/bin/python3` is a Command Line Tools stub, too old:
-it must never win on PATH. Check: `command -v python3` prints `/opt/homebrew/bin/python3`.
+keep a supported interpreter ahead of it on PATH.
 
 **Anything sshd or launchd spawns does not read your shell profile.** Name the interpreter by
-absolute path there (`/opt/homebrew/bin/python3`), or it gets the `/usr/bin` stub.
+absolute path there, or it gets the `/usr/bin` stub.
 
-**macOS preflight, first.** `git --version` and `python3 -c 1` must both exit 0. If they print
+**macOS preflight, first.** Run both commands. Proceed only if both exit 0.
+
+```bash
+git --version
+python3 -c 'import sys; sys.exit(0 if sys.version_info >= (3, 11) else "Python 3.11 or newer is required")'
+```
+
+If either command prints
 "You have not agreed to the Xcode license", a human runs `sudo xcodebuild -license accept` (agents
 cannot: it needs sudo); on a box with no developer tools, `xcode-select --install`.
 
@@ -119,7 +127,19 @@ launchd-spawned tools, an agent's Bash or `run_command` tool), put Homebrew and 
 export PATH="/opt/homebrew/bin:${COORDINATOR_SETTINGS_HOME:-$HOME/.agent-coordinator-settings}/bin:$PATH"
 ```
 
-A pyenv shim or version directory earlier on PATH shadows it; remove that line. On Linux, export
+To use Python installed from python.org, add this line to `~/.zprofile` after `brew shellenv`.
+Replace `<installed-version>` with your installed framework version.
+
+```bash
+export PATH="/Library/Frameworks/Python.framework/Versions/<installed-version>/bin:$PATH"
+```
+
+If you use pyenv, put its shims first instead and select a supported Python version. Open a fresh
+terminal running zsh as a login shell and run `command -v python3` directly at its prompt.
+For python.org, expect the framework `bin/python3` path. For Homebrew, expect
+`/opt/homebrew/bin/python3` and move any shadowing pyenv entry later on PATH.
+
+On Linux, export
 a `PATH` that includes `<settings-home>/bin` in the login profile your shell reads (for Bash,
 the first available of `~/.bash_profile`, `~/.bash_login`, and `~/.profile`) and in
 `~/.bashrc` for interactive non-login Bash. An ordinary non-interactive `bash -c` takes its
@@ -245,8 +265,10 @@ in the registration command below. Keep the tool outside project interpreters an
 
 #### Register the MCP server
 
+NotebookLM is a per-project server: run this from each project that needs Pipeline D, not once globally.
+
 ```sh
-claude mcp add gemini-notebook-mcp -s user -e NLM_AUTH_STORAGE=file -- "<absolute path to notebooklm-mcp>"
+claude mcp add gemini-notebook-mcp -s local -e NLM_AUTH_STORAGE=file -- "<absolute path to notebooklm-mcp>"
 ```
 
 #### Sign in and verify
@@ -360,14 +382,13 @@ installed later works with no rerun. A family is **detected** when its CLI answe
 2. **Environment wiring** (Step 2), with the one `--plan` and one `--answers` document.
 3. **Engine** (Step 3).
 
-**The questionnaire, asked once** (Step 2, "Ask the human once"): add one host question for
-every host decision the `--plan` output carries, detected or not, to that single message,
-with `enrol` as the recommended answer. The host decision ids, verbatim, are
+In Step 2, include the host decisions emitted by `--plan` in the same questionnaire as
+the other emitted decisions. Use the emitted options and defaults. Host decision IDs are
 `codex_runtime`, `agy_runtime`, `grok_runtime`, `muse_runtime` and `vibe_runtime`; each is
 answered `enrol` or `skip`. An `enrol` for an absent CLI is staged by the installer and
 enrolled when the CLI appears; only `skip` leaves a family unwired. Vibe's host key
-is `mistral`. `--answers` takes the decision ids plus `consent` and `plan_id`; any other key
-is refused. Claude Code has no decision: its leg is the plugin install of Step 1d. A
+is `mistral`. Build `--answers` from the plan's `answers_shape`. Claude Code's leg is the
+plugin install of Step 1d. A
 decision the `--plan` output omits means that engine revision cannot enrol the family: record
 it as unavailable and still run the family's Step 5 leg.
 
@@ -540,40 +561,25 @@ Missing paths/effects, silent long work or unactionable errors are engine defect
 End with every unfinished step and remedy. Session banners and a first-install repair track
 do not replace script results; defer normal project work until the install is ready.
 
-### Ask the human once: posture and every optional extra
+### Ask the human once
 
-Show the plan's orientation before posture. Before `--answers`, put **one** numbered questionnaire to the human in a single message and take
-the answer as one string; never answer an optional extra for them, and never drop one because a
-non-interactive default would skip it. Say what each "no" leaves out:
+Show `orientation` from the current `--plan` output. Then present one questionnaire in one
+message using exactly the entries in `decisions`, in order. Use each entry's `id`, `question`,
+`why`, `options` and `default`. Explain what declining leaves out and let the human choose or
+accept the emitted default. For an operator name already supplied by the human, show the known
+value for confirmation. Ask for any step consent from `answers_shape` in the same message.
+Never answer an optional extra for the human, and never drop one because a non-interactive
+default would skip it. Ask every decision on every guided install; never inherit a posture or
+operator name silently.
 
-1. **Your name** (`operator_name`): ask what name they want to be called, only when it is
-   not already clear: a name stored in `coordinator-identity.yaml`, or one they stated in this
-   conversation, is used as is. A git or OS account handle is not a stated name: offer it at
-   most as a suggestion, never record it silently. The EM greets them by it.
-2. **Posture** (offer it, never declare it; show the current value as the default and ask on
-   every guided install, never inherit it silently): `precision` (close to the work), `default`
-   (the PM/EM middle ground, the engineering manager acts and pushes back), or `substrate-free`
-   (maximum altitude: "build me X"). In `--answers`, write the bare word
-   (`precision`), never the whole option line the plan prints. Free text the human adds
-   travels as `posture_text`, composed into every repo's overlay render.
-3. Cross-box messaging (Unimatrix) and the Codex / agy host hooks (host CLIs first, Step 5).
-4. NotebookLM deep-research (§ NotebookLM).
-5. Context7 docs (it still needs a sign-in through `/mcp` after the install).
-6. Git Bash fast profile and the BoxCacheTrim task (each needs an elevated run, § Windows).
-7. Cloning the user's general-work repo.
-8. Persona renames.
-9. Optional tools: `jq`, `scc`, the 1Password CLI.
-10. Windows only: `forwarder_route` (§ Windows: Smart App Control).
-11. **Take off the handbrake** (`launch_handbrake`, `no` by default): ask whether they want every
-    host family's launcher (Claude Code, Codex, Grok, agy, Mistral Vibe, Muse) to skip all
-    permission prompts (full bypass, "YOLO mode"). `no` leaves each launcher at auto-approve
-    with medium reasoning effort; `yes` launches every family in its bypass mode. Write the bare
-    word (`no` or `yes`) in `--answers`.
+If `decisions` includes `launch_handbrake`, explain **Take off the handbrake**. `no` leaves
+the launchers at auto-approve with medium reasoning effort and `yes` selects bypass mode.
+Show the `default` emitted for that decision.
 
-`--answers` is one flat JSON object keyed by the plan's decision `id`s, plus a **`consent`
-object** (`{"consent":{"<step id>":true}}`, shaped by `answers_shape` in the `--plan` output). A
-step that needs consent and has none is SKIPPED with "consent required; re-run with
-consent.<id>=true", whatever the permission mode: presumed extras are listed, not consented.
+Build the single `--answers` JSON object from `answers_shape`. Use the emitted decision IDs
+and the selected values, with consent in the `consent` object keyed by the applicable step IDs.
+Include `plan_id` when following the plan's backup linkage. Enter `true` only for consent the
+human granted. A step that requires consent is SKIPPED when it has none.
 
 ## Step 3 — Install the engine (`agent-klabauter`)
 

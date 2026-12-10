@@ -2,7 +2,7 @@
 name: premise-checker
 omitClaudeMd: true
 executes-rows: false
-description: "Resolves a plan's load-bearing citations against the tree before review."
+description: "Resolves a plan's citations against the tree."
 model: sonnet
 effort: low
 color: teal

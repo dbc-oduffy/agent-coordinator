@@ -1384,6 +1384,9 @@ class Registration:
             # Explicit router-owned binding, also for legacy display names.
             # Do not invent an engine-owned alias, role or parent identity.
             self.data['target'] = native_target
+            # invariant: the face carries the peer row's recorded holder, so `registry_liveness.peer_gone` judges the
+            # face as the router judges the row; a `codex --remote` TUI leaves its thread lock to an app-server.
+            self.data.update({k: peer[k] for k in ('codexPid', 'codexProcStart') if k in peer})
         if isinstance(peer, dict) and 'address_version' in peer:
             address = _contract().owned_codex_address(peer, peer.get('target'))
             if vendor != 'codex' or address['name'] != name:
@@ -2276,16 +2279,22 @@ class Router:
     def _footer_route_projection(self) -> dict:
         """Project exact local session IDs from one roster snapshot."""
         ready = self.peer_readiness()
-        _, agents = self.roster_rows("", ready, include_session_ids=True, local_only=True)
+        snapshot = self._external_session_snapshot()
+        auto = {e["name"]: a for e in snapshot[1] if (a := _contract().auto_title_address(e))}
+        _, agents = self.roster_rows("", ready, snapshot=snapshot, include_session_ids=True, local_only=True)
         peer_addresses = {address for peer in self.peers.values()
                           for address in (peer["name"], peer["target"], *peer.get("aliases", ()))}
         candidates = {}
         for row in agents:
-            if not row.get("this_box") or row.get("stale") or row.get("leg_mode") == "pending":
+            if not row.get("this_box") or row.get("stale"):
                 continue
             name = row["name"]
             if name in self.peers and (name in self.faces or name in self.fd_unbound) and ready.get(name):
                 candidates.setdefault((row["vendor"], self.peers[name]["target"]), []).append(name)
+            elif name in self.pending_legs and (name in self.faces or name in self.fd_unbound):
+                candidates.setdefault((row["vendor"], self.pending_legs[name]["target"]), []).append(name)
+            elif row.get("leg_mode") == "pending":
+                continue
             elif name not in peer_addresses:
                 for sid in row.get("session_ids", ()):
                     candidates.setdefault((row["vendor"], sid), []).append(name)
@@ -2301,7 +2310,7 @@ class Router:
                     continue
                 if name not in names:
                     continue
-            routes.setdefault(vendor, {})[sid] = name
+            routes.setdefault(vendor, {})[sid] = auto.get(name, name)
         return routes
 
     async def _sync_pending_faces(self) -> None:
@@ -3880,7 +3889,8 @@ class Router:
             if server:
                 server.close()
                 _unlink(reg.endpoint)
-            reg.remove()
+            if reg is not None:
+                reg.remove()
         self.transport_sources.pop(name, None)
         self.transport_targets.pop(name, None)
         self.fd_budget.release(name)

@@ -1,6 +1,6 @@
 ---
 name: workweek-complete
-description: "Weekly release ceremony: validate, docs, notes, merge."
+description: "Catch up missed weeks or conclude the release."
 allowed-tools: ["Read", "Write", "Edit", "Bash", "Grep", "Glob", "Agent", "Skill"]
 argument-hint: "[--catch-up | --conclude]"
 ---
@@ -40,7 +40,7 @@ a release blocker; hand-derive no UBT verdict.
 
 ---
 
-## Step 1: Read Week-Changelog — PM Confirmation Gate
+## Step 1: Report the Computed Week Summary
 
 Render enumeration + gap-backfill `detail`s. Past-date synthesized blocks frozen; today's
 `-backfill.md` overwritable; human-curated daily blocks sacred. Name any backfilled dates.
@@ -69,7 +69,7 @@ For each never-assessed goal, render per-KR status plus evidence candidates via
 `python3 "${CLAUDE_PLUGIN_ROOT:?coordinator plugin root unset — run this from a plugin command/skill, or substitute an absolute path}/bin/goal-kr-evidence.py" --json`.
 Own line, never folded into the achieved/missed counts — same tripwire above still governs.
 
-**PM gate:** _"Does this summary match your recollection? Proceed?"_
+Present the computed summary and continue to validation.
 
 ---
 

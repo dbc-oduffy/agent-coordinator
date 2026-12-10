@@ -3,12 +3,12 @@
     {
       "repo": "agent-klabauter",
       "version": "0.1.0",
-      "min_engine_sha": null
+      "min_engine_sha": "6ce3530b1d1a328bf7c7c7dcbf71ec0568ce69fb"
     }
   ],
   "source": "agent-klabauter",
   "bumped_by": "DoE EM",
   "bumped_when": {
-    "agent-klabauter": "first bump after agent-klabauter run 9e3d49 lands: set min_engine_sha to the earliest agent-klabauter commit whose Percolate-Source-Head trailer descends from the agent-klabauter MIN_KNOWN_GOOD_SHA at that landing (merge-base in agent-klabauter sha space); null until then, so an agent-klabauter engine is indeterminate"
+    "agent-klabauter": "Coordinator 0.1.6 candidate pairs with the published engine stamped from Agent-Klabauter aad221090118fbda536e4e370c8d2647f25b3bae."
   }
 }

@@ -108,13 +108,13 @@ def _send_script() -> Path:
 
 
 def _launcher(win: bool) -> str:
-    return str(_unimatrix("paths").settings_home() / "bin" / ("unimatrix-send.cmd" if win else "unimatrix-send"))
+    return str(_unimatrix("paths").settings_home() / "bin" / ("unimatrix-send.exe" if win else "unimatrix-send"))
 
 
 def list_command(platform: str | None = None) -> str:
     """A ready command line that lists the live peers unimatrix-send can reach."""
     win = (platform or sys.platform) == "win32"
-    return f'"{_launcher(win)}" --list' if win else f"{shlex.quote(_launcher(win))} --list"
+    return f'& "{_launcher(win)}" --list' if win else f"{shlex.quote(_launcher(win))} --list"
 
 
 def send_command(address: str, platform: str | None = None) -> str:
@@ -122,7 +122,8 @@ def send_command(address: str, platform: str | None = None) -> str:
     win = (platform or sys.platform) == "win32"
     launcher = _launcher(win)
     if win:
-        return f'"{launcher}" --to {address} "<message>"'
+        quoted = address.replace("'", "''")
+        return f'& "{launcher}" --to \'{quoted}\' "<message>"'
     return f"{shlex.quote(launcher)} --to {shlex.quote(address)} '<message>'"
 
 
@@ -163,13 +164,21 @@ def send_once(address: str, text: str, key: str, *, marker_dir: Any = None, runn
                 "acknowledgement": ACKNOWLEDGEMENT}
 
     script = _send_script()
-    if not script.is_file():
-        return result(False, f"not sent: unimatrix-send.py absent under settings-home key {SETTINGS_HOME_KEY}")
+    launcher = Path(_launcher(True)) if sys.platform == "win32" else None
+    if launcher is not None and launcher.is_file():
+        command = [str(launcher)]
+    elif script.is_file():
+        command = [sys.executable, str(script)]
+    else:
+        return result(False, f"not sent: Unimatrix launcher absent under settings-home key {SETTINGS_HOME_KEY}")
     directory = Path(marker_dir) if marker_dir is not None else _unimatrix("paths").state_dir() / "hook-sends"
     now = time.time()
     try:
         directory.mkdir(parents=True, exist_ok=True)
         _prune(directory, now)
+    except OSError as exc:
+        return result(False, f"not sent: once-only marker unavailable ({type(exc).__name__}: {exc})")
+    try:
         fd = os.open(directory / hashlib.sha256(key.encode("utf-8")).hexdigest(),
                      os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
     except FileExistsError:
@@ -177,7 +186,7 @@ def send_once(address: str, text: str, key: str, *, marker_dir: Any = None, runn
     except OSError as exc:
         return result(False, f"not sent: once-only marker unavailable ({type(exc).__name__}: {exc})")
     os.close(fd)
-    argv = [sys.executable, str(script), "--to", address, "--", text]
+    argv = [*command, "--to", address, "--", text]
     try:
         done = (runner or _run)(argv, timeout)
     except subprocess.TimeoutExpired:

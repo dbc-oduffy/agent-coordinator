@@ -2,7 +2,7 @@
 name: lean-web-editor
 omitClaudeMd: true
 executes-rows: false
-description: "Check public sources and edit the files explicitly named in the brief."
+description: "Web editor: checks public sources, edits named files."
 model: sonnet
 effort: low
 tools: ["Read", "Grep", "Glob", "Edit", "Write", "WebSearch", "WebFetch"]

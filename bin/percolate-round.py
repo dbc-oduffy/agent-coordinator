@@ -4027,6 +4027,8 @@ def _round_default_body(
                     "--door-prebuilt", str(Path(args.door_prebuilt).resolve()),
                     "--door-prebuilt-sha256", args.door_prebuilt_sha256,
                 ]
+            if getattr(args, "door_prebuilt_out", None):
+                real_cmd += ["--door-prebuilt-out", str(Path(args.door_prebuilt_out).resolve())]
             if withholding is not None and withholding.paths:
                 withheld_path = tmp / "withheld-paths.json"
                 withheld_path.write_text(
@@ -5287,6 +5289,7 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--door-prebuilt", metavar="DIR", help="Use both prebuilt Windows door pairs from DIR.")
     parser.add_argument("--door-prebuilt-sha256", metavar="SHA256", help="SHA-256 of DIR/door-prebuilt.json, a JSON filename-to-SHA-256 map for both images and sidecars.")
+    parser.add_argument("--door-prebuilt-out", metavar="DIR", help="Windows only: also write the round's rebuilt door pairs and door-prebuilt.json to DIR and print the --door-prebuilt args.")
     parser.set_defaults(func=_cmd_round)
     return parser
 
@@ -5300,6 +5303,8 @@ def main(argv: Optional[List[str]] = None) -> int:
         parser.error("--door-prebuilt and --door-prebuilt-sha256 must be passed together")
     if args.door_prebuilt and not args.source_ref:
         parser.error("--door-prebuilt requires --source-ref")
+    if args.door_prebuilt_out and sys.platform != "win32":
+        parser.error("--door-prebuilt-out needs a Windows box (door.exe pairs build only on Windows)")
 
     # Before `_bootstrap_engine`: the round's code and chain run from a commit clone, never the live tree.
     source_ref = getattr(args, "source_ref", None)

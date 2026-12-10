@@ -68,11 +68,9 @@ port, THREE things moved off the boot path:
      only when no orientation cache exists yet) but still reachable on the
      `--lightweight` boot invocation, so it's in scope for the same
      zero-spawn mandate.
-The two stat()-based staleness banners (`repomap_staleness_banner`,
-`exec_summary_staleness_banner`) were ALREADY zero-subprocess (`Path.stat()`
-mtime + `shutil.which`, no git/bash) and are kept as-is — near-free, and
-dropping them would lose the repomap/exec-summary freshness nudge for no
-boot-latency benefit.
+The lightweight repo map banner uses the cached RAG freshness verdict.
+Full mode runs the installed classifier with a one-second deadline.
+Exec-summary freshness is independent.
 
 Ordering (bash-oracle parity, restored per B-F4 review finding, adapted for
 the boot fast-path above): the two staleness banners are emitted first
@@ -668,9 +666,98 @@ def _staleness_banner(
         _w_fold("stale", fold_label(age_hours), stale_message(age_hours, generator_path))
 
 
+_RAG_CLASSIFIER = "check-rag-state"
+_REPO_MAP = ".claude/repomap.md"
+
+
+def _repomap_rag_state(repo_root: Optional[str]) -> tuple[str, str]:
+    """Read the installed classifier used by /update-docs with a startup deadline."""
+    launcher = _RAG_CLASSIFIER + (".exe" if os.name == "nt" else "")
+    try:
+        from _engine_root import _settings_home as installed_settings_home
+
+        classifier = installed_settings_home() / "bin" / launcher
+        if not classifier.is_file():
+            raise FileNotFoundError(str(classifier))
+        result = subprocess.run(
+            [str(classifier)],
+            cwd=repo_root,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=1.0,
+            **no_console_spawn_kwargs(),
+        )
+    except subprocess.TimeoutExpired:
+        detail = "timed out after 1s"
+    except (OSError, RuntimeError, ValueError) as exc:
+        detail = f"unavailable ({exc})"
+    else:
+        state = result.stdout.strip()
+        if (result.returncode == 0 and state in {"fresh", "stale", "absent", "unknown"}) or (
+            result.returncode == 1 and state == "unknown"
+        ):
+            return state, _RAG_CLASSIFIER
+        detail = f"invalid result (exit {result.returncode})"
+    diagnostic = f"{_RAG_CLASSIFIER}: {detail}"
+    print(diagnostic, file=sys.stderr)
+    return "unknown", diagnostic
+
+
+def _cached_rag_state(repo_root: Optional[str]) -> tuple[str, str]:
+    """Read the async SessionStart verdict without running a probe."""
+    try:
+        freshness = importlib.import_module("session-start-index-freshness")
+        cache = freshness.read_cache(Path(repo_root or "."))
+    except (ImportError, OSError, ValueError):
+        cache = None
+    if not cache or cache.get("schema_version") != freshness.SCHEMA_VERSION:
+        return "unknown", "no usable cached RAG verdict"
+    checked = cache.get("checked_epoch")
+    if type(checked) not in (int, float) or not 0 < checked <= time.time():
+        return "unknown", "invalid cache timestamp"
+    age_hours = (time.time() - checked) / 3600
+    verdict = cache.get("verdict")
+    reason = cache.get("reason")
+    row = cache.get("row")
+    behind = row.get("index_behind_head") if isinstance(row, dict) else None
+    detail = f"last checked {_fold_age(int(age_hours))} ago"
+    if type(behind) is int and behind > 0:
+        detail = f"{behind} commits behind HEAD, {detail}"
+    elif isinstance(reason, str):
+        reason_label = " ".join(reason.replace("_", " ").split())
+        if reason_label:
+            detail = f"{reason_label}, {detail}"
+    if age_hours >= _CURRENCY_BANNER_STALE_HOURS:
+        return "unknown", f"cached verdict expired, {detail}"
+    if verdict == "current" and reason is None:
+        return "fresh", detail
+    if verdict in ("stale", "absent"):
+        return verdict, detail
+    return "unknown", detail
+
+
+def _rag_maintenance_banner(repo_root: Optional[str], rag_state: str, detail: str) -> None:
+    if rag_state == "fresh":
+        return
+    repomap_staleness_banner(repo_root)
+    if rag_state in {"stale", "unknown"}:
+        has_map = (Path(repo_root or ".") / _REPO_MAP).is_file()
+        fallback = (
+            f"use the repo map ({_REPO_MAP})"
+            if has_map else "fallback repo map unavailable"
+        )
+        _w_fold(
+            "stale" if rag_state == "stale" else "not checked",
+            f"Project RAG: {rag_state}",
+            f"── Project RAG: {rag_state}; {fallback}; {detail} ──\n",
+        )
+
+
 def repomap_staleness_banner(repo_root: Optional[str]) -> None:
     def _get_age_hours(rr: Optional[str]) -> Optional[int]:
-        rm_repomap = Path(rr or ".") / ".claude" / "repomap.md"
+        rm_repomap = Path(rr or ".") / _REPO_MAP
         if not rm_repomap.is_file():
             return None
         epoch = _mtime_epoch(rm_repomap)
@@ -1097,6 +1184,15 @@ def local_install_surface_banner(repo_root: Optional[str]) -> None:
 # (>24h since ran_at)". P-19 refreshes daily under `/workday-start` Step 1.10, so a cache within
 # this window reflects that day's run.
 _CURRENCY_BANNER_STALE_HOURS = 24
+_CURRENCY_STATUS_OFF = "COORDINATOR_CURRENCY_STATUS_OFF"
+
+
+def _currency_cache_warning(label: str, reason: str) -> str:
+    return f"── {label} currency: stale-unknown ({reason}) — /workday-start refreshes it ──\n"
+
+
+def _currency_cache_age(age: float) -> str:
+    return f"{age:.0f}h old, refresh window is {_CURRENCY_BANNER_STALE_HOURS}h"
 
 
 def install_currency_banner(repo_root: Optional[str]) -> None:
@@ -1168,7 +1264,7 @@ def install_currency_banner(repo_root: Optional[str]) -> None:
     `docs/wiki/release-and-distribution/release-cadence-and-currency-notification.md`), which is a distinct
     axis this function does not touch. That contract is settled; its engine-anchor probe is not built.
     """
-    if _banner_off("COORDINATOR_CURRENCY_STATUS_OFF", "install-currency banner"):
+    if _banner_off(_CURRENCY_STATUS_OFF, "install-currency banner"):
         return
 
     try:
@@ -1213,8 +1309,7 @@ def install_currency_banner(repo_root: Optional[str]) -> None:
         _w_fold(
             "not checked",
             "install currency unparseable",
-            "── Install currency: stale-unknown (verdict cache unparseable) — "
-            "/workday-start refreshes it ──\n",
+            _currency_cache_warning("Install", "verdict cache unparseable"),
         )
         return
 
@@ -1222,8 +1317,7 @@ def install_currency_banner(repo_root: Optional[str]) -> None:
         _w_fold(
             "not checked",
             f"install currency {_fold_age(int(age_hours))} old",
-            f"── Install currency: stale-unknown ({age_hours:.0f}h old, refresh window is "
-            f"{_CURRENCY_BANNER_STALE_HOURS}h) — /workday-start refreshes it ──\n",
+            _currency_cache_warning("Install", _currency_cache_age(age_hours)),
         )
         return
 
@@ -1237,8 +1331,7 @@ def install_currency_banner(repo_root: Optional[str]) -> None:
         _w_fold(
             "not checked",
             "install currency malformed",
-            "── Install currency: stale-unknown (verdict cache malformed — advisory_notes is "
-            "not a list) — /workday-start refreshes it ──\n",
+            _currency_cache_warning("Install", "verdict cache malformed — advisory_notes is not a list"),
         )
         return
 
@@ -1309,7 +1402,7 @@ def corpus_currency_banner(repo_root: Optional[str]) -> None:
         so it can be pasted as-is; re-deriving it here is how it silently rots out of sync with
         the producer.
     """
-    if _banner_off("COORDINATOR_CURRENCY_STATUS_OFF", "corpus-currency banner"):
+    if _banner_off(_CURRENCY_STATUS_OFF, "corpus-currency banner"):
         return
 
     try:
@@ -1348,17 +1441,11 @@ def corpus_currency_banner(repo_root: Optional[str]) -> None:
             age_hours = None
 
     if not isinstance(parsed, dict) or age_hours is None:
-        _w(
-            "── Corpus currency: stale-unknown (verdict cache unparseable) — "
-            "/workday-start refreshes it ──\n"
-        )
+        _w(_currency_cache_warning("Corpus", "verdict cache unparseable"))
         return
 
     if age_hours >= _CURRENCY_BANNER_STALE_HOURS:
-        _w(
-            f"── Corpus currency: stale-unknown ({age_hours:.0f}h old, refresh window is "
-            f"{_CURRENCY_BANNER_STALE_HOURS}h) — /workday-start refreshes it ──\n"
-        )
+        _w(_currency_cache_warning("Corpus", _currency_cache_age(age_hours)))
         return
 
     # `.get()` collapses "key absent" and "key present but null"
@@ -1367,10 +1454,7 @@ def corpus_currency_banner(repo_root: Optional[str]) -> None:
     bands_present = "bands" in parsed
     bands = parsed.get("bands")
     if bands_present and not isinstance(bands, list):
-        _w(
-            "── Corpus currency: stale-unknown (verdict cache malformed — bands is not a "
-            "list) — /workday-start refreshes it ──\n"
-        )
+        _w(_currency_cache_warning("Corpus", "verdict cache malformed — bands is not a list"))
         return
 
     if not isinstance(bands, list):
@@ -1419,7 +1503,7 @@ def structural_index_banner(repo_root: Optional[str]) -> None:
     `_CURRENCY_BANNER_STALE_HOURS`; an old `fresh` is unknown, so it prints with its age. The
     remedy resolves project-rag through the registry at paste time rather than hardcoding it.
     """
-    if os.environ.get("COORDINATOR_CURRENCY_STATUS_OFF") or not repo_root:
+    if os.environ.get(_CURRENCY_STATUS_OFF) or not repo_root:
         return
 
     state = "missing"
@@ -1544,7 +1628,7 @@ def tier_currency_banner(repo_root: Optional[str]) -> None:
     the rationalisation, not an exception. Corpus-backed checks assert their corpus resolved
     before reporting on it.
     """
-    if os.environ.get("COORDINATOR_CURRENCY_STATUS_OFF"):
+    if os.environ.get(_CURRENCY_STATUS_OFF):
         return
 
     root = Path(repo_root).resolve() if repo_root else Path.cwd()
@@ -1936,6 +2020,8 @@ def copies_banner(
         cil.leg(agent_klabauter_root=lambda: ctx.authoring_root, now=now),
     ]
     lines = cc.render_copies_lines(verdicts)
+    if not lines:
+        return
     eml = _copies_mod("_copy_leg_engine_mirror")
     for v in verdicts:
         if (
@@ -2737,7 +2823,6 @@ def handle_cache_present(cache: Path, repo_root: Optional[str]) -> bool:
             _w("── Orientation (RAM cache, structurally current) ──\n")
             _w(cache_text)
             _w("\n")
-            _w("── Orientation: 1 document loaded (from cache) ──\n")
             return True
 
         changed = ""
@@ -2761,7 +2846,6 @@ def handle_cache_present(cache: Path, repo_root: Optional[str]) -> bool:
     _w("── Orientation (RAM cache, HEAD unverifiable) ──\n")
     _w(cache_text)
     _w("\n")
-    _w("── Orientation: 1 document loaded (from cache, staleness unknown) ──\n")
     return True
 
 
@@ -2801,7 +2885,6 @@ def handle_cache_present_boot(cache: Path, cache_text: Optional[str] = None) -> 
         return True
     _w(cache_text)
     _w("\n")
-    _w("── Orientation: 1 document loaded (from cache) ──\n")
     return True
 
 
@@ -2920,24 +3003,19 @@ def _resolve_scc_cmd() -> Optional[str]:
     return None
 
 
-def full_mode(repo_root: Optional[str], state_root: str) -> None:
+def full_mode(repo_root: Optional[str], state_root: str, rag_state: str) -> None:
     _w("\n")
     _w("── Orientation (no fresh cache — pointers only) ──\n")
 
-    found = 0
+    if rag_state != "fresh":
+        repomap = Path(repo_root or ".") / _REPO_MAP
+        if repomap.is_file():
+            lines = _count_lines(repomap)
+            _w(f"  Repo Map: {_REPO_MAP} ({lines} lines)\n")
+        else:
+            _w("  Repo Map: not found — run /update-docs to create\n")
 
-    repomap = Path(repo_root or ".") / ".claude" / "repomap.md"
-    if repomap.is_file():
-        lines = _count_lines(repomap)
-        _w(f"  Repo Map: .claude/repomap.md ({lines} lines) — read when needed\n")
-        found += 1
-    else:
-        _w(
-            "  Repo Map: not found — run /update-docs to create\n"
-        )
-
-    if _pointer_doc("Directory", ["DIRECTORY.md", "docs/DIRECTORY.md"]):
-        found += 1
+    _pointer_doc("Directory", ["DIRECTORY.md", "docs/DIRECTORY.md"])
 
     _w("\n")
     _w("── Project Vitals ──\n")
@@ -3027,7 +3105,6 @@ def full_mode(repo_root: Optional[str], state_root: str) -> None:
         _w(f"  Lessons: {lesson_count} entries in state/lessons/\n")
 
     _w("\n")
-    _w(f"── Orientation: {found} document(s) available (read on demand) ──\n")
 
 
 def pending_freshness_banner(repo_root: Optional[str]) -> None:
@@ -3109,10 +3186,9 @@ def main(argv: list) -> int:
         # exists). Repo-root resolution and the cache-present branch are
         # BOTH subprocess-free here — see resolve_repo_root_boot() and
         # handle_cache_present_boot() docstrings for what was removed and
-        # why. The two staleness banners stay (stat()-based, non-git,
-        # near-free) — dropping them would lose the repomap/exec-summary
-        # freshness nudge for no boot-latency benefit.
+        # why. The RAG banner reads the async check's cached verdict.
         repo_root = resolve_repo_root_boot()
+        rag_state, rag_detail = _cached_rag_state(repo_root)
         state_root = resolve_state_root(repo_root, boot=True)
         cache = Path(state_root) / "orientation_cache.md"
 
@@ -3129,7 +3205,7 @@ def main(argv: list) -> int:
         _run_banners(
             [
                 lambda: pending_freshness_banner(repo_root),
-                lambda: repomap_staleness_banner(repo_root),
+                lambda: _rag_maintenance_banner(repo_root, rag_state, rag_detail),
                 lambda: exec_summary_staleness_banner(repo_root),
                 lambda: peer_recheck_staleness_banner(repo_root),
                 lambda: harness_version_drift_banner(repo_root),
@@ -3163,12 +3239,13 @@ def main(argv: list) -> int:
     # pre-boot-fast-path behavior: git-based repo-root resolution and the
     # cache-present branch's git diff staleness check both still apply here.
     repo_root = resolve_repo_root()
+    rag_state, rag_detail = _repomap_rag_state(repo_root)
     state_root = resolve_state_root(repo_root)
     cache = Path(state_root) / "orientation_cache.md"
 
     _run_banners(
         [
-            lambda: repomap_staleness_banner(repo_root),
+            lambda: _rag_maintenance_banner(repo_root, rag_state, rag_detail),
             lambda: exec_summary_staleness_banner(repo_root),
             lambda: peer_recheck_staleness_banner(repo_root),
             lambda: harness_version_drift_banner(repo_root),
@@ -3189,7 +3266,7 @@ def main(argv: list) -> int:
         pass
 
     try:
-        full_mode(repo_root, state_root)
+        full_mode(repo_root, state_root, rag_state)
     except Exception:
         pass
 

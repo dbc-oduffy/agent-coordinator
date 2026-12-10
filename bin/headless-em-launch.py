@@ -271,24 +271,45 @@ def _mistral_launch_args(extra: list[str], child_env: dict[str, str]) -> list[st
     return flags
 
 
-def _muse_launch_args(extra: list[str], environ) -> list[str]:
-    """`exec --contributor-mode off --model <em model> --reasoning-effort <em effort>`; caller flags win."""
+def _muse_launch_args(extra: list[str], environ, cwd=None, session_id=None) -> list[str]:
+    """Full muse argv after the binary: `exec` first, then defaults, then the caller's rest; caller flags win.
+
+    A leading `exec` in `extra` is consumed here, never re-appended after the defaults (muse rejects
+    exec options placed before the subcommand). Headless defaults: the grant workspace and session id
+    when known, `--trust-workspace`, and `--approval-mode never` (sandbox kept; no `--yolo`).
+    """
 
     _ensure_catalogue_on_path()
     try:
-        from coordinator_core.agent_pipe.model_tiers import LAUNCH_TIERS, MUSE_EM_EFFORT, resolve
+        from coordinator_core.agent_pipe.model_tiers import LAUNCH_TIERS, MUSE_EM_EFFORT, compaction_flags, resolve
     except Exception:
-        MUSE_EM_EFFORT = LAUNCH_TIERS = resolve = None
+        MUSE_EM_EFFORT = LAUNCH_TIERS = resolve = compaction_flags = None
+    rest = list(extra[1:] if extra and extra[0] == "exec" else extra)
     flags: list[str] = ["exec"]
-    if not any(a == "--contributor-mode" or a.startswith("--contributor-mode=") for a in extra):
+    if not any(a == "--contributor-mode" or a.startswith("--contributor-mode=") for a in rest):
         flags += ["--contributor-mode", "off"]
-    if resolve is None:
-        return flags
-    if not any(a in ("--model", "-m") or a.startswith("--model=") for a in extra):
-        flags += ["--model", resolve("muse", LAUNCH_TIERS["em"])[1]]
-    if not any(a == "--reasoning-effort" or a.startswith("--reasoning-effort=") for a in extra):
-        flags += ["--reasoning-effort", MUSE_EM_EFFORT]
-    return flags
+    if resolve is not None:
+        caller_model = next((rest[i + 1] for i, a in enumerate(rest[:-1]) if a in ("--model", "-m")), None)
+        caller_model = caller_model or next((a.split("=", 1)[1] for a in rest if a.startswith("--model=")), None)
+        if caller_model is None:
+            caller_model = resolve("muse", LAUNCH_TIERS["em"])[1]
+            flags += ["--model", caller_model]
+        if compaction_flags is not None and not any(
+                a.startswith("--context-compaction-") for a in rest):
+            flags += compaction_flags(caller_model)
+        if not any(a == "--reasoning-effort" or a.startswith("--reasoning-effort=") for a in rest):
+            flags += ["--reasoning-effort", MUSE_EM_EFFORT]
+    if cwd and not any(a == "--workspace" or a.startswith("--workspace=") for a in rest):
+        flags += ["--workspace", str(cwd)]
+    if session_id and not any(a == "--session-id" or a.startswith("--session-id=") for a in rest):
+        flags += ["--session-id", str(session_id)]
+    if not any(a == "--trust-workspace" for a in rest):
+        flags += ["--trust-workspace"]
+    if not any(a == "--approval-mode" or a.startswith("--approval-mode=") or a in ("--disable-approval", "--yolo") for a in rest):
+        flags += ["--approval-mode", "never"]
+    if "--json" not in rest:
+        flags += ["--json"]
+    return [*flags, *rest]
 
 
 def _grok_workdir_flag(extra: list[str], cwd: str | None) -> list[str]:
@@ -306,32 +327,35 @@ def _agy_launch_args(extra, cwd, environ=None) -> list[str]:
 
     Then the EM `--model` and `--effort` defaults, each only when the caller passed neither form of it.
 
-    agy's workspace is its add-dirs, not `--cwd`, and a `read_file` outside it is auto-denied headless.
-    Roots: the launch cwd, `~/.coordinator`, `<machine lock root>`, and `agy_grant_guard.grant_dirs`
-    (the settings home's `bin/` and `unimatrix/`, each only when it exists). Never the settings home or engine root whole.
+    trap: `agy` sorts `--add-dir` paths alphabetically and sets `Command Working Directory` to `Active Workspaces[0]`,
+    so `--add-dir ~/.coordinator` hijacks `Command Working Directory` away from `<cwd>`. When unsandboxed
+    (`--dangerously-skip-permissions`), grant only `cwd or os.getcwd()`; grant `~/.coordinator`, `<machine lock root>`,
+    and `agy_grant_guard.grant_dirs` (the settings home's `bin/` and `unimatrix/`, each only when it exists) only when
+    sandboxed (`--mode`/`--sandbox`). Never the settings home or engine root whole.
     A caller's own `--mode`/`--sandbox` is kept and no bypass flag is stacked on it; any dir it already granted are kept, never doubled.
 
     Trap: agy has no read-only grant, so each add-dir is writable; `launch` hashes the granted dirs around
     the stage (`agy_grant_tamper`). When agy ships read-only grants, switch to them and drop the hash guard.
     """
-    from coordinator_core import agy_grant_guard
-    from coordinator_core.locked_write import _machine_lock_dir
-
     rest = [a for a in extra if a != "--dangerously-skip-permissions"]
     head = []
     granted = {rest[i + 1] for i, a in enumerate(rest[:-1]) if a == "--add-dir"}
-    roots = [
-        cwd or os.getcwd(),
-        str(Path.home() / ".coordinator"),
-        str(_machine_lock_dir().parent),
-        *map(str, agy_grant_guard.grant_dirs(environ)),
-    ]
+    sandboxed = any(a in ("--mode", "--sandbox") or a.startswith("--mode=") for a in rest)
+    roots = [cwd or os.getcwd()]
+    if sandboxed:
+        from coordinator_core import agy_grant_guard
+        from coordinator_core.locked_write import _machine_lock_dir
+
+        roots += [
+            str(Path.home() / ".coordinator"),
+            str(_machine_lock_dir().parent),
+            *map(str, agy_grant_guard.grant_dirs(environ)),
+        ]
     for d in roots:
         if d not in granted:
             granted.add(d)
             head += ["--add-dir", d]
-            granted.add(d)
-    if not any(a in ("--mode", "--sandbox") or a.startswith("--mode=") for a in rest):
+    if not sandboxed:
         head.append("--dangerously-skip-permissions")
     from coordinator_core.agent_pipe.model_tiers import AGY_EM_EFFORT, LAUNCH_TIERS, resolve
 
@@ -339,6 +363,8 @@ def _agy_launch_args(extra, cwd, environ=None) -> list[str]:
         head += ["--model", resolve("agy", LAUNCH_TIERS["em"])[1]]
     if not any(a == "--effort" or a.startswith("--effort=") for a in rest):
         head += ["--effort", AGY_EM_EFFORT]
+    if any(a in ("-p", "--print") or a.startswith("--print=") for a in rest) and "--disable-slash-commands" not in rest:
+        head.append("--disable-slash-commands")
     return [*head, *rest]
 
 
@@ -356,21 +382,9 @@ def _with_settings_bin(environ) -> str:
     return os.pathsep.join(entries)
 
 
-def _submit_exit(line: bytes) -> int:
-    """Read the tool's completion status, ignoring model text and unrelated failed commands."""
+def _classified_submit_exit(command: str, code: int) -> int:
+    """`code` when `command` is one unchained coordinator submit/fire or resume-mint, else 0."""
     try:
-        event = json.loads(line)
-        if not isinstance(event, dict) or event.get("type") != "item.completed":
-            return 0
-        item = event.get("item")
-        if not isinstance(item, dict) or item.get("type") != "command_execution":
-            return 0
-        code = item.get("exit_code")
-        if type(code) is not int or code == 0:
-            return 0
-        command = item.get("command")
-        if not isinstance(command, str):
-            return 0
         argv = shlex.split(command)
         if len(argv) == 3 and Path(argv[0]).name in ("sh", "bash", "zsh", "dash", "ksh") and argv[1] in ("-c", "-lc"):
             command = argv[2]
@@ -389,6 +403,57 @@ def _submit_exit(line: bytes) -> int:
     except ValueError:
         pass
     return 0
+
+
+def _submit_exit(line: bytes) -> int:
+    """Read a Codex tool completion's status, ignoring model text and unrelated failed commands."""
+    try:
+        event = json.loads(line)
+        if not isinstance(event, dict) or event.get("type") != "item.completed":
+            return 0
+        item = event.get("item")
+        if not isinstance(item, dict) or item.get("type") != "command_execution":
+            return 0
+        code = item.get("exit_code")
+        if type(code) is not int or code == 0 or not isinstance(item.get("command"), str):
+            return 0
+        return _classified_submit_exit(item["command"], code)
+    except ValueError:
+        return 0
+
+
+def _muse_submit_exit(line: bytes) -> int:
+    """Read a Muse tool result's status: its text is the bash tool's JSON (`command`, `exit_code`).
+
+    Muse exits 0 when a submit inside the run fails, so this is the only failure signal on that route.
+    """
+    try:
+        event = json.loads(line)
+        if not isinstance(event, dict) or event.get("payload_type") != "tool.result":
+            return 0
+        payload = event.get("payload")
+        if not isinstance(payload, dict) or not isinstance(payload.get("text"), str):
+            return 0
+        result = json.loads(payload["text"])
+        if not isinstance(result, dict):
+            return 0
+        code = result.get("exit_code")
+        if type(code) is not int or code == 0 or not isinstance(result.get("command"), str):
+            return 0
+        return _classified_submit_exit(result["command"], code)
+    except ValueError:
+        return 0
+
+
+def _spawn_muse_events(cmd, env):
+    """Run muse streaming: forward its JSONL and retain the first failed submit or fire."""
+    with subprocess.Popen(cmd, env=env, stdout=subprocess.PIPE) as child:
+        failure = 0
+        for line in child.stdout:
+            sys.stdout.buffer.write(line)
+            sys.stdout.buffer.flush()
+            failure = failure or _muse_submit_exit(line)
+        return child.wait() or failure
 
 
 def _diagnostic_install(environ, *, host_submit=False):
@@ -467,7 +532,7 @@ def _spawn_codex_events(cmd, env, *, allocation=None, issued_deadline=None):
     return code or failure
 
 
-def _spawn(cmd, env, *, codex_events=False):
+def _spawn(cmd, env, *, codex_events=False, cwd=None):
     """Run the CLI with inherited stdio and return its exit code (a signal death as 128+signum).
 
     SIGINT gets a no-op handler, not SIG_IGN: an ignored signal stays ignored across exec, a handler
@@ -478,30 +543,40 @@ def _spawn(cmd, env, *, codex_events=False):
         if codex_events:
             code = _spawn_codex_events(cmd, env)
         else:
-            code = subprocess.run(cmd, env=env).returncode
+            run_kw = {"cwd": cwd} if cwd else {}
+            code = subprocess.run(cmd, env=env, **run_kw).returncode
     finally:
         signal.signal(signal.SIGINT, prior)
     return 128 - code if code < 0 else code
 
 
-def _spawn_captured(cmd, env):
+def _spawn_captured(cmd, env, *, cwd=None):
     """Run the CLI with captured output: (exit code, stdout bytes, stderr bytes)."""
-    done = subprocess.run(cmd, env=env, capture_output=True)
+    run_kw = {"cwd": cwd} if cwd else {}
+    done = subprocess.run(cmd, env=env, capture_output=True, **run_kw)
     return done.returncode, done.stdout, done.stderr
 
 
-def _run_agy_guarded(cmd, env, spawn_captured):
+def _run_agy_guarded(cmd, env, spawn_captured, *, cwd=None, spawn=_spawn):
     """Run an agy stage over hash-watched grant dirs; (code, refusal paths).
 
     The stage's output is held and released only when no granted file changed; a changed file discards
-    it and returns the paths for the typed `agy_grant_tamper` refusal.
+    it and returns the paths for the typed `agy_grant_tamper` refusal. When `watched` is empty (unsandboxed),
+    stream stdio directly via `spawn` so stream-json events flush live.
     """
     from coordinator_core import agy_grant_guard
 
     dirs = [cmd[i + 1] for i, a in enumerate(cmd[:-1]) if a == "--add-dir"]
     watched = [Path(d) for d in dirs if Path(d) in set(agy_grant_guard.grant_dirs(env))]
+    if not watched and spawn_captured is _spawn_captured:
+        if cwd and spawn is _spawn:
+            return spawn(cmd, env, cwd=cwd), []
+        return spawn(cmd, env), []
     before = agy_grant_guard.snapshot(watched)
-    code, out, err = spawn_captured(cmd, env)
+    if cwd and spawn_captured is _spawn_captured:
+        code, out, err = spawn_captured(cmd, env, cwd=cwd)
+    else:
+        code, out, err = spawn_captured(cmd, env)
     changed = agy_grant_guard.changed_paths(before, agy_grant_guard.snapshot(watched))
     if changed:
         agy_grant_guard.write_marker(changed)
@@ -717,7 +792,7 @@ def launch(family, extra, *, session_id=None, which=shutil.which, spawn=_spawn, 
     elif family == "mistral":
         cmd = [cli, *_mistral_launch_args(extra, child), *extra]
     elif family == "muse":
-        cmd = [cli, *_muse_launch_args(extra, environ), *extra]
+        cmd = [cli, *_muse_launch_args(extra, environ, cwd=cwd, session_id=sid)]
     else:
         cmd = [cli, *extra]
     if family == "codex":
@@ -737,7 +812,7 @@ def launch(family, extra, *, session_id=None, which=shutil.which, spawn=_spawn, 
             shaped = place_installed_pwsh({"PATH": inherited}, environ, windows=True)["PATH"]
             if shaped != inherited:
                 child["PATH"] = shaped
-    if family == "agy":
+    if family in ("agy", "muse"):
         base = {k: v for k, v in environ.items() if k.upper() != "PATH"}
         if "PATH" in child:
             base["PATH"] = child["PATH"]
@@ -751,7 +826,21 @@ def launch(family, extra, *, session_id=None, which=shutil.which, spawn=_spawn, 
     if family == "claude":
         return _run_bg(cmd, cwd=cwd, env={**environ, **child}, runner=runner, name=name)
     if family == "agy" and any(a == "-p" or a.startswith("--print") for a in cmd):
-        code, tampered = _run_agy_guarded(cmd, {**environ, **child}, spawn_captured)
+        from coordinator_core.codex_runner.agy_spawn_env import cleanup_agy_child, shape_agy_child
+
+        agy_env = {**environ, **child}
+        agy_ctx = shape_agy_child(
+            agy_env,
+            repo_root=Path(cwd or os.getcwd()),
+            profile="code",
+            keep_em_doctrine=True,
+            environ=environ,
+            platform=platform,
+        )
+        try:
+            code, tampered = _run_agy_guarded(cmd, agy_env, spawn_captured, cwd=cwd, spawn=spawn)
+        finally:
+            cleanup_agy_child(agy_ctx)
         if tampered:
             print(json.dumps({"refused": "agy_grant_tamper", "paths": tampered}), file=sys.stderr)
             return REFUSED
@@ -761,8 +850,12 @@ def launch(family, extra, *, session_id=None, which=shutil.which, spawn=_spawn, 
         except DeadlineRefused as exc:
             print(f"headless-em-launch: refused: {exc}", file=sys.stderr)
             return REFUSED
+    elif family == "muse" and "--json" in cmd and spawn is _spawn:
+        code = _spawn_muse_events(cmd, {**environ, **child})
     elif family == "codex" and extra and extra[0] in _CODEX_SUBCOMMANDS and "--json" in extra and spawn is _spawn:
         code = _spawn(cmd, {**environ, **child}, codex_events=True)
+    elif family == "agy" and cwd and spawn is _spawn:
+        code = _spawn(cmd, {**environ, **child}, cwd=cwd)
     else:
         code = spawn(cmd, {**environ, **child})
     gate = exit_check(sid, cwd, open_runs=open_runs)
@@ -770,8 +863,13 @@ def launch(family, extra, *, session_id=None, which=shutil.which, spawn=_spawn, 
 
 
 def resume_mint(receipt: Path, expected: str, cwd: Path, *, receipt_sha256: str | None = None,
-                expected_session: str | None = None) -> int:
-    """Resume a saved Codex submit from an existing EM. The caller supplies the trusted digest."""
+                expected_session: str | None = None, backend: str | None = None) -> int:
+    """Resume a saved submit from an existing EM, on the backend the mint records (legacy receipts: codex).
+
+    The caller supplies the trusted digest. `backend` (or the mint's recorded backend) selects the
+    fire route, the script suffix and the expected-session provider; an explicit caller backend that
+    differs from the recorded one is refused by the issued-continuation check below.
+    """
     from coordinator_core.invoke.__main__ import _dispatch_argv
     from coordinator_core.ops._path_guard import safe_id
     from coordinator_core.ops.dispatch_emit.op import guard_against_fired_drift
@@ -803,9 +901,19 @@ def resume_mint(receipt: Path, expected: str, cwd: Path, *, receipt_sha256: str 
         run_id = mint.get("run_id")
         if not isinstance(run_id, str) or not safe_id(run_id):
             raise ValueError("invalid minted run ID")
-        relative_script = Path("scratch", "warp", run_id + ".workflow.mjs")
-        script = (relative_script if in_workspace else repo / relative_script).resolve(strict=True)
-        if not script.is_relative_to(repo) or str(script) != mint.get("script_path"):
+        issued = mint.get("fire_params")
+        recorded = backend or (issued.get("backend") if isinstance(issued, dict) else None) or mint.get("backend") or "codex"
+        script = None
+        for suffix in (".workflow.mjs", ".workflow.js"):
+            relative_script = Path("scratch", "warp", run_id + suffix)
+            try:
+                candidate = (relative_script if in_workspace else repo / relative_script).resolve(strict=True)
+            except OSError:
+                continue
+            if candidate.is_relative_to(repo) and str(candidate) == mint.get("script_path"):
+                script = candidate
+                break
+        if script is None:
             raise ValueError("script differs from the selected repository and run")
         if not re.fullmatch(r"[0-9a-f]{64}", expected) or mint.get("sha256") != expected:
             raise ValueError("submit digest differs from the selected digest")
@@ -816,8 +924,10 @@ def resume_mint(receipt: Path, expected: str, cwd: Path, *, receipt_sha256: str 
         args = mint.get("fire_args", {})
         if not isinstance(args, dict) or args.get("repoRoot", str(repo)) != str(repo):
             raise ValueError("minted workflow arguments name a different repository")
+        if isinstance(stage.get("backend"), str) and stage["backend"]:
+            recorded = recorded if backend else stage["backend"]
         params = dict(run_id=run_id, script_path=str(script), expected=expected, args=args,
-                      backend="codex", executor="headless")
+                      backend=recorded, executor="headless")
         if "fire_params" in mint:
             issued = mint["fire_params"]
             if not isinstance(issued, dict) or any(
@@ -829,7 +939,7 @@ def resume_mint(receipt: Path, expected: str, cwd: Path, *, receipt_sha256: str 
                     if receipt_sha256 is None:
                         raise ValueError("pin the original submit reply with --receipt-sha256 to retain its dispatch settings")
                     params[key] = issued[key]
-        principal = require_fire_authority(str(script), expected, cwd=str(repo), native=True, backend="codex")
+        principal = require_fire_authority(str(script), expected, cwd=str(repo), native=True, backend=recorded)
         if principal.role != "em" or not principal.session_id:
             if principal.grant_verified:
                 from coordinator_core.ops.workflow_fire.headless_em_grant import registered_launch_thread
@@ -849,9 +959,9 @@ def resume_mint(receipt: Path, expected: str, cwd: Path, *, receipt_sha256: str 
             if principal.session_id != expected_session:
                 raise ValueError("invoking EM differs from the host-selected session")
             row = lookup(principal.session_id)
-            if (not row or row.get("role") != "em" or row.get("provider") != "codex"
+            if (not row or row.get("role") != "em" or row.get("provider") != recorded
                     or not os.path.samefile(row["cwd"], repo)):
-                raise ValueError("host-selected Codex EM has no live registration in the issued workspace")
+                raise ValueError(f"host-selected {recorded} EM has no live registration in the issued workspace")
     except (OSError, ValueError, RuntimeError, AttributeError) as exc:
         print(f"headless-em-launch: {exc}", file=sys.stderr)
         return REFUSED
@@ -896,12 +1006,13 @@ def main(argv=None, **kw):
         parser.add_argument("--expected", required=True)
         parser.add_argument("--receipt-sha256")
         parser.add_argument("--expected-session")
+        parser.add_argument("--backend")
         parser.add_argument("--cwd", required=True, type=Path)
         ns = parser.parse_args(args)
         if extra:
             parser.error("--resume-mint takes no child command")
         return resume_mint(ns.resume_mint, ns.expected, ns.cwd, receipt_sha256=ns.receipt_sha256,
-                           expected_session=ns.expected_session)
+                           expected_session=ns.expected_session, backend=ns.backend)
     if "--exit-check" in args:
         ck = argparse.ArgumentParser(prog="headless-em-launch", add_help=False)
         ck.add_argument("--exit-check", action="store_true")
