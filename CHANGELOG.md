@@ -4,6 +4,13 @@ All notable changes to agent-coordinator are documented here.
 
 ## [Unreleased]
 
+## [0.1.9] — 2026-12-18
+
+- `/spinoff` starts from a PM's request in prose; the skill no longer refuses a model-invoked call (its PM-authorization gate still applies).
+- `brainstorming` and `shape` descriptions route fresh work through the one sizing front door instead of saying "Size first".
+- `execute-plan` restores its dispatch-authorization limits, the exit-criterion verdict-refusal clause, and the wiring status names.
+- Installer: the published package keeps the `lib/install/coordinator_install.py` inject in both percolate-store copies (#4).
+
 ## [0.1.8] — 2026-12-18
 
 - Grok install guide: replace a legacy registration with a `git archive` export of the clone; a GitHub `grok plugin install` is a git clone whose installed copy keeps `.git` (#4).

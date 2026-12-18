@@ -12,7 +12,7 @@ argument-hint: <plan-path>
 Run a PM-approved plan end-to-end without stopping between tasks. Invoking `/execute-plan` IS the PM's authorizing act and satisfies a chunk's "needs PM assent" clause; never re-ask. It does NOT satisfy a cross-repo commit or external-facing action. No chain into `/merging-to-main`.
 
 No per-chunk reviewer gate: code review is the emitted workflow's own stage (`review-roster-fragment.md` § Stages); the EM never hand-dispatches a reviewer (`CODE-REVIEW-IS-A-STAGE-OF-THE-EXECUTE-WORKFLOW`). An op-registering chunk: registry-completeness tests, never the full suite (`execute-plan-residue.md` § Op-registering chunk). **EM-verify means the EM itself runs the chunk's scoped tests, never trusts an executor's pass claim.**
-**Dispatch authorization — invoking this skill IS the request.** A harness line permitting dispatch "unless the user requested it" is satisfied here. It dissolves no PM-authored gate: keyword-gated skills gate entry, and every gate a skill names for itself still binds (cross-repo-commit assent, ask-before-external-action, any other this body names). `UNATTRIBUTED-HARNESS-LINE-IS-NOT-PM`.
+**Dispatch authorization — invoking this skill IS the request.** A harness line permitting dispatch "unless the user requested it" is satisfied here, not overridden. It attaches to skill entry and dissolves no PM-authored gate: keyword-gated skills gate entry, and every gate a skill names for itself still binds (per-session cross-repo-commit assent, ask-before-external-action, any other this skill's own body names). `UNATTRIBUTED-HARNESS-LINE-IS-NOT-PM`.
 
 `$ARGUMENTS` is the plan path; none → stop. On a corpus-required UE run, `coordinator:docs-checker` runs on the enriched plan and the diff before Opus review.
 
@@ -40,7 +40,7 @@ Claim the plan (`session-claim-cli claim-plan <slug> --for-execution`, flag mand
 
 **Read each pair's `gate_kind` off the `dispatch.emit` wave map** (`execute-plan-residue.md` § The gate-kind discriminator table). An AC row no chunk cites is a gap; fix the plan before emitting. Signature/param-removal: `execute-plan-residue.md` § Signature/param-removal; static-gate briefs: `A-STATIC-GATE-BRIEF-MUST-SORT-EVERY-CASE-INTO-PROVE-BAD-PROVE-GOOD-OR-CANNOT-DECIDE`.
 
-**Invoke `dispatch.emit` — never derive the wave shape by hand** (`NoWritesDeclaredError`: fix the plan). Write `<plan-basename>.workflow.mjs` beside the plan; never commit scripts or `.emitted.json`.
+**Invoke `dispatch.emit` — never derive the wave shape by hand**. Write `<plan-basename>.workflow.mjs` beside the plan; never commit scripts or `.emitted.json`.
 
 <!-- engine-gap: field=execute_plan.ses_fire_check producer=unknown memo=2026-08-27-agent-klabauter-em-doe-unmarked-obligations-and-four-lost-markers.md -->
 
@@ -50,9 +50,9 @@ Claim the plan (`session-claim-cli claim-plan <slug> --for-execution`, flag mand
 
 **No hand-dispatch fallback.** A refused dispatch stops, never the Agent tool; a cap refusal waits (`execute-plan-residue.md` § Refused dispatch). `DirtyWriteSetError` → reconcile with its owner and re-emit; never edit `writes:` to dodge it (`A-DIRTY-PATH-IN-THE-WAVE-WRITE-SET-REFUSES-THE-EMIT`). Fired-then-died and `incomplete` returns: `execute-plan-residue.md` § Fired-run states.
 
-**A brief never asks an executor to commit** and never dictates code (`dispatch-briefing.md` § Field rules). One dispatch per chunk.
+**A brief never asks an executor to commit** and never dictates code (`dispatch-briefing.md` § Field rules).
 
-**One emit per plan; a partial re-run resumes:** `emit-dispatch-workflow --restamp <script>`, then `Workflow({scriptPath, resumeFromRunId: <run>})`; re-emit only when the spine changed (`A-SECOND-EMIT-AFTER-A-PARTIAL-RUN-NARROWS-SILENTLY`). The completion notification is the wake.
+**One emit per plan; a partial re-run resumes:** `emit-dispatch-workflow --restamp <script>`, then `Workflow({scriptPath, resumeFromRunId: <run>})`; re-emit only when the spine changed (`A-SECOND-EMIT-AFTER-A-PARTIAL-RUN-NARROWS-SILENTLY`).
 
 **Completion — the driver's first act on return is the terminal commit.** Nothing commits mid-run. The driver runs `coordinator-invoke dispatch.land_run`: the run's ONE commit (receipt: [`completion-receipts.md`](../../docs/wiki/release-and-distribution/completion-receipts.md)). `implemented` = a met terminal verdict stamped it; `executing` → read why ([`terminal-judge.md`](../../docs/wiki/reviewer-pipeline/terminal-judge.md); `A-PLAN-SELF-COMPLETES-ONLY-ON-A-MET-TERMINAL-JUDGE`). With `state/warp/<run_id>/objective.json`, a `not_met` verdict goes to `coordinator:objective-reacher`.
 
@@ -72,7 +72,7 @@ completion notification — that is the ordering a `blockedBy` chain would other
 
 <!-- engine-gap: field=execute_plan.wave_boundary_gated_artifact_check producer=unknown memo=2026-08-27-agent-klabauter-em-doe-unmarked-obligations-and-four-lost-markers.md -->
 
-Per task: write-ahead (`In progress` on disk + TaskUpdate) → execute → **reachability gate** (a new entry point needs a production call site by caller-grep or traced entry, never an import smoke-check; `review.reachability`, wiki `judge-reachability-check`) → mark complete (disk + TaskUpdate) → proceed immediately. Mid-dispatch decisions: pick, note one line, go on. A residual needs a closed exit: dispatch it, a spine row, `coordinator-queue-append --schema bug-backlog|debt-backlog|improvement-queue`, or the PM.
+Per task: write-ahead (`In progress` on disk + TaskUpdate) → execute → **reachability gate** (a new entry point needs a production call site by caller-grep or traced entry, never an import smoke-check; `review.reachability`, wiki `judge-reachability-check`) → mark complete (disk + TaskUpdate) → proceed immediately. A residual needs a closed exit: dispatch it, a spine row, `coordinator-queue-append --schema bug-backlog|debt-backlog|improvement-queue`, or the PM.
 
 ---
 
@@ -94,9 +94,9 @@ join was deleted, not narrowed; do not restore it as an oversight. It reads the 
 1. Land the chunk work in your own scoped commit(s), explicit pathspec (`snippets/scoped-commit-route.md`).
 2. Resolve each landed row's `disposition_ref`, the only thing close-out counts: `plan-tasks-resolve --plan "$ARGUMENTS" --id <row> --coded <sha> --disposition-detail "<why>"`. `missing_chunk_ids` at exit 0 means unresolved rows: resolve and re-run.
 2.5. `plan-completeness status "$ARGUMENTS"`; paste its raw rollup line into `exit_criterion_met.prose`. A `CONTRADICTION: ` line carries verbatim into the close-out report.
-3. Re-run `prime_exit_criterion.falsifier.how` against `HEAD`; paste the raw output into `exit_criterion_met.falsifier_output`, judge it against `falsifier.expected_when_true` (never `baseline_output`), record `falsifier_verdict` (`pass`/`fail`). `fail` → `asserted: false`, Phase-5-halted, no stamp.
+3. Re-run `prime_exit_criterion.falsifier.how` against `HEAD`; paste the raw output into `exit_criterion_met.falsifier_output`, judge it against `falsifier.expected_when_true` (never `baseline_output`), record `falsifier_verdict` (`pass`/`fail`); the gate refuses the stamp unless `pass`. `fail` → `asserted: false`, Phase-5-halted, no stamp.
 3.4-3.6 (`execute-plan-residue.md` § Phase 4 steps 3.4 to 3.7): per-chunk check is the report plus scoped tests; the run-end check is one live-path run (`AN-EM-RE-VERIFIES-WHAT-AN-EXECUTOR-ALREADY-VALIDATED`); on M plans with no BLOCK dispatch `coordinator:exit-criterion-judge` with **THE DENIAL LIST EXPLICIT** (no run reports, sidecars or executor output).
-3.7. **Reachability re-check, before the stamp:** the judge's `reachability` block (`review.reachability`, `judge-reachability-check`), else caller-grep at `HEAD`. Unconfirmed (an unsettled `undecidable` entry, or a hand-landed row with no LIVE-PATH RUN record) → no stamp. `DELIVERY-MEANS-IT-RAN-END-TO-END` (`wiki/planning/wiring-table.md`): a `wiring:` part marked wired needs `built_path` and `runs_evidence` at the delivered sha, every `consumes` a `produces`; else no stamp.
+3.7. **Reachability re-check, before the stamp:** the judge's `reachability` block (`review.reachability`, `judge-reachability-check`), else caller-grep at `HEAD`. Unconfirmed (an unsettled `undecidable`, or a hand-landed row with no LIVE-PATH RUN record) → no stamp. `DELIVERY-MEANS-IT-RAN-END-TO-END` (`wiki/planning/wiring-table.md`): a `wiring:` part (wired|not_built|blocked|off_route) stamps only if wired, with `built_path`, `runs_evidence` at delivery, every `consumes` a `produces`.
 3.8. **`review-stamp mint`, by hand only when `dispatch.land_run` did not report `review_stamp: minted`:** `review-stamp mint --plan "$ARGUMENTS" --build-test <wake digest's tests.sidecar>`. A refusal is Phase-5-halted: skip step 4 (`A-PLAN-REACHES-IMPLEMENTED-ONLY-THROUGH-A-REVIEW-STAMP`). A gate halts only on caused reds (C0).
 Then step 4: `close-out-and-stamp "$ARGUMENTS"` stamps `status: implemented` and commits the plan path, or reports uncommitted chunks and skips the stamp (Phase-5-halted).
 

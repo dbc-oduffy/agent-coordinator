@@ -32,6 +32,8 @@ _INTEREST = re.compile(
 )
 _ASSIGN = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*)=(.*)$", re.S)
 _PS_ASSIGN = re.compile(r"^\$env:([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)$", re.I | re.S)
+_PS_VAR_ASSIGN = re.compile(
+    r"^\$(?!env:)(?:\w+:)?[A-Za-z_]\w*\s*(?:[-+*/%]|\?\?)?=\s*(.*)$", re.I | re.S)
 _PYTHON = re.compile(r"python(?:3(?:\.\d+)?)?w?$")
 _MAX_SOURCE = 256 * 1024
 
@@ -40,7 +42,22 @@ def _name(value: str) -> str:
     return value.replace("\\", "/").rsplit("/", 1)[-1].lower().removesuffix(".exe")
 
 
-def _segments(command: str) -> Iterator[tuple[str, str]]:
+def _here_string_end(command: str, i: int) -> int:
+    """Index just past a PowerShell here-string opening at command[i-1:i+1], else -1.
+
+    The opener is @' or @" ending its line; the body is data up to a line that
+    begins with the matching closer. An unterminated body runs to the end.
+    """
+    if i == 0 or command[i - 1] != "@":
+        return -1
+    line_end = command.find("\n", i + 1)
+    if line_end < 0 or command[i + 1:line_end].strip():
+        return -1
+    close = command.find("\n" + command[i] + "@", line_end)
+    return len(command) if close < 0 else close + 3
+
+
+def _segments(command: str, powershell: bool = False) -> Iterator[tuple[str, str]]:
     # Keep boundaries as well as the incumbent's tokens: a pipeline or subshell
     # cannot establish the environment of its following command.
     quote = ""
@@ -54,6 +71,10 @@ def _segments(command: str) -> Iterator[tuple[str, str]]:
             elif char == "\\" and quote == '"':
                 i += 1
         elif char in "'\"":
+            end = _here_string_end(command, i) if powershell else -1
+            if end >= 0:
+                i = end
+                continue
             quote = char
         elif char == "#" and (i == 0 or command[i - 1].isspace()):
             end = command.find("\n", i)
@@ -316,7 +337,7 @@ def _reason(command: str, cwd: str, session: str, tool: str, depth: int = 0) -> 
         return None
     cap = thread_cap()
     persistent: dict[str, str] = {}
-    for raw, boundary in _segments(command):
+    for raw, boundary in _segments(command, tool == "PowerShell"):
         if not raw:
             if boundary not in (";", "\n", "&&", ""):
                 persistent.clear()
@@ -327,9 +348,28 @@ def _reason(command: str, cwd: str, session: str, tool: str, depth: int = 0) -> 
             if boundary not in (";", "\n", "&&", ""):
                 persistent.clear()
             continue
+        variable = _PS_VAR_ASSIGN.fullmatch(raw) if tool == "PowerShell" else None
+        if variable:
+            # A plain variable assignment leaves the process environment alone;
+            # its right-hand side is still inspected when it could launch.
+            if _INTEREST.search(variable[1]):
+                raw = variable[1].strip()
+            else:
+                if boundary not in (";", "\n", "&&", ""):
+                    persistent.clear()
+                continue
         tokens = _tokens(raw)
         if not tokens:
             persistent.clear()
+            continue
+        if tool == "Bash" and all(_ASSIGN.fullmatch(token) for token in tokens):
+            # Assigning an already-exported variable changes what children see.
+            for token in tokens:
+                match = _ASSIGN.fullmatch(token)
+                if match[1].upper() in persistent:
+                    persistent[match[1].upper()] = match[2]
+            if boundary not in (";", "\n", "&&", ""):
+                persistent.clear()
             continue
         if tool == "Bash" and tokens[0] == "export":
             for token in tokens[1:]:

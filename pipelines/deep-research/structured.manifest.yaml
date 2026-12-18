@@ -84,7 +84,6 @@ stages:
   - id: coverage
     phase: Coverage
     agent_type: coordinator:lean-research-shell
-    model: sonnet
     effort: low
     template: structured-coverage-prompt-template.md
     fan_out: none

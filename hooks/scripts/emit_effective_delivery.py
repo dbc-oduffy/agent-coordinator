@@ -403,13 +403,13 @@ def _walk_manifest(
     raw_token_by_tail: Dict[str, str] = {}
     matchers_by_tail: Dict[str, Set[str]] = {}
     for _event, entry, matcher in _manifest_events(manifest):
-        script = entry.get("script")
-        if not isinstance(script, str) or not script:
-            continue
-        token = _MANIFEST_SCRIPT_PREFIX + script
-        key = tail_key(token)
-        raw_token_by_tail.setdefault(key, token)
-        matchers_by_tail.setdefault(key, set()).add(matcher)
+        for script in (entry.get("script"), entry.get("then_script")):
+            if not isinstance(script, str) or not script:
+                continue
+            token = _MANIFEST_SCRIPT_PREFIX + script
+            key = tail_key(token)
+            raw_token_by_tail.setdefault(key, token)
+            matchers_by_tail.setdefault(key, set()).add(matcher)
     return raw_token_by_tail, matchers_by_tail
 
 

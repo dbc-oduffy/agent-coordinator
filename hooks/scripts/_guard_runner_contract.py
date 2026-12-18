@@ -440,7 +440,7 @@ GUARD_DOCTRINE_SURFACE_RATIO_SCOPE_DESCRIPTOR = GuardScopeDescriptor(
 #: is_governed_claude_md` -- basename `CLAUDE.md` at exactly two locations,
 #: `~/.claude/CLAUDE.md` and a dev-repo-sentinel-marked `coordinator/
 #: CLAUDE.md`) and the C7 admission-gate check (`_claude_md_ledger.
-#: GOVERNED_AUTHORING_SURFACES` -- `global-doctrine/CLAUDE.md`, `CLAUDE.md`,
+#: GOVERNED_AUTHORING_SURFACES` -- `global-doctrine/AGENTS.md`, `AGENTS.md`,
 #: `coordinator/snippets/em-operating-doctrine.md`,
 #: `coordinator/snippets/agent-role-dispatched.md`). Every one of those six
 #: concrete paths ends with exactly one of THREE basenames -- `CLAUDE.md`,

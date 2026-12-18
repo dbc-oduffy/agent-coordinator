@@ -11,7 +11,6 @@ stages:
   - id: scope
     phase: Scope
     agent_type: coordinator:lean-research-shell
-    model: sonnet
     template: scope-prompt-template.md
     produces_brief: true
     web_caller: false
@@ -37,8 +36,6 @@ stages:
   - id: source-gate
     phase: Scout
     agent_type: coordinator:lean-research-shell
-    model: sonnet
-    effort: low
     template: source-gate-prompt-template.md
     web_caller: false
     halts_unless: ok
@@ -78,8 +75,6 @@ stages:
   - id: claims-gate
     phase: Workers
     agent_type: coordinator:lean-research-shell
-    model: sonnet
-    effort: low
     template: claims-gate-prompt-template.md
     web_caller: false
     halts_unless: ok
@@ -108,8 +103,6 @@ stages:
   - id: coverage
     phase: Coverage
     agent_type: "coordinator:lean-research-shell"
-    model: sonnet
-    effort: low
     template: coverage-prompt-template.md
     web_caller: false
     depends_on: [sweep]

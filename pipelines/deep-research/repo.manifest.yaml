@@ -237,7 +237,6 @@ stages:
   - id: coverage
     phase: Coverage
     agent_type: coordinator:lean-research-shell
-    model: sonnet
     effort: low
     template: repo-coverage-prompt-template.md
     depends_on: [synthesize, relay, synthesize-2, ledger-gate]

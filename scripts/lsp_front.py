@@ -3,12 +3,14 @@
 Clients (the lsp_launch stub) bridge stdio to this daemon over 127.0.0.1. The front caches each
 backend's real capabilities, answers `initialize` with their union, routes every request by file
 extension (language) and longest-prefix root, and starts, reaps and respawns backends individually.
-A backend crash errors only that backend's pending requests; the front and the other backends stay up.
+A backend crash replays idempotent reads once and errors other affected requests; the front and other backends stay up.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import os
+import re
 import shutil
 import socket
 import subprocess
@@ -67,6 +69,32 @@ METHOD_CAPABILITY = {
     "textDocument/inlayHint": "inlayHintProvider",
     "workspace/symbol": "workspaceSymbolProvider",
 }
+
+RETRY_METHODS = frozenset({
+    "textDocument/hover",
+    "textDocument/definition",
+    "textDocument/declaration",
+    "textDocument/typeDefinition",
+    "textDocument/implementation",
+    "textDocument/references",
+    "textDocument/documentSymbol",
+    "textDocument/documentHighlight",
+    "textDocument/foldingRange",
+    "textDocument/signatureHelp",
+    "textDocument/inlayHint",
+    "textDocument/semanticTokens/full",
+    "textDocument/prepareCallHierarchy",
+    "textDocument/prepareTypeHierarchy",
+})
+STDERR_TAIL_LINES = 20
+STDERR_LOG_MAX_BYTES = 1024 * 1024
+_STDERR_READ_BYTES = 64 * 1024
+
+
+def _safe_name(key: str) -> str:
+    stem = re.sub(r"[^A-Za-z0-9._-]+", "_", key)[-80:].strip("._") or "backend"
+    return f"{stem}-{hashlib.sha1(key.encode('utf-8')).hexdigest()[:8]}"
+
 
 # Server requests the front answers itself with a null result.
 _LOCAL_NULL_SERVER_REQUESTS = (
@@ -214,10 +242,39 @@ class Backend:
         self.init_event = threading.Event()
         self.ready = threading.Event()
         self.dead = False
+        self.retryable_death = False
+        self.exit_lock = threading.Lock()
+        self.exit_error: Optional[dict] = None
         self.last_used = 0.0
         self.started_at = 0.0
         self.draining_since: Optional[float] = None
         self.job: Optional[object] = None
+        self.stderr_log: Optional[Path] = None
+
+    def stderr_tail(self) -> str:
+        if self.stderr_log is None:
+            return ""
+        try:
+            with open(self.stderr_log, "rb") as fh:
+                fh.seek(0, os.SEEK_END)
+                fh.seek(max(0, fh.tell() - _STDERR_READ_BYTES))
+                data = fh.read(_STDERR_READ_BYTES)
+            return "\n".join(data.decode("utf-8", "replace").splitlines()[-STDERR_TAIL_LINES:]).strip()
+        except (OSError, ValueError):
+            return ""
+
+    def trim_stderr_log(self) -> None:
+        if self.stderr_log is None:
+            return
+        try:
+            if self.stderr_log.stat().st_size <= STDERR_LOG_MAX_BYTES:
+                return
+            with open(self.stderr_log, "rb") as fh:
+                fh.seek(-_STDERR_READ_BYTES, os.SEEK_END)
+                data = fh.read()
+            self.stderr_log.write_bytes(data)
+        except (OSError, ValueError):
+            pass
 
     def write(self, obj: dict) -> bool:
         proc = self.proc
@@ -377,7 +434,7 @@ class Front:
         with self._lock:
             victims = [
                 b for b in self._backends.values()
-                if not b.dead and not b.pending and now - b.last_used >= self.idle_seconds
+                if not b.dead and b.ready.is_set() and not b.pending and now - b.last_used >= self.idle_seconds
             ]
         for backend in victims:
             self._stop_backend(backend)
@@ -411,15 +468,15 @@ class Front:
                 struck = True
             else:
                 struck = False
+            if not struck:
+                new = Backend(old.key, old.spec)
+                self._backends[old.key] = new
+                old.draining_since = self.clock()
+                self._draining.append(old)
+                folders = list(old.folders)
         if struck:
             self._stop_backend(old)
             return False
-        with self._lock:
-            new = Backend(old.key, old.spec)
-            self._backends[old.key] = new
-            old.draining_since = self.clock()
-            self._draining.append(old)
-            folders = list(old.folders)
         threading.Thread(target=self._start_successor, args=(new, folders), daemon=True).start()
         return True
 
@@ -434,9 +491,9 @@ class Front:
             self._discard(new)
             new.ready.set()
             return
+        self._replay_docs(new)
         new.last_used = self.clock()
         new.ready.set()
-        self._replay_docs(new)
 
     def finish_drains(self) -> "list[str]":
         """Stop each detached backend once its in-flight requests are answered or the drain grace expires."""
@@ -687,18 +744,19 @@ class Front:
             self._reply(cid, mid, None)
             return
         self._sync_doc(backend, uri)
-        self._forward_request(backend, cid, mid, msg)
+        retry_ctx = (spec, root, key, uri) if method in RETRY_METHODS else None
+        self._forward_request(backend, cid, mid, msg, retry_ctx)
 
-    def _forward_request(self, backend: Backend, cid: int, mid: object, msg: dict) -> None:
+    def _forward_request(
+        self, backend: Backend, cid: int, mid: object, msg: dict, retry_ctx: Optional[tuple] = None,
+    ) -> None:
         with self._lock:
             self._next_sid += 1
             sid = self._next_sid
-            backend.pending[sid] = ("client", cid, mid)
+            backend.pending[sid] = ("client", cid, mid, msg, retry_ctx)
             backend.last_used = self.clock()
         if not backend.write({**msg, "id": sid}):
-            with self._lock:
-                backend.pending.pop(sid, None)
-            self._reply(cid, mid, error={"code": _INTERNAL_ERROR, "message": f"backend {backend.spec.name} exited"})
+            self._backend_died(backend, terminate=True)
 
     def _workspace_symbol(self, cid: int, mid: object, msg: dict) -> None:
         with self._lock:
@@ -715,8 +773,9 @@ class Front:
                 backend.last_used = self.clock()
             if not backend.write({**msg, "id": sid}):
                 with self._lock:
-                    backend.pending.pop(sid, None)
-                self._agg_part(agg, None)
+                    entry = backend.pending.pop(sid, None)
+                if entry is not None:
+                    self._agg_part(agg, None)
 
     def _agg_part(self, agg: _Agg, result: object) -> None:
         with self._lock:
@@ -787,7 +846,8 @@ class Front:
         """Send didOpen for uri to backend unless this very process already holds it."""
         with self._lock:
             doc = self._docs.get(uri)
-            if doc is None or doc["opened_on"] is backend or doc["key"] != backend.key:
+            if (doc is None or doc["opened_on"] is backend or doc["key"] != backend.key
+                    or backend.dead or self._backends.get(backend.key) is not backend):
                 return
             doc["opened_on"] = backend
             item = {"uri": uri, "languageId": doc["languageId"], "version": doc["version"], "text": doc["text"]}
@@ -846,7 +906,7 @@ class Front:
     def _ensure_backend(self, spec: "fb.BackendSpec", root: str, key: str, cid: int) -> Optional[Backend]:
         """The live backend for key, started (and its open documents replayed) when none is."""
         with self._lock:
-            if key in self._struck:
+            if self.stopped.is_set() or key in self._struck:
                 return None
             backend = self._backends.get(key)
             creator = backend is None or backend.dead
@@ -860,25 +920,28 @@ class Front:
                 self._discard(backend)
                 backend.ready.set()
                 return None
-            backend.ready.set()
             self._replay_docs(backend)
+            backend.last_used = self.clock()
+            backend.ready.set()
         else:
-            backend.ready.wait(INIT_TIMEOUT_S + 5)
-            if backend.dead or backend.caps is None:
+            if not backend.ready.wait(INIT_TIMEOUT_S + 5) or backend.dead or backend.caps is None:
                 return None
             self._ensure_folder(backend, root)
+        if backend.dead:
+            return None
         backend.last_used = self.clock()
         return backend
 
     def _discard(self, backend: Backend) -> None:
-        backend.dead = True
-        with self._lock:
-            if self._backends.get(backend.key) is backend:
-                del self._backends[backend.key]
-        proc = backend.proc
-        if proc is not None and proc.poll() is None:
-            proc.kill()
-        self._close_job(backend)
+        with backend.exit_lock:
+            with self._lock:
+                backend.dead = True
+                if self._backends.get(backend.key) is backend:
+                    del self._backends[backend.key]
+            proc = backend.proc
+            if proc is not None and proc.poll() is None:
+                proc.kill()
+            self._close_job(backend)
         self._write_registry()
 
     @staticmethod
@@ -890,16 +953,31 @@ class Front:
     def _start_backend(self, backend: Backend, root: str) -> None:
         spec = backend.spec
         env = {**os.environ, **spec.env} if spec.env else None
-        backend.proc = subprocess.Popen(
-            limits.capped_argv(self.argv_for(spec), self.memory_hard_cap, spec.name),
-            cwd=root if os.path.isdir(root) else None,
-            env=env,
-            stdin=subprocess.PIPE,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.DEVNULL,
-            creationflags=lsp_share._no_console(),
-        )
-        backend.job = limits.apply_memory_cap(backend.proc, self.memory_hard_cap)
+        # invariant: a draining backend and its successor may coexist for the same key.
+        log_path = self.runtime / "backend-logs" / f"{_safe_name(backend.key)}-{time.time_ns()}.stderr.log"
+        try:
+            log_path.parent.mkdir(parents=True, exist_ok=True)
+            log_file = open(log_path, "wb")
+        except OSError:
+            log_path, log_file = None, None
+        backend.stderr_log = log_path
+        try:
+            with backend.exit_lock:
+                if backend.dead or self.stopped.is_set():
+                    raise RuntimeError("backend retired before spawn")
+                backend.proc = subprocess.Popen(
+                    limits.capped_argv(self.argv_for(spec), self.memory_hard_cap, spec.name),
+                    cwd=root if os.path.isdir(root) else None,
+                    env=env,
+                    stdin=subprocess.PIPE,
+                    stdout=subprocess.PIPE,
+                    stderr=log_file if log_file is not None else subprocess.DEVNULL,
+                    creationflags=lsp_share._no_console(),
+                )
+                backend.job = limits.apply_memory_cap(backend.proc, self.memory_hard_cap)
+        finally:
+            if log_file is not None:
+                log_file.close()
         backend.folders = [path_to_uri(root)]
         backend.started_at = self.clock()
         threading.Thread(target=self._server_loop, args=(backend,), daemon=True).start()
@@ -945,16 +1023,20 @@ class Front:
         try:
             self._stop_backend_process(backend)
         finally:
-            self._close_job(backend)
+            with backend.exit_lock:
+                self._close_job(backend)
+                if backend.proc is None or backend.proc.poll() is not None:
+                    backend.trim_stderr_log()
             self._write_registry()
 
     def _stop_backend_process(self, backend: Backend) -> None:
-        with self._lock:
-            if self._backends.get(backend.key) is backend:
-                del self._backends[backend.key]
-            already = backend.dead
-            backend.dead = True
-        proc = backend.proc
+        with backend.exit_lock:
+            with self._lock:
+                if self._backends.get(backend.key) is backend:
+                    del self._backends[backend.key]
+                already = backend.dead
+                backend.dead = True
+            proc = backend.proc
         if already or proc is None or proc.poll() is not None:
             return
         try:
@@ -985,28 +1067,85 @@ class Front:
             pass
         self._backend_died(backend)
 
-    def _backend_died(self, backend: Backend) -> None:
-        """Error only this backend's pending ids; the entry goes so the next request respawns it."""
-        with self._lock:
-            expected = backend.dead
-            backend.dead = True
-            if self._backends.get(backend.key) is backend:
-                del self._backends[backend.key]
-            pending, backend.pending = backend.pending, {}
-            for rid in [r for r, (b, _) in self._srv_reqs.items() if b is backend]:
-                del self._srv_reqs[rid]
-        if not expected and not self.stopped.is_set() and backend.ready.is_set():
-            self._strike(backend.key, None, backend.folders)
-        self._close_job(backend)
-        self._write_registry()
-        backend.init_event.set()
+    def _backend_died(self, backend: Backend, *, terminate: bool = False) -> None:
+        with backend.exit_lock:
+            with self._lock:
+                expected = backend.dead
+                backend.dead = True
+                if self._backends.get(backend.key) is backend:
+                    del self._backends[backend.key]
+                if not expected and not self.stopped.is_set():
+                    backend.retryable_death = not backend.ready.is_set() or not self._strike(
+                        backend.key, None, backend.folders,
+                    )
+                pending, backend.pending = backend.pending, {}
+                for rid in [r for r, (b, _) in self._srv_reqs.items() if b is backend]:
+                    del self._srv_reqs[rid]
+            if backend.exit_error is None:
+                if terminate and not expected and backend.proc is not None:
+                    try:
+                        if backend.proc.poll() is None:
+                            backend.proc.kill()
+                    except OSError:
+                        pass
+                self._close_job(backend)
+                self._write_registry()
+                backend.init_event.set()
+                backend.exit_error = self._exited_error(backend, kill_if_alive=not expected)
+            error = backend.exit_error
         for entry in pending.values():
             if entry[0] == "client":
-                self._reply(entry[1], entry[2], error={
-                    "code": _INTERNAL_ERROR, "message": f"backend {backend.spec.name} exited",
-                })
+                retry_ctx = entry[4]
+                if retry_ctx is not None and backend.retryable_death and not self.stopped.is_set():
+                    threading.Thread(
+                        target=self._retry_request, args=(retry_ctx, entry[1], entry[2], entry[3], error), daemon=True,
+                    ).start()
+                else:
+                    self._reply(entry[1], entry[2], error=error)
             elif entry[0] == "agg":
                 self._agg_part(entry[1], None)
+
+    def _retry_request(self, retry_ctx: tuple, cid: int, mid: object, msg: dict, error: dict) -> None:
+        spec, root, key, uri = retry_ctx
+        try:
+            with self._lock:
+                if cid not in self._clients or self.stopped.is_set():
+                    return
+            backend = self._ensure_backend(spec, root, key, cid)
+            if backend is None:
+                self._reply(cid, mid, error=error)
+                return
+            if not backend.supports(msg["method"]):
+                self._reply(cid, mid, None)
+                return
+            self._sync_doc(backend, uri)
+            self._forward_request(backend, cid, mid, msg, retry_ctx=None)
+        except Exception:  # noqa: BLE001 - a failed retry still answers the client
+            self._reply(cid, mid, error=error)
+
+    def _exited_error(self, backend: Backend, *, kill_if_alive: bool = False) -> dict:
+        proc = backend.proc
+        if proc is not None:
+            try:
+                proc.wait(timeout=1)
+            except subprocess.TimeoutExpired:
+                if kill_if_alive:
+                    try:
+                        proc.kill()
+                        proc.wait(timeout=1)
+                    except (subprocess.TimeoutExpired, OSError):
+                        pass
+            except OSError:
+                pass
+        if proc is None or proc.poll() is not None:
+            backend.trim_stderr_log()
+        message = f"backend {backend.spec.name} exited"
+        if backend.stderr_log is not None:
+            message += f"; stderr log {backend.stderr_log}"
+            tail = backend.stderr_tail()
+            if tail:
+                message += f": {tail}"
+        return {"code": _INTERNAL_ERROR, "message": message}
 
     # ---- server messages -------------------------------------------------------------------
 
@@ -1034,7 +1173,7 @@ class Front:
         if entry[0] == "agg":
             self._agg_part(entry[1], msg.get("result"))
             return
-        _, cid, orig = entry
+        cid, orig = entry[1], entry[2]
         out = {k: v for k, v in msg.items() if k in ("jsonrpc", "result", "error")}
         out["id"] = orig
         with self._lock:

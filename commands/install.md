@@ -105,7 +105,7 @@ Read `~/.claude/coordinator-identity.yaml`. `operator_name` present: use it. Abs
 
 PowerShell host (rung 0): `& "$env:COORDINATOR_SETTINGS_HOME\bin\write-identity-file.exe" --claude-home "$HOME" --operator-name "$OPERATOR_NAME"`
 
-**Dev-repo box:** the authoring repo root carries `.coordinator-dev-repo` → skip the backup and the seed below (POSIX and PowerShell) and report them `SKIPPED`: `~/.claude/CLAUDE.md` is re-derived from the authoring repo's global doctrine, so a write there is lost. Skip both under `--check-only` too. Else back up any global CLAUDE.md lacking the seed sentinel, no-clobber (first copy kept):
+**Dev-repo box:** the authoring repo root carries `.coordinator-dev-repo` → skip the backup and the seed below (POSIX and PowerShell) and report them `SKIPPED`: `~/.claude/CLAUDE.md` is re-derived from the authoring repo's global doctrine, so a write there is lost (claude-md-surfaces § Direction of truth). Skip both under `--check-only` too. Else back up any global CLAUDE.md lacking the seed sentinel, no-clobber (first copy kept):
 
 ```bash
 "$S/bin/backup-global-claude-md" --claude-home "${CLAUDE_HOME:-$HOME}"

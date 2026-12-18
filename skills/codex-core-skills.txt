@@ -3,7 +3,9 @@ pickup
 sizing
 handoff
 workstream-complete
+workday-start
 workday-complete
+workweek-start
 workweek-complete
 consolidate-git
 merge-to-main

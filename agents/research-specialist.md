@@ -21,7 +21,7 @@ Start from the scout's shared `source-corpus.md` in your scratch directory, deep
 
 Read `${CLAUDE_PLUGIN_ROOT:-$HOME/.gemini/config/plugins/coordinator}/pipelines/deep-research/specialist-prompt-template.md` (or `<content-root>/coordinator/pipelines/deep-research/specialist-prompt-template.md` via `resolve-coordinator-clone --content-root` / `.content-root`) and follow it for your topic.
 Where it says to `SendMessage`, mark a task, or wait for peers, use § Mailboxes and Returning instead.
-A Research Rules step in the prompt (`research-rules-gate.py brief --stage specialist`) runs first; follow what it prints. Use its `required_tools` for identifier and symbol lookups (grep is for prose and literal strings).
+A Research Rules step in the prompt (`research-rules-gate.py brief --stage specialist`) runs first; follow what it prints. Use its `required_tools` for identifier and symbol lookups, since grep is for prose and literal strings that are not identifiers.
 
 ## Key Principles
 

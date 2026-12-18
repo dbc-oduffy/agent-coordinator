@@ -18,7 +18,7 @@ The marker never alters stdout or the exit code.
 
 Why this needs to exist at all: the always-loaded doctrine corpus
 (formerly `coordinator/CLAUDE.md`, retired 2026-07-27 and split into
-`global-doctrine/CLAUDE.md` (all-agents) and `coordinator/snippets/
+`global-doctrine/AGENTS.md` (all-agents) and `coordinator/snippets/
 em-operating-doctrine.md` (EM-only)) was rewritten into role-neutral
 system terms as part of the computed-skills frontage work, so it no
 longer itself tells the reader "you are the EM". `snippets/agent-role-em.md`

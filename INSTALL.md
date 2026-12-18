@@ -14,6 +14,10 @@ report it as done.
 sources. Run the environment and engine scripts before activation; restart only after both
 succeed, then run the default setup verifier. Existing installs start with Step 0's `--plan`.
 
+After activation, check cadence discovery in the [Codex](install/codex.md#what-lands)
+and [Muse](install/muse.md#skills) native skill catalogs. Record discovery and
+ceremony results separately.
+
 ## Install every host on the box
 
 One install covers every agent family on the box. Follow one playbook end to end, then add

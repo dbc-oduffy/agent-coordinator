@@ -74,7 +74,7 @@ def _evaluate(op: str, event: dict) -> dict:
     return hook_http._decision_to_response(name if isinstance(name, str) else "", result)
 
 
-CONSECUTIVE_LIMIT = 4
+CONSECUTIVE_LIMIT = 10
 _GRADIENT_OPS = frozenset({"hooks.preuse_write_dispatch", "hooks.preuse_bash_dispatch"})
 INTERNAL_DEADLINE_SECONDS = 4.0
 _PROSE_EXTS = frozenset({".md", ".markdown", ".json", ".yaml", ".yml"})
@@ -228,15 +228,19 @@ def _reminder(streak: int, submitted: bool = False) -> dict:
     Before the turn's first engine submission it names the exact Workflow engine-ask call; after a
     submission landed it tolerates a small fix-up and points larger work back at the same call.
     """
-    count = "%d/%d consecutive code edits" % (min(streak, CONSECUTIVE_LIMIT), CONSECUTIVE_LIMIT)
     if submitted:
-        text = ("Engine-first reminder (%s): a small fix-up after the engine run landed is fine; "
-                "larger work goes back through Workflow engine-ask." % count)
+        text = ("Engine-first reminder: a small fix-up after the engine run landed is fine; larger "
+                "work goes back through Workflow engine-ask. The reminder repeats every tenth code edit.")
     else:
-        text = ("Engine-first reminder (%s): put this ask into the engine, then wait -- Workflow "
-                "engine-ask (coordinator-invoke engine_ask.submit / workflow.fire) before editing "
-                "or probing." % count)
+        text = ("Engine-first reminder: the ask goes to the engine. The reminder repeats every tenth "
+                "code edit. Workflow engine-ask (coordinator-invoke engine_ask.submit / workflow.fire) "
+                "before editing or probing.")
     return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "additionalContext": text}}
+
+
+def _nag_due(streak: int) -> bool:
+    """The door's own reminder fires on the first counted code edit and every tenth."""
+    return streak <= 1 or streak % CONSECUTIVE_LIMIT == 0
 
 
 def _apply_gradient(op: str, event: dict, body: dict, elapsed: float) -> dict:
@@ -298,7 +302,7 @@ def _apply_gradient(op: str, event: dict, body: dict, elapsed: float) -> dict:
             return _reminder(max(int(state.get("streak") or 0), 1), submitted)
         if isinstance(ctx, str) and "Engine-first reminder" in ctx and "engine_ask.submit" not in ctx:
             return {**body, "hookSpecificOutput": {**specific, "additionalContext": ctx + " Submit through engine_ask.submit via coordinator-invoke / workflow.fire."}}
-        if not ctx and targets and not _is_non_em(event) and any(
+        if not ctx and targets and not _is_non_em(event) and _nag_due(int(state.get("streak") or 0)) and any(
             Path(p).suffix.lower() not in _PROSE_EXTS for p, _ in targets
         ):
             return _reminder(max(int(state.get("streak") or 0), 1), submitted)

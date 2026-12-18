@@ -802,6 +802,13 @@ reads `muse skills list` output, never the `~/.agents/skills` directory.
 The Codex seeder uses `skills/codex-core-skills.txt` for the shared startup directory.
 The Muse-only installer seeds user-invocable coordinator skills and command projections
 into the native Muse catalog. Check that catalog from a Muse-only profile.
+
+**Cadence starts.** Check for active `workday-start` and `workweek-start` entries
+with `muse skills list --source user --json` after activation. When a skill and a
+command share a name, the seeder selects the skill, so both cadence adapters should
+resolve to the installed release's skills. Record the daily launch receipt and
+weekly orientation and header update separately from catalog discovery.
+
 `muse skills import --from claude` adds nothing: `~/.claude/skills` holds no coordinator skills
 (they arrive through the plugin). Where Codex is absent, the engine installer's Muse leg
 owes the same core entries and markers.

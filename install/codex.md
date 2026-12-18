@@ -821,6 +821,12 @@ Coordinator release. Compare linked files byte for byte and check that any copie
 entry resolves its rewritten asset links to that release. An app-server client can request `skills/list`
 with `forceReload: true` to refresh its cached list without restarting the server.
 
+**Cadence starts.** In a fresh `codex` session in a disposable project, select
+`$workday-start` and `$workweek-start` separately from the native skill picker.
+Match the daily launch receipt to its `ceremony.workday_start` record. For the
+weekly run, verify the orientation and its update to `state/week-changelog/HEADER.md`
+after the priority dialogue.
+
 For other coordinator skills, use the absolute catalog path in the **Skills** section
 of the global instructions loaded by Codex. For example, to read
 `/coordinator:plan` from any checkout, open `plan/SKILL.md` under that catalog.

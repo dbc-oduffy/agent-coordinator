@@ -22,4 +22,4 @@ Only an explicit PM direction naming agents or hand-work instead of the engine o
 
 Send PM steering to `workflow.revise` on the same run with `verbatim` unchanged. Follow its returned handoff or refire state. Preserve plan approval, publishing authority, scoped commits and the worktree ban. G-EM admission and its queue govern substantial tests, deployments and disruptive work.
 
-Off-box peers: native messaging (Claude SendMessage, Codex threads) stays on-box; cross-box peers (G-EM too): Unimatrix `coordinator:live-peers`.
+Off-box peers: native (SendMessage, Codex threads) stays on-box; cross-box peers (G-EM too): Unimatrix `coordinator:live-peers`.

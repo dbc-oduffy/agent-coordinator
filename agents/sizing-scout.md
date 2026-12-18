@@ -40,7 +40,7 @@ Size ENGINEERING COMPLEXITY ONLY: not worth, urgency or duration.
 
 Item, door and file count are breadth, never grounds for XL: independent small items are a set of S asks. Shared files between items are `after` sequencing between grouped sibling asks, never one multi-session plan. State the depth rationale for the `tshirt` in `premise_evidence`: the unknown mechanisms that raise it, or that there are none.
 
-**A refactor floors at L** (`A-REFACTOR-ASK-FLOORS-AT-L`). A PM verbatim using any form of "refactor", or an ask that replaces an architecture (a process model, a data flow, an ownership seam) in other words, such as "centralize" or "a hub instead of one per EM", sizes L or larger. Prior art and small breadth never lower it. Quote the floor's trigger in `premise_evidence`. A smaller sizing on the same subject never claims a floored ask's register rows or closes it.
+**A refactor floors at L** (`A-REFACTOR-ASK-FLOORS-AT-L`). A PM verbatim using any form of "refactor", or an ask that replaces an architecture (a process model, a data flow, an ownership seam) in other words, such as "centralize" or "a hub instead of one per EM", sizes L or larger, never lower. Prior art and small breadth never lower it. Quote the floor's trigger in `premise_evidence`. A smaller sizing on the same subject never claims a floored ask's register rows or closes it.
 
 ## Rubric
 
