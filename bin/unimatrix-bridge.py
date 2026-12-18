@@ -15,7 +15,7 @@ relay (`send-session <remote-pid> <digest> <name-digest> <session-id>`; an older
 --key defaults to <settings home>/.secrets/ssh/unimatrix-zero.
 
 A failed relay send writes a delivery-failure notice into the sender's inbox and is recorded;
-`unimatrix-bridge.py status` prints the recent sends as delivered or FAILED.
+`unimatrix-bridge.py status` prints the recent sends as handed to, queued, not seen, or FAILED.
 
 On Windows the endpoint must be a pipe named cc-msg-<32 hex> (see mirror_pipe).
 
@@ -307,9 +307,9 @@ def notify_sender(line, target, error) -> None:
     reason = reason_of(error)
     tag = f" [reason: {reason}]" if reason else ""
     if _delivery_reason().delivery_unconfirmed(error, legacy_relay=True):
-        _tell_sender(line, f"Delivery unconfirmed: your message to {target} may have reached the far box ({error}). Do not resend blindly.{tag}")
+        _tell_sender(line, f"Hand-off unconfirmed: your message to {target} may have been handed to the far box ({error}). Do not resend blindly.{tag}")
         return
-    _tell_sender(line, f"Delivery failed: your message to {target} did not reach the far box ({error}). It was not delivered.{tag}")
+    _tell_sender(line, f"Hand-off failed: your message to {target} was not handed to the far box ({error}).{tag}")
 
 
 def _tell_sender(line, text):
@@ -326,7 +326,7 @@ def _tell_sender(line, text):
         route = _shared_route.get()
         (route.deliver if route else write_local)(sender, frame)
     except Exception as e:  # pywintypes.error is not an OSError subclass
-        _relay_log().write(f"sender notice not delivered: {e}\n")
+        _relay_log().write(f"sender notice not handed off: {e}\n")
 
 
 def ack_sender(line, target, reached, reached_box, queued=False) -> None:
@@ -334,17 +334,17 @@ def ack_sender(line, target, reached, reached_box, queued=False) -> None:
 
     `queued`: the far reader was slow and the line is parked for delivery."""
     if queued:
-        text = f"Queued for {reached or target} on {reached_box or 'the far box'}; delivered when its reader drains."
+        text = f"Queued, not seen: {reached or target} on {reached_box or 'the far box'}; seen at hook once its reader drains."
     elif reached:
-        text = f"Delivered to {reached} on {reached_box or 'the far box'}."
+        text = f"Handed to {reached} on {reached_box or 'the far box'}; a reply from it is the proof it was read."
     else:
-        text = f"Delivered to {target}; receiver unconfirmed (far relay does not name it)."
+        text = f"Handed to {target}; receiver unconfirmed (far relay does not name it)."
     _tell_sender(line, text)
 
 
-def notify_misdelivered(line, target, reached, reached_box):
+def notify_misdelivered(line, target, reached, reached_box) -> None:
     """Tell the sender its message was written to a far session other than the addressed one."""
-    _tell_sender(line, f"Misdelivered: your message to {target} was written to {reached} on {reached_box or 'the far box'}, not the addressed session.")
+    _tell_sender(line, f"Wrong session: your message to {target} was handed to {reached} on {reached_box or 'the far box'}, not the addressed session.")
 
 
 def _format_delivery_ts(row):
@@ -357,7 +357,7 @@ def _format_delivery_ts(row):
     return "?"
 
 
-def delivery_status(limit=10):
+def delivery_status(limit=10) -> list:
     """Lines describing the most recent relay sends, newest last."""
     try:
         rows = [json.loads(l) for l in deliveries_path().read_text(encoding="utf-8").splitlines() if l.strip()]
@@ -373,7 +373,7 @@ def delivery_status(limit=10):
         ts = _format_delivery_ts(r)
         who = r.get("ref") or r.get("target") or r.get("name") or "?"
         err = "" if ok else f": {r.get('error') or 'failed'}"
-        lines.append(f"{'delivered' if ok else 'FAILED   '} {ts} {who}{err}")
+        lines.append(f"{('queued, not seen' if r.get('queued') is True else 'handed to') if ok else 'FAILED   '} {ts} {who}{err}")
     return lines or ["no cross-box sends recorded"]
 
 
@@ -406,6 +406,7 @@ def _roster_wrote_name(addressed, far_name, remote, entry_box=None):
 
 #: The prefix unimatrix-relay.py puts on every wrong-target refusal; a match unmirrors the mirror.
 TARGET_MISMATCH = "target mismatch"
+NAME_GONE = "name gone:"
 #: Marks a send whose far write may have happened with no receipt readable: the bridge never resends it.
 UNCONFIRMED_NOTE = "far write unconfirmed; check the far inbox before resending"
 #: ssh failures that occur before any byte reaches the far relay: the write cannot have happened, so no UNCONFIRMED_NOTE.
@@ -469,7 +470,7 @@ def relay_send(conn) -> None:
                 conn.write(json.dumps(verdict).encode() + b"\n")
             except Exception as e:  # pywintypes.error is not an OSError subclass
                 if not _client_gone(e):
-                    log.write(f"client verdict not delivered: {e}\n")
+                    log.write(f"client verdict not handed off: {e}\n")
         conn.close()
 
     relay_payload(buf, reply)
@@ -575,6 +576,12 @@ def _relay_deliver(buf, on_custody=None) -> None:
     ms = round((time.monotonic() - started) * 1000)
     transport = getattr(r, "transport", "ssh")
     stderr = r.stderr.decode(errors="replace").strip()
+    if r.returncode and stderr.startswith(NAME_GONE):
+        error = f"{NAME_GONE} {far_name}"
+        log.write(f"relay refused: {error}\n")
+        for line in lines:
+            _record_outcome(line, target, ts, ms, error, box, transport, ref)
+        return
     if r.returncode and stderr.startswith((TARGET_MISMATCH, "ambiguous")):
         log.write(f"relay refused: {stderr}\n")
         for line in lines:
@@ -610,8 +617,9 @@ def _relay_deliver(buf, on_custody=None) -> None:
             reached = replies[i].get("reached") if isinstance(replies[i].get("reached"), str) else None
             reached_session = replies[i].get("reached_session") if isinstance(replies[i].get("reached_session"), str) else None
             reached_box = replies[i].get("reached_box") if isinstance(replies[i].get("reached_box"), str) else None
-        if reached and not _roster_wrote_name(reached, far_name, cfg.remote, mine.get("box")):
-            error = f"{TARGET_MISMATCH}: delivered to {reached} on {reached_box or 'the far box'}, addressed {far_name}"
+        if (reached and reached_session != far_sid
+                and not _roster_wrote_name(reached, far_name, cfg.remote, mine.get("box"))):
+            error = f"{TARGET_MISMATCH}: handed to {reached} on {reached_box or 'the far box'}, addressed {far_name}"
         if not ok:
             if i < len(replies):
                 error = f"relay: {replies[i].get('error', 'delivery refused')}" if replies[i].get("ok") is False else unacked
@@ -793,6 +801,7 @@ def _record_outcome(line, target, ts, ms, error, box="unknown", transport="none"
         row["error"] = error
         if _delivery_reason().delivery_unconfirmed(error, legacy_relay=True):
             row["unconfirmed"] = True
+    row["observed"] = ("unknown" if row.get("unconfirmed") else "not_handed") if error else "queued" if queued else "handed"
     record_delivery(row)
     shown = f"{ref} ({target})" if ref else target
     shown = shown if box in (None, "", "unknown") else f"{shown} on box {box}"
@@ -876,17 +885,19 @@ def mirror_for(src, entries=None):
     return candidates[0] if len(candidates) == 1 else None
 
 
-def _name_routed(msg, src):
+def _name_routed(msg, src, entries=()) -> "dict | None":
     """`msg` with its content `from="uds:<src>"` replaced by the sender's `from-name`, else None.
 
-    The frame-level `from` stays: the local inbox checks it. A session name resolves on any box."""
+    The frame-level `from` stays: the local inbox checks it. A session name resolves on any box; a box label
+    differing only in case from the roster's spelling of that name is written as the roster spells it."""
     body = msg.get("message")
     if not isinstance(body, dict) or not isinstance(body.get("content"), str):
         return None
     found = re.search(r'from-name="([^"]+)"', body["content"])
     if not found:
         return None
-    body["content"] = body["content"].replace(f'from="uds:{src}"', f'from="{found.group(1)}"', 1)
+    spelled = _unimatrix_module("protocol").spell_address(found.group(1), [d.get("name") for d in entries])
+    body["content"] = body["content"].replace(f'from="uds:{src}"', f'from="{spelled}"', 1)
     return msg
 
 
@@ -913,7 +924,7 @@ def localize_from(data) -> tuple:
             m = {**m, "injectPort": None}  # served by the box's reply inbox, not a session bridge
     if not m:
         log.write(f"no mirror for sender {src}\n")
-        named = _name_routed(msg, src)
+        named = _name_routed(msg, src, entries)
         return (head + json.dumps(named).encode() + b"\n" if named else data), None
     local = m["messagingSocketPath"]
     msg["from"] = "uds:" + local
@@ -1189,7 +1200,7 @@ def main(argv=None) -> None:
                 conn.write(b'{"ok":false,"error":"mirror is retiring; refresh the route"}\n')
             except Exception as exc:
                 if not _client_gone(exc):
-                    log.write(f"client verdict not delivered: {exc}\n")
+                    log.write(f"client verdict not handed off: {exc}\n")
             finally:
                 conn.close()
 

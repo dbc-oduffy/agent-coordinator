@@ -2,7 +2,7 @@
 name: lean-notebooklm-preflight
 omitClaudeMd: true
 executes-rows: false
-description: "NotebookLM preflight: checks command and query tool."
+description: "NotebookLM preflight: command and query tool."
 model: haiku
 effort: low
 tools: ["Read", "Write", "Bash", "PowerShell", "ToolSearch", "mcp__gemini-notebook-mcp__notebook_query"]

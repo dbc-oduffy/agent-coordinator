@@ -10,7 +10,7 @@ the next FIRE. So a baton whose work is finished is re-scouted, re-sized, and re
 cost, and the only thing that notices is a sizing scout spending its whole dispatch discovering
 the work is done.
 
-Measured on project-rag, wave 0 of run 20260910T064533Z: 27 batons, 5 carrying an execution record
+Measured on example-retrieval-repo, wave 0 of run 20260910T064533Z: 27 batons, 5 carrying an execution record
 from a prior wave, 2 of them recording FINISHED work — `hnd-envelope-and-diagnostic-honest-b0bb8e`
 (`outcome: closed`) and `hnd-portable-vectors-emit-an-encry-69a9ba` (`completed: true`) — both
 still `status: open`, `deployment_state: ready_to_fire`, both re-scouted. The other 3 record
@@ -206,7 +206,7 @@ def _disposition(text: str) -> tuple[str, str]:
         # A terminal first word is only as good as its qualifier. `confirm-and-close (partial —
         # closure deferred, not blocked)` says plainly that closure did NOT happen, and reading its
         # first word alone reports RECYCLED, whose every prescribed repair asserts a closure the
-        # tree does not show. Measured on project-rag-ue-addon: an XS verified two of four next
+        # tree does not show. Measured on example-retrieval-repo-ue-addon: an XS verified two of four next
         # steps and deferred the rest behind a sibling baton.
         qualifier = _QUALIFIED.search(raw)
         if qualifier:

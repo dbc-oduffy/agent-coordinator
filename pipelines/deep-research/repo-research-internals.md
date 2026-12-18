@@ -9,7 +9,7 @@ Used by Step 3 Phase 1.5 in `commands/repo.md`. Goal: dependency-weighted file r
 **Steps A-C — Language census, import/dependency edges, cross-reference counts:** a single invocation of the `repo-census` CLI:
 
 ```text
-"${COORDINATOR_SETTINGS_HOME:-$HOME/.coordinator-claude-settings}/bin/repo-census" <repo-path>
+"${COORDINATOR_SETTINGS_HOME:-$HOME/.agent-coordinator-settings}/bin/repo-census" <repo-path>
 ```
 
 `repo-census` walks the target repo (honoring `.gitignore` and a fixed vendor skip-list), ranks file extensions by frequency, extracts per-language import/dependency-statement targets ranked by occurrence count for the top 2 languages by census (Python, JS/TS, Go, Rust, C/C++, and Java are covered; polyglot repos get the top 2 by census unless overridden), and — for the most-imported modules — resolves a best-effort file path and counts *distinct referencing files*. Add `--json` for machine consumption. The pipeline consumes this as scoping signal, not a build-accurate dependency graph: it tells the EM which files are structurally central before specialists are dispatched, the same role Steps A-C's shell shapes served, minus the copy-paste-and-fill-in-placeholders step.
@@ -106,36 +106,22 @@ The relay runs **before** the synthesizer's final pass returns, so the Workflow'
 
 If the synthesizer reports `RELAY_STALLED` (no specialist left a mailbox line), the relay proceeds with all-non-response annotations. This is not a pipeline failure — the assessment stands; relay coverage was unconfirmed. Atlas refinement (Step 7.5) is unaffected.
 
-## Coverage-Auditor Lifecycle (repo pipeline)
+## Coverage Cross-Reference (repo pipeline)
 
-> Agent definition: `agents/coverage-auditor.md`
+> Script: `scripts/coverage_crossref.py`
 
-The coverage auditor is a plain `Agent` dispatched by the EM after the Workflow completes. It is dispatched at the driver's "On Completion Notification" step — **after** synthesis is written, **before** the run concludes.
+Coverage is the manifest's `coverage` stage, a `coordinator:lean-research-shell` step that runs the script after synthesis is written and before the run concludes. The script never shares the synthesizer's context. No agent is dispatched for it.
 
-### Placement in the repo command
+### What the script does
 
-After the EM receives the Workflow's completion notification (Step 7 of `commands/research.md` — repo mode), and before the run concludes:
-
-1. **Dispatch the auditor** as a plain `Agent` (it stays independent of the Workflow):
-   - `subagent_type: "coordinator:coverage-auditor"`
-   - Model: sonnet
-   - Tool grant: Read, Grep, Glob (base grant — no write tools on synthesis output path)
-   - Provide: synthesis output path (and `ASSESSMENT.md` + `GAP-ANALYSIS.md` paths in `--compare` mode), scratch directory path, pipeline identifier `"B"`
-2. **Wait for auditor `DONE: {sidecar-path}` reply.**
-3. **Proceed to cleanup** (Step 7 archive + commit). The auditor is already done.
-
-In `--compare` mode, the auditor receives both the assessment and gap-analysis output paths and audits each synthesis artifact separately.
-
-### What the auditor does
-
-The auditor reads `{scratch-dir}/*-claims.json` and `*-summary.md` specialist claim records and the synthesis. It cross-references each claim (binary: `present-with-pointer` / `absent`) and produces a sidecar at `{output-path minus .md}-coverage-audit.md` with two structured sections:
+The script reads `{scratch-dir}/*-claims.json` specialist claim records and the synthesis. It cross-references each claim (binary: `present-with-pointer` / `absent`) and produces a sidecar at `{scratch-dir}/coverage-audit.md` with two structured sections:
 
 - **Coverage Pointers** — claim-by-claim presence table. Input universe is specialist claim records (`*-claims.json`, `*-summary.md`); `[SWEEP ADDITION]` content is explicitly excluded from the denominator (no upstream claim record exists).
-- **Completeness Map** — topics distilled out of the synthesis, with source pointers so a reader can self-serve the full architectural picture without reading every specialist output. Also consolidates any `[UNFILLED GAP]` inline markers from the synthesis.
+- **Completeness Map** — absent claim ids grouped by source claims file, so a reader can self-serve what the synthesis distilled out without reading every specialist output.
 
 The `gap-report.md` answers "did we research enough?" (input coverage, synthesizer-owned). The coverage-audit sidecar answers "did the synthesis carry the research?" (output coverage, reader-facing completeness). **These are two separate artifacts with two separate questions — do not conflate them.**
 
-The auditor never edits the synthesis. It emits the sidecar only.
+The script never edits the synthesis. It emits the sidecar only.
 
 ### Invariants
 

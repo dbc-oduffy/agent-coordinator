@@ -9,7 +9,7 @@ It checks the atlas (`docs/architecture/`) of the caller's own git root (cwd wal
 
 Purpose: AC5 of `docs/plans/2026-08-20-make-the-atlas-mechanical.md`. Every
 citation an atlas page makes (symbol, file, record) is resolved by lookup
-against project-rag's on-disk planes or the filesystem — never by model
+against example-retrieval-repo's on-disk planes or the filesystem — never by model
 judgment. For a `## Why It Is This Way` rationale citation, the claim's
 verbatim quoted span is checked for literal occurrence in the cited record.
 Atlas-global bookkeeping is also checked: every inventoried system has a
@@ -17,7 +17,7 @@ page, every scoped source file appears in `file-index.md`, every declared
 `dependencies:` edge is reciprocated on the counterpart page, and every such
 edge has at least one corroborating row in the refs graph.
 
-Zero model dispatches. Zero subprocess fan-out. Opens project-rag's SQLite
+Zero model dispatches. Zero subprocess fan-out. Opens example-retrieval-repo's SQLite
 planes strictly read-only (`mode=ro`, short timeout) — this box runs ~40 live
 sessions and a write here would be a shared-substrate defect, not a local one.
 
@@ -37,7 +37,7 @@ Negative-spec
   (coordinator/docs/wiki/coordinator-tripwires/
   a-lens-checks-the-citation-resolves-not-that-the-file-does-the-thing.md).
 - Does NOT dispatch an agent or call a model under any code path.
-- Does NOT write to any project-rag database. Read-only connections only.
+- Does NOT write to any example-retrieval-repo database. Read-only connections only.
 - Does NOT shell out beyond one `git ls-files` spawn per run (`tracked_files`),
   shared by the file-index coverage check and partial-path resolution; no git
   repo means a disk-walk fallback, never a second spawn.
@@ -174,7 +174,7 @@ class Report:
 
 
 # ---------------------------------------------------------------------------
-# project-rag plane access — strictly read-only
+# example-retrieval-repo plane access — strictly read-only
 # ---------------------------------------------------------------------------
 
 # ---------------------------------------------------------------------------
@@ -472,7 +472,15 @@ def check_file_index_coverage(
     if not file_index_path.exists():
         report.degraded.append(f"{rel} absent — cannot check file coverage")
         return
+    import lib  # noqa: F401 -- bootstraps coordinator/bin/lib onto sys.path
+    from cc_invoke import require_colocated_engine_on_path
+
+    require_colocated_engine_on_path(__file__)
+    from coordinator_core.architecture_survey.render import BEGIN_MARKER
+    from coordinator_core.cartography.atlas_record import is_source_candidate
+
     text = file_index_path.read_text(encoding="utf-8")
+    generated = BEGIN_MARKER in text
     indexed: set[str] = set()
     for line in text.splitlines():
         if not line.startswith("coordinator/"):
@@ -487,6 +495,8 @@ def check_file_index_coverage(
     missing: list[str] = []
     for rel_path in files:
         if not rel_path.startswith(scoped_prefixes) or rel_path in indexed:
+            continue
+        if generated and not is_source_candidate(rel_path):
             continue
         parts = rel_path.split("/")[1:]
         if any(p in EXCLUDED_DIR_NAMES or p.startswith(".") for p in parts):

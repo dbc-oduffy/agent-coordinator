@@ -16,7 +16,7 @@
   },
   "gated_roles": [
     "sizing-scout", "prior-art-checker", "premise-checker", "plan-author", "enricher",
-    "repo-specialist", "research-specialist", "code-reviewer", "staff-eng", "coverage-auditor",
+    "repo-specialist", "research-specialist", "code-reviewer", "staff-eng",
     "research-scout", "research-synthesizer", "structured-synthesizer"
   ],
   "gated_role_suffixes": ["-reviewer"],

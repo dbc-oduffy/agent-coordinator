@@ -1,9 +1,3 @@
-<!-- canonical source for group-em-output-contract — edit here. Read from one place only
-     (coordinator/skills/workstream-complete/SKILL.md § Final Summary); not registered in
-     registry.toml, per that file's own header comment on paste-governed vs read-from-one-place
-     snippets — this one is the latter. -->
-<!-- consumers: coordinator/skills/workstream-complete/SKILL.md (pointer, not paste) -->
-
 # Group EM Human-Channel Output Contract
 
 Governs what a session holding the Group EM role may emit to the PM's window. Scope: production,

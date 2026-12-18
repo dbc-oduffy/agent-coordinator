@@ -582,3 +582,4 @@ An interposed `cmd.exe`/`python.exe` between the shell and the interactive `clau
 the console input mode, and the only mitigation is disabling the shim, which strips the plugin
 from every session. The test reads the rendered launch artifacts and walks the real Win32 process
 tree to prove parentage.
+

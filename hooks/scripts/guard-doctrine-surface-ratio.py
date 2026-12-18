@@ -123,7 +123,7 @@ from pathlib import Path
 
 _HOOKS_DIR = str(Path(__file__).resolve().parent)
 if _HOOKS_DIR not in sys.path:
-    sys.path.insert(0, _HOOKS_DIR)
+    sys.path.append(_HOOKS_DIR)
 
 #: coordinator/lib/ holds doctrine_surface_tiers.py -- .../scripts -> hooks
 #: -> coordinator -> lib.
@@ -148,6 +148,9 @@ def _load_lib_module(name: str) -> ModuleType:
     return mod
 
 
+# trap: importing _sentinel_write_guard re-places the engine root on sys.path; a warm host keeps that
+# reorder for the life of the process, so the path is restored once the sibling imports have bound.
+_PATH_BEFORE_SIBLINGS = list(sys.path)
 from _sentinel_write_guard import extract_target_path, reconstruct_after  # noqa: E402
 from _doctrine_changelog_prose import surface_of  # noqa: E402
 from _message_envelope import (  # noqa: E402
@@ -157,6 +160,7 @@ from _message_envelope import (  # noqa: E402
     compose,
     emit,
 )
+sys.path[:] = _PATH_BEFORE_SIBLINGS
 _tiers = _load_lib_module("doctrine_surface_tiers")
 admission_cap_for = _tiers.admission_cap_for
 tier_boundaries_for = _tiers.tier_boundaries_for

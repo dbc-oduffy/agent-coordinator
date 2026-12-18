@@ -477,7 +477,7 @@ def _invoke_argv(engine_root: Path | None, live_engine_tree: bool) -> tuple[list
             env,
         )
     settings_home = os.environ.get("COORDINATOR_SETTINGS_HOME") or str(
-        Path(os.environ.get("CLAUDE_HOME") or Path.home()) / ".coordinator-claude-settings"
+        Path(os.environ.get("CLAUDE_HOME") or Path.home()) / ".agent-coordinator-settings"
     )
     bin_dir = Path(settings_home) / "bin"
     # The Windows launcher is `coordinator-invoke.exe`; the bare name beside it is a POSIX script.

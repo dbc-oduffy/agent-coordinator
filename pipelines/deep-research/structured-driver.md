@@ -6,7 +6,7 @@ argument-hint: "<spec-path> <subject-key>"
 
 # Deep Research — Pipeline C v2.1 (Structured Research) Chatty-Workflow Driver
 
-The EM reads the spec and pre-processes it, fires ONE background `Workflow`, and is **freed**. The Workflow's script runs the stages in order:
+The EM prepares the spec, then fires one background `Workflow`. The script runs these stages in order:
 - **Haiku scout** (1) — executes spec-derived search queries from scout-brief.md, maps findings to schema fields, writes per-topic discovery files
 - **Sonnet verifiers** (1-5) — start after the scout returns, verify per-topic findings, compare against existing data, challenge peers' schema field values through mailbox files, produce schema field tables with change types (CONFIRMED/UPDATED/NEW/REFUTED/CONTESTED). A rebuttal round answers the challenges.
 - **Synthesizer** (1, the overseer) — starts after all verifier stages return, writes skeleton output immediately, cross-reconciles, resolves CONTESTED fields, validates schema, and overwrites with final output
@@ -96,7 +96,7 @@ This is judgment work — the EM does it directly:
 
 ### EM Spec Quality Self-Score (required before dispatching)
 
-Before firing the Workflow, score the spec against the 6 items below and write the result to `{scratch-dir}/spec-score.md`. **This file must exist before Step 3 begins** — it is a hard gate, not advisory. The score is run metadata and will be archived with the paper trail.
+Before firing the Workflow, score the spec against the 6 items below and write the result to `{scratch-dir}/spec-score.md`. **This file must exist before Step 3 begins** — it is a hard gate, not advisory.
 
 Score each item pass (`[x]`) or fail (`[ ]`) and write this block to `{scratch-dir}/spec-score.md`:
 
@@ -130,7 +130,7 @@ The manifest's `scope` stage (`structured-scope-prompt-template.md`) writes `{sc
 Emit with the engine op, `emit-dispatch-workflow` resolved per `${CLAUDE_PLUGIN_ROOT}/snippets/resolve-coordinator-bin.md`:
 
 ```bash
-"${COORDINATOR_SETTINGS_HOME:-$HOME/.coordinator-claude-settings}/bin/emit-dispatch-workflow" --pipeline structured --brief {scratch-dir}/scout-brief.md --subjects {spec-path} --out {scratch-root}/structured.workflow.mjs
+"${COORDINATOR_SETTINGS_HOME:-$HOME/.agent-coordinator-settings}/bin/emit-dispatch-workflow" --pipeline structured --brief {scratch-dir}/scout-brief.md --subjects {spec-path} --out {scratch-root}/structured.workflow.mjs
 ```
 
 `--brief` is a path to the scope artifact; a missing file is refused. `--subjects` takes the spec (its `topics` become each subject's verifiers), a `.json`/`.yaml` subjects list, or a comma list. `--out` must sit under the repo root.
@@ -172,7 +172,7 @@ When the Workflow's task notification arrives carrying the synthesizer's return 
    - If validation **fails**: fire the same correction Workflow, listing the specific fields that failed, and re-validate the revised output
    - If validation **passes**: proceed to step 3
 
-3. **Coverage auditor dispatch (always-on, plain Agent):**
+3. **Coverage cross-reference (always-on, manifest stage):**
 
    > **Fidelity relay is OOS for Pipeline C.** The relay's job is catching post-hoc prose
    > distortion of a specialist finding whose author is now idle. Structured synthesis has no
@@ -181,12 +181,12 @@ When the Workflow's task notification arrives carrying the synthesizer's return 
    > (CONTESTED resolution is mandatory, `structured-team-protocol.md` § Mailbox Protocol). The relay would
    > solve a problem that structurally cannot occur.
 
-   The reduced coverage auditor for Pipeline C verifies that every verifier finding either
+   The reduced coverage check for Pipeline C verifies that every verifier finding either
    maps to a schema field in the structured output OR was explicitly dropped with an annotation
    in `synthesis-annotations.md`. Findings absent from both constitute silent coverage loss.
 
-   The audit runs as the manifest's `coverage` stage (`structured-coverage-prompt-template.md`)
-   before the Workflow returns. Read its sidecar at `{run-dir}/outputs/{run-stem}-coverage-audit.md`.
+   The check runs as the manifest's `coverage` stage (`structured-coverage-prompt-template.md`,
+   which runs `scripts/coverage_crossref.py`) before the Workflow returns. Read its sidecar at `{run-dir}/outputs/{run-stem}-coverage-audit.md`.
 
    If the auditor reports `absent` findings (verifier findings with no field mapping and no drop
    annotation), read the sidecar and include an `absent_findings` summary in the PM-facing report
@@ -282,7 +282,7 @@ When the Workflow's task notification arrives carrying the synthesizer's return 
    Pipe the array you just constructed into it:
 
    ```bash
-   "${COORDINATOR_SETTINGS_HOME:-$HOME/.coordinator-claude-settings}/bin/claims-emit" \
+   "${COORDINATOR_SETTINGS_HOME:-$HOME/.agent-coordinator-settings}/bin/claims-emit" \
      --producer structured-research \
      --out {run-dir}/outputs/{run-stem} \
      --ran-at {RFC3339 timezone-aware timestamp captured now} \
@@ -336,7 +336,7 @@ When the Workflow's task notification arrives carrying the synthesizer's return 
    + `{run-dir}/outputs/{run-stem}.claims.meta.json` pair emitted by `claims-emit` at step b, and
    `{run-dir}/outputs/{run-stem}-gap-report.md` if emitted):
    ```bash
-   "${COORDINATOR_SETTINGS_HOME:-$HOME/.coordinator-claude-settings}/bin/coordinator-safe-commit" "deep-research: structured complete — {subject-slug}"
+   "${COORDINATOR_SETTINGS_HOME:-$HOME/.agent-coordinator-settings}/bin/coordinator-safe-commit" "deep-research: structured complete — {subject-slug}"
    ```
 
 7. The paper trail stays in `{run-dir}/workdir`; nothing is moved or archived out of the run dir.

@@ -395,6 +395,7 @@ _GUARD_RESEARCH_LAYOUT_WRITE = "guard-research-layout-write.py"
 _GUARD_DECISION_RECORD_AUTHORITY = "guard-decision-record-authority.py"
 _GUARD_ABS_PATH_LITERAL_ON_WRITE = "guard-abs-path-literal-on-write.py"
 _GUARD_STATE_BINARY_WRITE = "guard-state-binary-write.py"
+_GUARD_EM_PRESUBMIT_ADVISORY = "em-presubmit-advisory.py"
 
 def _external_workspace_dir_substrings() -> Tuple[str, ...]:
     """`/<basename>/` of every rostered external workspace root (raw and realpath
@@ -601,6 +602,15 @@ REAL_GUARD_REGISTRY: Tuple[RegisteredGuard, ...] = (
         descriptor=GuardScopeDescriptor(
             guard_module=_GUARD_STATE_BINARY_WRITE,
             directory_substrings=("state/",),
+        ),
+    ),
+    RegisteredGuard(
+        module_key="em_presubmit_advisory",
+        module_path=str(Path(_HOOKS_DIR) / _GUARD_EM_PRESUBMIT_ADVISORY),
+        descriptor=GuardScopeDescriptor(
+            guard_module=_GUARD_EM_PRESUBMIT_ADVISORY,
+            # Advisory counts every write-path probe; "/" matches any absolute target path.
+            directory_substrings=("/",),
         ),
     ),
 )

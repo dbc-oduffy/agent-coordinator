@@ -126,11 +126,10 @@ def _load_box_notice() -> ModuleType | None:
 def _box_blocks(
     repo_root: str, session_id: str, payload: dict, reentry: bool = False
 ) -> list[str]:
-    """The box-wide additions to the entry context: the owed notice sends and the box specs.
-    Fail-open per block. A `reentry` (compact, resume, clear of the sitting holder) owes no
-    notice: the holder sent it at entry, and later sessions read the holder from their own
-    SessionStart line. Its recipient list names every live session, so a re-render on each
-    compaction refills the context it just freed."""
+    """The box-wide additions to the entry context: the owed notice sends. Fail-open. A `reentry`
+    (compact, resume, clear of the sitting holder) owes no notice: the holder sent it at entry, and
+    later sessions read the holder from their own SessionStart line. Its recipient list names every
+    live session, so a re-render on each compaction refills the context it just freed."""
     blocks: list[str] = []
     try:
         notice_mod = None if reentry else _load_box_notice()
@@ -146,118 +145,7 @@ def _box_blocks(
             blocks.append(notice_mod.render_sends_block(notice))
     except Exception:  # noqa: BLE001
         pass
-    try:
-        specs_block = _box_specs_block(payload)
-        if specs_block:
-            blocks.append(specs_block)
-    except Exception:  # noqa: BLE001
-        pass
     return blocks
-
-
-_BOX_SPECS_RESPAWN_FLOOR_S = 600
-
-
-def _load_bin_module(filename: str, name: str) -> ModuleType | None:
-    """A `bin/` script by path from this hook's own tree; None when absent."""
-    path = Path(__file__).resolve().parents[2] / "bin" / filename
-    if not path.is_file():
-        return None
-    import importlib.util
-
-    spec = importlib.util.spec_from_file_location(name, path)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
-
-
-def _spawn_box_specs_refresher() -> None:
-    """Start `bin/group-em-box-specs-refresh.py` detached; never waited on, no ssh from here."""
-    import subprocess
-
-    script = Path(__file__).resolve().parents[2] / "bin" / "group-em-box-specs-refresh.py"
-    if not script.is_file():
-        return
-    from _win_portability import no_console_spawn_kwargs
-
-    spawn_kwargs = no_console_spawn_kwargs()
-    if sys.platform == "win32":
-        spawn_kwargs["creationflags"] = spawn_kwargs.get("creationflags", 0) | getattr(
-            subprocess, "CREATE_NEW_PROCESS_GROUP", 0
-        )
-    subprocess.Popen(
-        [sys.executable, str(script)],
-        stdin=subprocess.DEVNULL,
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-        close_fds=True,
-        start_new_session=sys.platform != "win32",
-        **spawn_kwargs,
-    )
-
-
-def _machine_local_gpu() -> str | None:
-    """This box's `hardware.gpu` (+ `vram_gb`) from the machine-local concern files, read as
-    files (`hardware.local.toml` over `hardware.toml`); None when unset. No subprocess."""
-    import tomllib
-
-    import _engine_root
-
-    reg_dir = _engine_root._settings_home_registry_dir()
-    for name in ("hardware.local.toml", "hardware.toml"):
-        try:
-            with (reg_dir / name).open("rb") as fh:
-                hw = tomllib.load(fh).get("hardware")
-        except (OSError, tomllib.TOMLDecodeError):
-            continue
-        gpu = hw.get("gpu") if isinstance(hw, dict) else None
-        if isinstance(gpu, str) and gpu.strip():
-            vram = str(hw.get("vram_gb") or "").strip()
-            return f"{gpu.strip()} {vram}GB" if vram else gpu.strip()
-    return None
-
-
-def _box_specs_block(payload: dict) -> str | None:
-    """The per-box specs block rendered from the cache, with the refresher spawned detached when
-    the cache is missing or stale. Reads files only; the sole subprocess is the detached spawn."""
-    import time
-    from datetime import datetime
-
-    specs = _load_bin_module("group-em-box-specs.py", "_gem_autofire_box_specs")
-    if specs is None:
-        return None
-    path = specs.cache_path()
-    cache = specs.read_cache(path)
-    try:
-        raw_peers = json.loads(path.read_text(encoding="utf-8")).get("peers")
-    except (OSError, ValueError, AttributeError):
-        raw_peers = None
-    peers = [p for p in raw_peers if isinstance(p, str)] if isinstance(raw_peers, list) else []
-    now = datetime.now().astimezone()
-    try:
-        age = time.time() - path.stat().st_mtime
-    except OSError:
-        age = None
-    names = peers or list(cache["boxes"])
-    if age is None:
-        stale = True
-    elif age < _BOX_SPECS_RESPAWN_FLOOR_S:
-        stale = False
-    else:
-        stale = age > specs.DEFAULT_MAX_AGE_S or specs.cache_needs_refresh(cache, names, now)
-    if stale:
-        try:
-            _spawn_box_specs_refresher()
-        except Exception:  # noqa: BLE001
-            pass
-    considered = payload.get("roster_considered")
-    sessions = considered + 1 if isinstance(considered, int) else None
-    try:
-        machine_gpu = _machine_local_gpu()
-    except Exception:  # noqa: BLE001
-        machine_gpu = None
-    me = specs.self_record(cache, sessions, machine_gpu=machine_gpu)
-    return specs.render_box_block(cache, me, None, now, peers=names or None)
 
 
 class _EnterResult:

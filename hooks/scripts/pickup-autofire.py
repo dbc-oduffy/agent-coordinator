@@ -53,10 +53,10 @@ Safety envelope (AC9), each clause load-bearing:
       (or total silence, if even the brief could not be computed) and NEVER
       block `/pickup` — every subprocess call and every JSON decode in this
       module is wrapped to fail open, and `main()` never raises.
-  (d) `additionalContext` never exceeds `_CONTEXT_BUDGET_CHARS` (10,000).
+  (d) `additionalContext` never exceeds `_CONTEXT_BUDGET_CHARS` (1,000).
       Over-budget degrades per the rendering priority list `narration ->
       verdict -> next_move -> your_call -> pointer -> evidence`, dropped from
-      the tail (evidence first, then the pointer line) — `next_move` and
+      the tail (evidence; the pointer line is kept) — `next_move` and
       `your_call` (C4b) are never dropped, only the narration text is
       hard-truncated as a last resort. See `render_additional_context`.
 
@@ -194,7 +194,12 @@ _BATON_PATH_FAMILIES = (
 )
 
 
-_CONTEXT_BUDGET_CHARS = 10_000
+_CONTEXT_BUDGET_CHARS = 1_000
+
+
+def _clamp_utf8(text: str, limit: int = _CONTEXT_BUDGET_CHARS) -> str:
+    """Cut `text` to at most `limit` UTF-8 bytes without splitting a character."""
+    return text.encode("utf-8")[:limit].decode("utf-8", "ignore")
 
 _PROSE_SPLIT_RE = re.compile(r"\s+--\s+|\s+--$")
 
@@ -297,7 +302,7 @@ def resolve_settings_home() -> Path:
     Precedence (AC11b): an explicit `COORDINATOR_SETTINGS_HOME` override is
     used AS-IS (it already points AT the settings home); otherwise
     `CLAUDE_HOME` (or `HOME`) joined with the fixed
-    `.coordinator-claude-settings` suffix. Mirrors `_engine_root.py::_settings_home_registry_dir`'s
+    `.agent-coordinator-settings` suffix. Mirrors `_engine_root.py::_settings_home_registry_dir`'s
     documented precedence bit-for-bit (that module resolves one level deeper,
     into `machine-local/`; this one stops at the settings-home root itself,
     since `bin/` is a sibling of `machine-local/`, not nested under it).
@@ -310,7 +315,7 @@ def resolve_settings_home() -> Path:
     if override:
         return Path(override)
     base = os.environ.get("CLAUDE_HOME") or str(Path.home())
-    return Path(base) / ".coordinator-claude-settings"
+    return Path(base) / ".agent-coordinator-settings"
 
 
 def resolve_pickup_assemble_bin(settings_home: Path) -> Path | None:
@@ -803,9 +808,9 @@ def render_additional_context(
         listing = "\n".join(f"  - {p}" for p in pointer_paths)
         pointer_text = f"Full decision payload (N={len(pointer_paths)}):\n{listing}"
 
-    droppable: list[tuple[str, str | None]] = []
     if pointer_text:
-        droppable.append(("pointer", pointer_text))
+        protected.append(("pointer", pointer_text))
+    droppable: list[tuple[str, str | None]] = []
     for _, _, _, _, evidence_text in per_baton:
         if evidence_text:
             droppable.append(("evidence", evidence_text))
@@ -833,7 +838,7 @@ def render_additional_context(
             # segment alone still overflows the budget does this fall back to a slice.
             num_batons = len(per_baton)
             for keep_count in range(num_batons, 0, -1):
-                trial = protected[: baton_offset + keep_count * 4]
+                trial = protected[: baton_offset + keep_count * 4] + protected[baton_offset + num_batons * 4 :]
                 trial_rendered = _join(trial)
                 if len(trial_rendered) <= _CONTEXT_BUDGET_CHARS or keep_count == 1:
                     return trial_rendered[:_CONTEXT_BUDGET_CHARS]
@@ -1110,7 +1115,7 @@ def compute_context(stdin_text: str) -> str | None:
     if not additional_context:
         return None
 
-    return additional_context[:_CONTEXT_BUDGET_CHARS]
+    return _clamp_utf8(additional_context[:_CONTEXT_BUDGET_CHARS])
 
 
 def main(stdin_text: str | None = None) -> int:

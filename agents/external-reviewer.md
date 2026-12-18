@@ -1,7 +1,7 @@
 ---
 name: external-reviewer
 executes-rows: false
-description: "Opt-in non-Anthropic review: runs the codex CLI, applies findings, owns the ledger."
+description: "Opt-in non-Anthropic: codex CLI, ledger."
 model: sonnet
 effort: low
 color: yellow

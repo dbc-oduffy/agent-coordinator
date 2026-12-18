@@ -545,7 +545,7 @@ def _failing_details(gate: dict) -> list[str]:
 # `mise-prep-upgrade` writes DECLARATIONS DERIVABLE FROM A PLAN'S OWN TEXT. A schema class rejects
 # a value the plan already states, so `--upgrade` has nothing to derive and writes nothing — the
 # blanket "repair: mise-prep-upgrade <plan>" is then a no-op that sends the reader in a circle,
-# reported by project-rag-4a after running it across a whole set for zero writes.
+# reported by example-retrieval-repo-4a after running it across a whole set for zero writes.
 #
 # This line names only what the runner OBSERVED: which class refused, and that the upgrade path
 # cannot reach it. It deliberately names no cause.
@@ -555,7 +555,7 @@ _NOT_UPGRADEABLE = ("schema",)
 def _sizing_object_citation(plan: str) -> str:
     """This plan's own top-level `sizing_object:`, when it resolves on disk.
 
-    project-rag-ue-addon measured 21 SCHEMA refusals on one corpus, every one a
+    example-retrieval-repo-ue-addon measured 21 SCHEMA refusals on one corpus, every one a
     `prime_exit_criterion.derived_from` carrying narrative where the schema wants an openable
     link — and in 17 of 17 repaired by hand, the correct pointer was this same field, sitting in
     the same frontmatter. Naming it costs a line-scan; not naming it cost them four dispatched

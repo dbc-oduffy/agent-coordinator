@@ -1,17 +1,3 @@
-<!-- WHEN TO USE: worker / scout / auditor agents that already carry Bash and produce a
-     freeform report file at a caller-specified path -- e.g. coverage-auditors, test-evidence
-     parsers, perf classifiers, security workers. The agent writes its full deliverable via a
-     Bash shell redirect rather than the Write tool, which the harness blocks on report files.
-     For reviewer / persona agents whose deliverable is a sentinel-scaffolded sidecar, see
-     findings-self-persist-sentinel.md instead. -->
-
-<!--
-  Purpose: Bash redirect persistence pattern for worker/scout/auditor agents that must write a
-  full report file to disk without using the Write tool. The Claude Code harness BLOCKS subagent
-  Write calls on report files; a shell redirect bypasses the harness entirely because it operates
-  at the OS level, not through the Write tool call surface.
--->
-
 ## HARD RULE: Write via Bash redirect, verify with ls, report DONE with path only
 
 Your deliverable is a **file on disk**, not inline text. The harness blocks the `Write` tool
@@ -60,5 +46,3 @@ produces an unconstrained report to a caller-specified path. Use the sentinel-Ed
 pre-scaffolded sidecar confined to `<machinery_root>/subagent-share/<session-id>/` (the one
 home for every provisioned subagent sidecar; `state/review-trail/findings/` is the retired
 markdown home and nothing writes it).
-
-<!-- See also: findings-self-persist-sentinel.md (sentinel-Edit persistence for reviewer/persona agents) -->

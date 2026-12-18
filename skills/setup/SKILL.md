@@ -45,7 +45,7 @@ Parse `${MANIFEST}` (a missing file or parse failure: surface and exit). Extract
 
 ## Step 3 — Initialise the visited-set
 
-Run `SV visited-init` (disk-resident `<settings-home>/coordinator-claude/chain-walk-<session-id>.json`);
+Run `SV visited-init` (disk-resident `<settings-home>/agent-coordinator/chain-walk-<session-id>.json`);
 it prints `Session ID:` and `Visited-set:`.
 
 ## Step 4 — Walk direct_deps and resolve system prerequisites
@@ -93,7 +93,7 @@ Run each probe via Bash; exit codes: `skills-corpus/lessons-setup-residue.md`.
 - **Probe 1 — Enabled in settings.json.** `SV check-settings-membership --plugin-dir "<PLUGIN_ROOT>"`. FAIL: restart-gated-expected if no restart since a config write, else configured-but-broken.
 - **Probe 2 — Hooks on disk.** `SV check-hooks --plugin-root "<PLUGIN_ROOT>"`. Absent → configured-but-broken; present but not loaded → restart-gated-expected.
 - **Probe 3 — Skill discovery.** `SV check-skill-description --skill-file "<PLUGIN_ROOT>/skills/setup/SKILL.md"`. FAIL is configured-but-broken.
-- **Probe 4 — Windows launch shape.** `"${COORDINATOR_SETTINGS_HOME:-$HOME/.coordinator-claude-settings}/bin/check-launch-shape"` (PowerShell: `& "$env:COORDINATOR_SETTINGS_HOME\bin\check-launch-shape.exe"`). FAIL is configured-but-broken, **never restart-gated**; `SKIP` on non-Windows.
+- **Probe 4 — Windows launch shape.** `"${COORDINATOR_SETTINGS_HOME:-$HOME/.agent-coordinator-settings}/bin/check-launch-shape"` (PowerShell: `& "$env:COORDINATOR_SETTINGS_HOME\bin\check-launch-shape.exe"`). FAIL is configured-but-broken, **never restart-gated**; `SKIP` on non-Windows.
 
 ### Validation summary table
 

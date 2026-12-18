@@ -2,7 +2,7 @@
 name: premise-checker
 omitClaudeMd: true
 executes-rows: false
-description: "Resolves a plan's citations against the tree."
+description: "Resolves plan citations against tree."
 model: sonnet
 effort: low
 color: teal

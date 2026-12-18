@@ -1008,8 +1008,8 @@ def cmd_git_perf_currency(argv: list[str]) -> int:
 
 
 def cmd_rag_registration(argv: list[str]) -> int:
-    """List fleet repos missing from project-rag's registry, one defect line each.
-    Silent exit 0 when project-rag is absent or every repo is registered; exit 1
+    """List fleet repos missing from example-retrieval-repo's registry, one defect line each.
+    Silent exit 0 when example-retrieval-repo is absent or every repo is registered; exit 1
     with the lines on stderr otherwise. Disk-only: no subprocess."""
     if argv:
         print(
@@ -1021,7 +1021,7 @@ def cmd_rag_registration(argv: list[str]) -> int:
     try:
         from coordinator_core.install import rag_fleet_registration as rfr
 
-        rag = rfr.detect_project_rag()
+        rag = rfr.detect_example_retrieval_repo()
         if rag is None:
             return 0
         missing = rfr.unregistered_repos(rag)

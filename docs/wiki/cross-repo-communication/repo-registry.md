@@ -167,7 +167,7 @@ for shortname in $(awk '/<!-- BEGIN repo-registry -->/,/<!-- END repo-registry -
     "$(python3 "${_cc_agent_klabauter}/coordinator/lib/coordinator-state-root.py" --central)/repo-registry.md" \
     | grep -E '^\s*- shortname:' | awk '{print $3}'); do
   # PowerShell host (rung 0): & "$env:COORDINATOR_SETTINGS_HOME\bin\resolve-repo-path.exe" $shortname
-  repo="$("${COORDINATOR_SETTINGS_HOME:-${CLAUDE_HOME:-$HOME}/.coordinator-claude-settings}/bin/resolve-repo-path" "$shortname")"
+  repo="$("${COORDINATOR_SETTINGS_HOME:-${CLAUDE_HOME:-$HOME}/.agent-coordinator-settings}/bin/resolve-repo-path" "$shortname")"
   [ -n "$repo" ] && [ -d "$repo" ] || continue   # unregistered/unreachable → skip
   (cd "$repo" && query-completions --since "7d" --where "nature=roadmap" --format markdown-list)
 done

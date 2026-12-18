@@ -72,7 +72,7 @@ def settings_home() -> Path:
     override = os.environ.get("COORDINATOR_SETTINGS_HOME")
     if override:
         return Path(override)
-    return Path(os.environ.get("CLAUDE_HOME") or str(Path.home())) / ".coordinator-claude-settings"
+    return Path(os.environ.get("CLAUDE_HOME") or str(Path.home())) / ".agent-coordinator-settings"
 
 
 def _machine_local(reader: Path, *args: str) -> str:

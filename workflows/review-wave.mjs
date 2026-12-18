@@ -116,6 +116,9 @@ const ESCALATE_LINES = [
   'escalate_to_architecture: false or omit the field (absent means false).',
 ]
 
+const FINDINGS_FORMAT = 'Structure the report as: "# Code review - <subject>", "## Summary", "## Execution capability" (what you ran, or `none - reading only`), ' +
+  '"## Findings" with one "### Finding N: <title>" each carrying Severity (P0/P1/P2/nit), Location (`path:LINE`), escalate_to_architecture, Evidence, Issue and Suggested fix, then "## Verdict" (OK/WARN/BLOCKED).'
+
 // weekly-gate-synthesize.py globs findingsDir/chunk-*.md; every chunk findings path must match it.
 const chunkFileName = (chunk) => {
   const id = String(chunk.id)
@@ -126,7 +129,7 @@ function chunkPrompt(chunk, diffPatchPath, findingsDir) {
   const chunkOut = findingsDir + '/' + chunkFileName(chunk)
   return [
     'You are a Sonnet code-reviewer-weekly instance dispatched as part of a review-wave Workflow.',
-    'Per ' + pluginPath('agents/code-reviewer-weekly.md') + ': you have Write access to exactly ONE output path and no other.',
+    'You have Write access to exactly ONE output path and no other.',
     OBJECTIVE_RULE,
     '',
     'Assigned chunk: ' + chunk.id,
@@ -140,8 +143,7 @@ function chunkPrompt(chunk, diffPatchPath, findingsDir) {
     '',
     ...ESCALATE_LINES,
     '',
-    'Use the standard severity scale (P0/P1/P2/nit) and structured findings format from',
-    pluginPath('agents/code-reviewer-weekly.md') + '. When done, verify your file exists on disk (ls -la) before',
+    'Use the standard severity scale (P0/P1/P2/nit) and the findings format of your agent definition. When done, verify your file exists on disk (ls -la) before',
     'replying. Reply DONE: ' + chunkOut + ' — nothing else.',
   ].join('\n')
 }
@@ -187,16 +189,15 @@ function familyOutputPathError(outputPath, findingsDir) {
 
 const escapeRegExp = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
-// The land step's only accepted reply: LANDED: <out> <N> bytes, N a positive integer.
-const familyLandAckOk = (reply, out) => new RegExp('^LANDED: ' + escapeRegExp(out) + ' ([1-9][0-9]*) bytes$').test(String(reply).trim())
-
 const familyFallbackAckOk = (reply, out) => new RegExp('^DONE:\\s*' + escapeRegExp(out) + '\\s*\\.?$').test(String(reply).trim())
 
 function familyRunnerPrompt(binding, family, diffPatchPath, findingsDir) {
   const scratch = familyScratch(findingsDir)
+  const out = FAMILY_OUT(findingsDir)
+  const report = FAMILY_EXPECTED_REPORT(findingsDir)
   return [
     'You are coordinator:family-stage-runner dispatched as the opt-in family review leg of a review-wave Workflow,',
-    'per ' + pluginPath('agents/family-stage-runner.md') + '.',
+    'under your agent definition.',
     OBJECTIVE_RULE,
     '',
     'Stage binding: ' + binding + ' — its roles.review is the default; the Family below is this run\'s choice and wins.',
@@ -204,29 +205,16 @@ function familyRunnerPrompt(binding, family, diffPatchPath, findingsDir) {
     'Stage: review',
     'Scratch dir: ' + scratch,
     'Stage prompt: review the frozen diff at ' + diffPatchPath + ' in full (not a chunked subset) for correctness,',
-    'integrity and portability defects. Use the severity scale (P0/P1/P2/nit) and the structured findings format of',
-    pluginPath('agents/code-reviewer-weekly.md') + '\'s sections and finding structure. Read-only: change no repo file.',
+    'integrity and portability defects. Use the severity scale (P0/P1/P2/nit). ' + FINDINGS_FORMAT + ' Read-only: change no repo file.',
     'Emit the full findings report as your stdout response itself. Never write a findings file and never answer with',
     'a DONE pointer: the report body on stdout is what gets captured as the stage output.',
     ...ESCALATE_LINES,
     '',
+    'Land step, in your own shell, after ' + report + ' exists and before you return: mkdir -p the directory of ' + out + ', then cp "' + report + '" "' + out + '" and cmp "' + report + '" "' + out + '"',
+    '(PowerShell: New-Item -ItemType Directory -Force, Copy-Item, then compare the Get-FileHash values). A missing or empty report, a failed copy or a',
+    'cmp mismatch makes the verdict FAILED with blocked_reason naming it. Write to no other path; commit and stage nothing.',
+    '',
     'Return the family-stage-result JSON record and nothing else.',
-  ].join('\n')
-}
-
-function familyLandPrompt(outputPath, findingsDir) {
-  const out = FAMILY_OUT(findingsDir)
-  return [
-    'You are a relay dispatched by a review-wave Workflow. Do NOT review anything.',
-    'Copy the file ' + outputPath + ' (a findings report produced by another reviewer) byte for byte to exactly ONE path: ' + out,
-    'Use a shell copy, not a re-typed Write — run this cross-OS Python one-liner (`python3` on POSIX, `python` on Windows pwsh):',
-    '  python -c "import pathlib,shutil,sys; s,d=map(pathlib.Path,sys.argv[1:3]); assert s.is_file() and s.stat().st_size>0; d.parent.mkdir(parents=True,exist_ok=True); shutil.copyfile(s,d); assert s.read_bytes()==d.read_bytes(); print(d.stat().st_size)" "' + outputPath + '" "' + out + '"',
-    '(equivalent to POSIX cp "' + outputPath + '" "' + out + '", cmp "' + outputPath + '" "' + out + '", and byte count).',
-    'Do NOT write to any other path. Do NOT commit, stage, or push. Do NOT invoke any other agent.',
-    'If the source file is missing or empty, or the byte-equality check fails, reply BLOCKED: <reason>.',
-    'Otherwise take the printed byte count N and reply exactly:',
-    'LANDED: ' + out + ' N bytes',
-    'with N replaced by that number — nothing else.',
   ].join('\n')
 }
 
@@ -234,7 +222,7 @@ function familyFallbackPrompt(diffPatchPath, findingsDir, family) {
   const out = FAMILY_OUT(findingsDir)
   return [
     'You are a Sonnet code-reviewer-weekly instance dispatched as the Claude fallback for the ' + family + ' family review leg of a review-wave Workflow.',
-    'Per ' + pluginPath('agents/code-reviewer-weekly.md') + ': you have Write access to exactly ONE output path and no other.',
+    'You have Write access to exactly ONE output path and no other.',
     OBJECTIVE_RULE,
     '',
     'Review scope: the full frozen diff at ' + diffPatchPath + ' (not a chunked subset).',
@@ -245,8 +233,7 @@ function familyFallbackPrompt(diffPatchPath, findingsDir, family) {
     '',
     ...ESCALATE_LINES,
     '',
-    'Use the standard severity scale (P0/P1/P2/nit) and structured findings format from',
-    pluginPath('agents/code-reviewer-weekly.md') + '. When done, verify your file exists on disk (ls -la) before',
+    'Use the standard severity scale (P0/P1/P2/nit) and the findings format of your agent definition. When done, verify your file exists on disk (ls -la) before',
     'replying. Reply DONE: ' + out + ' — nothing else.',
   ].join('\n')
 }
@@ -344,19 +331,7 @@ const familyThunks = FAMILY_BINDING && !args.skipCodeSemantics
       if (!miss) {
         const outputPath = parsed && typeof parsed.output_path === 'string' ? parsed.output_path : ''
         if (!outputPath) landError = 'runner record carries no output_path'
-        else if ((landError = familyOutputPathError(outputPath, args.findingsDir)) === '') {
-          try {
-            // the land step runs cp/cmp/wc, so it needs a shell; code-reviewer-weekly has none
-            const landed = await agent(familyLandPrompt(FAMILY_EXPECTED_REPORT(args.findingsDir), args.findingsDir), {
-              agentType: 'coordinator:lean-editor',
-              model: 'sonnet',
-              effort: 'low',
-              phase: 'Review',
-              label: 'chunk:' + FAMILY_LEG_ID + '-land',
-            })
-            if (!familyLandAckOk(landed, FAMILY_OUT(args.findingsDir))) landError = 'land reply: ' + String(landed).slice(0, 200)
-          } catch (err) { landError = 'land agent threw: ' + String(err && err.message || err) }
-        }
+        else landError = familyOutputPathError(outputPath, args.findingsDir)
         if (!landError) {
           familyReview = { family: REVIEW_FAMILY, binding: FAMILY_BINDING, runner, fallback: null, fallbackUsed: false, landedAt: FAMILY_OUT(args.findingsDir) }
           return null
@@ -440,8 +415,8 @@ const ueThunks = UE_REVIEW && !args.skipCodeSemantics
       '',
       ...ESCALATE_LINES,
       '',
-      'Use the standard severity scale (P0/P1/P2/nit) and structured findings format from',
-      pluginPath('agents/code-reviewer-weekly.md') + '. Verify your file exists on disk (ls -la) before',
+      'Use the standard severity scale (P0/P1/P2/nit). ' + FINDINGS_FORMAT,
+      'Verify your file exists on disk (ls -la) before',
       'replying. Reply DONE: ' + args.findingsDir + '/chunk-ue-review.md — nothing else.',
     ].join('\n'), { effort: 'low', agentType: 'game-dev:staff-game-dev', phase: 'Review', label: 'chunk:ue-review' })]
   : []

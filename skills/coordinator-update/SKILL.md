@@ -127,7 +127,7 @@ if [ -z "$PYTHON_BIN" ]; then
   echo "ERROR: no Python interpreter found. Set COORDINATOR_PYTHON to its absolute path and retry." >&2
   exit 1
 fi
-_cc_ml="${COORDINATOR_SETTINGS_HOME:-$HOME/.coordinator-claude-settings}/bin/machine-local"
+_cc_ml="${COORDINATOR_SETTINGS_HOME:-$HOME/.agent-coordinator-settings}/bin/machine-local"
 if [ -f "$_cc_ml" ]; then
   _cc_pin="$("$PYTHON_BIN" "$_cc_ml" get coordinator.python 2>/dev/null)"
   [ -n "$_cc_pin" ] && [ -x "$_cc_pin" ] && PYTHON_BIN="$_cc_pin"

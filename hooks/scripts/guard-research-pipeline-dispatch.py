@@ -59,7 +59,6 @@ PIPELINE_C_AGENTS = frozenset({
     "research-brief-author",
     "research-synthesizer",
     "structured-synthesizer",
-    "coverage-auditor",
     "research-worker",
     "notebooklm-research-scout",
     "research-sweep",
@@ -73,7 +72,7 @@ _GLOB_CHARS = "*?[{"
 _PIPELINES_DIR = _SCRIPTS_DIR.parents[1] / "pipelines"
 _MANIFEST_DIR = _PIPELINES_DIR / "deep-research"
 _STAGE_RE = re.compile(r"""^\s*agent_type:\s*["']?coordinator:([\w-]+)""", re.MULTILINE)
-_EM_DISPATCHED = frozenset({"coverage-auditor", "prior-art-checker"})
+_EM_DISPATCHED = frozenset({"prior-art-checker"})
 _RESEARCH_COMMAND = "`/coordinator:research`"
 _HAND_ROLL_SENTINEL = "research-stage-hand-roll-asked"
 _STAGE_ANCHOR = (

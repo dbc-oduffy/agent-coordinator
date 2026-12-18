@@ -4,7 +4,7 @@ marketplace-sibling plugin into settings.local.json.
 
 Purpose: a fresh **inline** coordinator install (`claude --plugin-dir
 <clone>/coordinator`) never writes any `enabledPlugins` entry for a
-marketplace-sibling repo (project-rag, project-rag-ue-addon,
+marketplace-sibling repo (example-retrieval-repo, example-retrieval-repo-ue-addon,
 Example-game-workbench-repo, example-cockpit-repo, example-market-data-repo, example-store-repo,
 the engine repo, ...) — the plugin's slash commands stay dark until someone
 hand-authors the key. This seeder derives, at `coordinator:install` time,
@@ -109,7 +109,8 @@ from datetime import datetime, timezone
 # enable. See module docstring "No coordinator self-entry" above.
 GENERATES = []  # writes settings.local.json and known_marketplaces.json under the resolved Claude home/settings-home (module docstring: "Only settings.local.json (gitignored, per-machine)") — outside agent-klabauter's own tracked tree
 
-_COORDINATOR_MARKETPLACE_NAME = "coordinator-claude"
+_COORDINATOR_MARKETPLACE_NAME = "agent-coordinator"
+_COORDINATOR_MARKETPLACE_NAMES = ("agent-coordinator", "coordinator-claude")
 
 # Subpaths (relative to a sibling repo root) searched for a marketplace
 # manifest, in order. "" = repo root; "plugin" = example-game-workbench-repo's
@@ -400,7 +401,7 @@ def _read_repos_registry(registry_dir: pathlib.Path) -> dict[str, str]:
     """Read every `repos.*` entry from the settings-home registry.
 
     Returns {slug: path} for each non-empty string-valued repos.* key (e.g.
-    "project_rag" -> "/Users/x/X/project-rag"), merging `registry.toml`
+    "project_rag" -> "/Users/x/X/example-retrieval-repo"), merging `registry.toml`
     (tracked baseline) with `registry.local.toml` (per-machine override) —
     `.local` wins on collision, and an empty-string declaration in either
     file is treated as NOT FOUND (never inserted, never overwrites a real
@@ -520,7 +521,7 @@ def _enumerate_present_plugin_keys(
             warnings.append(f"skip '{slug}' ({manifest_path}): manifest missing 'name'")
             continue
 
-        if marketplace_name == _COORDINATOR_MARKETPLACE_NAME:
+        if marketplace_name in _COORDINATOR_MARKETPLACE_NAMES:
             continue  # no coordinator self-entry — see module docstring
 
         # D4: manifest_path = <manifest_dir>/.claude-plugin/marketplace.json

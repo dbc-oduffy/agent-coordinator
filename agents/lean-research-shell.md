@@ -1,8 +1,9 @@
 ---
 name: lean-research-shell
+mcpServers: []
 omitClaudeMd: true
 executes-rows: false
-description: "Research-stage shell worker: runs commands, writes outputs."
+description: "Research-stage shell worker: runs commands."
 model: haiku
 effort: low
 tools: ["Read", "Write", "Bash", "PowerShell"]

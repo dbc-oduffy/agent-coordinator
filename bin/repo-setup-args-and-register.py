@@ -240,7 +240,7 @@ def cmd_whoami_status(args: argparse.Namespace) -> int:
 
 
 def _resolve_agent_klabauter_root_for_exec_summary(settings_home: "str | None") -> "str | None":
-    """Native mirror of the skill's agent-klabauter-root lookup used only by the
+    """Native mirror of the skill's agent-klabauter-live-root lookup used only by the
     exec-summary generator: REPO_AGENT_KLABAUTER, falling back to
     COORDINATOR_ENGINE_ROOT (via the accessor). No pointer-file fallback:
     absence fails loudly rather than falling back to a live-tree pointer

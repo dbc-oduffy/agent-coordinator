@@ -37,7 +37,7 @@ I/O contract: reads one JSON object on stdin —
   }
 and writes ONE JSON object to stdout. Rag present: the census slot is the tree census
 (`chunk_table.source == "tree"`, no op) and the manifest carries `structure_path`
-(`None` plus `structure_unavailable_reason` when project-rag cannot answer). Rag absent: cartography.
+(`None` plus `structure_unavailable_reason` when example-retrieval-repo cannot answer). Rag absent: cartography.
 
 Coverage floor: `coverage_floor` overrides `DEFAULT_COVERAGE_FLOOR` (0.5) —
 config is deliberately not a hardcoded constant, since a code repo
@@ -115,7 +115,7 @@ def _invoke_op(agent_klabauter_root: str, op: str, params: dict[str, Any]) -> tu
     import lib  # noqa: F401 -- bootstraps coordinator/bin/lib onto sys.path
     from python_interp import python_argv
 
-    argv = python_argv("-m", "coordinator_core.invoke", op, "--params-file", "-", "--bare")
+    argv = python_argv("-m", "coordinator_core.invoke", op, "--params-file", "-", "--bare", "--full-reply")
     if argv is None:
         return 1, None, f"subprocess invocation of {op} failed: no console Python interpreter resolvable"
     try:
@@ -147,9 +147,9 @@ def _invoke_op(agent_klabauter_root: str, op: str, params: dict[str, Any]) -> tu
 
 
 def _rag_registration(repo_root: str) -> dict[str, Any]:
-    """`rag_registered` plus an unregistered-repo `defect` when project-rag is on
+    """`rag_registered` plus an unregistered-repo `defect` when example-retrieval-repo is on
     the box and `repo_root` is absent from its registry; `{}` (no keys) when
-    project-rag is absent or anything fails. One JSON read, no subprocess.
+    example-retrieval-repo is absent or anything fails. One JSON read, no subprocess.
     """
     try:
         import lib  # noqa: F401 -- bootstraps coordinator/bin/lib onto sys.path
@@ -158,7 +158,7 @@ def _rag_registration(repo_root: str) -> dict[str, Any]:
         require_colocated_engine_on_path(__file__)
         from coordinator_core.install import rag_fleet_registration as reg
 
-        rag = reg.detect_project_rag()
+        rag = reg.detect_example_retrieval_repo()
         if rag is None:
             return {}
         root = reg._canon(repo_root)
@@ -177,7 +177,7 @@ def _rag_registration(repo_root: str) -> dict[str, Any]:
 def _rag_predicate(repo_root: str) -> dict[str, Any]:
     """Single-authority RAG-present predicate — a disk check, no subprocess.
 
-    Adds `rag_registered`/`defect` only when project-rag is detected.
+    Adds `rag_registered`/`defect` only when example-retrieval-repo is detected.
     """
     return {**_rag_index_state(repo_root), **_rag_registration(repo_root)}
 
@@ -439,7 +439,7 @@ def _ensure_agent_klabauter_on_path(config: dict[str, Any]) -> None:
 def _fetch_structure(config: dict[str, Any]) -> dict[str, Any]:
     """Writes `structure.json` into the run dir; never fails the gate.
 
-    Returns `{"structure_path": <path>}` or, when project-rag cannot answer,
+    Returns `{"structure_path": <path>}` or, when example-retrieval-repo cannot answer,
     `{"structure_path": None, "structure_unavailable_reason": <why>}`.
     """
     try:

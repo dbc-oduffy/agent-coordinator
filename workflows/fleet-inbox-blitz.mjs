@@ -46,9 +46,7 @@ export const meta = {
 }
 
 // BEGIN workflow-shared (synced from workflows/_shared/fanout-helpers.mjs)
-// Model tiers. The tier is the agentType's definition `model:`; a call names an agentType and no model literal.
-// Haiku legs are schema-bound read-only legs on the leg-register floor.
-const TIER = {HAIKU: 'haiku', SONNET: 'sonnet', OPUS: 'opus'}
+// A kept opus model literal needs an `opus-justified: <why>` comment.
 // Split items into batches of at most maxPerAgent (default 10); one batch is one agent's work.
 const batchItems = (items, {maxPerAgent = 10} = {}) => {
   const n = Math.max(1, Math.floor(maxPerAgent)), out = []
@@ -76,13 +74,11 @@ if (!args || !Array.isArray(args.repos) || !args.repos.length) {
 const gem = args.gem || {}
 const GEM = `the Group EM session ${gem.sessionId || '(unknown)'}${gem.name ? ` (${gem.name})` : ''}`
 const COMMON = `You act for ${GEM}. You are a READ-ONLY worker in these repos: never write, move, stage or commit there — the guards refuse a subagent's commit and its write into a foreign repo, and the Group EM applies your output itself. Other EM sessions may be LIVE in these repos, so plan scoped explicit-file pathspecs only (never git add -A / . / a directory), no destructive git ops, nothing outside state/cross-repo/ and the state/ queue/baton dirs the plan creates. DO NOT run any test suite — the box is memory-contended and peers are queued on tests. Engine-plane friction (coordinator_core, klabauter bins) is agent-klabauter's: note it, don't fix it.`
-const MID_RUN_DIRECTION_RULE = `RE-READ BEFORE YOU WRITE. The PM delivers direction to a running workflow by editing its
-artifacts, never by stopping it, and SendMessage cannot reach you. Immediately before you write
-your output, re-read every sizing, plan and handoff this brief names or that you read or write.
-A \`## PM direction\` section in a plan or handoff, or a \`requirement_register\` row in a sizing,
-that was absent from your first read and that you did not write yourself was added after your
-dispatch: it is binding. Apply it over
-this brief and over anything you read earlier, and name it in your return.`
+const MID_RUN_DIRECTION_RULE = `RE-READ BEFORE YOU WRITE. The PM directs a running workflow by editing its artifacts, and
+SendMessage cannot reach you. Immediately before you write your output, re-read every sizing, plan
+and handoff this brief names or that you read or write. A \`## PM direction\` section in a plan or
+handoff, or a \`requirement_register\` row in a sizing, absent from your first read and not written by
+you, was added after dispatch: it is binding. Apply it over this brief and name it in your return.`
 
 const SHARD_SIZE = 30
 const ENUM = {type:'object',properties:{repo:{type:'string'},state:{type:'string'},open_count:{type:'number'},brief:{type:'string'},memos:{type:'array',items:{type:'string'}},stamped:{type:'array',items:{type:'string'}},notes:{type:'string'}},required:['repo','state','memos','stamped']}
@@ -128,7 +124,7 @@ const REST_EXTRA = `\n- You are NOT the designated shard: the first shard owns m
 
 const results = await parallel(repoRoots.map(root => async () => {
   const sup = supplied[root]
-  const en = sup && Array.isArray(sup.memos) ? {repo: root, state: 'emit-time', memos: sup.memos, stamped: Array.isArray(sup.stamped) ? sup.stamped : [], brief: ''} : await agent(`${COMMON}\n\nInbox enumeration ONLY, repo ${root}. Triage nothing and plan nothing. Run the inbox assembler FROM THAT REPO (it has no --repo-root; it reads CLAUDE_PROJECT_DIR, then cwd — set both): \`cd ${root} && CLAUDE_PROJECT_DIR=${root} ~/.coordinator-claude-settings/bin/workday-start-inbox-blitz-assemble\`. Verify the memo paths it returns are under ${root}/state/cross-repo/inbox (if not, or if the assembler returns nothing, enumerate that inbox directly: every .md with status open/in_progress). Separately list in stamped every .md still in ${root}/state/cross-repo/inbox whose status is NOT open/in_progress (stamped actioned/resolved but never moved; the assembler skips these) as absolute paths, and unreadable ones in notes. Return repo set to ${root} exactly, plus state, open_count, stamped, memos (the union of all dispatches[].memos as absolute paths, the FULL list) and brief (the first dispatch's brief verbatim; concatenate distinct briefs if they differ).`, {label:`enumerate:${name(root)}`, phase:'Triage', schema:ENUM, agentType:'coordinator:lean-shell', effort:'low'})
+  const en = sup && Array.isArray(sup.memos) ? {repo: root, state: 'emit-time', memos: sup.memos, stamped: Array.isArray(sup.stamped) ? sup.stamped : [], brief: ''} : await agent(`${COMMON}\n\nInbox enumeration ONLY, repo ${root}. Triage nothing and plan nothing. Run the inbox assembler FROM THAT REPO (it has no --repo-root; it reads CLAUDE_PROJECT_DIR, then cwd — set both): \`cd ${root} && CLAUDE_PROJECT_DIR=${root} ~/.agent-coordinator-settings/bin/workday-start-inbox-blitz-assemble\`. Verify the memo paths it returns are under ${root}/state/cross-repo/inbox (if not, or if the assembler returns nothing, enumerate that inbox directly: every .md with status open/in_progress). Separately list in stamped every .md still in ${root}/state/cross-repo/inbox whose status is NOT open/in_progress (stamped actioned/resolved but never moved; the assembler skips these) as absolute paths, and unreadable ones in notes. Return repo set to ${root} exactly, plus state, open_count, stamped, memos (the union of all dispatches[].memos as absolute paths, the FULL list) and brief (the first dispatch's brief verbatim; concatenate distinct briefs if they differ).`, {label:`enumerate:${name(root)}`, phase:'Triage', schema:ENUM, agentType:'coordinator:lean-shell', effort:'low'})
   if (!en || !Array.isArray(en.memos)) { log(`${name(root)}: ENUMERATION RETURNED NOTHING for this repo`); return {repo:root, manifests:[]} }
   const stamped = en.stamped || []
   if (!en.memos.length && !stamped.length) { log(`${name(root)}: no open memos (${en.state}), 0 move-only; no shards fired`); return {repo:root, manifests:[]} }

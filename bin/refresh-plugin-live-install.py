@@ -2,7 +2,7 @@
 """
 refresh-plugin-live-install.py — Managed refresh for a registered plugin's live install.
 
-Spec backlink: project-rag archive/specs/2026-05/2026-05-21-plugin-source-live-mirror-doctrine.md §Chunk 2
+Spec backlink: example-retrieval-repo archive/specs/2026-05/2026-05-21-plugin-source-live-mirror-doctrine.md §Chunk 2
 Spec backlink: docs/plans/2026-07-19-debash-coordinator-windows.md (Wave E2, chunk E2-e)
 Port of: refresh-plugin-live-install.sh (DoE 9a00683c, 2026-07-21) — naked-Python
 port, no bash in the middle: git/uv/pip are still invoked as subprocesses, which is
@@ -87,7 +87,7 @@ def _resolved_uv():
     `uv.exe` elsewhere on PATH runs silently in place of the one that was detected.
     POSIX is unaffected: `execvp` resolves the same way `which` does.
 
-    Reported with measurements by project-rag (project-rag-d5) against seven reds in
+    Reported with measurements by example-retrieval-repo (example-retrieval-repo-d5) against seven reds in
     their install suite, where a `uv.bat` test shim was detected and then bypassed. An
     absolute path to a `.bat` DOES launch via CreateProcess -- their first diagnosis said
     otherwise, they retested and refuted it themselves, and that is what makes resolving
@@ -1046,7 +1046,7 @@ def _emit_host_mcp_notice(plugin: str, mcp_pid: str) -> None:
     bar = "=" * 72
     eprint(bar)
     eprint(f"NOTICE: refresh staged successfully; {plugin} addon changes require the")
-    eprint("       HOST MCP server (project-rag) to be restarted to take effect.")
+    eprint("       HOST MCP server (example-retrieval-repo) to be restarted to take effect.")
     if mcp_pid:
         eprint(f"       Current HOST MCP server PID: {mcp_pid} (kill it via")
         eprint("       /project-rag:doctor or restart Claude Code).")

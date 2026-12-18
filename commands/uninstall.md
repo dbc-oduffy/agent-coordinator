@@ -119,7 +119,7 @@ engine-computable fact.
 17. **Operator `~/.claude` git-hook gate regions** — REVERSE, across `pre-commit`, `post-merge`,
     `post-checkout`.
 18. **Manifest-required env key (`CLAUDE_CODE_ENABLE_TODO_TOOLS`)** — CANNOT-REVERSE-SAFELY.
-    The writer of the all-machines rows is `"${COORDINATOR_SETTINGS_HOME:-$HOME/.coordinator-claude-settings}/bin/check-settings-env" --apply` (PowerShell: `& "$env:COORDINATOR_SETTINGS_HOME\bin\check-settings-env.exe" --apply`; install.md's
+    The writer of the all-machines rows is `"${COORDINATOR_SETTINGS_HOME:-$HOME/.agent-coordinator-settings}/bin/check-settings-env" --apply` (PowerShell: `& "$env:COORDINATOR_SETTINGS_HOME\bin\check-settings-env.exe" --apply`; install.md's
     Settings env values step); it never removes a key, only repairs a wrong/missing value, so there
     is nothing for this script itself to reverse. `CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS` is
     retired and never written; older installs may still carry it. Manual, only if certain nothing

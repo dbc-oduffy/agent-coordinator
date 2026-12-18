@@ -37,10 +37,12 @@ notes. A claim, not a verdict.
 (a) *Cited-artifact existence* — for every file/path/symbol/schema-field the plan claims to have
 created or changed, confirm it exists at HEAD in the claimed shape.
 <!-- engine-gap: field=oracle2.artifact_claim_verification producer=unknown memo=engine-gap-markers-name-a-memo-that-was-never-filed.md -->
-Dispatch shape: for ≥4 plans, one parallel read-only Sonnet scout per plan — reads the plan's
-scope/chunks/AC prose, extracts concrete artifact claims, checks each, reports PRESENT / ABSENT /
-UNVERIFIABLE. No file modification, commit, or push during Oracle 2. If a plan names no concrete
-artifacts, Oracle 2(a) is unverifiable — treat the plan conservatively (see tie-breaks below).
+Check explicit repo-relative artifact paths for the whole batch first. In one Python pass,
+deduplicate the paths and compare them with the tracked path set from `git ls-tree -r --name-only -z HEAD`.
+Keep each result attached to its plan and claim. Path presence proves existence only. Send
+ambiguous paths, path-type or shape mismatches, and unresolved symbol or schema claims to
+read-only scouts, grouping by repository and shared artifact. A plan with no checkable claims is
+UNVERIFIABLE. No file modification, commit, or push during Oracle 2.
 
 > **Do not ask whether to dispatch** — invoking this skill IS the request for the dispatch this
 > step names; it dissolves no gate this skill's own body names.
@@ -101,6 +103,7 @@ characters of `cs_resolve_session_id`, else an 8-char nonce; create `state/audit
 
 ## Dispatch sequencing
 
-Phase 2: parallel Oracle-2(a) scouts; EM-side, Oracle 2(b) once and Oracle 3 per plan. Phase 3:
+Phase 2: check artifact paths in one batch, then dispatch scouts only for unresolved Oracle 2(a)
+claims. Run Oracle 2(b) once and Oracle 3 per plan. Phase 3:
 apply the decision tree, write the table, and surface DELIVERED-UNREVIEWED plans to the PM with a
 `code-reviewer` recommendation — never dispatch it autonomously.

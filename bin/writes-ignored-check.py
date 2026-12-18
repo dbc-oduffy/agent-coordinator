@@ -15,7 +15,7 @@ WHY THIS EXISTS. A dispatchable row's ``writes:`` entries become a commit phase'
 pathspec, and two kinds of path can never be in one. The refusal for both arrives at
 PREFLIGHT — after the plan certifies, after the script is emitted, after a run is
 launched — and it takes down every OTHER row in the wave with it. Both were measured on
-project-rag-ue-addon on 2026-09-09, each halting a run that then did nothing:
+Example-retrieval-repo-ue-addon on 2026-09-09, each halting a run that then did nothing:
 
   - GITIGNORED. One row declared a producer-staging sqlite3 under a PM-authorized ignore
     rule; the seven good rows sharing its plan never ran.

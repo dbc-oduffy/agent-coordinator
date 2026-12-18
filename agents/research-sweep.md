@@ -85,7 +85,6 @@ Write the framing that turns worker findings into a coherent document. **Preserv
    question: "{The research question this synthesis addresses}"
    created: "{YYYY-MM-DD}"
    pipeline: notebooklm
-   <!-- Field must stay created, not date — query-records --since/--older-than reads frontmatter.created. -->
    source_count: {sum of sources_ingested from all {letter}-summary.md YAML frontmatter}
    topic_facets:
      - "{sub-theme or focus area from notebook scope in strategy.md — one entry per distinct facet}"
@@ -113,7 +112,7 @@ Write the framing that turns worker findings into a coherent document. **Preserv
 
 ## Synthesis Approach
 
-One worker: assess confidence distribution, gaps, formatting. Two or three: lead with `cross_notebook` agreement and contradiction, each notebook's unique contribution, and emerging themes.
+Cite each carried claim by its `id` (e.g. `(A-1)`) in the prose that carries it; the coverage script matches ids, not paraphrase. One worker: assess confidence distribution, gaps, formatting. Two or three: lead with `cross_notebook` agreement and contradiction, each notebook's unique contribution, and emerging themes.
 
 ## Output Format
 
@@ -137,15 +136,15 @@ One worker: assess confidence distribution, gaps, formatting. Two or three: lead
 - **Open Questions** — unknowns, why they matter, what to investigate next.
 - **Sources** — table: `# | Notebook | Title | URL | Type | Status`.
 
-## Coverage Auditor — Post-Sweep (Always-On)
+## Coverage Cross-Reference — Post-Sweep (Always-On)
 
-After you write the final document, the EM dispatches an independent coverage auditor
-(`agents/coverage-auditor.md`). **You never edit your synthesis after this.**
+After you write the final document, the coverage stage runs `scripts/coverage_crossref.py` against it.
+**You never edit your synthesis after this.**
 
-## Notebook Cleanup — Deferred Until After Auditor Completes
+## Notebook Cleanup — Deferred Until After Coverage Completes
 
-**PINNED:** notebooks must survive until the coverage auditor runs; deletion (if any) is the EM's
-post-audit step only.
+**PINNED:** notebooks must survive until the coverage stage runs; deletion (if any) is the EM's
+post-coverage step only.
 
 At sweep completion, read each `{scratch-dir}/{letter}-summary.md` and extract `notebook_id` and
 name from frontmatter:

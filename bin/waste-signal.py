@@ -96,7 +96,7 @@ Spec backlink: docs/plans/2026-08-27-waste-signal-instrument-and-its-real-bounda
 docs/plans/2026-08-28-waste-number-reaches-the-reviewer.md chunk C1.
 
 THE STATIC SIGNAL: project_duplicate_blocks AS A CANDIDATE GENERATOR (C1 of
-docs/plans/2026-08-29-static-signal-is-a-candidate-generator.md). project-rag's
+docs/plans/2026-08-29-static-signal-is-a-candidate-generator.md). Example-retrieval-repo's
 `project_duplicate_blocks` measured 100% precision on byte-identity
 (`state/audits/2026-08-27-static-waste-signal-disposition.md`) and is the one static signal that
 survived measurement, but its answer is a fact about an INDEX, never about the repo -- a derived,
@@ -107,11 +107,11 @@ taxonomy alone).
 
 `fetch_duplicate_block_candidates()` speaks JSON-RPC over streamable HTTP to the direct daemon
 port `127.0.0.1:8767/mcp` (`initialize` -> `notifications/initialized` -> `tools/call`), a
-transport shape proven by execution this session and mirrored from project-rag's own
-`tasks/dogfood-runs/2026-05-17-bank-refresh/check_embed_client.py` (resolve project-rag's root via
+transport shape proven by execution this session and mirrored from example-retrieval-repo's own
+`tasks/dogfood-runs/2026-05-17-bank-refresh/check_embed_client.py` (resolve example-retrieval-repo's root via
 `machine-local get repos.project_rag`, never a hardcoded drive path). Per anti-scope:
-this endpoint is a stopgap project-rag's PM has explicitly declined to make a supported interface
--- the URL lives in exactly one module constant (`PROJECT_RAG_MCP_URL`), there is no retry/backoff
+this endpoint is a stopgap example-retrieval-repo's PM has explicitly declined to make a supported interface
+-- the URL lives in exactly one module constant (`EXAMPLE_RETRIEVAL_REPO_MCP_URL`), there is no retry/backoff
 layer, no response-schema mirroring beyond the fields this module actually reads, and no cache.
 Every failure -- connection refused, timeout, a non-`ok` verdict -- degrades to a not-measurable
 report with a reason; nothing here may raise into a review gate.
@@ -119,8 +119,8 @@ report with a reason; nothing here may raise into a review gate.
 THREE FAILURE CAUSES, NAMED APART, NEVER SHARING A WORD. `fetch_duplicate_block_candidates()`
 distinguishes:
   (a) `STATIC_NOT_MEASURABLE_DAEMON_UNREACHABLE` -- the daemon did not answer at all: connection
-      refused, or the call exceeded project-rag's documented 30s-per-call contract
-      (`PROJECT_RAG_CALL_TIMEOUT_S`). Raised by the transport as `ProjectRagTransportError` and
+      refused, or the call exceeded example-retrieval-repo's documented 30s-per-call contract
+      (`EXAMPLE_RETRIEVAL_REPO_CALL_TIMEOUT_S`). Raised by the transport as `ProjectRagTransportError` and
       caught here; never allowed to propagate.
   (b) `STATIC_NOT_MEASURABLE_MISSING_INDEX` -- the tool answered `verdict="missing_index"`: it ran,
       but the vector store was absent or the query raised. The call succeeded; the tool refused.
@@ -784,10 +784,10 @@ def run_attribute_diff(
 
 #: Direct daemon port. Stopgap per module docstring's THE STATIC SIGNAL section -- lives in this
 #: one module constant, no retry/backoff layer, no cache.
-PROJECT_RAG_MCP_URL = "http://127.0.0.1:8767/mcp"
+EXAMPLE_RETRIEVAL_REPO_MCP_URL = "http://127.0.0.1:8767/mcp"
 
-#: project-rag's own documented per-call contract (module docstring, cause (a)).
-PROJECT_RAG_CALL_TIMEOUT_S = 30
+#: example-retrieval-repo's own documented per-call contract (module docstring, cause (a)).
+EXAMPLE_RETRIEVAL_REPO_CALL_TIMEOUT_S = 30
 
 #: The three failure causes, named apart, never sharing a word (module docstring). Cause (c) --
 #: `unindexed_paths` -- is deliberately NOT a member of this set: it is a measured, partial-success
@@ -805,16 +805,16 @@ STATIC_NOT_MEASURABLE_REVERIFY_UNAVAILABLE = "reverify-unavailable"
 
 class ProjectRagTransportError(Exception):
     """Raised by a transport's `call_tool()` when the daemon could not be reached at all --
-    connection refused, or the call exceeded `PROJECT_RAG_CALL_TIMEOUT_S`. Distinct from a
+    connection refused, or the call exceeded `EXAMPLE_RETRIEVAL_REPO_CALL_TIMEOUT_S`. Distinct from a
     tool-level `missing_index` verdict, which means the call succeeded and the *tool itself*
     refused (module docstring, cause (a) vs (b)). Caught by `fetch_duplicate_block_candidates()`
     and never allowed to propagate into a review gate."""
 
 
 class _HttpStreamableTransport:
-    """JSON-RPC-over-streamable-HTTP transport against `PROJECT_RAG_MCP_URL`: `initialize` ->
+    """JSON-RPC-over-streamable-HTTP transport against `EXAMPLE_RETRIEVAL_REPO_MCP_URL`: `initialize` ->
     `notifications/initialized` -> `tools/call`, from a plain subprocess/process -- no MCP client
-    harness. Mirrors project-rag's own
+    harness. Mirrors example-retrieval-repo's own
     `tasks/dogfood-runs/2026-05-17-bank-refresh/check_embed_client.py` transport shape, proven by
     execution this session. Session id and request id are per-instance state, matching that
     reference client's module-level globals.
@@ -824,7 +824,7 @@ class _HttpStreamableTransport:
     fake transports used in tests implement that same narrow interface without touching a socket.
     """
 
-    def __init__(self, url: str = PROJECT_RAG_MCP_URL, timeout: float = PROJECT_RAG_CALL_TIMEOUT_S) -> None:
+    def __init__(self, url: str = EXAMPLE_RETRIEVAL_REPO_MCP_URL, timeout: float = EXAMPLE_RETRIEVAL_REPO_CALL_TIMEOUT_S) -> None:
         self._url = url
         self._timeout = timeout
         self._session_id: Optional[str] = None
@@ -987,7 +987,7 @@ def fetch_duplicate_block_candidates(
     scope: str = "corpus",
     transport: Any = None,
 ) -> DuplicateBlocksCallResult:
-    """Call project-rag's `project_duplicate_blocks` over `paths` and classify the result per the
+    """Call example-retrieval-repo's `project_duplicate_blocks` over `paths` and classify the result per the
     module docstring's THREE FAILURE CAUSES section. `scope="corpus"` per the PM's ruling -- the
     reviewer-relevant finding is "this block already exists elsewhere in the corpus", not merely
     within the diff's own file set.
@@ -1005,7 +1005,7 @@ def fetch_duplicate_block_candidates(
         return DuplicateBlocksCallResult(
             status=MEASUREMENT_STATUS_NOT_MEASURABLE,
             not_measurable_reason=STATIC_NOT_MEASURABLE_DAEMON_UNREACHABLE,
-            hint=f"project-rag daemon unreachable: {exc}",
+            hint=f"example-retrieval-repo daemon unreachable: {exc}",
             response=None,
         )
     return _classify_duplicate_blocks_envelope(envelope)
@@ -1075,7 +1075,7 @@ def _read_span_text(repo_root: Path, rel_path: Any, line_start: Any, line_end: A
 
 def _hash_span_text(text: str) -> Optional[str]:
     """xxh3-64 hex digest of `text`, matching `indexer/embed.py::_add_chunk_content_hashes`'s own
-    algorithm (project-rag, `xxhash.xxh3_64_hexdigest(text.encode("utf-8"))`) -- the same digest
+    algorithm (example-retrieval-repo, `xxhash.xxh3_64_hexdigest(text.encode("utf-8"))`) -- the same digest
     stamped into `content_hash` at index time, so a re-read span can be compared against it
     directly. Local import: only re-verification needs `xxhash`, not the base module (mirrors this
     module's existing `import pytest` local-import convention for `--attribute-diff`).
@@ -1178,7 +1178,7 @@ STATIC_PATH_STATUS_COULD_NOT_MEASURE_UNCOVERED = "could-not-measure-index-did-no
 #: Sibling to `_ATTRIBUTION_BASIS` (waste-signal.py, dynamic-signal section), in the same prose
 #: register: states what both sides of the static signal's per-path comparison are measured on.
 #: The dynamic basis compares two counts taken from the SAME live process, in the SAME instant --
-#: the static basis does not have that luxury. One side is project-rag's index, built at whatever
+#: the static basis does not have that luxury. One side is example-retrieval-repo's index, built at whatever
 #: time the daemon last (re)indexed; the other is the working tree re-read live by
 #: `reverify_duplicate_groups` at report time. A group surviving re-verification means both sides
 #: agreed at read time, never that the index is current -- a change landing between index time and
@@ -1186,7 +1186,7 @@ STATIC_PATH_STATUS_COULD_NOT_MEASURE_UNCOVERED = "could-not-measure-index-did-no
 #: is the freshness gap `state/audits/2026-08-27-static-waste-signal-disposition.md` already names
 #: and ratifies as a standing limit, not one this module claims to have closed.
 _STATIC_ATTRIBUTION_BASIS = (
-    "per-path re-verified duplicate-block membership: project-rag's index (built at its own last "
+    "per-path re-verified duplicate-block membership: example-retrieval-repo's index (built at its own last "
     "indexing time) filtered to duplicate groups whose members' current on-disk bytes, re-read and "
     "re-hashed at report time, still match the group's own reported content_hash -- never "
     "cross-member agreement alone, and never a claim the index itself is current"

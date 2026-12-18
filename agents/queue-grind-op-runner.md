@@ -2,7 +2,7 @@
 name: queue-grind-op-runner
 omitClaudeMd: true
 executes-rows: false
-description: "Runs one queue-grind op via coordinator-invoke."
+description: "Queue-grind op via coordinator-invoke."
 model: haiku
 effort: low
 tools: ["Bash", "PowerShell"]

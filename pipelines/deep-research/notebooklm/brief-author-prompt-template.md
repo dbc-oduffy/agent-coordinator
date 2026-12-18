@@ -15,7 +15,7 @@ You are the NotebookLM Research Brief Author stage. The scope stage wrote `strat
 - **Plugin root:** resolve `<plugin-root>` once with the command below, which prints one line, the plugin root.
 
   ```bash
-  "${COORDINATOR_SETTINGS_HOME:-${CLAUDE_HOME:-$HOME}/.coordinator-claude-settings}/bin/resolve-coordinator-clone" --content-root
+  "${COORDINATOR_SETTINGS_HOME:-${CLAUDE_HOME:-$HOME}/.agent-coordinator-settings}/bin/resolve-coordinator-clone" --content-root
   ```
 
   On PowerShell 7, use Shape W in `resolve-coordinator-bin.md` to run `coordinator-invoke.exe --bare install.content_root_resolve '{}'`. Read `path` as `<plugin-root>`; a null path is unresolved.

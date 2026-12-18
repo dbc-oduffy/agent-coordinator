@@ -46,7 +46,7 @@ Every function swallows errors: `None`, `False` or no-op.
 ## Ledger
 
 `<settings_home>/state/corpus-first-ledger.jsonl`, where `settings_home` is
-`$COORDINATOR_SETTINGS_HOME` when set and non-empty, else `~/.coordinator-claude-settings`. One file
+`$COORDINATOR_SETTINGS_HOME` when set and non-empty, else `~/.agent-coordinator-settings`. One file
 per machine and user. Past 1 MiB the writer replaces `<ledger>.old` with the live file; the reader
 reads both.
 

@@ -1,15 +1,14 @@
 #!/usr/bin/env python3
-"""PreToolUse advisory hook: EM probes made before the turn's engine submission.
+"""PreToolUse telemetry hook: EM probes made before the turn's engine submission.
 
 Purpose: in an interactive EM task turn that has not yet reached the engine, count each
 Read/Grep/Glob/Bash/Edit-class probe as engine-friction telemetry (per-session JSONL read by
-`_em_turn_state.py count <session_id>`) and, on the turn's first probe only, emit one
-additionalContext line naming the engine-ask Workflow call. An `engine-ask`/`bug-blitz`
-Workflow call, or a Bash/PowerShell command naming `engine_ask.submit`/`workflow.fire`, marks
-the turn submitted; any other Workflow call is neither a submission nor a probe.
+`_em_turn_state.py count <session_id>`). An `engine-ask`/`bug-blitz` Workflow call, or a
+Bash/PowerShell command naming `engine_ask.submit`/`workflow.fire`, marks the turn submitted;
+any other Workflow call is neither a submission nor a probe.
 
-Contract: ADVISORY ONLY. Exit 0 on every path; stdout carries at most one hookSpecificOutput
-additionalContext envelope and never a verdict. Fail-open to silence on any error.
+Contract: TELEMETRY ONLY. Exit 0 on every path; writes nothing to stdout, no additionalContext
+and no verdict. Fail-open to silence on any error.
 Silent for non-EM roles, worker flag, agent_id payloads, WORKER ROLE prompts and dispatched
 children (same signals as em-engine-nag.py). Turn state is opened by em-engine-nag.py.
 """
@@ -22,18 +21,9 @@ import re
 import sys
 from pathlib import Path
 
-_SCRIPTS_DIR = Path(__file__).resolve().parent
-if str(_SCRIPTS_DIR) not in sys.path:
-    sys.path.insert(0, str(_SCRIPTS_DIR))
-
 _ID_CHARSET_RE = re.compile(r"^[A-Za-z0-9_@-]+$")
 _WORKFLOW_SUBMISSION_RE = re.compile(r"^(?:[^:]*:)?(?:engine-ask|bug-blitz)$")
 _SHELL_TOOLS = ("Bash", "PowerShell")
-
-ADVISORY_TEXT = (
-    "Engine-first: put this ask into the engine and wait -- Workflow engine-ask "
-    "(coordinator-invoke engine_ask.submit) before editing, probing or writing through the shell."
-)
 
 
 def _is_workflow_submission(tool_input: object) -> bool:
@@ -52,7 +42,7 @@ def _shell_command(tool_input: object) -> str:
     return ""
 
 
-def main(argv: list) -> int:
+def main(argv: "list | None" = None) -> int:
     del argv
     try:
         role = os.environ.get("COORDINATOR_AGENT_ROLE")
@@ -76,7 +66,7 @@ def main(argv: list) -> int:
             return 0
         tool_input = payload.get("tool_input")
 
-        from _em_turn_state import ENGINE_SUBMIT_RE, find_git_root, mark_submitted, record_probe
+        from _em_turn_state import ENGINE_SUBMIT_RE, find_git_root, mark_submitted, record_probe, remember_hub
         from _git_common_dir import resolve_git_common_dir
         from _session_hub_path import hub_for_common
 
@@ -98,19 +88,8 @@ def main(argv: list) -> int:
             mark_submitted(hub, session_id)
             return 0
 
-        result = record_probe(hub, session_id, tool)
-        if result.advise:
-            sys.stdout.write(
-                json.dumps(
-                    {
-                        "hookSpecificOutput": {
-                            "hookEventName": "PreToolUse",
-                            "additionalContext": ADVISORY_TEXT,
-                        }
-                    }
-                )
-                + "\n"
-            )
+        if record_probe(hub, session_id, tool):
+            remember_hub(hub, session_id)
     except Exception:
         return 0
     return 0

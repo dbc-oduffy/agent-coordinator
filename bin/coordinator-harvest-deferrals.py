@@ -116,7 +116,7 @@ kind of provenance pointer; adding a new field to either schema was rejected as
 unnecessary schema churn for a value that already fits the existing contract).
 Before writing a new entry, this script greps the plan's own harvest routing
 target (project-scope: <repo-or-QUEUE_APPEND_OUTPUT_ROOT>/state/improvement-queue/*.yaml;
-central-scope: <agent-klabauter-root-or-QUEUE_APPEND_OUTPUT_ROOT>/state/improvement-queue/*.yaml; lessons:
+central-scope: <agent-klabauter-live-root-or-QUEUE_APPEND_OUTPUT_ROOT>/state/improvement-queue/*.yaml; lessons:
 <content-root-or-LESSON_PROMOTE_OUTBOX_ROOT>/state/lessons-outbox/*.yaml) for that exact
 harvest-key string in the `evidence:` field of already-written entries. A match means
 "already harvested from this plan" — skip, do not double-write. This is a best-effort
@@ -1183,7 +1183,7 @@ def _harvest(
 def _refuse_if_live_foreign_plan_holder(plan_path: Path) -> str | None:
     """Sole write-site guard closing the deferral-harvest half of the
     session-shape misdetection incident (cross-repo memo `2026-08-10-
-    project-rag-em-wsc-misdetection-wrote-to-a-live-peers-plan.md`): a
+    example-retrieval-repo-em-wsc-misdetection-wrote-to-a-live-peers-plan.md`): a
     misresolved governing plan would have this script mint improvement-
     queue / lessons-outbox entries from a LIVE PEER session's deferred
     rows, keyed `harvest-key: <plan_id>:<row id>` — idempotent, so the

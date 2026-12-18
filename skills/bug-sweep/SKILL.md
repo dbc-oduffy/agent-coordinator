@@ -55,13 +55,17 @@ Scratch: `{chunk-name}-phase1-sonnet.md`.
 
 <!-- engine-gap: field=directives[d_bug_sweep_track_a2_prompt].fields producer=unknown memo=engine-gap-markers-name-a-memo-that-was-never-filed.md -->
 
-**Track B — Test Suite** (EM runs; Haiku parses): **Cloud session** — skip the grant and this
+**Track B — Test Suite** (EM runs and records results): **Cloud session** — skip the grant and this
 track, report `suite: not-run (cloud)`, prove each fix with its covering tests.
 Else Tier-U-gated: ask the PM with `backlog-grind-assemble brief bug-sweep`'s exact ask text
 (`j-bug-sweep-tier-u-grant`; must name the suite/Tier-U). Granted → `backlog-grind-assemble
 apply bug-sweep --decisions-file <path>` (`{"j-bug-sweep-tier-u-grant":"granted"}`); declined →
 skip, report the decline. Recheck `tier-u-grant-cli check` live before firing (exit 0 grants, 1
-halts). Run the suite via Bash yourself; one `model: "haiku"` agent parses the output. Scratch: `tests-phase1-haiku.md`.
+halts). Run the suite via Bash and capture its exit status and output once. If the suite supplies
+a pytest JUnit XML report, parse it with Python's `xml.etree.ElementTree` to identify failing and
+errored cases. Otherwise use pytest's short test summary to record exact failing node IDs where
+available. Keep the log path with the result. A nonzero exit without usable test results is an
+execution failure with unknown test counts.
 
 **Track C — API Documentation Verification** (`DOCS_VERIFY = true` only): one
 `coordinator:docs-checker` per chunk (`model: "sonnet"`, sidecar path from the brief), against

@@ -13,7 +13,7 @@ Working notes on Claude Code hook mechanics — the platform behaviors that are 
 
 ## Editing a live Bash-matcher hook: stage, don't multi-`Edit` the live path
 
-The harness `exec`s each hook fresh from disk on every matching tool call, so a multi-`Edit` sequence against a hook currently registered under a Bash-inclusive PreToolUse matcher briefly exposes every intermediate state as the live enforcement code for every concurrent agent's Bash tool. Use the engine repo `"${COORDINATOR_SETTINGS_HOME:-$HOME/.coordinator-claude-settings}/bin/edit-live-hook" stage` (PowerShell: `& "$env:COORDINATOR_SETTINGS_HOME\bin\edit-live-hook.exe"`, same arguments)/`commit` (stage → edit scratch copy → `bash -n` validate → atomic swap) instead of editing the live path directly. → `docs/wiki/concurrent-em-git-operations/concurrent-em-hazards.md § H33`, `docs/wiki/coordinator-tripwires.md § LIVE-HOOK-EDIT`.
+The harness `exec`s each hook fresh from disk on every matching tool call, so a multi-`Edit` sequence against a hook currently registered under a Bash-inclusive PreToolUse matcher briefly exposes every intermediate state as the live enforcement code for every concurrent agent's Bash tool. Use the engine repo `"${COORDINATOR_SETTINGS_HOME:-$HOME/.agent-coordinator-settings}/bin/edit-live-hook" stage` (PowerShell: `& "$env:COORDINATOR_SETTINGS_HOME\bin\edit-live-hook.exe"`, same arguments)/`commit` (stage → edit scratch copy → `bash -n` validate → atomic swap) instead of editing the live path directly. → `docs/wiki/concurrent-em-git-operations/concurrent-em-hazards.md § H33`, `docs/wiki/coordinator-tripwires.md § LIVE-HOOK-EDIT`.
 
 ## PreToolUse deny: JSON output, not exit 2
 

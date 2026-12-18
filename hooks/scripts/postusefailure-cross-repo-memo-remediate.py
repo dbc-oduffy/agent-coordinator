@@ -91,8 +91,8 @@ def _settings_home() -> Path:
         return Path(v)
     claude_home = os.environ.get("CLAUDE_HOME")
     if claude_home:
-        return Path(claude_home) / ".coordinator-claude-settings"
-    return Path.home() / ".coordinator-claude-settings"
+        return Path(claude_home) / ".agent-coordinator-settings"
+    return Path.home() / ".agent-coordinator-settings"
 
 
 def _compose_remediation() -> str:

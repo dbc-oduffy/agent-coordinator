@@ -212,3 +212,165 @@ Per-project Windows daemons need a per-user outer-process supervisor (e.g., a co
 - Companion VRAM-coexistence wiki: `<rag-root>/docs/wiki/embedding-model-selection/cross-process-vram-coexistence.md` (`<rag-root>` = `repos.project_rag`)
 - Doctor surface: `coordinator/docs/wiki/install-playbook-rationale/coordinator-doctor.md` Step 1.7 (watchdog status read)
 - Long-lived subprocess hookspec: `docs/wiki/addon-protocol.md` §project_rag_register_long_lived_subprocess
+
+## 12. `plugin.mirrors` — Plugin Live-Install Tracking
+
+*Relocated from `machine-local-registry.md`.*
+
+<!-- spec-backlink: docs/wiki/install-playbook-rationale/plugin-extraction-and-distribution.md:87 (publish.sh direction + 2026-05-20 clobber ban); docs/wiki/install-playbook-rationale/live-install-drift-audit.md:21 (drift audit doctrine) -->
+
+The `plugin.mirrors` table namespace registers plugins whose live install may be a separate git checkout of the plugin's source repo. The drift probe (`check-plugin-drift.py`) reads these entries to detect when a live install has fallen behind its source.
+
+**`plugin.mirrors.agent-coordinator.live_path` is also a trust anchor — the SERVED tree's own.**
+`repos.content_root` names the AUTHORING checkout; this key names the plugin root a session actually
+runs, which is a different tree on any box served a flat published mirror. Both are anchors in
+the engine repo's `coordinator_core/trusted_root_guard.py`, matched textually, and the served mirror
+must stay trusted or the install orchestrator fail-loud-refuses.
+
+**Full schema, field reference, and operator examples live in `<settings-home>/machine-local/README.md § plugin.mirrors`** (§4e; `~/.claude/machine-local/README.md` resolves the same content via the transitional compat symlink during the phase-2 gated migration window) — do not duplicate here. The summary below covers only the doctrine decision points.
+
+**No provenance stamp on `plugin.mirrors.<name>` writes (doctrine ruling).** Each `[plugin.mirrors.<name>]` table is repo-namespaced and single-writer — only that plugin's own installer ever writes its table, so the table key already encodes the writer. The `[provenance]` convention (§5b case 3, §6) exists specifically for *multi-writer collision diagnosis* — disambiguating which automated writer set a key several installers can write (e.g. `[provenance.unreal]` on the shared `unreal.install_root`, seeded by more than one installer). It is **not** a universal stamp on every `registry.local.toml` write. A single-writer namespaced table has nothing to disambiguate, so a provenance stamp there is ceremony, not signal. Append-only writers that structurally preserve sibling tables (read → `tomllib`-parse-absent-check → append → atomic `os.replace`) satisfy the preserve-unrelated-tables property by construction and need no provenance. (Triggered by project-rag-em's question on `_register_plugin_mirror.py`.)
+
+**Scope of this ruling — single-writer tables only.** This "no provenance stamp" ruling applies narrowly to **single-writer repo-namespaced tables like `plugin.mirrors.*`**, where the table key already encodes the sole writer. It does **NOT** exempt **multi-writer concern files** (§5b case 3 / §6): those genuinely have several writers contributing keys to one file (`unreal.local.toml` is co-written by project-rag-ue-addon and example-game-workbench-repo per its ownership map), so per-key `[provenance.<key>]` IS the collision-diagnosis signal and is required, not ceremony. The `machine-local set --concern` CLI writer (a third writer of concern keys) stamps `[provenance.<bare_key>]` for exactly this reason. (Clarification: the boundary case of a NEW writer joining an existing multi-writer concern file was unaddressed; prior-art-check on the concern-set-writer plan surfaced the gap.)
+
+### Three modes, three structural shapes
+
+| Mode | When to use | Drift probe behavior |
+|---|---|---|
+| Default (git-checkout-managed) | Live install is a separate git checkout; source changes must be explicitly propagated via `refresh-plugin-live-install.py` | Checks git-state (commits-behind) and venv-state (editable pin, MAPPING integrity, console-script shims) |
+| `propagation_mode = "source_is_live"` | Live install IS the canonical source (e.g., coordinator under a `--plugin-dir` install — `source_path` and `live_path` both point at the authoring clone's `coordinator/`; on a box served a flat published mirror, `live_path` names that mirror, not the authoring checkout `repos.content_root`) | Emits `[n/a] propagation_mode=source_is_live` and skips all checks |
+| `propagation_mode = "copy_install"` | Live install is a file-copy produced by a copy-based installer (e.g., the example-game-repo trio — `example-game-repo`, `example-game-repo-control`, `game-dev`); no git remote in the live path | SHA-sentinel drift class: compares `version.txt` (40-char SHA written by the installer) against `git -C <source_path> rev-parse HEAD`; no git fetch, no venv legs |
+
+### `source_is_live` rationale
+
+Which tree a session runs is a per-install fact. Under a `--plugin-dir` install, `source_path` and `live_path` both resolve to the authoring clone's `coordinator/`, so there is no "source → live" propagation step and drift probing is a structural no-op; registering `propagation_mode = "source_is_live"` tells the probe so it does not report false drift. On a box served a flat published mirror, `live_path` names that mirror, not the authoring checkout (`repos.content_root`); the two are separate trust anchors (see the opening paragraph of this section). Outward percolation (`install → publish-repo` via the engine repo's `coordinator/bin/publish.py`) is a separate concern and unaffected by this entry. For the publish-direction contract (source → publish-repo, never write-back) and the ban on publish-repo → live-install clobber that motivates `source_is_live`, see `plugin-extraction-and-distribution.md:87` and `live-install-drift-audit.md:21`.
+
+### `propagation_mode = "copy_install"`
+
+
+For plugins whose live install is produced by a copy-based installer (rather than a git
+checkout), set `propagation_mode = "copy_install"`. The canonical example is the
+`example-game-workbench-repo` trio (`example-game-repo`, `example-game-repo-control`, `game-dev`), installed via
+`scripts/install-plugin.sh` from the example-game-repo source repo.
+
+**Applicable fields.** `track_ref` and `dist_name` do not apply — no git remote is consulted and no venv editable-install is involved. The fields that apply are:
+
+| Field | Required | Semantics |
+|-------|----------|-----------|
+| `source_path` | yes | Absolute path to the plugin source repo root (for `git rev-parse HEAD` + locating the installer) |
+| `live_path` | yes | Absolute path to the live install directory (for reading `version.txt`) |
+| `refresh_cmd` | no | Shell command run from `source_path` to reinstall. If absent, refresh prints the manual path and exits non-zero. |
+| `source_subpath` | no | Relative path within `source_path` to the plugin tree (e.g. `plugin/example-game-repo-control`). Used by the content-equivalence fallback to scope `git ls-tree`. Default: `plugin/<plugin_name>` when absent. |
+
+**SHA-sentinel drift class.** This is a distinct third drift class alongside git-state drift
+and venv-state drift. The installer writes a 40-char source HEAD SHA to
+`<live_path>/version.txt` at copy time. The probe detects drift by comparing:
+
+```
+version.txt  (live install at copy time)
+    vs.
+git -C <source_path> rev-parse HEAD  (currently-checked-out source HEAD — no fetch)
+```
+
+Using the local HEAD (not `origin/main`) avoids constant false-positive drift: these plugins
+develop on `work/*` branches ahead of main.
+
+**Refresh action.** `refresh-plugin-live-install.py <plugin>` on a `copy_install` entry runs the
+registry-supplied `refresh_cmd` from `source_path`, with a snapshot + REPLACE-semantics rollback
+on failure. The git-state and venv-state legs are skipped entirely.
+
+```bash
+( cd <source_path> && bash -c "<refresh_cmd>" )    # e.g. bash scripts/install-control-plugin.sh --allow-standalone --no-enable
+```
+
+The coordinator does **not** hardcode `install-plugin.sh <plugin> --no-enable`: the example-game-repo trio
+gates standalone component installs behind `EXAMPLE_GAME_REPO_UMBRELLA_INSTALL=1` (a bare component install
+is *refused*), reachable only via the component forwarders' `--allow-standalone` passthrough — and
+the docs/umbrella component has no forwarder. The correct invocation is installer-internal
+knowledge, so it lives in `refresh_cmd` (operator/installer-supplied, same trust level as the paths
+the script already executes against). `--no-enable` bypasses `enable_plugin.py` (the `settings.json`
+lock). **If no `refresh_cmd` is registered, refresh prints the manual path (`/example-game-repo:install` or the
+per-component forwarder) and exits non-zero — it never silently no-ops or guesses an invocation.**
+
+**No-sentinel state.** If `version.txt` is absent, the probe emits `[info] no sentinel` and
+exits 0 — this is honest degraded state, not drift. The sentinel is only written when
+`requires_plugin_source_index: true` is set in the plugin manifest; for plugins without it,
+`[info] no sentinel` is the expected output until the example-game-repo installer is updated (see
+the example-game-repo repo's own cross-repo record.
+
+**Known limitation.** SHA-sentinel catches **committed drift only**. Uncommitted source edits
+are invisible. Content-diff (the only alternative) is a false-positive machine because the
+installer injects BOMs into `.ps1` files, copies the marketplace manifest, and strips
+`.mcp.json`. The sentinel is the deliberate tradeoff.
+
+**Registration example** (a Windows box, example-game-repo trio):
+
+```bash
+machine-local set plugin.mirrors.example-game-repo-control.propagation_mode copy_install
+machine-local set plugin.mirrors.example-game-repo-control.source_path <drive>:/example-game-workbench-repo
+machine-local set plugin.mirrors.example-game-repo-control.live_path "$HOME/.claude/plugins/example-game-workbench-repo/example-game-repo-control"
+machine-local set plugin.mirrors.example-game-repo-control.refresh_cmd 'bash scripts/install-control-plugin.sh --allow-standalone --no-enable'
+# game-dev: same shape, refresh_cmd → install-game-dev-plugin.sh --allow-standalone --no-enable
+# example-game-repo (docs, no forwarder): refresh_cmd → 'EXAMPLE_GAME_REPO_UMBRELLA_INSTALL=1 bash scripts/install-plugin.sh example-game-repo --no-enable'
+```
+
+For clean-install reproducibility on a fresh machine, installers should self-register these
+entries at install time. See the example-game-repo repo's own cross-repo recordfor the memo requesting this from the example-game-repo installer.
+
+### `reverse_drift_cmd` (reverse-drift merge gate)
+
+`refresh_cmd` polices **forward** drift (source newer than live). `reverse_drift_cmd` polices the
+opposite direction: a live install hand-edited *after* the last copy, which the forward-SHA probe
+cannot see. It is the per-plugin command that digest-compares live against source and exits non-zero
+on a hand-edit. Registered per `copy_install` plugin alongside `refresh_cmd`:
+
+```bash
+machine-local set plugin.mirrors.example-game-repo.reverse_drift_cmd 'bash bin/check-reverse-drift.sh'
+```
+
+**Invocation contract.** `/workweek-complete` Step 4g discovers registered commands via
+`list-reverse-drift-cmds.py` (which reads this registry from any cwd), then runs each from its
+`source_path` — the same `( cd <source_path> && bash -c "<reverse_drift_cmd>" )` idiom as `refresh_cmd`.
+Because the value is shell-evaluated once by `bash -c`, operators **MUST single-quote** the value in
+`registry.local.toml` (the registration example above does). The reader is referenced by its
+authoritative absolute path in Step 4g; a cwd-relative path would silently no-op when
+`/workweek-complete` runs from the meta-repo cwd — the exact bug per-repo reverse-drift-gate coverage fixed.
+
+**Per-repo scoping (`--scope-repo`).** Step 4g passes the releasing repo's root
+(`git rev-parse --show-toplevel`) as `--scope-repo`, so the gate is scoped to that repo, **not**
+machine-global. The **meta-repo** (`${HOME}/.claude`, the coordinator home) is the explicit check-all
+case — releasing it covers every `copy_install` plugin on the machine. Any **consumer repo** (project-rag,
+Example-sim-repo, example-repo, …) checks only `copy_install` plugins whose `source_path` IS that repo — usually
+none, so a clean no-op. This prevents a consumer-repo release from gating on a *sibling* plugin's
+live-install drift, which would violate the dependency-direction invariant (a host must never be forced
+to sync with a consumer's state). Path forms are normalized before comparison (Windows `the checkout root` vs MSYS
+a Git-Bash drive mount such as `/c/` vs a `$HOME`-derived path), <!-- foreign-path-ok: naming the cross-platform path-shape variance this normalization step handles --> so the meta-repo and `source_path` matches survive cross-platform path
+representations. Omitting `--scope-repo` (direct callers, tests) retains the legacy emit-all behavior.
+The scope filter runs **before** the `copy_install`-seen counter, so a consumer repo that legitimately
+sources none of the registered plugins exits `0` (clean), not `3` (misconfig).
+
+**Distinct from `refresh_cmd` on rollback.** `refresh_cmd` runs inside `refresh-plugin-live-install.py`,
+which wraps it with snapshot + REPLACE-semantics rollback (it *mutates* the live install). `reverse_drift_cmd`
+is a **detection-only read** — it never mutates anything, so it is invoked bare in a loop with no
+snapshot/rollback wrapper. Do not route `reverse_drift_cmd` through `refresh-plugin-live-install.py`.
+See the `refresh_cmd` contract above (`docs/wiki/hook-best-practices/machine-local-registry.md`, "Refresh action").
+
+**Fail-loud, never silent.** The reader exits `3` when `copy_install` plugins are registered but none
+carry a `reverse_drift_cmd` (the gate would be structurally blind) — Step 4g turns that into a blocking
+failure with a registration hint. When no `copy_install` plugins exist at all, the gate is genuinely
+N/A and passes cleanly (exit `0`, empty output). Detection logic itself remains example-game-repo-owned
+(`example-game-workbench-repo` repo, `bin/check-reverse-drift.sh`; resolve the repo root via `repos.claude_unreal_holodeck`); the coordinator only routes to it via this field.
+
+### `track_ref` lifecycle
+
+**`track_ref` lifecycle.** Register against `origin/main` by default. Pin to a workbranch (e.g. `origin/work/<machine>/<date>`) only during active rollout, and flip back to `origin/main` at merge — otherwise the drift probe goes silent (when the workbranch is deleted post-merge) or errors. Plugin authors with separate-checkout-style live installs (project-rag, project-rag-ue-addon, future plugins) should set this field as part of registration; the drift probe (`check-plugin-drift.py`) reads it.
+
+### Idempotent registration
+
+`/coordinator:install` Phase 3 Step 5 writes the `[plugin.mirrors.agent-coordinator]` entry to `registry.local.toml` on first run. Re-running `/setup` is idempotent — it checks for the section header before appending. Values set here follow the `registry.local.toml` gitignore convention (§9): the structural shape is declared in `registry.toml`; the machine-specific `live_path` goes in `registry.local.toml`.
+
+### TOML flat-key table-scoping gotcha
+
+Flat keys appended *after* a `[table]` header are scoped to that table, not the document root. `tomllib.loads()` (what the `machine-local` reader uses) scopes them correctly — so a key written after `[plugin.mirrors.agent-coordinator]` resolves as `plugin.mirrors.agent-coordinator."unreal.install_root"`, NOT as a top-level `unreal.install_root`. A naïve append to the end of the file lands the key inside whatever table happens to be last.
+
+**Insert flat quoted keys BEFORE the first `[table]` header** (e.g. via a `_first_table_header_line()` helper); `[header]`-shaped blocks like `[provenance.unreal]` go at the end since they open their own table. **Verify by reader lookup, not text-search:** `machine-local get unreal.install_root` confirms the key resolves at the intended scope — a text-grep of the file passes even when the reader lookup fails because the key is mis-scoped.

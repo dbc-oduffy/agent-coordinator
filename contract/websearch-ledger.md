@@ -10,7 +10,7 @@ One file per machine and user, shared by every repo and session on the box. That
 makes it fleet-visible.
 
 `<settings_home>/state/websearch-ledger.jsonl`, where `settings_home` is
-`$COORDINATOR_SETTINGS_HOME` when set and non-empty, else `~/.coordinator-claude-settings`.
+`$COORDINATOR_SETTINGS_HOME` when set and non-empty, else `~/.agent-coordinator-settings`.
 
 ## Row
 

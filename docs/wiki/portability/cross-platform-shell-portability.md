@@ -337,7 +337,7 @@ one (`A-LITERAL-PATH-IN-THE-CLOUD-ENV-BOX-DISABLES-EVERY-HOOK-SILENTLY`).
 it to fix the `CreateProcess`/`PATHEXT` problem — which is real. The correct answer is now a real
 `python3.exe` PE placed beside the real interpreter, in a directory ahead of
 `%LOCALAPPDATA%\Microsoft\WindowsApps` on PATH — it cannot live in a shim directory such as
-`~/.coordinator-claude-settings/bin/`, since the Windows loader searches an executable's own
+`~/.agent-coordinator-settings/bin/`, since the Windows loader searches an executable's own
 folder for its DLLs, so a `python3.exe` dropped in a shim dir would find neither. This is a
 PATH-ordering fix at the real interpreter's install location (an install-surface guarantee owned
 by the engine), not a restored shim — the absence of `python3.cmd` is the operative rule, not an
@@ -484,7 +484,7 @@ A cross-platform PATH or install guarantee must name the MECHANISM (harness inje
 A guarantee that is only installer-provisioned on one OS is a portability trap — "guaranteed" invites callers to omit the fallback they'd otherwise write.
 
 **Doctrine-as-code-drift instance — a fixed-mechanism claim outlived the mechanism.** <!-- spec-backlink: run 2026-08-06-14h38, nugget c7-065 -->
-`~/.coordinator-claude-settings/bin` holds 300+ generated forwarders and is **not on PATH on
+`~/.agent-coordinator-settings/bin` holds 300+ generated forwarders and is **not on PATH on
 macOS/Linux** — bareword invocation (`cross-repo-memo`, `machine-local`, …) fails on those
 platforms, silently for every forwarder except `cross-repo-memo` (the one that self-checks). Root
 cause: the 2026-06-18 plan chose harness plugin-bin injection over a login-profile PATH edit,
@@ -501,7 +501,7 @@ paragraph, a STALE box correctly warning bare-name resolution was broken directl
 still asserting it worked "by bare name from any cwd, in any repo." Corrected; the operative instruction is unchanged by the correction — invoke the
 settings-home CLI family by absolute path regardless of whether the underlying PATH-provisioning
 fix has landed, per the precedence ladder in `coordinator/snippets/resolve-coordinator-bin.md`:
-rung 0 / Shape W on a PowerShell host, the POSIX `${COORDINATOR_SETTINGS_HOME:-$HOME/.coordinator-claude-settings}/bin/<cli>`
+rung 0 / Shape W on a PowerShell host, the POSIX `${COORDINATOR_SETTINGS_HOME:-$HOME/.agent-coordinator-settings}/bin/<cli>`
 form only on a POSIX host. **Rule generalized from this incident:**
 when a wiki records a known-defect workaround, say so explicitly ("known defect under repair,"
 with the tracking commit/memo) rather than letting the workaround prose read as the intended
@@ -813,13 +813,11 @@ A test green on CI/Linux but red on your Mac is suspect for two portability defe
 
 ## Hardcoded build-target flags are a dark-on-Mac trap that surfaces only under real compilation
 
-Any compile-flags artifact (a `compile_flags.txt`, a `.clangd` `CompileFlags`, a synthesized argv) fed to a **real compiler** — `clangd`'s cross-TU preamble build, not just a `-Wno-everything` libclang stub — must select `-target` / platform-defines by **host OS**, and must be validated on macOS specifically. The libclang stub path swallows a wrong `-target` and returns *something*; `clangd`'s real preamble build fails **silently** (empty results, not a loud error), so a Windows-authored flag set looks fine in unit tests and yields zero completions on a Mac. Validate LSP compile flags against the real compiler on the target OS, never against the stub. *(project-rag-ue-addon.)*
+Select `-target` and platform defines by host OS. Test macOS compile flags against clangd's real preamble build. A libclang stub can accept an invalid target and hide an empty completion result.
 
 ## `RETURN`/`EXIT` traps are not function-local without `functrace` — a leaked trap crashes an unrelated caller under `set -u`
 
-A `trap ... RETURN` (or `EXIT`) set inside a function is **not** scoped to that function by default — it persists in the calling shell after the function returns, because `RETURN`/`DEBUG` trap inheritance across function scopes requires `set -o functrace` (`set -T`), which most scripts do not set. A helper that does `trap 'cleanup' RETURN` to tidy up its own locals leaves that trap **armed in the caller**, firing again on the caller's own next `return` — including references to the helper's now-out-of-scope local vars, which is a hard crash under `set -u` (`unbound variable`).
-
-**Fix — guard the referenced var and self-clear the trap immediately after use:**
+A helper's `RETURN` or `EXIT` trap can survive into the caller and expand locals that are unset under `set -u`. Guard any referenced local and clear the trap after it fires. Do not depend on the caller enabling `functrace`.
 
 ```bash
 some_helper() {
@@ -829,8 +827,6 @@ some_helper() {
     ...
 }
 ```
-
-Two independent defenses, both required: `${tmpfile:-}` so the trap body survives even if it fires somewhere `tmpfile` is unset, and `trap - RETURN` inside the trap body itself so it self-clears on first fire instead of persisting into the caller. Do not rely on `functrace` to scope the trap — it is a global shell option a caller may not have set, and depending on it silently breaks the moment this function is sourced into a script that doesn't.
 
 ## Field rules
 

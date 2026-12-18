@@ -441,3 +441,256 @@ enforced or referenced:
   `mise-en-place.md:10`'s "PM authorization is implicit in invocation" as EXCEPTION 3's
   authorization basis.
 
+
+## Pre-Dispatch Substrate Verification — Extended Rules
+
+These rules extend § Codebase Research (before file mapping) and § Negative-Search Before Drafting with patterns that recur across plan failures but were not covered by the earlier rules.
+
+### Writers-of-the-file enumeration (config mutation plans)
+
+**Rule:** when authoring a plan that mutates a config file, grep every writer of that file (`grep -rln '<filename>' bin/ lib/ hooks/`) and read each one. Cite them in the plan's substrate section. Existence ≠ exclusive ownership.
+
+**Why:** empirically, a plan wrote to the meta-repo's `settings.json` without reading `coordinator/templates/bin/platform-localize.py`, which already performed a wholesale-write to `settings.local.json`'s `extraKnownMarketplaces` key from a directory-scan — a two-writer tension on the same key, flagged at review as critical/major. The plan body's "Substrate verification" bullets named what existed but not what *wrote* to it.
+
+Add a "writers-of-the-file" enumeration step between the path-verification row and the symbol-liveness row in every config-mutation plan.
+
+### Inbound-reference grep for path-migration plans
+
+**Rule:** when authoring a path-migration plan, grep the old path across `docs/`, `README.md`, and the project's wiki tree at plan-write time (Branch B), not at close-out. Inbound consumer docs reference the old path convention and ride below the file-overlap radar.
+
+**Why:** the 2026-06-15 deep-research-workdir plan listed 9 pipeline driver files + 2 wiki + .gitignore + memo in scope. C4 closeout grep discovered 3 downstream consumer docs (`docs/architecture/systems/deep-research.md`, `docs/guides/coordinator-infrastructure.md`, `docs/guides/deep-research-infrastructure.md`) also referencing the old path. Caught and fixed inline as scope expansion, but the right move is to surface it at plan-write time.
+
+Extend Branch B substrate verification to include: `grep -rn '<old-path>' docs/ README.md`.
+
+### Parse-contract masquerade detection
+
+**Rule:** when a plan brief contains a "Read X, locate heading Y, enumerate Z" step, ask "what is X's actual format, and is the parse contract codified?" If the producer's output format is free-form, the consumer's parse step IS a format contract — spec the producer-side schema explicitly OR carry the data inline to eliminate the indirection.
+
+**Why:** empirically, a plan phase expansion specified "Read scout file, locate section_anchor heading, enumerate paths under that section (until next H2 or EOF)." Review caught it as a Markdown-parse contract masquerading as mechanical — path-line format unspecified, H2 boundary unverified. Fix: tighten the scout format to fenced YAML-under-anchor; the consumer parses YAML, not Markdown prose.
+
+A "Read file / locate section / enumerate items" step in a plan is a specification-of-a-parse-contract, not a mechanical one-liner. Confirm the producer format before the plan body asserts the consumer can do it.
+
+### Computed-value consumer sweep (extends shared-symbol reverse-reference scan)
+
+The § Shared-State Pre-Flight Gate above covers *mutations* to a shared symbol's signature. This rule extends it to *mutations in how the value is derived or resolved*.
+
+**Rule:** when a fix changes how a widely-consumed value is COMPUTED — a session id, a hash, a normalized path, a default resolution algorithm — grep every consumer that *namespaces/keys/branches* on that value and confirm the new computation doesn't break their assumption. This is the "runtime contract change → grep every assertion" discipline applied to value-derivation, not just call signatures.
+
+**Why:** empirically, a spike switched a handoff-claim function's session-id resolution from a machine-shared sentinel file to a per-session env var (correct locally). But an existing same-machine concurrent-pickup guard relied on the OLD behavior — it namespaced the atomic-`mkdir` claim path on the session id, and same-machine sessions only collided because they shared the sentinel sid. Per-session sids → distinct claim paths → `mkdir` never collides → the guard silently never fired (split-brain dual pickup). The fix's author saw only the local correctness win, not the downstream consumer that assumed the shared value.
+
+At plan-write time, for any proposed change to a computed value's derivation: enumerate every consumer that branches or keys on that value (not just callers of the API surface) and verify the new distribution doesn't break their assumption.
+
+### Prior-art-checker corpus excludes `skills/` — manual skills/ grep required
+
+**Rule:** `prior-art-checker` scans wikis, lessons, central queue, and optional peer repos — it does NOT scan `skills/**/SKILL.md`. A plan that authors a new predicate, classifier, or rubric must also grep `skills/**/SKILL.md` manually for an existing implementation, OR the named Opus reviewer must. A green-or-near-green pre-flight does NOT guarantee no skill collision.
+
+**Why:** the 2026-06-18 /distill reshape plan invented a brand-new plan-ripeness predicate; prior-art-checker returned WARN on 3 completeness gaps but MISSED that `skills/plan-delivery-audit/SKILL.md` already IS the canonical done-vs-in-flight classifier (keyed on the real `status: implemented`). The Staff Engineer (the Opus reviewer pass) caught it and blocked.
+
+Add a "grep skills/ for existing predicates" row to Branch B when a plan authors any new classifier, rubric, or predicate logic.
+
+### Consumer audits must enumerate skill-altitude consumers, not just code
+
+**Rule:** when auditing whether a doctrine surface "has a downstream consumer," the audit must scan SKILLS, agent prompts, and wiki narrative references — not just scripts that grep the artifact. A skill body that reads a plan section IS a consumer; an Opus persona prompt that references an artifact IS a consumer. Consumer audits that check only code will misclassify load-bearing surfaces as ABSENT and recommend retiring them.
+
+**Why:** a workstream-complete ceremony-calibration audit initially recommended dropping the `## Deviations` table on ABSENT-mechanical-consumer grounds. PM corrected: `/distill`'s skill body reads plan bodies as the consumer ("any undocumented plan deviation means crystallizing something incorrect"). Both consumers were real; the audit caught the mechanical one and missed the skill-altitude one.
+
+Consumer audit dispatches must explicitly request HARD (script-parsed), SOFT (skill body / agent prompt / wiki narrative reference), and ABSENT verdicts as three distinct buckets. Before recommending retirement of any doctrine surface, name the skills whose body reads it and confirm retirement doesn't break their reading contract.
+
+### A `pending` gate/decision-table row is a lagging indicator — read the artifact before re-litigating
+
+**Rule:** when a pm-gate or decision table shows a row marked `pending`, read the SHIPPED ARTIFACT (code header marker, decision record, closed type header) before surfacing it to the PM as an open fork. On a fast multi-session roadmap, table-lag is the common case — the table was never updated after the work shipped. Re-opening a ratified decision because the table still says `pending` is the re-litigate-a-ratified-call anti-pattern.
+
+**Detection pattern:** grep the shipped code/headers for ratification markers (e.g., `Gate N ratification: "<decision>" — the Staff Engineer → PM, <date>`) and the git log for the workstream-complete commit. If either exists, fix the stale table row and proceed without re-opening the decision.
+
+**Corollary — unowned "driver" gaps:** when mappers/consumers defer work to "the X walk/driver" without naming an owning chunk, that unowned gap masquerades as someone else's done work. Before closing a workstream, grep that the deferred surface has an owning cluster. A gap that every chunk deferred to but none owned is a planning failure, not an adjacent chunk's residue.
+
+Sister to "broken-today claims need HEAD verification" and "verified-at-plan-write is decaying.".
+
+### "Verified at plan-write" is a decaying claim within a single long session
+
+**Rule:** when a plan's gate-posture or substrate-blocker matrix asserts a dependency is absent / broken / unlanded ("SB-2: tc-7 not landed, verified at plan-write"), re-verify against HEAD at *review-integration* AND at *execute-plan Phase 1* on any session longer than ~1h or with known concurrent branch activity. A concurrent EM can land the blocker mid-session while the plan is in review — the "verified" timestamp is intra-session-stale, not just pickup-to-now stale.
+
+**Distinct from `§ (h) Plan-time dispatch decisions go stale`** (which governs dispatch-shape staleness at ~24h): this rule is specifically about *substrate-absence/blocker-state* claims going stale within a SINGLE session due to concurrent sibling execution on a shared branch. The staleness window is minutes-to-hours when concurrent sessions are active, not days.
+
+**How to apply:** any plan row that reads "X is currently absent/broken/unlanded" is a time-stamped claim — add a note to re-run the verification step at the two pipeline stages above, especially when the plan's authoring session overlaps known concurrent EM activity. (Empirically caught via `git cat-file`/`ls` against HEAD.)
+
+### Spec-table bucket names are not detection-category names — iterate ALL named buckets
+
+**Rule:** when a plan reads a config/allowlist table keyed by named buckets (a TOML allowlist, a routing map, a category-to-action table), iterate over EVERY named bucket the table actually defines — do not look up entries by an assumed detection-category name. The bucket names in the table need not match the detection-category vocabulary the plan author has in mind; a lookup-by-category misses buckets whose names diverge from the categories.
+
+**Why:** the 2026-06-08 case (from the meta-repo): allowlist TOML bucket names were treated as if they equalled detection category names, so an entry was looked up by category and missed — the correct shape iterates all named buckets and matches each.
+
+### Schema field-meaning change invokes the contract's named ratifiers even when "free" (no shipped consumer)
+
+**Rule:** a schema field-*meaning* change (replacing a field's type, semantics, or structural role) invokes the contract's named ratifiers even when it is "free" — i.e., grep confirms zero readers. "No consumer yet" is an extenuating circumstance, not an exemption from a clause that names roles by authority. The correct path is to run the named ceremony (PM ack + named reviewer affirm), not route around it because the change appears low-risk.
+
+**Distinguish field-addition from field-meaning-change:** field-*addition* is often an unconditional additive op (add a new field, leave the old one); field-*meaning-change* (replacing a stringly-typed field with a typed struct, changing what an existing field encodes) is typically gated. When in doubt, add a new field rather than repurposing an existing one — the additive path is always unconditionally available.
+
+**How to apply:** at plan-write time, when a chunk proposes to change an existing field's meaning, locate the versioning/schema contract and look for a `who-must-ratify-meaning-changes` clause before treating the change as free. You cannot substitute "it's low-risk" for the named approval.
+
+### Default-flip in writer code requires same-commit audit of parallel reader code
+
+**Rule:** when a plan flips a default in *writer* code (a config-write, a schema-emit, a manifest-build, an install-time default), the same commit's pre-flight MUST grep the codebase for the affected key/value and audit every *reader* that asserts or branches on that default. Three reader-locus signs: `default=<old>` in comments, initial-value assignments mirroring the old default, and branch conditions like `if missing: <old-default-behavior>`.
+
+**Why:** a C7 chunk flipped `bMcpNativeTransportEnabled` install-time default from FALSE→TRUE in setup scripts, but the parallel doctor probe kept the pre-flip "default=disabled" comment and `setting_state="unknown"` initialization — producing INFO/unknown verdicts on every fresh default-ON install. Caught at C8 verification, not pre-merge. The C7 author commit named only the writer (setup script) as scope and didn't grep for downstream readers asserting the old default.
+
+**Sister rules:** `Detect-then-silently-pick is a footgun`, `Premise-pass before regenerating torn-down structure` — all three are "the symptom isn't the locus" failures. The writers-of-the-file enumeration rule above covers multi-writer tension on config files; this rule covers the mirror: code that *reads* a default that has been flipped in writer code.
+
+### Widening a shared type/interface obligates every producer, consumer, and fixture — not just the one you came for
+
+**Rule:** when a plan widens a shared contract type, row interface, or DTO (adds required fields, changes a field's shape), the widening chunk's scope is every producer that declares or populates that type, every consumer that reads it, and every test fixture that encodes its old shape — not only the caller the plan was written to serve. Two failure shapes recur:
+
+- **Sibling producers of the same declared type go stale silently.** A "do NOT touch the sibling loader" scope instruction, written to prevent scope creep, is the wrong instruction when the sibling declares the SAME interface being widened — a type-level generic (e.g. a SQL driver's `.prepare<Params, Row>()`) is a pure compile-time assertion with no runtime validation, so the untouched sibling keeps returning rows statically typed to the old shape while actually undefined at runtime, and neither `tsc` nor tests exercising only the widened loader catch it. Before writing a "do not touch sibling X" constraint, grep whether X declares the interface being changed; if it does, the constraint manufactures a latent type-lie.
+- **The widen chunk ships without a consumer/fixture-sweep chunk or producer-population wiring.** Chunking only "widen the type" leaves every downstream consumer, test fixture, and — critically — the code that actually POPULATES the new fields unaddressed; execution goes red at the AC gate with typecheck errors plus a runtime verify failure, needing an unplanned fixup wave. A contract-widen chunk implies, in the same plan: (a) a dedicated consumer/fixture-sweep chunk, and (b) explicit producer-population wiring for the new fields.
+
+**How to apply:** grep the interface/type name for every DECLARING producer (not just call sites) before finalizing chunk scope, and draw the consumer-sweep + producer-wiring chunks alongside the widen chunk rather than treating them as later discoveries.
+
+### Peer-port Branch-B substrate scan — grep action names, not directory names
+
+**Rule:** when planning a peer-port from a reference implementation, the Branch B substrate scan's first grep is the ACTION-NAME set across `**/*.{cpp,h,ts,py}` — NOT a directory enumeration. A `find -type d -iname "*<Domain>*"` returns "no module named X → greenfield" even when a flat handler file implementing all target verbs already exists inside an existing module under a different naming convention.
+
+**Why:** `find -type d` answers "is there a module *named* X?" — a peer-port needs to answer "does this *functionality* already exist anywhere?" — a content question, not a structure question. In one case, a `find -type d -iname "*Landscape*"` scan concluded greenfield, missing 3,800+ lines of already-shipped landscape handlers in a flat file inside an unrelated module, plus 8 already-shipped peer methods under a different verb. The plan would have re-implemented ~80% of already-shipped code in parallel.
+
+**How to apply:** for any peer-port or "looks greenfield" first impression, before declaring the target scope, grep the full action-name set (from the reference impl's public interface) across the target tree with `-r`. Only after that search returns empty is "greenfield" a safe claim.
+
+### Version-bump and sentinel-allowlist cascades enumerated at plan-write
+
+**Rule:** a plan that bumps a version constant or adds a sentinel/allowlist entry must enumerate the full cascade of co-dependent surfaces at plan-write time — every file that pins the version, every allowlist that must gain the new sentinel, every check that asserts the old value. A bare "bump the version" or "add the sentinel" chunk that doesn't enumerate the cascade ships a half-applied bump that fails a downstream gate the plan never named. Walk the cascade (`grep` the literal version/sentinel token across the tree) and list every site in the chunk's scope before dispatch.
+
+**Parity invariants extend the cascade — not just `assert X == N` literals.** Sentinel-cascade enumeration must include ALL parity invariants: set-equality tripwires, `len()`-asserts, `_VALID_*`/`_ALLOWED_*`/`_REGISTERED_*` frozenset/list definitions whose membership must stay in lockstep with the bumped symbol, count-trail comments, and shim `__all__` unions — not only literal `assert X == <constant>` patterns. Prior-art-checker catches `assert ... == <value>` patterns but misses set-equality tripwires of different shape. Grep both `assert X == <constant>` (literal value) AND frozenset/list definitions the bumped symbol must stay in lockstep with. Pattern for versioned-enum changes: a `_Verdict` Literal change must pair with a `_VALID_ENVELOPE_VERDICTS` membership update + a count-trail comment update — three surfaces, one change.
+
+**Reconcile in the SAME chunk — do not split the bump and its cascade update across chunks.** A `BLOCKED`-then-EM-inline reconcile is silent scope expansion, and a later chunk that "eats" the reconcile leaves the suite red between commits. Empirically, a command-seam plan carried its 10-site version-pin reconcile in-chunk and stayed green; a sibling skill-seam plan omitted it and hit 12 red tests at execution. When the cascade is too large for one chunk, add an explicit substrate-completion chunk listing the full cascade as in-scope — do not leave cascade sites as executor-time discovery.
+
+### A Dispatch Ledger must decompose EVERY path-shape/variant its ACs name, not just the salient one
+
+**Rule:** when an acceptance criterion enumerates N shapes / variants / forms (a fallback-form AND a bare-form path, two casings, three envelope shapes), the Dispatch Ledger must carry rows covering **all N** — not just the version front-of-mind at ledger-build time. Enumerate the full AC oracle when building the ledger; a fan-out decomposed against only the salient variant under-scopes and silently leaves the other variants' sites unmigrated. This is the ledger-to-AC coverage twin of the "enumerate every X" substrate rules above (call-sites, write-paths, cascade surfaces): here the oracle is the AC's own variant enumeration, and the ledger is the thing that must match it row-for-row.
+
+**Empirical:** an install-shape plan's AC7 required migrating BOTH the fallback-form and bare-form flat paths, but the Dispatch Ledger only decomposed the fallback form; the first fan-out under-scoped and left ~150 bare-form sites untouched. `plan-coverage-checker` cross-references the fix slate against an audit oracle, but the AC's own N-variant enumeration is the oracle the *ledger* must satisfy — check it at ledger-build time, not at executor-stall time.
+
+### Cross-repo contract evolution — enumerate the byte-exact fixture surface upfront
+
+**Rule:** when a plan evolves a cross-repo contract whose conformance is checked by byte-exact fixtures (golden files, recorded payloads, snapshot tests in a sibling repo), the fixture surface expands the execution scope — the contract change is incomplete until every byte-exact fixture is refreshed. Plan-authors enumerate the fixture surface (which fixtures encode the old contract shape, in which repo) at plan-write time; reviewers flag a missing fixture-refresh chunk as a substrate gap, not a stylistic miss. A contract-evolution plan that ships without the fixture-refresh chunk red-fails the sibling's conformance gate at merge.
+
+### Write-site specs enumerate ALL execution paths (function:line per site), not just the recently-touched one
+
+**Rule:** when a plan's fix targets a write site (a logging call, a state mutation, an emit), enumerate EVERY execution path that reaches an equivalent site — `function:line` for each — not just the most-recently-touched or narratively-prominent one. Narrative positioning ("the X handler writes Y") names one site and silently omits shape-equivalent sibling paths (a retry branch, an error path, a second caller that does the same write). Grep the write pattern across the tree and list every match in the plan body; a single-site spec ships a fix that the sibling paths route around. (Sibling of § Durability Assertions Must Cover ALL Writers of a File — that rule covers a single file's writers; this covers a single logical write's execution paths.)
+
+### Closed-enum / discriminated-union KIND bump — run a mechanical schema-migration-auditor as backstop
+
+**Rule:** when a plan bumps a closed-enum or discriminated-union `KIND` (adds a new variant, renames a variant, or removes one), run a mechanical schema-migration-auditor before dispatch — enumerate every `switch`/`match`/`if-chain` on the discriminant, including recursive child-block visitors that descend into nested subtrees, and confirm each handles the new variant or will fail-loud on the unknown case. Hand-enumeration of switch sites is reliably incomplete on large trees: reviewers miss recursive visitor branches and mid-tree secondary switches that are not adjacent to the top-level dispatch. The mechanical backstop (a grep for the discriminant token + pattern-match on switch/case/match arms) is the enumeration gate, not the reviewer's memory. Add a "schema-migration-auditor run" sub-step to any chunk proposing a closed-enum KIND change — before the executor writes any code.
+
+### Migration scripts own their own parse logic — no cross-queue parser reuse
+
+**Rule:** when a plan extends a `migrate-X.py` pattern across multiple sibling surfaces (different queues, schemas, or entry shapes), add a Hard Constraint that each migrator owns its own parse logic and bans copying the reference migrator's parse function. Structure (dry-run/apply, stale-guard, unmigrated-bucket) ports cleanly across queue shapes; the parse function does not — it is specific to the entry shape of the reference queue.
+
+**Why:** the Staff Engineer F4 on the structured-queue-medium-rollout caught this pre-execution. `_extract_promote_fields` from `migrate-improvement-queue-universals.py` is pipe-delimited-shape-specific; debt-backlog is a 6-column markdown table, bug-backlog is YAML-frontmatter + markdown-table, improvement-queue is pipe-delimited prose. Copying the parser across queues silently produces wrong title/body splits — and the unmigrated-bucket guard does NOT catch this because parse *succeeds* against the wrong field positions.
+
+## Plan skill residue — Branch A/B/D rationale
+
+Rationale moved out of the resident `plan` skill (`SKILL.md`, `residue/shared-corpus.md`, `residue/plan-corpus.md`). The rules stay resident; this is the reasoning behind them.
+
+- **Concurrent-session pre-flight.** Two concurrent EMs independently planning the same work is the failure mode, caught before any scout or reviewer spends tokens. The `source_memo:` leg catches only the plan-routed collision; a commit-only or `inline` realization is caught by the memo claim-lock (while `in_progress`) and the archived `realized_by` claim-of-record.
+- **Scope-path staleness.** The pre-flight greps `docs/plans/` and `source_memo:`; neither looks at the paths the plan proposes to change, so a peer shipping the fix into the plan's own scope files passes silently. A moved cited line number is the cheapest staleness signal. Composition on a large plan takes long enough for a peer to land the work mid-draft, so a clean B.0 says nothing about commit time. A peer's acceptance landing mid-draft inverts the stated blast radius: chunks written for the decline branch describe a shape the delivered thing deliberately lacks. No pre-flight lens reads the cross-repo inbox. `peer_sha_lint` also flags in-repo SHAs and session ids, so it runs near-100% false-positive on a single-repo plan.
+- **Eighth dimension.** It resolves to the same loop-back as the seven so Branch B keeps a two-valued exit. Widening `_LARGE_TSHIRTS` would reroute M-sized `jtbd_unclear` asks from `plan` to `shape`. The trampoline exists to stop contingent chunks that assume an unproven mechanism works. A bare `/spike` without the DEC-4 `trampoline: true` signal is always PM-gated.
+- **Verified-scope collapse.** `roadmap`/`pm-decision` are unreachable because `--probe-signal collapse` only moves the t-shirt down. Branch A's trampoline and this edge have disjoint re-entry points, so no cycle guard is needed.
+- **Self-evident behavioral facts** (a matcher's path-relativity, a cache's invalidation trigger, an API's ordering guarantee) skip verification precisely because they look obvious; a wrong one invalidates the mechanism at execution rather than at review.
+- **Fix-locus liveness vs discrimination.** A green `docs-checker` verifies the external API claim, not that the in-repo symbol still has the assumed shape; a concurrent session may have shipped, renamed, or removed it. A positional call site with a cut parameter shifts the trailing argument into the vacated slot: silent, review-invisible corruption.
+- **Registry and host-seam rows.** A parallel `else if` re-introduces dispatch fragility; a parallel addon front-end duplicates routing and turns every host upgrade into a re-port. Cross-references to a renumbered value rot silently when only the declaration site is found.
+- **Tier T.** Naming the fast tier or full suite as a chunk's test surface defers the identical deny until after the plan is reviewed and ratified on a row that was never enforceable.
+- **Fan-out chunking.** A plan collapsing N disjoint-write deliverables under "file-overlap" has mistaken read-overlap for write-overlap. `writes:`/`depends_on:` make wave-map derivation a pure function of the spine.
+- **Rename closeout.** Renames orphan inbound links the renaming executor never sees; private-repo absolute self-URLs return 401/404 and carry no signal.
+- **Handoff/spinoff chunks.** "Chunk N: write a spinoff" launders the PM gate through plan approval; by execution time it reads as a checklist item and the spinoff's Step 0 never fires. Unmarked fenced bash gets transcribed into broken shell.
+- **Branch D.** Substrate drift is plan-substrate failure, not executor failure; importing the full lane's chain into the S lane re-adds the gate the lane exists to remove, and silently expanding scope bypasses the lenses, prior-art check, and reviewer pass. Autonomous mode suppresses handoff nudges, not product judgment.
+- **Branch A.** The sizing wall's absence is covered only by EM behaviour: omitted `--sizing-object` writes clean and a body-only citation is invisible to both checks. Handoff sizing runs low on cross-repo co-design because it sees the structural problem, not the blast radius. A sent memo is an output of the plan, so a later wave can contradict it.
+- **Plan-corpus.** The coverage evidence is already computed by `plan-coverage-checker` Lens 1. Amend vs supersede are distinct tokens: the supersede note is a backstop seen at next `/workstream-start`, not a substitute for HEAD-drift discovery. `git log` busy with no debt row means the pattern was never named.
+
+## Field rules
+
+- **Scope a doc-corpus chunk from the corpus's INDEX location.** Find where the corpus and its index file actually live before naming the path; a hand-typed scope sends the executor to the wrong tree.
+- **Trace a rendered field end-to-end before planning to render it.** Present in the contract schema and fixtures does not mean present at render: follow it through ingest → store → loader → DTO; ingest can drop it silently.
+- **A passing grep oracle covers only the tokens it names.** A negative-assertion / over-claim oracle is not proof of no over-claim; pair it with a reading review.
+- **Grep each doc a re-framing plan names for the OLD framing, not just stale status tokens.** A prior bulk conform pass is not proof every doc was conformed; a doc it skipped forecast as a token flip under-delivers.
+- **Before reshaping a plan on a cited doctrine, check for a same-day ruling on the seam.** Run prior-art-checker and grep sibling inboxes; an affirmed wiki can be superseded by a ruling hours old.
+- **Read a library's shipped source before adjudicating library-vs-CLI transport.** If the library spawns the same binary over the same protocol, the conflict dissolves without a tiebreaker.
+- **Verify a config-key premise against the code that reads it.** Which file and which semantics govern (local override only, non-empty value only) is decided by the resolver, not by a file that happens to hold the key.
+- **A handoff's stated fix mechanism is a hypothesis.** Before scoping, grep the fix locus for invariant comments (especially same-day ones) and check whether the target signature already supports the need.
+- **A chunk that authors a registrable artifact owns its registration site.** Put the registry wiring in the same chunk's write-files, or the artifact ships green and inert.
+- **A chunk's write set covers what its title and body promise.** Cross-check title/body against `writes:`; a narrower write set ships the chunk half-wired.
+- **Pair a cross-plan collision audit with a negative-space pass.** Parallel plans each disclaiming "consumed, not built" leave the question unowned, and a clean collision audit cannot see it.
+- **When a chunk states an assertion twice, mark which formulation is normative.** Executors implement the most operational-looking one (a regex sketch over the prose intent).
+- **Every gate a plan introduces has an achievable trigger.** A chunk gated on a memo the plan forbids sending deadlocks; re-check after any correctness-motivated reorder.
+- **A memo chunk closes on delivery evidence, never on the staged draft.** Staged drafts stay gitignored; closure cites the receiver's inbox path plus the delivery commit SHA, with the sent record (`memo_sent_records.iter_view`) as local corroboration ([cross-repo-memo-lifecycle § Delivery is receiver-side](../cross-repo-communication/cross-repo-memo-lifecycle.md#delivery-is-receiver-side--key-a-closure-identifier-to-the-receivers-inbox-never-the-senders-outbox)).
+- **An anti-scope handing a surface to another plan cites the consuming call site.** A non-zero grep makes built-not-wired detectable at review.
+- **A chunk that deletes or renames a script enumerates every test that spawns it.** Unowned spawn targets grade the code being replaced.
+- **Take a file's coupling from its test loaders, not its docstring.** Grep which tests load any file a plan leaves untouched or hand-edits.
+
+## Plan skill residue
+
+Full text relocated from `skills/plan/residue/shared-corpus.md`:
+
+Plan review altitude is graded by lane: a named Opus persona on the `plan` route, a Sonnet
+`plan-reviewer` lens ahead of it on the accepted-XL lane, and on the `spec-dispatch` lane a
+single pre-dispatch `plan-reviewer` pass and no Opus review. The lane's compensating control is
+the light terminal's own mandatory scoped `code-reviewer` pass (§ `spec-dispatch` row), binding
+on every exit; the pre-dispatch pass reviews the plan body and does not replace `code-reviewer`'s
+post-hoc review of the executor's diff.
+
+---
+
+  → **Schedule a post-execution `doc-link-checker` dispatch as the closeout chunk, subject to the precondition below.**
+  → **Precondition, checkable inline:** grep the repo for inbound links to each moved path (`grep -rn "<old-path>" --include=*.md`), then diff against what `validate-references` already covers. Schedule the closeout chunk ONLY when the residual is non-empty. **Skip, and note why, when** inbound links are private-repo absolute self-URLs or already covered by `run-all-checks`.
+  → **When the gate fires and the plan hands the move to an executor**, the chunk brief MUST carry the rename procedure (`coordinator/agents/executor.md` § Moving or Renaming Files — plain `mv`, not `git mv`; report both path sets to the EM), and the chunk's `writes:` MUST enumerate BOTH sides — old paths and new. `writes:` takes plain strings, no glob syntax (`coordinator/schemas/plan-tasks.schema.json:107-110`); a directory-shaped move is enumerated path-by-path.
+
+---
+
+  → **Resume — all seven routes disposed:** **`plan`** → resumes at **Branch C**, not Branch B; full terminal. **`spec-dispatch`** → Branch C at S-lane weight; light terminal. **`dispatch`** → abandon the pass and dispatch directly. **`shape`** → leave `plan`, shape's exit chains back here. **`roadmap`/`pm-decision`/`goal-setting`** → **unreachable by construction** (the probe signal only moves the t-shirt down); one returning anyway means the probe signal was mis-fed — stop and re-read the Branch B evidence.
+
+---
+
+    - **(a) Timing.** Fires HERE, before Branch C begins; the deferred plan-authoring intent is captured in the verdict record's **`gated route`** field, never a plan-body stub or parked chunk list.
+    - **(b) Dispatch.** Invoke `coordinator:spike` on the specific mechanism, carrying the DEC-4 structural `trampoline: true` signal, which the Branch B entry path supplies; a bare `/spike` without it is always PM-gated — do not fabricate the signal outside this entry path.
+    - **(c) Resume.** On a `viable` verdict, **resume re-enters Branch B — NOT a fresh Branch A triage, NOT a full seven-dimension re-run.** Only the eighth dimension flips; carry the other seven forward. Continue into Branch C.
+
+### Relocated from plan/SKILL.md Branch A rows
+
+  → **What the machine actually enforces.** `scaffold-plan --sizing-object` refuses an unresolvable path; `assert-plan-sizing-citation` sweeps frontmatter only. Neither catches ABSENCE; only the trampoline does, as EM behaviour.
+
+---
+
+  - **Provenance-blind.** A picked-up cross-repo memo's `ask` is novel work in THIS repo — it needs the lobby too.
+
+---
+
+  - **The existence of a sibling is not the trigger — negotiated co-design is.** A *memo* (one ask) does not escalate here. If you cannot name the coordinating party and the shared contract still being negotiated, this row has not fired.
+
+---
+
+ **Termination:** sizing always writes an object before returning, so re-entry lands on the conform detent, never back here.
+
+### Relocated from plan-corpus.md
+
+**Un-gaming clauses for step (2)** — a yes/no "I have the shape ✓" is banned:
+
+1. The least-certain item must be **the scope boundary whose wrong guess costs the most rework**, not merely "something you're unsure about."
+2. State the **probability-weighted consequence** ("if I'm wrong about X, chunks C2–C4 are rework"). A trivial selection self-evidently fails this.
+3. It must be a **PM-altitude question** (product intent, scope boundary, success criteria). Tactical uncertainties (naming, test framework, commit shape, file structure) are **disqualified as off-altitude**, not merely low-stakes — resolve them, never surface them.
+
+---
+
+**If the criterion is not observable in artifact state, the CRITERION is wrong — never add a chunk
+to make it observable.** Rewrite it against what the work actually produces, or accept a narrower
+one you can observe.
+
+**An artifact-state check must respect a ratified absence** — a plan may rule an artifact out of
+scope (no migration, no shim, no row). **Where the plan has ratified an absence, the instrument
+observes THAT — the absence is the expected state, and its appearance is the failure.** Check what
+the plan decided before writing a presence assertion. Measured failure tells behind these three
+rules, and the review cycle their absence cost: writing-plans.md § Prime Exit Criterion.
+
+---
+
+  → **Name no execution vehicle.** Anti-scope binds the change; the vehicle is the executing EM's
+  call at dispatch time, default a background Workflow. *"Do not fan this out"* / *"EM-sequenced,
+  chunk at a time"* will be overridden, so write the real constraint instead: a shared write target
+  is a `depends_on` edge on the spine, a Workflow-inexpressible shape is a named carve-out
+  (`coordinator/docs/wiki/em-operating-model/workflow-orchestration.md`). Tripwire: `A-PLAN-DOES-NOT-PICK-THE-EXECUTION-VEHICLE`.

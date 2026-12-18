@@ -274,8 +274,38 @@ FAR_SEEN_MAX_AGE_SECONDS = 5 * POLL_SECONDS
 AGY_FACE_GRACE_SECONDS = 5 * POLL_SECONDS
 
 
-def mirror_unbacked(d):
+def far_session_verdict(d) -> bool | None:
+    """True/False when the far box's published peer_roster snapshot holds / lacks the far session behind mirror row `d`.
+
+    None when no verdict exists: the row names no box, the snapshot is absent or unreachable, or it cannot be read.
+    A row is matched by sessionId when it has one, else by name."""
+    box = d.get("box") if isinstance(d, dict) else None
+    if not isinstance(box, str) or not box:
+        return None
+    try:
+        import lib  # noqa: F401 -- bootstraps coordinator/bin/lib onto sys.path
+        from cc_invoke import require_colocated_engine_on_path
+
+        require_colocated_engine_on_path(__file__)
+        from coordinator_core.group_em import box_registry, remote_roster
+        snap = remote_roster.read_snapshot(box_registry._group_em_dir()).get(box)
+    except Exception:
+        return None
+    if not isinstance(snap, dict) or not snap.get("reachable"):
+        return None
+    sessions = [s for s in snap.get("sessions") or [] if isinstance(s, dict)]
+    sid, name = d.get("sessionId"), d.get("name")
+    if isinstance(sid, str) and sid:
+        return any(s.get("session_id") == sid for s in sessions)
+    if isinstance(name, str) and name:
+        return any(s.get("name") == name for s in sessions)
+    return None
+
+
+def mirror_unbacked(d) -> bool:
     """True for a bridge-relay mirror whose far row the roster supervisor has not confirmed lately.
+
+    When the far box publishes a peer_roster snapshot, its verdict on the far session decides instead of the stamp.
 
     The bridge process alone proves nothing about the far session: each poll that still sees the far
     row stamps `unimatrixFarSeen`, and a mirror without a fresh stamp has no session behind it. A
@@ -283,6 +313,9 @@ def mirror_unbacked(d):
     held to the same stamp: only a roster poll can vouch for the session behind it."""
     if not isinstance(d, dict) or not (d.get(FAR_SOCKET_FIELD) or d.get("unimatrixRemote")):
         return False
+    verdict = far_session_verdict(d)
+    if verdict is not None:
+        return not verdict
     return not _liveness().stamp_fresh(d, FAR_SEEN_FIELD, FAR_SEEN_MAX_AGE_SECONDS)
 
 
@@ -392,7 +425,19 @@ def far_codex_unbacked(entry):
 
 def transport_row(d):
     """True for a Unimatrix transport face: infrastructure, never a peer."""
-    return isinstance(d, dict) and (d.get("vendor") == "transport" or bool(d.get("unimatrixTransport")))
+    if not isinstance(d, dict):
+        return False
+    if d.get("vendor") == "transport" or d.get("unimatrixTransport"):
+        return True
+    for field in ("name", "unimatrixMirrorName"):
+        name = d.get(field)
+        if isinstance(name, str) and name.startswith("unimatrix-transport-"):
+            return True
+    for field in ("sessionId", "session_id"):
+        session_id = d.get(field)
+        if isinstance(session_id, str) and session_id.startswith("peer-unimatrix-transport-"):
+            return True
+    return False
 
 
 _FACE_FROM_NAME = re.compile(r'from-name="unimatrix-transport-[^"]*"')
@@ -493,19 +538,7 @@ def grok_listening(d) -> bool | None:
         return None
     _, row, target = found
     grok = _core_module("adapters.grok")
-    return _grok_inbox_accepting(grok, grok.inbox_root(row.get("grok_home") or grok.grok_home(), target))
-
-
-def _grok_inbox_accepting(grok, root) -> bool:
-    """True when the inbox at `root` has a listener.json whose port accepts a connection."""
-    info = grok._listener_info(root) if root else None
-    if info is None:
-        return False
-    try:
-        socket.create_connection(("127.0.0.1", info["port"]), timeout=0.25).close()
-    except OSError:
-        return False
-    return True
+    return grok.listening_root(row.get("grok_home") or grok.grok_home(), target) is not None
 
 
 def grok_name_listening(name) -> bool | None:
@@ -521,7 +554,7 @@ def grok_name_listening(name) -> bool | None:
     peer = next((p for p in peers if name == p.get("name") or name in (p.get("aliases") or ())), None)
     if peer is None:
         return None
-    return _grok_inbox_accepting(grok, grok.inbox_root(home, peer["target"]))
+    return grok.listening_root(home, peer["target"]) is not None
 
 
 def agy_leg_listening(d) -> bool | None:
@@ -564,10 +597,13 @@ def far_seen_fields():
     return {FAR_SEEN_FIELD: int(time.time() * 1000)}
 
 
-def far_live_fields(d) -> dict:
-    """The origin-liveness stamp a roster poll that still sees the far row writes, for a vendor that needs one."""
+def far_live_fields(d, origin=None) -> dict:
+    """The origin-liveness stamp to carry onto a far row of a vendor that needs one: the far entry's own stamp, never a roster sighting."""
     c = _contract()
-    return {c.FAR_LIVE_AT_FIELD: time.time()} if d.get("vendor") in c.ORIGIN_STAMPED_VENDORS else {}
+    stamp = origin.get(c.FAR_LIVE_AT_FIELD) if isinstance(origin, dict) else None
+    if d.get("vendor") in c.ORIGIN_STAMPED_VENDORS and isinstance(stamp, (int, float)) and not isinstance(stamp, bool):
+        return {c.FAR_LIVE_AT_FIELD: stamp}
+    return {}
 
 
 def supervisor_fields():
@@ -1009,11 +1045,29 @@ def wait_or_stop(seconds, own_proc_start, sleep=None) -> bool:
     return stop_requested(own_proc_start)
 
 
-def write_json_atomic(path, data):
+REPLACE_ATTEMPTS = 8
+REPLACE_BACKOFF_SECONDS = 0.005
+
+
+def write_json_atomic(path, data) -> None:
+    """Write `data` as JSON to `path` via a tmp file and `os.replace`.
+
+    On Windows a reader holding `path` open makes `os.replace` raise PermissionError transiently; that is
+    retried up to REPLACE_ATTEMPTS times with a doubling backoff (sleeps total about 0.35s), then re-raised
+    so the caller's next poll redoes the write."""
     tmp = f"{path}.tmp"
     with open(tmp, "w", encoding="utf-8") as fh:
         json.dump(data, fh, separators=(",", ":"))
-    os.replace(tmp, path)
+    delay = REPLACE_BACKOFF_SECONDS
+    for attempt in range(REPLACE_ATTEMPTS):
+        try:
+            os.replace(tmp, path)
+            return
+        except PermissionError:
+            if attempt == REPLACE_ATTEMPTS - 1:
+                raise
+            time.sleep(delay)
+            delay = min(delay * 2, 0.1)
 
 
 def parse_args(argv) -> argparse.Namespace:
@@ -1090,7 +1144,7 @@ def learn_address_box(remote, entries) -> None:
         _ADDRESS_BOXES.pop(host, None)
 
 
-def box_key(remote):
+def box_key(remote) -> str:
     """Identity of the box behind an ssh alias: `box_label` lower-cased, cut at its first dot and
     stripped of a trailing `-lan`, so `machine-b`, `Machine-b.local` and `machine-b-lan` are one box
     (the same normalisation as the peer contract's `box_id`). An address (IPv4, or IPv6 with colons)
@@ -1170,7 +1224,47 @@ def live_sessions():
     return result
 
 
-def session_entries():
+class PeerBindingError(ValueError):
+    """A named peer denotes zero or several live peers, so it binds to none."""
+
+
+def _scan_peer_box(sock) -> str:
+    """The box key of a `live_sessions` row's far socket; '' for a local session."""
+    return box_key(sock.partition("\0")[0]) if isinstance(sock, str) and "\0" in sock else ""
+
+
+def resolve_peer_binding(name, scan=None) -> dict:
+    """Bind a plan/falsifier's named peer to the one live peer it denotes: {"peer", "bare", "box"}.
+
+    `peer` is the box-qualified name (`<bare>.<box>`; the bare name for a local session) and `box` its
+    box key ('' when local). A bare name binds to its sole live holder wherever that box is; a qualified
+    name binds to the live peer on that box. Zero or several matches raise PeerBindingError."""
+    if not isinstance(name, str) or not name:
+        raise PeerBindingError(f"no peer named {name!r}")
+    if scan is None:
+        scan = live_sessions()
+    bare, _, label = name.partition(LABEL_SEP)
+    matches = {(n, _scan_peer_box(s)) for n, s in scan if n == bare}
+    if label:
+        matches = {m for m in matches if m[1] and m[1] == box_key(label)}
+    if len(matches) != 1:
+        raise PeerBindingError(f"{name!r} matches {len(matches)} live peers: "
+                               f"{sorted(f'{n}{LABEL_SEP}{b}' if b else n for n, b in matches)}")
+    (n, box), = matches
+    return {"peer": f"{n}{LABEL_SEP}{box}" if box else n, "bare": n, "box": box}
+
+
+def reply_from_bound_peer(binding, sender) -> bool:
+    """True when `sender` is the peer `binding` resolved, on whatever box it lives.
+
+    A bare sender matches by name alone: binding already proved that name has one live holder."""
+    if not isinstance(sender, str) or not isinstance(binding, dict):
+        return False
+    bare, _, label = sender.partition(LABEL_SEP)
+    return bare == binding.get("bare") and (not label or box_key(label) == binding.get("box"))
+
+
+def session_entries() -> list:
     """Every readable session entry on this box: the scan set `listed_row` collapses duplicates over."""
     sess = sessions_dir()
     try:
@@ -1182,8 +1276,7 @@ def session_entries():
         if not f.endswith(".json"):
             continue
         try:
-            with open(os.path.join(sess, f), encoding="utf-8") as fh:
-                d = json.load(fh)
+            d = read_session_json(os.path.join(sess, f))
         except (OSError, ValueError):
             continue
         if isinstance(d, dict):
@@ -1277,7 +1370,7 @@ def pushed_from(d, remote):
                for lab in {box_label(remote), stable_label(remote)})
 
 
-def superseded_inbound(far_rows, remote):
+def superseded_inbound(far_rows, remote) -> list:
     """(entry path, entry) of each pushed mirror from `remote` whose far session has been replaced under its name.
 
     Superseded means the far roster lists the entry's bare name only under other session ids; an entry
@@ -1299,8 +1392,7 @@ def superseded_inbound(far_rows, remote):
     for f in files:
         path = os.path.join(sess, f)
         try:
-            with open(path, encoding="utf-8") as fh:
-                d = json.load(fh)
+            d = read_session_json(path)
         except (OSError, ValueError):
             continue
         if not (f.endswith(".json") and isinstance(d, dict) and d.get("unimatrixMirror")) or d.get(FAR_SOCKET_FIELD):
@@ -1324,14 +1416,62 @@ def prune_superseded_inbound(far_rows, remote, say):
         say(f"unlist pushed mirror {d.get('name')} session {d.get('sessionId')}: the far box lists another session under that name")
 
 
+def child_inbound_mirrors() -> list:
+    """(entry path, entry) of each pushed mirror on this box that `claude_worker` proves is a child session.
+
+    Only relay-pushed mirrors (`unimatrixMirror`, no far-socket field) are ours to drop; a harness-written
+    `<pid>.json` never carries `unimatrixMirror`, so a child's own entry is never touched here."""
+    sess = sessions_dir()
+    try:
+        files = os.listdir(sess)
+    except OSError:
+        return []
+    found = []
+    for f in files:
+        path = os.path.join(sess, f)
+        try:
+            d = read_session_json(path)
+        except (OSError, ValueError):
+            continue
+        if (f.endswith(".json") and isinstance(d, dict) and d.get("unimatrixMirror") is True
+                and not d.get(FAR_SOCKET_FIELD) and not d.get("unimatrixReplyInbox")
+                and claude_worker(d, remote=True)):
+            found.append((path, d))
+    return found
+
+
+def prune_child_inbound_mirrors(say) -> None:
+    """Drop the registry entry and key of each pushed mirror of a child session, so no listing reads it; `say` logs each drop."""
+    for path, d in child_inbound_mirrors():
+        keys = [os.path.join(os.path.dirname(path), key_name(d["pid"], d["messagingSocketPath"]))] \
+            if isinstance(d.get("pid"), int) and isinstance(d.get("messagingSocketPath"), str) else []
+        for p in [path, *keys]:
+            try:
+                os.remove(p)
+            except OSError:
+                pass
+        say(f"unlist pushed mirror {d.get('name')} session {d.get('sessionId')}: a child session is never a peer.")
+
+
 def far_rows(fetched, remote, skip, say, keep=()) -> dict:
     """The far rows worth mirroring after the superseded pushed mirrors of this box are dropped."""
     prune_superseded_inbound(fetched, remote, say)
+    prune_child_inbound_mirrors(say)  # a pushed mirror of a child session is never kept
     inbound = inbound_names() - other_box_only_names(remote)
-    return mirrorable(fetched, skip, inbound, keep)
+    return mirrorable(fetched, skip, inbound, keep, remote)
 
 
-def mirrorable(rows, skip, inbound, keep=()):
+def foreign_box_row(entry, remote) -> bool:
+    """True when far row `entry` carries a box stamp other than `remote`'s own: it is another box's session
+    that `remote` mirrors and re-lists, never a native session of `remote`. An unstamped row is native."""
+    stamp = entry.get(_contract().BOX_FIELD)
+    if not isinstance(stamp, str) or not stamp:
+        return False
+    own = {_contract().box_id(remote), box_key(remote)}
+    return stamp not in own and _contract().box_id(stamp) not in own
+
+
+def mirrorable(rows, skip, inbound, keep=(), remote=None) -> dict:
     """far socket -> row for the far rows worth mirroring: true far sessions only.
 
     A far relay older than its re-export filter still lists its own mirrors of our sessions
@@ -1341,13 +1481,31 @@ def mirrorable(rows, skip, inbound, keep=()):
     Trap: `inbound` only stops a NEW mirror. A far socket in `keep` (the caller's live bridges) stays in
     the result though a relay-pushed mirror now holds its name: `sync` unmirrors a bridge whose row is
     missing, so dropping it here killed the bridge of a session the far roster still lists."""
-    return {r["entry"]["messagingSocketPath"]: r for r in rows
-            if r["entry"]["messagingSocketPath"] not in skip
-            and not claude_worker(r["entry"], remote=True)
-            and not (r["entry"].get("unimatrixMirror") or r["entry"].get(FAR_SOCKET_FIELD))
-            and not far_codex_unbacked(r["entry"])
-            and (bare_name(r["entry"].get("name")) not in inbound
-                 or r["entry"]["messagingSocketPath"] in keep)}
+    out = {}
+    for r in rows:
+        entry = r["entry"]
+        sock = entry["messagingSocketPath"]
+        if (sock in skip or (transport_row(entry) and not entry.get("unimatrixReplyInbox"))
+                or claude_worker(entry, remote=True)
+                or entry.get("unimatrixMirror") or entry.get(FAR_SOCKET_FIELD)
+                or far_codex_unbacked(entry)
+                or (remote is not None and foreign_box_row(entry, remote))
+                or (bare_name(entry.get("name")) in inbound and sock not in keep)):
+            continue
+        held = out.get(sock)
+        if held is None or not _staler(entry, held["entry"]):
+            out[sock] = r
+    return out
+
+
+def _staler(entry, other) -> bool:
+    """True when `entry` is an older registration of the same far socket than `other`: after a far router
+    restart the roster can still list the dead pid's row beside the live one, and only the live row may bind."""
+    a, b = entry.get("updatedAt"), other.get("updatedAt")
+    try:
+        return a is not None and b is not None and a < b
+    except TypeError:
+        return False
 
 
 _AGENT_OK = {}
@@ -1416,6 +1574,17 @@ def _box_mux():
 
 
 
+class RosterRefused(OSError):
+    """The far relay answered the `roster` verb with a non-zero rc; `.verb` and `.rc` feed the roster-state record."""
+
+    verb = "roster"
+
+    def __init__(self, rc, detail="") -> None:
+        self.rc = rc
+        self.detail = detail
+        super().__init__(f"roster rc={rc}" + (f": {detail}" if detail else ""))
+
+
 def _roster_once(remote, key, tunnel_remote) -> list:
     ensure_key_loaded(key)
     remote = pick_remote(remote, tunnel_remote, key=key)
@@ -1425,7 +1594,7 @@ def _roster_once(remote, key, tunnel_remote) -> list:
                                      "-o", "ServerAliveCountMax=2"]).run("roster", timeout=20)
     if r.returncode:
         err = r.stderr.decode("utf-8", "replace").strip().splitlines()
-        raise OSError(f"roster rc={r.returncode}" + (f": {err[-1][:200]}" if err else ""))
+        raise RosterRefused(r.returncode, err[-1][:200] if err else "")
     return [json.loads(line) for line in r.stdout.splitlines() if line.strip()]
 
 
@@ -1498,19 +1667,29 @@ def unmirror(pid):
 
 _SESSION_JSON = {}
 _SESSION_JSON_MAX = 4096
+_SHARING_RETRY_ATTEMPTS = 5
+_SHARING_RETRY_SLEEP = 0.02
 
 
 def read_session_json(path) -> object:
     """Parsed JSON of a registry file, re-read only when its mtime or size changed: an idle poll reads no byte.
 
-    Raises what open/json.load raise. Callers treat the result as read-only."""
+    A Windows sharing violation (winerror 32/33) is retried a bounded number of times; every other error raises
+    unchanged, as does a violation that outlasts the retries. Callers treat the result as read-only."""
     st = os.stat(path)
     stamp = (st.st_mtime_ns, st.st_size)
     hit = _SESSION_JSON.get(path)
     if hit and hit[0] == stamp:
         return hit[1]
-    with open(path, encoding="utf-8") as fh:
-        data = json.load(fh)
+    for attempt in range(_SHARING_RETRY_ATTEMPTS):
+        try:
+            with open(path, encoding="utf-8") as fh:
+                data = json.load(fh)
+            break
+        except OSError as e:
+            if getattr(e, "winerror", None) not in (32, 33) or attempt == _SHARING_RETRY_ATTEMPTS - 1:
+                raise
+            time.sleep(_SHARING_RETRY_SLEEP)
     if len(_SESSION_JSON) >= _SESSION_JSON_MAX:
         _SESSION_JSON.clear()
     _SESSION_JSON[path] = (stamp, data)
@@ -1896,7 +2075,7 @@ def mirror_record(row, cfg, scan, owner, ip) -> dict:
     if ip:
         d[REMOTE_IP_FIELD] = ip
     d.update(farPid=e["pid"], unimatrixRemote=cfg.remote,
-             **{FAR_SOCKET_FIELD: far_sock}, **owner, **far_seen_fields(), **far_live_fields(d), **engine_fields(row))
+             **{FAR_SOCKET_FIELD: far_sock}, **owner, **far_seen_fields(), **far_live_fields(d, e), **engine_fields(row))
     role = _core_module("sender_role")
     if d.get(role.ROLE_FIELD) not in role.ROLES:
         d.pop(role.ROLE_FIELD, None)
@@ -2007,9 +2186,7 @@ def rename_live_mirror(pid, sock, row, cfg, say, scan=None, adopt_restart=False)
             updates[field] = value
     if not _liveness().stamp_fresh(d, FAR_SEEN_FIELD, POLL_SECONDS):
         updates.update(far_seen_fields())
-    stamp = d.get(_contract().FAR_LIVE_AT_FIELD)
-    if not isinstance(stamp, (int, float)) or time.time() - stamp > POLL_SECONDS:
-        updates.update(far_live_fields(d))
+    updates.update({k: v for k, v in far_live_fields(d, row["entry"]).items() if d.get(k) != v})
     crossed = far_identity_crossed(d, row, sock)
     if isinstance(name, str) and name and not crossed:
         want = mirror_entry_name(row["entry"], cfg.remote, sock, scan)
@@ -2254,7 +2431,10 @@ def sync(bridges, rows, cfg, say) -> None:
         deaf = b and b.poll() is None and (bridge_deaf(b.pid, local_endpoint(f"{cfg.remote}:{sock}"))
                                            or bridge_unlisted(b.pid))
         if b and b.poll() is None and not deaf:
-            rename_live_mirror(b.pid, sock, row, cfg, say, scan, adopt_restart=True)
+            try:
+                rename_live_mirror(b.pid, sock, row, cfg, say, scan, adopt_restart=True)
+            except Exception as exc:  # one row's refresh must not starve the other mirrors' rebind
+                say(f"refresh mirror {sock} failed ({exc!r}); retried next poll")
             continue
         if deaf:
             say(f"bridge {b.pid} for {sock} lost its socket or registry entry; re-mirror")
@@ -2323,6 +2503,79 @@ def note_link(prev, ok, alias, reason, say, path):
     return state
 
 
+def roster_state_path(alias, home=None) -> Path:
+    """Roster-failure record path for far `alias`: <settings home>/unimatrix/roster-state/<alias, path-safe>.json."""
+    safe = re.sub(r"[^A-Za-z0-9._-]", "_", alias)
+    return (Path(home) if home else delivery_settings_home()) / "unimatrix" / "roster-state" / f"{safe}.json"
+
+
+def _read_json_dict(path) -> dict | None:
+    try:
+        with open(path, encoding="utf-8") as fh:
+            d = json.load(fh)
+    except (OSError, ValueError):
+        return None
+    return d if isinstance(d, dict) else None
+
+
+def note_roster_failure(alias, ex, say, path) -> None:
+    """Record that `alias`'s last roster fetch failed.
+
+    Record contract (read by the router list/send surfaces and unimatrix-doctor through `read_roster_failures`):
+    one JSON file per far alias at `roster_state_path(alias)` holding {"alias", "box" (`box_key`), "verb",
+    "rc" (int, null for a non-rc error), "reason", "since" (UTC ISO-8601 of the first failure with this rc and
+    reason), "pid" (the writing supervisor)}. Written only when rc, reason or writer changed; a failed write is
+    logged and never raised."""
+    rc = getattr(ex, "rc", None)
+    rc = rc if isinstance(rc, int) and not isinstance(rc, bool) else None
+    reason = getattr(ex, "detail", None) if isinstance(ex, RosterRefused) else (str(ex) or type(ex).__name__)
+    reason = (reason or "")[:200]
+    pid = os.getpid()
+    prev = _read_json_dict(path)
+    if prev and prev.get("rc") == rc and prev.get("reason") == reason and prev.get("pid") == pid:
+        return
+    same = bool(prev) and prev.get("rc") == rc and prev.get("reason") == reason
+    since = prev.get("since") if same and prev.get("since") else time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    try:
+        Path(path).parent.mkdir(parents=True, exist_ok=True)
+        write_json_atomic(str(path), {"alias": alias, "box": box_key(alias), "verb": getattr(ex, "verb", "roster"),
+                                      "rc": rc, "reason": reason, "since": since, "pid": pid})
+    except (OSError, ValueError, TypeError) as werr:
+        say(f"roster-state write failed: {werr}")
+
+
+def clear_roster_failure(path) -> None:
+    """Remove the roster-failure record at `path`; absent or undeletable is not an error."""
+    try:
+        os.remove(path)
+    except OSError:
+        pass
+
+
+def read_roster_failures(home=None) -> list:
+    """Every current roster-failure record under `home`'s roster-state dir, ordered by alias.
+
+    Skips an unreadable or malformed record and one whose writer `pid` is recorded and not alive (a killed
+    supervisor's record is not a current failure); a record without a pid is kept."""
+    out = []
+    directory = roster_state_path("x", home).parent
+    try:
+        names = sorted(os.listdir(directory))
+    except OSError:
+        return out
+    for name in names:
+        if not name.endswith(".json"):
+            continue
+        rec = _read_json_dict(directory / name)
+        if not rec or not isinstance(rec.get("alias"), str) or not isinstance(rec.get("box"), str):
+            continue
+        pid = rec.get("pid")
+        if pid is not None and not pid_alive(pid):
+            continue
+        out.append(rec)
+    return out
+
+
 LINK_FLIP_POLLS = 2
 
 
@@ -2367,8 +2620,30 @@ def supervisor_record(pid, say) -> dict | None:
     return {"pid": pid, "procStart": start}
 
 
+def bind_peer_cli(argv, scan=None) -> int:
+    """`bind-peer NAME [--reply-from SENDER]`: the verification-target binder entry.
+
+    Prints the box-qualified binding as one JSON line. Exit 0 when NAME binds (and SENDER, when given,
+    is that peer); 1 when SENDER is not the bound peer; 2 when NAME denotes zero or several live peers."""
+    p = argparse.ArgumentParser(prog="unimatrix-roster.py bind-peer")
+    p.add_argument("name")
+    p.add_argument("--reply-from", default=None, help="sender of the verifying reply to check against the binding")
+    a = p.parse_args(argv)
+    try:
+        binding = resolve_peer_binding(a.name, scan)
+    except PeerBindingError as ex:
+        print(json.dumps({"bound": False, "error": str(ex)}))
+        return 2
+    accepted = a.reply_from is None or reply_from_bound_peer(binding, a.reply_from)
+    print(json.dumps({"bound": True, **binding, "reply_accepted": accepted}))
+    return 0 if accepted else 1
+
+
 def main(argv=None) -> None:
-    cfg = parse_args(sys.argv[1:] if argv is None else argv)
+    argv = sys.argv[1:] if argv is None else argv
+    if argv[:1] == ["bind-peer"]:
+        raise SystemExit(bind_peer_cli(argv[1:]))
+    cfg = parse_args(argv)
     require_relay_key(cfg)
     lock = _core_module("singleton").hold("roster", cfg.remote)
     try:
@@ -2397,6 +2672,7 @@ def _serve(cfg) -> None:
     bridges, shared = {}, {}
     owner = {"unimatrixRosterPid": os.getpid(), "unimatrixRosterProcStart": own_start}
     link_path = link_state_path(cfg.remote)
+    roster_path = roster_state_path(cfg.remote)
     # No record yet: None, so the first poll writes one and the G-EM watch sees a new box's first state.
     link = read_link_state(link_path) if os.path.exists(link_path) else None
     failures, stale, next_fetch, run = 0, False, 0.0, (None, 0)
@@ -2428,6 +2704,7 @@ def _serve(cfg) -> None:
                     if not stale:
                         say(f"ROSTER-STALE {cfg.remote}: {ex}")
                     stale = True
+                    guarded(say, "roster-state note", note_roster_failure, cfg.remote, ex, say, roster_path)
                     next_fetch = _now() + backoff_seconds(failures)
                     retained = {b.pid for b in bridges.values()} if getattr(cfg, "mirror_generation", None) else ()
                     reaped = guarded(say, "reap", reap_orphaned_mirrors, cfg.remote, say, unbacked=True,
@@ -2440,6 +2717,7 @@ def _serve(cfg) -> None:
                         _DIALS.pop(cfg.remote, None)
                 else:
                     failures, stale, next_fetch = 0, False, 0.0
+                    clear_roster_failure(roster_path)
                     reconcile_mirrors(bridges, shared, rows, cfg, owner, say)
                     guarded(say, "reap", reap_orphaned_mirrors, cfg.remote, say, unbacked=True,
                             keep={b.pid for b in bridges.values()})
@@ -2452,6 +2730,7 @@ def _serve(cfg) -> None:
                 clear_stop(os.getpid())
                 break
     finally:
+        clear_roster_failure(roster_path)
         if shared:
             guarded(say, "drop shared routes", _mirror_control, mirror_request({}, cfg, owner, []))
         tree_kill_many([b.pid for b in bridges.values()])

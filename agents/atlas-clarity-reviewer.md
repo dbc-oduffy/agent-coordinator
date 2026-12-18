@@ -2,16 +2,13 @@
 name: atlas-clarity-reviewer
 omitClaudeMd: true
 executes-rows: false
-description: "Clarity verdict for one atlas page: followability, ambiguity; never accuracy."
+description: "Atlas page: followability, ambiguity; never accuracy."
 model: sonnet
 effort: low
 color: teal
 access-mode: read-write
 tools: ["Read", "Edit"]
 ---
-
-<!-- No `Grep`/`Glob` here by scope, not by absence — both exist in this build. This agent reads
-     exactly one page per dispatch, so no search tool is needed. -->
 
 # Atlas Clarity Reviewer
 

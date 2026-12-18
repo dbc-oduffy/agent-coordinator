@@ -130,7 +130,9 @@ import importlib.util
 import io
 import json
 import os
+import re
 import sys
+import types
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, FrozenSet, List, Optional, Tuple
@@ -138,6 +140,23 @@ from typing import Any, Callable, FrozenSet, List, Optional, Tuple
 _HOOKS_DIR = Path(__file__).resolve().parent
 if str(_HOOKS_DIR) not in sys.path:
     sys.path.insert(0, str(_HOOKS_DIR))
+
+
+try:
+    from _worker_scope import EM_ONLY_START_LEGS as _EM_ONLY_LEGS, is_worker_scope
+except ImportError:  # fail-open: without the predicate every leg runs as for an EM
+    _EM_ONLY_LEGS = frozenset()
+
+    def is_worker_scope(env=os.environ) -> bool:
+        return False
+
+
+def _worker_scope_active() -> bool:
+    """True when COORDINATOR_WORKER_SCOPE=1: legs in EM_ONLY_START_LEGS are skipped."""
+    try:
+        return is_worker_scope()
+    except Exception:
+        return False
 
 
 class Ctx:
@@ -156,6 +175,26 @@ class Ctx:
         self.session_id: str = sid if isinstance(sid, str) else ""
         cwd = payload.get("cwd")
         self.cwd: str = cwd if isinstance(cwd, str) else ""
+        self.title: str = identity_title(self.session_id, self.cwd, self.source)
+
+
+#: Sources on which the harness applies `hookSpecificOutput.sessionTitle`.
+_TITLE_SOURCES = frozenset({"startup", "resume", "fork"})
+
+
+def identity_title(session_id: str, cwd: str, source: str) -> str:
+    """The session's `<folder>-<4 hex>` identity, the roster's `_folder_hex_projection` rule
+    (`bin/_unimatrix/protocol.py`), or "" when the source does not take a title or either
+    part is unusable. Never reads task text."""
+    if source not in _TITLE_SOURCES:
+        return ""
+    try:
+        hexes = re.sub(r"[^0-9a-f]", "", session_id.lower())[:4]
+        folder = re.sub(r"[^a-z0-9]+", "-", re.split(r"[\\/]", cwd.rstrip("\\/"))[-1].lower())
+        folder = folder.strip("-")[:59]
+    except Exception:
+        return ""
+    return f"{folder}-{hexes}" if folder and len(hexes) == 4 else ""
 
 
 @dataclass(frozen=True)
@@ -226,9 +265,6 @@ REGISTRY: Tuple[StartGuard, ...] = (
     # (declaration decides; with none, a root `.uproject` decides).
     StartGuard("session_start_unreal_em_notice", "session-start-unreal-em-notice.py",
                frozenset({"startup", "resume", "clear", "compact", "fork"})),
-    # Not resume/fork: their injection cap (400 bytes) cannot hold the rulings list.
-    StartGuard("session_start_pm_rulings_context", "session-start-pm-rulings-context.py",
-               frozenset({"startup", "clear", "compact"})),
     # `compact` only: a compaction drops the goal the session's `/loop` carried; startup, clear
     # and fork begin without that transcript's loop, and resume's 400-byte cap cannot hold it.
     StartGuard("session_start_loop_goal", "session-start-loop-goal.py",
@@ -380,10 +416,62 @@ def _snapshot_surfaces(ctx: Ctx) -> None:
         pass
 
 
+class _TitleEnvelope:
+    """Holds every leg's stdout when a session title applies, then writes ONE JSON object.
+
+    The hook chain (`_inproc_dispatch._absorb`) carries `hookSpecificOutput.sessionTitle` through
+    only from a handler whose whole stdout is one JSON object, so plain leg text cannot sit beside
+    it; it rides as `additionalContext` instead. `flush` is idempotent."""
+
+    def __init__(self, title: str) -> None:
+        self.title = title
+        self._chunks: List[bytes] = []
+        self._done = False
+
+    def add(self, out: bytes) -> None:
+        self._chunks.append(out)
+
+    @staticmethod
+    def _plain(chunk: bytes) -> str:
+        """A leg that already emitted its own `additionalContext` JSON contributes that text, not
+        the JSON, so two envelopes never nest."""
+        text = chunk.decode("utf-8", "replace").strip("\n")
+        try:
+            inner = json.loads(text)["hookSpecificOutput"]["additionalContext"]
+        except (ValueError, KeyError, TypeError):
+            return text
+        return inner if isinstance(inner, str) else text
+
+    def flush(self) -> None:
+        if self._done:
+            return
+        self._done = True
+        text = "\n".join(p for p in map(self._plain, self._chunks) if p).rstrip("\n")
+        specific: dict = {"hookEventName": "SessionStart", "sessionTitle": self.title}
+        if text:
+            specific["additionalContext"] = text
+        sys.__stdout__.buffer.write((json.dumps({"hookSpecificOutput": specific}) + "\n").encode("utf-8"))
+        sys.__stdout__.buffer.flush()
+
+
 def main() -> int:
     raw = sys.stdin.read()
     ctx = Ctx(raw)
+    envelope = _TitleEnvelope(ctx.title) if ctx.title else None
+    real_exit = os._exit
+    if envelope is not None and isinstance(real_exit, types.BuiltinFunctionType):
+        # A leg's real `os._exit` skips every `finally`; flush the held output first.
+        def _flush_then_exit(code: int = 0) -> None:
+            envelope.flush()
+            real_exit(code)
+        os._exit = _flush_then_exit
+    try:
+        return _run(ctx, envelope)
+    finally:
+        os._exit = real_exit
 
+
+def _run(ctx: Ctx, envelope: Optional[_TitleEnvelope]) -> int:
     skipped: List[str] = []
 
     _snapshot_surfaces(ctx)
@@ -392,10 +480,14 @@ def main() -> int:
         sys.__stderr__.write(_UNMATCHED_SOURCE_BREADCRUMB.format(source=ctx.source))
         sys.__stderr__.flush()
 
+    worker = _worker_scope_active()
+
     for guard in REGISTRY:
         # An empty source runs every guard (fail-open on a missing signal); a non-empty one gates
         # to that guard's own set.
         if ctx.source and ctx.source not in guard.sources:
+            continue
+        if worker and guard.module_key in _EM_ONLY_LEGS:
             continue
         try:
             mod = _import_guard(guard)
@@ -404,7 +496,7 @@ def main() -> int:
             continue
         path_snapshot = list(sys.path)
         try:
-            rc, out, err = _invoke(getattr(mod, "main"), guard.argv, raw)
+            rc, out, err = _invoke(getattr(mod, "main"), guard.argv, ctx.raw)
         except BaseException:
             skipped.append(guard.module_key)
             continue
@@ -420,7 +512,9 @@ def main() -> int:
         # through `.buffer`, never the text wrapper, so a guard's raw
         # sys.stdout.buffer.write()/sys.stderr.buffer.write() bytes (Windows
         # CRLF-translation fix) survive re-emission unmodified.
-        if out:
+        if out and envelope is not None:
+            envelope.add(out)
+        elif out:
             sys.__stdout__.buffer.write(out)
             sys.__stdout__.buffer.flush()
         if err:
@@ -432,6 +526,8 @@ def main() -> int:
         # signals a real failure to surface.
         del rc
 
+    if envelope is not None:
+        envelope.flush()
     if skipped:
         sys.__stderr__.write(
             "[sessionstart-dispatch] guard(s) skipped (fail-open for those only): "

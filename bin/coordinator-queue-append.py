@@ -876,7 +876,7 @@ def _yaml_quote_string(value: str) -> str:
     2026-08-11 widening (queue-append quoter gap): the start-char set was missing
     `'` and `` ` `` — both YAML indicators that cannot begin a plain scalar — plus
     `"`, `%`, `@`, `?`, `,`, and a lone/trailing `:`. Verified against the fleet
-    lesson/improvement-queue corpus (project-rag-em's fleet_prose unparseable-YAML
+    lesson/improvement-queue corpus (example-retrieval-repo-em's fleet_prose unparseable-YAML
     report, 2026-08-11).
     """
     if not value:
@@ -2065,7 +2065,7 @@ def main(argv: "list[str] | None" = None) -> int:
         # them one parser.error() at a time across repeated invocations. created/
         # from_repo are excluded — both auto-resolve when omitted (see
         # _AUTO_FILLED_FIELDS) — and `system` has no CLI flag (_NO_CLI_FLAG_FIELDS).
-        # Fixes cross-repo memo 2026-08-11-project-rag-em-queue-append-required-fields-undiscoverable.md
+        # Fixes cross-repo memo 2026-08-11-example-retrieval-repo-em-queue-append-required-fields-undiscoverable.md
         # items 1 (--title/--body one-per-run) and 2 (--status/--risk not
         # argparse-required despite the write refusing without them).
         described = _schema_cli_describe(_SCHEMA_CLI_NAME.get(schema_name, schema_name))
@@ -2121,7 +2121,7 @@ def main(argv: "list[str] | None" = None) -> int:
 
     # Schema guard for --queue-scope; only improvement-queue supports it.
     # --queue-scope central on debt-backlog or bug-backlog would silently redirect those entries
-    # into <agent-klabauter-root>/state/<schema>/ which is semantically wrong and undocumented.
+    # into <agent-klabauter-live-root>/state/<schema>/ which is semantically wrong and undocumented.
     # cross-repo-commitment is deliberately excluded
     # too — it has no central/project distinction (always a sibling-owed watch-ledger
     # written to the current repo), not merely an oversight from the C3b addition.

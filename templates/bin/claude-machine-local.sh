@@ -20,7 +20,7 @@ fi
 if [ -n "${COORDINATOR_SETTINGS_HOME:-}" ]; then
     _ml_settings_home="$COORDINATOR_SETTINGS_HOME"
 else
-    _ml_settings_home="${CLAUDE_HOME:-$HOME}/.coordinator-claude-settings"
+    _ml_settings_home="${CLAUDE_HOME:-$HOME}/.agent-coordinator-settings"
 fi
 _ml_reader="$_ml_settings_home/bin/_machine_local.py"
 

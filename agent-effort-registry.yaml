@@ -183,7 +183,6 @@ agents:
 
   prior-art-checker:      {model: sonnet, effort: low,    band: preflight-matching}
   plan-coverage-checker:  {model: sonnet, effort: low,    band: preflight-matching}
-  coverage-auditor:       {model: sonnet, effort: low,    band: preflight-matching}
   docs-checker:           {model: haiku,  effort: low,    band: preflight-matching}
   premise-checker:        {model: sonnet, effort: low,    band: preflight-matching}
 

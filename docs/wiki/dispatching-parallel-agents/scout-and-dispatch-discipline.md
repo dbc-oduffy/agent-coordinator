@@ -111,3 +111,107 @@ For find-and-patch waves, separate fact-finding from fix-application — do not 
 - `tiered-context-loading.md` — Tier-4 dispatch rationale rule and exceptions.
 - `scoped-safety-commits.md` — how EM-side commits coexist with sibling work on a shared branch (related: scout-side commits violate this).
 - `pre-dispatch-verification.md` — substrate verification before authoring a dispatch brief.
+
+## MCP/RPC Verb Plans Need a Producer-Side Dispatcher AC Before Any Smoke AC
+
+**For any plan whose intent is "port verb X" or "expose Y as MCP/RPC/IPC," the AC table must include a producer-side dispatcher route AC BEFORE any smoke AC.** TS-side verb registration proves the verb is callable from the client; it does NOT prove the server has a route. These are two independent facts — both must be in the AC table.
+
+**Minimum AC set for a new MCP verb:**
+
+1. `grep:<verb>@<module>/RegisterHandlers` (or equivalent registration surface) — proves the producer registered it.
+2. `grep:<verb>@<module>/ProcessRequest` (or equivalent dispatch surface) — proves the producer can route it.
+3. Smoke AC (end-to-end call from client) — proves the full chain.
+
+Ordering is load-bearing: smoke ACs require the server to run; a missing-dispatcher gap causes the smoke to fail for a reason orthogonal to the implementation. Without the producer-side ACs, four pickup sessions can chain on the missing seam without HEAD-verifying the C++ dispatch path, each diagnosing downstream symptoms while the root cause is the missing route. (observed empirically: 4 pickup sessions missed the gap; smoke ACs were the first to detect it.)
+
+**Sister to the verifier-surface naming rule (§ Dispatch-Gate Taxonomy → "Name BOTH the producer surface AND the verifier surface") — both are "what does the AC actually verify?" disciplines.**
+
+## Plan's Own Narrative Chunking Primes Execution Ordering — Recheck Gate-Types Before Dispatch
+
+**Reading the dispatch-gate doctrine does NOT equal applying it — the plan's narrative chunking (written for human readers) silently primes execution-phase ordering at dispatch time.** Before dispatching, recheck: of the gates you imposed, which are file-write overlap, output-consumption (content), or contract-change — and which are theme / phase / cluster? Strip everything that is not a real gate. Output-consumption gates *verification*, NOT *authoring* (see § Dispatch-Gate Taxonomy → Author vs. verify). When the plan author and the executor are the same Claude session, the narrative chunking written FOR HUMAN READERS can carry more weight than the gate-taxonomy doctrine the EM just read.
+
+In one case, embed-pipeline-hardening Phase 1.5 walked the dispatch-gate graph and concluded "5 strictly-serial dispatches; zero parallel lanes." Honest re-read after PM challenge found the actual graph was 8 dispatches across 5 waves with 3 concurrent Wave-1 lanes — *execution* gates (C5 needs C2+C3 live) had been conflated with *authoring* gates (C2-audit needs nothing from C1 to be written). A gate-kind enum column on the Phase 1.6 ledger is a candidate mechanical enforcement; the doctrine alone is not the floor.
+
+## Verification
+
+After agents return:
+
+1. **Review each summary** - Understand what changed
+2. **Check for conflicts** - Did agents edit same code?
+3. **EM runs the full suite, once** - Tier-U, gated on a live authorization grant (see § Test-Breadth Ladder). This is the EM's integration step, not something any dispatched agent does.
+4. **Spot check** - Agents can make systematic errors
+
+## Multi-Tool Wiring Is N Executors With Sidecar-Then-Merge, Not One Bundled Executor
+
+**Even when each per-tool delta is 1-2 lines in the same aggregator file, bundling all tools into one executor violates small-remit-and-many** (each tool's wiring is its own judgment; a same-rule transform is the exception, § Chunk by 5-10 min sizing). The shared aggregator file is NOT a reason to bundle — it is a reason to put the merge step at the EM seam. Fan out N producers each writing a per-tool sidecar (the snippet + a short rationale); EM serially merges them into the shared aggregator file in one commit.
+
+**Pattern:** for any fan-out where each chunk registers into a shared aggregator (a registry, a router whitelist, a `handler-map.ts`, a `switch` block), the file-overlap on the aggregator does NOT force a single bundled executor — it forces the merge step to the EM, not into one chunk. The correct shape is: N parallel per-tool sidecar executors → EM collects sidecars → EM authors the aggregator merge commit in one scoped step.
+
+**Why this matters at runtime, not just at dispatch:** a shared-dispatcher fan-out where each chunk registers into the SAME aggregator/router/whitelist creates a second hazard beyond write-overlap — each executor may verify only their own registration entry, not the full dispatch chain. Verify each registration end-to-end (entry point → dispatcher forward → backing handler reachability) at EM-merge, not per-executor. (observed empirically.)
+
+## stub-lay + slot-anchor pattern for file-overlapped parallel fan-out
+
+Stub-lay before parallel fan-out turns file-overlapped chunks into write-disjoint parallel slots. Before dispatching executors that all write to the same large file: author placeholder stubs (empty section headers, stub function skeletons) for each executor's target zone — now each executor fills its own pre-existing slot and never needs to restructure the file. This converts a serial-gate (file-overlap) into a parallel-safe dispatch. Apply: whenever a fan-out plan lists ">1 executor writing to the same file," insert a stub-lay step before the fan-out.
+
+## Hand-Enumerated Fan-Out File Lists Miss Files — Derive From Glob, Assert Coverage
+
+**When fanning out per-file, derive the work-list mechanically (ls/glob) and assert coverage (every file in the glob appears in exactly one dispatch chunk), OR land a standing invariant test that fails on any uncovered item. Hand-typed batch lists are a coverage-gap generator.**
+
+The failure mode: when batching ~N files across waves by hand, 1-2 files silently slip out of every batch. No error signal fires — the missing files simply never get a dispatch, and the coverage gap is invisible until a standing parity test runs against the full directory. (observed empirically: two files slipped out of both batch waves; a standing parity test caught them.)
+
+**Structural alternative:** generate every dispatch row FROM the glob output so coverage is total by construction. `fan-out-dispatch.py` with a glob-derived TSV spec closes this gap on the compiler side; the standing invariant test closes it on the verification side. Pick at least one.
+
+## fan-out wave sizing by file count not alpha-halving
+
+Size fan-out waves by file-count-per-executor (~30–40 files, ~5–10 min), not by a coarse alphabetical halving. Alpha-halving produces uneven work distribution when file complexity is non-uniform. Rule: count total files, divide by 30–40 to get wave width, then assign by natural clustering (module/directory boundary), not alpha range.
+
+## sh+ps1 lockstep dispatches chronically under-budgeted — pre-split at ledger time
+
+Shell-script + Windows lockstep dispatches (`.sh` leg + `.ps1` leg of the same operation) are chronically under-budgeted when coalesced into one executor. Pre-split at ledger time: separate executor row per leg, label them `<feature>-posix` and `<feature>-windows`. At-ceiling estimates (≥12 min) on a lockstep dispatch are a mandatory re-split signal.
+
+## DAG-driven dispatch — fire unblocked chunks immediately not at wave-boundary
+
+DAG-driven dispatch beats wave-shape: fire any chunk the moment its dispatch-graph predecessors land, rather than waiting for all sibling-wave-mates to complete. "Wave" is documentation shorthand for a cohort of simultaneously-unblocked tasks — not a synchronization barrier. Apply: after each executor returns, check the dependency graph and dispatch any newly-unblocked chunk immediately rather than waiting for the full wave to land.
+
+## Wave-map granularity must equal actual dispatch granularity
+
+Splitting wave-map entries for budget visibility then collapsing them to a single executor is theater — the wave-map must mirror the actual dispatch count one-for-one. If the wave-map says N chunks, dispatch N executors. A wave-map entry that never becomes an actual dispatch is a planning artifact that misleads future EM sessions reading the record.
+
+## Fan-out aggression matches plan substrate enrichment — disjoint-write-targets is the wave-width count
+
+When a plan has named write-targets, wave width equals the count of disjoint write-targets — not "a manageable number of chunks." Chunk-sizing failures surface as runtime tripwires (>15 min per executor). Apply: count plan-named write-targets; if they are disjoint (no two executors write the same file), that count IS the fan-out width.
+
+## Chunk by 5-10 min sizing, not adaptation-similarity
+
+Grouping disjoint-write files by how similar they look (all "same type of change") inverts the small-remit-and-many HARD RULE. One executor per disjoint file when each file's change needs its own judgment. Apply: adaptation-similarity is NOT a dispatch coherence criterion — only file-overlap and output-consumption create coherence requirements.
+
+**Exception — A-SAME-RULE-TRANSFORM-OVER-N-FILES-IS-ONE-ROW.** When N files take the SAME deterministic transform (one rule, one detector, one rename, one mechanical rewrite whose correctness does not vary per file), the work is ONE row, or one script the row runs, never N rows. Disjoint writes license width; they do not require it. Split by file only when the per-file change needs per-file judgment. Each extra row costs one executor's fixed overhead, about 0.3 of a code reviewer, and one more inter-row seam; an abs-path sweep over one deterministic detector became 11 rows for that cost. A row of this shape is sized by its script, not by its file count.
+
+## Cross-tool-consistency ACs are merge-time verification, not author-time bundling
+
+When a doctrinal shift applies the same shape across N independent files (an exception-verdict reclassification, a taxonomy rename, a registry-field migration), the temptation is to author one chunk with a "cross-tool consistency" AC covering all N. **Cross-tool consistency is a verification property at merge, not an authoring property at ledger time** — the disjoint-write-targets expansion (§ Fan-out aggression matches plan substrate enrichment) applies regardless of the unifying AC. Bundling a transform that needs per-file judgment produces the slowest chunk in the wave (one executor sweeping N files) and hides doctrinal-shift fallout (e.g. stale assertions in sibling tests) until merge, when the bundle is too late to re-split. Apply: each file whose change needs its own judgment gets its own chunk; a deterministic same-rule transform is one row or one script (§ Chunk by 5-10 min sizing, Exception); the cross-tool consistency claim is verified at merge by the EM against the union of shipped chunks, not asserted as a single executor's AC. (observed empirically: a bundled 6-production + 2-new-test + 1-e2e chunk became the slowest in its wave and surfaced 5 stale e2e assertions only after a sibling chunk hit them.)
+
+## wave-map est-min at ceiling is a re-split signal, not a pass
+
+A wave-map `est-min` at or near the 15-min hard ceiling is a mandatory re-split signal. At-ceiling estimates always run over — the executor hits the ceiling and leaves work incomplete. Apply: if any wave-map entry shows `est-min ≥ 12`, split the entry before dispatching; never dispatch an at-ceiling chunk as-is.
+
+**Validation floors must derive from emission shape, not author intuition.** Dispatch briefs that gate executor completion on `≥N items emitted` invite false-negatives when the floor is set from "feels about right" rather than from the actual emission path. Before setting a count floor: trace the emission path end-to-end and pick the number from the actual cardinality of what flows through — not the feeling of "should be a lot." A floor derived from the wrong emitter level (e.g. class bodies when the pipeline emits one dict per class, not one entry per field) produces a false-fail even when the executor is correct. (observed empirically.)
+
+## Memo/Docs Chunks Are Verification-Gated, Not Authoring-Gated
+
+A memo describing shipped work plus its lockstep wiki update *feel* like "after everything" deliverables — the prose narrates a fait accompli, so the chunks tend to be serialized to the tail of the wave map. This is the gate-taxonomy specialization of § Dispatch-Gate Taxonomy → Author vs. verify, restated for docs/memo chunks because the failure mode keeps recurring: the prose-tense of the deliverable ("memo announcing the shipped fix") gets read as a runtime gate, not as an authoring property.
+
+**The AUTHORING of memo and wiki chunks can run concurrently with the code chunks they describe, provided the interface they cite is pinned in the plan body.** Only the VERIFICATION step (post-execution check that the shipped surface matches the doc claim — symbol names, signatures, file paths, behaviour) is genuinely serial. Treat `output-consumption-runtime` as a verification gate, not an authoring gate, unless the runtime artifact must literally exist for the document to render (e.g. a wiki that embeds generated output, a memo whose body quotes a build log).
+
+*Empirical motivation.* daemon-perf C12 (memo) and C13 (wiki lockstep) were serialized in the original ledger because the prose narrated shipped work. In practice they could have run in parallel with Wave 3's code chunks once the interface shapes were pinned in the plan body; only the final merge-point verification was a real serial gate. (observed empirically.)
+
+## Fan-out prompt hygiene — deliverable-only constraint phrasing
+
+Fan-out prompts (especially Haiku inventory dispatches) carry a deliverable-only constraint as a single phrasing rule: "Produce <artifact at <path>>. Out-of-scope: everything else." The constraint must name the artifact and its disk path, never the negative space alone.
+
+Empirically, inventory prompts framed as "do NOT do X, Y, Z" produce TEXT-ONLY dumps at 2-3× the rate of prompts framed as "produce <artifact>". Haiku-on-write tasks confabulate the artifact when the constraint reads as a list of prohibitions rather than a single positive deliverable. The phrasing is enforced in the producer skill (fan-out-dispatch.py templates), not in per-call EM judgment.
+
+## Synthesizer / integrator discipline — read-in-full before append
+
+Mirror of the writing-plans rule applied to dispatch synthesizers: before any ADD_SECTION op, the synthesizer Reads the target wiki in full and emits per-nugget NEW / ALREADY-COVERED / SUPERSEDES-EXISTING dispositions. The S4 sprint surfaced 8/N already-covered entries appended blindly — the failure produces guide drift, not new knowledge.
+

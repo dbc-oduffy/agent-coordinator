@@ -1,6 +1,6 @@
 ---
 name: brainstorming
-description: Explore ambiguous designs when routed by the engine or invoked by the PM.
+description: Vague or multi-subsystem asks into requirements. Size first.
 description-budget: 135
 version: 1.0.0
 allowed-tools: ["Read","Write","Edit","Bash","Grep","Glob","Agent","Skill","AskUserQuestion","TaskCreate","TaskUpdate","TaskGet","TaskList"]

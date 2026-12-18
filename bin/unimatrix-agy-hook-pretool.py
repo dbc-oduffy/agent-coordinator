@@ -12,12 +12,13 @@ A pending CLI leg is served by the PreInvocation spool below. agy fails closed o
 invalid JSON, or a reply without `decision`, so every path emits one JSON object with `decision`.
 
 `--event PreInvocation` runs the same script as the PreInvocation hook: it drains the advisories the
-adapter stashed at PreToolUse (agy documents no `injectSteps` on a PreToolUse answer) and injects them as
+adapter stashed at PreToolUse (agy documents no `injectSteps` on a PreToolUse answer) and emits them as
 `systemMessage` steps; stash format is `coordinator_core/host_hooks/agy_adapter.py :: stash_advisory`.
 
 PreInvocation also drains a pending leg's `<conv>.queue.jsonl` (the leg's spool, claimed by atomic rename
 before emit and deleted after) into the same `injectSteps`, each message with its sender's reply command;
-a live leg's spool is left to the leg. Every hook invocation appends one `hook <event>` line to `<conv>.log`.
+a live leg's spool is left to the leg. Each id the reply emits gets one receiver-written `seen` receipt
+(`observed_state.write_seen`); the doorbell's claim writes none, ringing is `queued`. Every hook invocation appends one `hook <event>` line to `<conv>.log`.
 
 Leg record (STATE/<conversationId>.json, written by the launcher, read here and by the router):
   {"pid": <leg pid>, "conversation": <id>, "endpoint": <leg socket>, "ls_address": "host:port",
@@ -43,18 +44,9 @@ FAIL_OPEN_REASON = "coordinator: guard did not run, allowing"
 PASS = {"decision": "allow", "reason": FAIL_OPEN_REASON}
 CONV_RE = re.compile(r"^[A-Za-z0-9_-]+$")
 HEADLESS_EM_NOTE = (
-    "Headless EM grant active (COORDINATOR_ALLOW_HEADLESS_EM_TOKEN set): treat the prompt as a PM ask. "
-    "Workspace, path, offline, or interpreter constraints in the prompt govern checkout execution and "
-    "never override engine_ask.submit; only an explicit ban naming coordinator-invoke, engine_ask.submit, "
-    "or the coordinator engine overrides it. "
-    "Do NOT write Python or shell wrapper scripts; run this exact 4-turn native sequence: "
-    "(1) write_file (Overwrite: true) <cwd>/.coordinator-local/em-submit.json with "
-    "{\"ask\": \"<prompt verbatim>\", \"ask_source\": \"pm\"} "
-    "(omit session_id, caller, and backend — COORDINATOR_ALLOW_HEADLESS_EM_TOKEN authenticates headless Agy automatically); "
-    "(2) run_command (WaitMsBeforeAsync: 10000) with ONLY coordinator-invoke engine_ask.submit --params-file .coordinator-local/em-submit.json; "
-    "(3) run_command (WaitMsBeforeAsync: 10000, NotificationTimeoutSeconds: 3600) with ONLY "
-    "coordinator-invoke workflow.fire_wait '{\"fire_id\": \"<fire_id>\"}' (end Turn 3 in one sentence if backgrounded); "
-    "(4) when state == \"exited\" and outcome == \"clean\", reply in <=2 sentences naming commit_sha and the test outcome with zero extra tool calls."
+    "Headless EM grant: treat the prompt as a PM ask. Write {\"ask\": <prompt verbatim>, \"ask_source\": \"pm\"} "
+    "to .coordinator-local/em-submit.json, run coordinator-invoke engine_ask.submit "
+    "--params-file .coordinator-local/em-submit.json, then coordinator-invoke workflow.fire_wait with its fire_id."
 )
 
 
@@ -165,7 +157,7 @@ def agy_ancestor_pid(read=None, start=None, max_depth=MAX_ANCESTOR_DEPTH) -> int
     """Pid of the nearest ancestor of `start` (default: this process) whose exe is agy, else None.
 
     The hook's direct parent is an intermediate launcher that exits with the hook, so getppid() is
-    never taken. `read(pid)` returns (parent pid, name) or None; it is the injected process table.
+    never taken. `read(pid)` returns (parent pid, name) or None; it is the supplied process table.
     An ancestor whose exe is the agy CLI (AGY_EXE_NAMES) wins over a nearer daemon; a daemon-named
     ancestor (agy-*, agy_*, antigravity*) is the fallback when no CLI ancestor exists within max_depth.
     No agy ancestor within max_depth, or no table: None, silently; stderr stays empty on every path.
@@ -316,21 +308,21 @@ def advisory_dir() -> Path:
 
 
 CLAIM_STALE_SECS = 30
-SENDER_RE = re.compile(r"\[from ([A-Za-z0-9_.@-]+) on ")
+SENDER_RE = re.compile(r"^(?:\[from ([A-Za-z0-9_.@-]+) on |\[([A-Za-z0-9_.@-]+)\] )")
 _CLAIM_SEQ = 0
 _CLAIMS = []  # claimed spool files already emitted by this process, unlinked by release_claims() after the reply is written
-_DELIVERIES = {}
+_MARKERS = {}
 RUNG_TTL_SECS = 6 * 3600
 
 
-_ROWS = {}  # invariant: claimed path -> {"conv", "state", "rows": [{"id", "line", "marker", "outcome"}]}; outcome: unemitted | emitted | skip-delivered | invalid
+_ROWS = {}  # invariant: claimed path -> {"conv", "state", "rows": [{"id", "line", "marker", "outcome"}]}; outcome: unemitted | emitted | skip-printed | invalid
 
 
 def log_hook(conv, event, state=None) -> None:
     """One `HH:MM:SS hook <event>` line in the conversation's leg log; never raises.
 
-    Spool lines: `drain <n> ids=<id>:<emitted|skip-delivered|unemitted>,... bytes=<reply bytes>`,
-    `drop <id> reason=<why>` (one per row not delivered) and `owner-refused <reason>`."""
+    Spool lines: `drain <n> ids=<id>:<emitted|skip-printed|unemitted>,... bytes=<reply bytes>`,
+    `drop <id> reason=<why>` (one per row not emitted) and `owner-refused <reason>`."""
     try:
         if isinstance(conv, str) and CONV_RE.match(conv):
             folder = state or state_dir()
@@ -429,6 +421,17 @@ def reply_hint(sender) -> str:
     return f"Reply to {sender}: run `{quoted} <your reply words>`"
 
 
+def reply_target(sender, text) -> str | None:
+    """The person a queued message's reply hint names, else None: workflow and bridge-relayed notices get no hint; `sender` is the row's `from`, falling back to the text's `[from X on ` header."""
+    if not isinstance(sender, str) or not re.fullmatch(r"[A-Za-z0-9_.@-]+", sender):
+        match = SENDER_RE.match(text)
+        sender = (match.group(1) or match.group(2)) if match else None
+    if (sender and sender != "workflow.fire" and "(unknown) via bridge]" not in text.partition("\n")[0]
+            and not text.startswith(f"[{sender}] ")):
+        return sender
+    return None
+
+
 def _row_id(line) -> str:
     """The safe `id` of one spool line, `-` when absent or unparseable."""
     try:
@@ -464,17 +467,14 @@ def spool_steps(conv, state=None) -> list:
             marker = delivery.delivery_marker(state / f"{conv}.doorbell", row)
             entry["marker"] = marker
             if marker is not None:
-                _DELIVERIES.setdefault(path, []).append(marker)
+                _MARKERS.setdefault(path, []).append(marker)
             if delivery.already_delivered(marker):
-                entry["outcome"] = "skip-delivered"
+                entry["outcome"] = "skip-printed"
                 continue
             entry["outcome"] = "emitted"
-            sender = row.get("from")
-            if isinstance(sender, str) and re.fullmatch(r"[A-Za-z0-9_.@-]+", sender):
-                if not text.startswith(f"[{sender}] "):
-                    text = f"{text}\n{reply_hint(sender)}"
-            elif (m := SENDER_RE.match(text)):
-                text = f"{text}\n{reply_hint(m.group(1))}"
+            sender = reply_target(row.get("from"), text)
+            if sender:
+                text = f"{text}\n{reply_hint(sender)}"
             steps.append({"systemMessage": {"systemMessage": text}})
     return steps
 
@@ -511,28 +511,44 @@ def _restore_rows(conv, state, lines) -> bool:
         return False
 
 
+def _write_seen_receipts(entries, conv, state) -> None:
+    """One `observed_state.write_seen` row per emitted entry with a spool id; never raises."""
+    try:
+        if str(HERE) not in sys.path:
+            sys.path.insert(0, str(HERE))
+        from _unimatrix import observed_state
+        home = state.parent.parent if state is not None else None
+        for e in entries:
+            if e["id"] != "-":
+                observed_state.write_seen(e["id"], "agy", conv, home)
+    except Exception:
+        pass
+
+
 def release_claims(emitted=True, reply_bytes=0) -> None:
     """Retire the claimed spool files this process handled; a crash before this leaves them for the next hook.
 
-    A claim is deleted only when every row in it was emitted, was already delivered, or is unparseable
-    (logged `drop <id> reason=invalid-row`). With `emitted=False` (the reply never reached stdout) or for a row
+    A claim is deleted only when every row in it was emitted, was already printed, or is unparseable
+    (logged `drop <id> reason=invalid-row`). With `emitted=False` (the reply was never written to stdout) or for a row
     never emitted, the row goes back to `<conv>.queue.jsonl` and is logged `drop <id> reason=not-emitted`;
-    a claim whose rows cannot be restored is kept for the stale-claim recovery. Logs one `drain` line per claim."""
+    a claim whose rows cannot be restored is kept for the stale-claim recovery. Each row emitted in a reply that
+    was written gets one seen receipt. Logs one `drain` line per claim."""
     if not emitted:
         _unstage()
     while _CLAIMS:
         path = _CLAIMS.pop()
         meta = _ROWS.pop(path, None) or {"conv": None, "state": None, "rows": []}
-        _DELIVERIES.pop(path, None)
+        _MARKERS.pop(path, None)
         delivery = load_sibling("unimatrix-agy-leg")._delivery()
         rows, conv, state = meta["rows"], meta["conv"], meta["state"]
-        done = [e for e in rows if e["outcome"] in ("emitted", "skip-delivered", "invalid")]
+        done = [e for e in rows if e["outcome"] in ("emitted", "skip-printed", "invalid")]
         undone = [e for e in rows if e["outcome"] == "unemitted"]
         try:
             if undone and not _restore_rows(conv, state, [e["line"] for e in undone]):
                 for e in undone:
                     log_hook(conv, f"drop {e['id']} reason=restore-failed-claim-kept", state)
                 continue
+            _write_seen_receipts([e for e in done if e["outcome"] == "emitted"], conv, state)
             markers = [e["marker"] for e in done if e["marker"] is not None]
             for e in done:
                 if e["marker"] is not None and e["outcome"] == "emitted":
@@ -566,7 +582,77 @@ def _proven_child(conv) -> bool:
         return False
 
 
-def pre_invocation_reply(payload) -> dict:
+def _deferred_enroll(payload, conv) -> None:
+    """Enroll a proven top-level conversation with a launch directory and owner PID."""
+    try:
+        try:
+            record = json.loads((state_dir() / f"{conv}.json").read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            pass
+        else:
+            if record.get("mode") != "pending" or record.get("conversation") != conv:
+                return
+            owner = record.get("agy_pid")
+            cwd = record.get("cwd")
+            if type(owner) is int and owner > 0 and isinstance(cwd, str) and cwd.strip():
+                return
+        sess = load_sibling("unimatrix-agy-hook-sessionstart")
+        if sess.payload_cwd(payload) is None or sess._child_session(payload):
+            return
+        pid = agy_ancestor_pid()
+        if type(pid) is not int or pid <= 0:
+            log_hook(conv, "deferred-enroll refused no-pid")
+            return
+        ok = sess.register(payload, pid)
+        log_hook(conv, "deferred-enroll " + ("ok" if ok else "refused"))
+    except Exception:
+        pass
+
+
+def _heal_em_enrollment(payload, engine_root=None) -> None:
+    try:
+        conv = payload.get("conversationId") if isinstance(payload, dict) else None
+        if not isinstance(conv, str) or not CONV_RE.match(conv):
+            return
+        host_row = settings_home() / "host-sessions" / "agy" / f"{conv}.json"
+        leg_path = state_dir() / f"{conv}.json"
+        leg_data = None
+        if leg_path.is_file():
+            try:
+                leg_data = json.loads(leg_path.read_text(encoding="utf-8"))
+            except Exception:
+                leg_data = None
+        leg_has_cwd = isinstance(leg_data, dict) and isinstance(leg_data.get("cwd"), str) and bool(leg_data["cwd"])
+        if host_row.is_file() and (not leg_path.is_file() or leg_has_cwd):
+            return
+        if str(HERE) not in sys.path:
+            sys.path.insert(0, str(HERE))
+        from _unimatrix.session_role import may_enroll
+        if not may_enroll("agy", payload):
+            return
+        sess = load_sibling("unimatrix-agy-hook-sessionstart")
+        cwd = sess.payload_cwd(payload)
+        if not (isinstance(cwd, str) and Path(cwd).is_absolute()):
+            return
+        if isinstance(leg_data, dict) and not leg_has_cwd and "pid" in leg_data:
+            tmp = leg_path.with_name(f"{conv}.json.{os.getpid()}.tmp")
+            try:
+                tmp.write_text(json.dumps({**leg_data, "cwd": cwd}), encoding="utf-8")
+                os.replace(tmp, leg_path)
+            except Exception:
+                tmp.unlink(missing_ok=True)
+        if not host_row.is_file():
+            if sess.register_external_session(conv, cwd, leg_path, engine_root=engine_root) and leg_path.is_file():
+                sess.bind_peer(conv, leg_path)
+    except Exception as exc:
+        try:
+            log_hook(payload.get("conversationId") if isinstance(payload, dict) else None,
+                     f"heal-enrollment-failed {type(exc).__name__}")
+        except Exception:
+            pass
+
+
+def pre_invocation_reply(payload, engine_root=None) -> dict:
     """`injectSteps` for a pending leg's queued messages, then each distinct stashed advisory for the payload's conversation, all drained; {} when none."""
     conv = payload.get("conversationId") if isinstance(payload, dict) else None
     if not isinstance(conv, str) or not CONV_RE.match(conv):
@@ -575,6 +661,8 @@ def pre_invocation_reply(payload) -> dict:
     if _proven_child(conv):
         log_hook(conv, f"child-refused {conv}")
         return {}
+    _deferred_enroll(payload, conv)
+    _heal_em_enrollment(payload, engine_root)
     headless_steps = []
     if os.environ.get("COORDINATOR_ALLOW_HEADLESS_EM_TOKEN", "").strip():
         marker = advisory_dir() / f"{conv}.headless-em-noted"
@@ -698,7 +786,7 @@ def _pre_invocation_main() -> int:
         from contextlib import nullcontext
         lock = nullcontext()
     with lock:
-        out = pre_invocation_reply(payload)
+        out = pre_invocation_reply(payload, engine_root_arg(sys.argv[1:]))
         body = json.dumps(out)
         try:
             print(body, flush=True)

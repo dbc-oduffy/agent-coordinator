@@ -15,7 +15,7 @@ exit 1, while the advisory's imperative wording ("arm the watcher instead of
 hand-writing one") had already talked them out of their own monitor. A dead
 watcher and a quiet run look identical.
 (cross-repo/inbox/2026-08-30-coordinator-content-repo-em-workflow-watch-command-is-unrunnable-outside-the-engine.md,
-relayed by coordinator-content-repo-em from project-rag-em.)
+relayed by coordinator-content-repo-em from example-retrieval-repo-em.)
 
 Cold path — a long-poll watcher process, not a daemon-RPC hot path. Direct
 in-process import + call (the aggregate-chain-loe.py / coordinator-auto-push

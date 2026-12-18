@@ -55,7 +55,7 @@ someone's sprint building what they already have.
 
 Write {{scratch_dir}}/comparison-target-sweep.md, incrementally. Then verify it with Bash:
 
-"${COORDINATOR_SETTINGS_HOME:-$HOME/.coordinator-claude-settings}/bin/stub-file-gate" --min-lines 20 {{scratch_dir}}/comparison-target-sweep.md
+"${COORDINATOR_SETTINGS_HOME:-$HOME/.agent-coordinator-settings}/bin/stub-file-gate" --min-lines 20 {{scratch_dir}}/comparison-target-sweep.md
 
 A report from the gate means the file is missing or short: write it properly, do not return
 `DONE` over it. The synthesizer treats your file as the authority on questions of fact about the

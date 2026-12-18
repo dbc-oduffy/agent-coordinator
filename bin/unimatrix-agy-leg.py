@@ -6,7 +6,7 @@ leaves this process: it is not logged, written, or forwarded.
 Without a token the leg runs pending (a SessionStart hook has none): it binds the endpoint, appends
 each inbound {"text"} to <conv>.queue.jsonl beside the log (0600), and answers {"ok": true,
 "queued": true}. A live leg (token present) drains that spool in order through send() before it
-binds, keeping any line it could not deliver or parse.
+binds, keeping any line it could not hand to send() or parse.
 
 Listens on <sock> (an AF_UNIX socket; on Windows a named pipe, owner-only, served from a thread);
 each connection carries one JSON line {"text": ...}. The leg POSTs it to the
@@ -52,6 +52,7 @@ def _delivery():
     return agy_spool
 
 LOG = None  # explicit override; None resolves through log_path() at call time
+LOG_MAX_BYTES = 1024 * 1024
 METHOD = "/exa.language_server_pb.LanguageServerService/SendUserCascadeMessage"
 
 
@@ -69,8 +70,30 @@ def log_path() -> str:
 
 def log(*a):
     """Append one line to the leg log; callers pass no token (it is never a log argument)."""
-    with open(log_path(), "a", encoding="utf-8") as f:
-        f.write(time.strftime("%H:%M:%S ") + " ".join(str(x) for x in a) + "\n")
+    append_log(log_path(), " ".join(str(x) for x in a))
+
+
+def append_log(path, message, *, allow_create=None):
+    """Append a capped log line, evaluating optional creation permission under the log lock."""
+    line = (time.strftime("%H:%M:%S ") + message).encode("utf-8", errors="replace")
+    if len(line) >= LOG_MAX_BYTES:
+        line = line[:LOG_MAX_BYTES - 1].decode("utf-8", errors="ignore").encode("utf-8")
+    line += b"\n"
+    with _delivery()._locked(path):
+        if allow_create is not None and not os.path.lexists(path):
+            if os.path.getsize(f"{path}.lock") > 1 or not allow_create():
+                return
+        with open(path, "ab") as stream:
+            if os.fstat(stream.fileno()).st_size + len(line) > LOG_MAX_BYTES:
+                stream.truncate(0)
+            stream.write(line)
+
+
+def mark_child_log_retired(path):
+    """Record retirement in the held log lock file, beyond the Windows lock byte."""
+    with open(f"{path}.lock", "r+b", buffering=0) as lock:
+        lock.seek(1)
+        lock.write(b"\x01")
 
 
 def base_urls():
@@ -92,7 +115,7 @@ def send(text):
     last = None
     for base in base_urls():
         req = urllib.request.Request(base.rstrip("/") + METHOD, data=body, method="POST", headers={
-            "Content-Type": "application/json", "x-codeium-csrf-token": token})
+            "Content-Type": "application/json", "x-codeium-csrf-token": token, "x-antigravity-csrf-token": token})
         try:
             with urllib.request.urlopen(req, timeout=30) as r:
                 resp = {"ok": True, "status": r.status, "base": base, "body": r.read(2000).decode("utf-8", "replace")}
@@ -244,9 +267,9 @@ def _append(row, path=None) -> None:
 
 
 def drain():
-    """Deliver the spool in order through send(); a line that fails to parse or deliver stays.
+    """Hand the spool to send() in order; a line that fails to parse or send stays.
 
-    Delivery stops at the first failed send so order holds. Bytes appended while draining survive.
+    The drain stops at the first failed send so order holds. Bytes appended while draining survive.
     """
     path = spool_path()
     if not os.path.isfile(path):
@@ -422,7 +445,7 @@ _PENDING = True  # set once in main: a pending leg queues every send to its spoo
 
 
 def respond(buf) -> bytes:
-    """The one-line JSON answer to one request line: queue it while pending, else deliver it live."""
+    """The one-line JSON answer to one request line: queue it while pending, else hand it to the live turn."""
     try:
         text = json.loads(buf)["text"]
     except (ValueError, KeyError, TypeError):

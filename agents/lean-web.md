@@ -1,8 +1,9 @@
 ---
 name: lean-web
+mcpServers: []
 omitClaudeMd: true
 executes-rows: false
-description: "Lean web worker: researches one question, writes a file."
+description: "Lean web worker: one question, writes a file."
 model: sonnet
 effort: low
 tools: ["Read", "Write", "WebSearch", "WebFetch"]

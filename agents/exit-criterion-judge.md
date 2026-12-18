@@ -2,16 +2,13 @@
 name: exit-criterion-judge
 omitClaudeMd: true
 executes-rows: false
-description: "Terminal judge: is the prime exit criterion met."
+description: "Terminal judge: prime exit criterion met?"
 model: sonnet
 effort: low
 color: red
 access-mode: read-write
 tools: ["Read", "Grep", "Glob", "Bash", "PowerShell"]
 ---
-
-<!-- access-mode is read-write only because Bash is granted (the roster validator forbids Bash under read-only). Bash and PowerShell are for running a plan's own falsifier `how` and targeted read-only observations only.
-     No Edit, no Write: a judge that can write could make its own criterion true. -->
 
 # Exit Criterion Judge
 

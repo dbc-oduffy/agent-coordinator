@@ -12,7 +12,7 @@ grown; a separate ceremony is one more surface to forget. Do not re-house this.
 
 Why the BRIEFS are generated here rather than described in the ceremony's
 prose: three clauses are non-negotiable and each was earned by a concrete
-finding in project-rag's 2026-07-28 run --
+finding in example-retrieval-repo's 2026-07-28 run --
 
   1. The fyi sweep is NOT a rubber stamp. The sender labels `fyi` from THEIR
      vantage and cannot know what is load-bearing for the receiver; finding
@@ -53,7 +53,7 @@ unwrapped, an `error` key renders the skipped state, malformed JSON likewise)
 BEFORE engine-root resolution so a test needs no live checkout.
 
 Spec backlink: DoE state/handoffs/2026-07-28-fold-inbox-blitz-into-workday-start-as-a.md;
-  DoE cross-repo/inbox/2026-07-28-project-rag-em-inbox-blitz-proven-pattern.md;
+  DoE cross-repo/inbox/2026-07-28-example-retrieval-repo-em-inbox-blitz-proven-pattern.md;
   DoE coordinator/commands/workday-start.md Step 1.45.
 
 Negative-spec:

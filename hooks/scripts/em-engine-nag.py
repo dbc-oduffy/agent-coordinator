@@ -85,6 +85,7 @@ _SCOPE_CUES = (
     "lots of", "and hook", "plus", "then also",
 )
 _LONG_PROMPT_CHARS = 240
+_HARNESS_WRAPPER_PREFIXES = ("<",)
 
 REMINDER_TEXT = (
     "EM nag: this prompt reads like novel work of uncertain size (above the "
@@ -198,6 +199,10 @@ def main(argv: list) -> int:
         return 0
     if prompt.lstrip().startswith("WORKER ROLE"):
         return 0
+    # A harness-injected XML wrapper (`<task-notification>` etc.) is not a user turn: it
+    # neither opens a turn nor draws the nag.
+    if prompt.lstrip().startswith(_HARNESS_WRAPPER_PREFIXES):
+        return 0
 
     # No session id means the parentage question cannot be answered; the
     # nag fails toward silence rather than risk a dispatched child.
@@ -216,7 +221,7 @@ def main(argv: list) -> int:
     if _is_dispatched_child(hub, session_id):
         return 0
     try:
-        open_turn(hub, session_id, task=_is_novel_work(prompt))
+        open_turn(hub, session_id, task=True)
     except Exception:
         pass
     if _already_barked(hub, session_id):

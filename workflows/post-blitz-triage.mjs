@@ -30,19 +30,16 @@
 
 export const meta = {
   name: 'post-blitz-triage',
-  description: 'vp-product recommendations on PM-surfaced items, staff-eng investigate + sonnet apply on needs-fix items, executor dispatch on XS items',
+  description: 'vp-product recommendations on PM-surfaced items, staff-eng investigate and fix in place on needs-fix items, executor dispatch on XS items',
   phases: [
     { title: 'VP-Product' },
     { title: 'Staff-Eng Investigate' },
-    { title: 'Apply Fix' },
     { title: 'Executor' },
   ],
 }
 
 // BEGIN workflow-shared (synced from workflows/_shared/fanout-helpers.mjs)
-// Model tiers. The tier is the agentType's definition `model:`; a call names an agentType and no model literal.
-// Haiku legs are schema-bound read-only legs on the leg-register floor.
-const TIER = {HAIKU: 'haiku', SONNET: 'sonnet', OPUS: 'opus'}
+// A kept opus model literal needs an `opus-justified: <why>` comment.
 // Split items into batches of at most maxPerAgent (default 10); one batch is one agent's work.
 const batchItems = (items, {maxPerAgent = 10} = {}) => {
   const n = Math.max(1, Math.floor(maxPerAgent)), out = []
@@ -66,15 +63,9 @@ const fillBaton = (value, batonId, slot) => {
 
 
 // Model-tier discipline (coordinator/docs/wiki/dispatching-parallel-agents/delegate-execution.md § Model Selection
-// Rubric, and staff-eng.md/vp-product.md's own "Do Not Commit"/Tools Policy sections):
-//   - Judgment/review personas (vp-product, staff-eng) run SONNET, and their write access is for
-//     their OWN findings/recommendation artifact only -- staff-eng.md is explicit: "never change
-//     source under review; fixes are the Executor's job."
-//   - Anything that WRITES THE FIX ITSELF runs SONNET, always -- "Dispatched executors are always
-//     Sonnet. No exceptions." (delegate-execution.md). So staff-eng INVESTIGATES and reports what
-//     needs to change; a separate sonnet pass applies it. Same reasoning nearly makes a two-step
-//     out of the XS executor phase too, but those are single-baton direct-dispatch work with no
-//     separate reviewer in the loop to begin with, so one sequential sonnet executor covers them all.
+// Rubric): every leg runs SONNET. vp-product writes its own recommendation artifact only; staff-eng applies
+// each finding in place in the artifact under review (staff-eng.md: "Apply every finding in place") and
+// writes its findings file; XS batons run on one sequential sonnet executor.
 // Items are batched per agent (JUDGMENT_BATCH for the judgment legs); every agent returns PATH_SUMMARY.
 
 
@@ -101,18 +92,12 @@ are checking a SPECIFIC previously-identified defect against the CURRENT state o
 have changed since it was identified — another concurrent session may have already fixed it, or the
 plan may have been superseded).
 
-Per your own doctrine, you INVESTIGATE AND REPORT ONLY — you never edit the plan or artifact under
-review yourself; applying a fix is a separate sonnet-tier pass, done after your findings. Write your
-findings to state/pm-recommendations/${slug}.staff-eng-findings.md: state plainly whether the defect is
-(a) still real and needs the exact fix you'd specify, (b) already resolved/superseded — say by what, or
-(c) was never real to begin with. If (a), write the fix precisely enough that a sonnet-tier pass can
-apply it verbatim without further judgment calls.`
-
-const APPLY_FIX_PREAMBLE = `You are applying a specific, already-decided fix to a plan document — a typist
-task, not a judgment call. A staff-eng review already investigated this and told you exactly what
-needs to change. Read its findings file first. If it says the defect is already resolved or was never
-real, do nothing and report that. If it specifies a fix, apply EXACTLY that fix to the plan document —
-no improvising, no additional changes. You never commit — edit the file, then stop.`
+Per your own doctrine you apply every finding in place in the artifact under review, and you never
+commit or stage. Decide whether the defect is (a) still real, (b) already resolved/superseded — say by
+what, or (c) never real to begin with. If (a), apply the fix to the plan or artifact yourself, in place;
+re-read the span before each exact-text Edit, since a concurrent session may have changed it. Write your
+findings to state/pm-recommendations/${slug}.staff-eng-findings.md: the verdict (a/b/c) and, for (a),
+what you changed and where.`
 
 const EXECUTOR_PREAMBLE = `You are acting as the executor persona (coordinator/agents/executor.md) —
 "the typist, not the architect." You implement exactly what a baton/spec asks, no inventing, no
@@ -121,13 +106,11 @@ If the baton's execution gate is not actually open, or the work is a "confirm-an
 to change, that is a legitimate complete outcome: verify, record what you verified, and say so rather
 than inventing a change to look substantial.`
 
-const MID_RUN_DIRECTION_RULE = `RE-READ BEFORE YOU WRITE. The PM delivers direction to a running workflow by editing its
-artifacts, never by stopping it, and SendMessage cannot reach you. Immediately before you write
-your output, re-read every sizing, plan and handoff this brief names or that you read or write.
-A \`## PM direction\` section in a plan or handoff, or a \`requirement_register\` row in a sizing,
-that was absent from your first read and that you did not write yourself was added after your
-dispatch: it is binding. Apply it over
-this brief and over anything you read earlier, and name it in your return.`
+const MID_RUN_DIRECTION_RULE = `RE-READ BEFORE YOU WRITE. The PM directs a running workflow by editing its artifacts, and
+SendMessage cannot reach you. Immediately before you write your output, re-read every sizing, plan
+and handoff this brief names or that you read or write. A \`## PM direction\` section in a plan or
+handoff, or a \`requirement_register\` row in a sizing, absent from your first read and not written by
+you, was added after dispatch: it is binding. Apply it over this brief and name it in your return.`
 
 const OBJECTIVE_RULE = `When state/warp/<run_id>/objective.json exists, read it first and carry its axes; never report "unknown".`
 
@@ -164,7 +147,7 @@ Your returned path is an index file listing each baton id with its output file; 
   )
 }
 
-// One agent per batch of defects. Findings stay one file per item (the Apply pass reads them).
+// One agent per batch of defects. Findings stay one file per item.
 function staffEngInvestigateBatch(batch, n) {
   return agent(
     pathSummary(`${staffEngInvestigatePreamble('<slug>')}
@@ -184,27 +167,8 @@ ${itemList(batch, (item) => `Baton: ${item.id} — "${item.title}"
 Read the plan and each baton's current state first. A concurrent plan-blitz run may have already
 superseded or re-planned a baton since the defect was found.
 Your returned path is an index file listing each baton id with its findings file and verdict (a/b/c);
-counts carries needsFix (verdict a), resolved, neverReal.`),
-    { label: `staff-eng-investigate:${n}`, phase: 'Staff-Eng Investigate', agentType: 'coordinator:enricher', effort: 'low', schema: PATH_SUMMARY_SCHEMA },
-  )
-}
-
-// Only fires for a batch whose investigation reported at least one finding that names a fix.
-function applyFixBatch(batch, indexPath, n) {
-  return agent(
-    pathSummary(`${APPLY_FIX_PREAMBLE}
-
-${MID_RUN_DIRECTION_RULE}
-${OBJECTIVE_RULE}
-
-Investigation index: ${indexPath}
-Apply a fix ONLY to batons whose findings file specifies one; skip the rest without comment.
-
-${itemList(batch, (item) => `Baton: ${item.id} — "${item.title}"
-   Staff-eng findings: state/pm-recommendations/${item.slug}.staff-eng-findings.md`)}
-
-Your returned path is an index of what you applied; counts carries applied, skipped.`),
-    { label: `apply-fix:${n}`, phase: 'Apply Fix', agentType: 'coordinator:enricher', effort: 'low', schema: PATH_SUMMARY_SCHEMA },
+counts carries fixed (verdict a, applied in place), resolved, neverReal.`),
+    { label: `staff-eng-investigate:${n}`, phase: 'Staff-Eng Investigate', agentType: 'coordinator:lean-editor', effort: 'low', schema: PATH_SUMMARY_SCHEMA },
   )
 }
 
@@ -246,17 +210,10 @@ const vpResults = await parallel(
     vpProductBatch(batch, i + 1).then((r) => ({ items: batch, result: r }))),
 )
 
-// Investigate (Sonnet, parallel, read-only) -> Apply (Sonnet), pipelined per batch. Apply runs only when the
-// batch's investigation counted at least one finding that names a fix.
-const staffEngResults = await pipeline(
-  batchItems(staffEngItems, { maxPerAgent: JUDGMENT_BATCH }).map((batch, i) => ({ batch, n: i + 1 })),
-  ({ batch, n }) => staffEngInvestigateBatch(batch, n).then((r) => ({ batch, n, investigation: r })),
-  async ({ batch, n, investigation }) => {
-    const needsFix = investigation && investigation.counts ? investigation.counts.needsFix : undefined
-    if (!investigation || !investigation.path || needsFix === 0) return { items: batch, investigation, applied: null }
-    const applied = await applyFixBatch(batch, investigation && investigation.path, n)
-    return { items: batch, investigation, applied }
-  },
+// Investigate and fix in place (Sonnet, parallel), one agent per batch.
+const staffEngResults = await parallel(
+  batchItems(staffEngItems, { maxPerAgent: JUDGMENT_BATCH }).map((batch, i) => () =>
+    staffEngInvestigateBatch(batch, i + 1).then((r) => ({ items: batch, investigation: r }))),
 )
 
 // Executor phase is sequential, at most 10 batons per agent: the batons mutate the shared working

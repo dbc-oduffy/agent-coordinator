@@ -3,7 +3,7 @@
   "row_version": 1,
   "path": {
     "root_env": "COORDINATOR_SETTINGS_HOME",
-    "root_default": "~/.coordinator-claude-settings",
+    "root_default": "~/.agent-coordinator-settings",
     "relative": "state/websearch-ledger.jsonl"
   },
   "tool_name": "WebSearch",

@@ -11,27 +11,19 @@ import json
 import os
 import re
 import sys
+import tempfile
 import time
 import uuid
 from pathlib import Path
-from typing import NamedTuple
 
 STATE_NAME = "em-turn-state.json"
 PROBES_NAME = "em-presubmit-probes.jsonl"
-ADVISED_PREFIX = "em-presubmit-advised-"
 SUBMITTED_PREFIX = "em-turn-submitted-"
 
 ENGINE_SUBMIT_RE = re.compile(
     r"(?:^|[;&|\n`(])\s*(?:\w+=\S*\s+)*(?:python3?\s+)?"
     r"[^\s;&|]*coordinator-invoke\S*\s+[\"']?(?:engine_ask\.submit|workflow\.fire)\b"
 )
-
-
-class ProbeResult(NamedTuple):
-    """counted: the probe was appended to the telemetry; advise: emit the one-line advisory."""
-
-    counted: bool
-    advise: bool
 
 
 def _session_dir(hub, session_id: str) -> Path:
@@ -61,10 +53,9 @@ def _write_state(hub, session_id: str, state: dict) -> bool:
 def _reap_markers(sdir: Path, keep_turn_id: str) -> None:
     """Delete per-turn marker files left by earlier turns."""
     try:
-        for pattern in (f"{ADVISED_PREFIX}*", f"{SUBMITTED_PREFIX}*"):
-            for marker in sdir.glob(pattern):
-                if not marker.name.endswith(keep_turn_id):
-                    marker.unlink(missing_ok=True)
+        for marker in sdir.glob(f"{SUBMITTED_PREFIX}*"):
+            if not marker.name.endswith(keep_turn_id):
+                marker.unlink(missing_ok=True)
     except Exception:
         pass
 
@@ -102,16 +93,6 @@ def mark_submitted(hub, session_id: str) -> bool:
     return True
 
 
-def _claim_advisory(sdir: Path, turn_id: object) -> bool:
-    """Exclusive-create a per-turn marker so concurrent probes emit the advisory once."""
-    try:
-        fd = os.open(sdir / f"{ADVISED_PREFIX}{turn_id}", os.O_CREAT | os.O_EXCL | os.O_WRONLY)
-        os.close(fd)
-        return True
-    except Exception:
-        return False
-
-
 def find_git_root(start: str | None = None) -> Path | None:
     """Nearest ancestor of start (default cwd) containing .git; None when absent."""
     try:
@@ -124,24 +105,70 @@ def find_git_root(start: str | None = None) -> Path | None:
     return None
 
 
-def record_probe(hub, session_id: str, tool: str) -> ProbeResult:
-    """Count a probe made in a task turn with no submission yet.
+def record_probe(hub, session_id: str, tool: str) -> bool:
+    """Count a probe made in a task turn with no submission yet; True when appended.
 
-    advise is True only for the first counted probe of the turn. A missing,
-    conversational, or submitted turn counts nothing.
+    A missing, conversational, or submitted turn counts nothing.
     """
     try:
         state = _read_state(hub, session_id)
         sdir = _session_dir(hub, session_id)
         if not state or not state.get("task") or _is_submitted(sdir, state):
-            return ProbeResult(False, False)
+            return False
         line = json.dumps({"ts": time.time(), "turn_id": state.get("turn_id"), "tool": tool})
         sdir.mkdir(parents=True, exist_ok=True)
         with (sdir / PROBES_NAME).open("a", encoding="utf-8") as fh:
             fh.write(line + "\n")
-        return ProbeResult(True, _claim_advisory(sdir, state.get("turn_id")))
+        return True
     except Exception:
-        return ProbeResult(False, False)
+        return False
+
+
+def _hub_index_dir() -> Path:
+    override = os.environ.get("COORDINATOR_EM_PROBE_HUBS_DIR")
+    if override:
+        return Path(override)
+    uid = os.getuid() if hasattr(os, "getuid") else 0
+    return Path(tempfile.gettempdir()) / f"coordinator-em-probe-hubs-{uid}"
+
+
+def _private_index_dir() -> Path | None:
+    """The index dir, created 0700; None when it exists but belongs to another user."""
+    index = _hub_index_dir()
+    index.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if hasattr(os, "getuid") and index.stat().st_uid != os.getuid():
+        return None
+    return index
+
+
+def remember_hub(hub, session_id: str) -> bool:
+    """Record where session_id's telemetry lives so the count CLI finds it from any cwd."""
+    try:
+        if Path(session_id).name != session_id or session_id in ("", ".", ".."):
+            return False
+        index = _private_index_dir()
+        if index is None:
+            return False
+        entry = index / session_id
+        if entry.is_file() and entry.read_text(encoding="utf-8") == str(hub):
+            return True
+        entry.write_text(str(hub), encoding="utf-8")
+        return True
+    except Exception:
+        return False
+
+
+def _remembered_hub(session_id: str) -> Path | None:
+    try:
+        if Path(session_id).name != session_id or session_id in ("", ".", ".."):
+            return None
+        entry = _hub_index_dir() / session_id
+        if hasattr(os, "getuid") and entry.stat().st_uid != os.getuid():
+            return None
+        text = entry.read_text(encoding="utf-8").strip()
+        return Path(text) if text else None
+    except Exception:
+        return None
 
 
 def probe_count(hub, session_id: str) -> int:
@@ -153,7 +180,9 @@ def probe_count(hub, session_id: str) -> int:
         return 0
 
 
-def _resolve_hub() -> Path | None:
+def _resolve_hub(session_id: str) -> Path | None:
+    """The hub holding session_id's state: the cwd repo's when it has the session, else the remembered one."""
+    cwd_hub = None
     try:
         scripts_dir = str(Path(__file__).resolve().parent)
         if scripts_dir not in sys.path:
@@ -162,17 +191,18 @@ def _resolve_hub() -> Path | None:
         from _session_hub_path import hub_for_common
 
         root = find_git_root()
-        if root is not None:
-            common = resolve_git_common_dir(str(root))
-            return hub_for_common(Path(common)) if common else None
+        common = resolve_git_common_dir(str(root)) if root is not None else ""
+        cwd_hub = hub_for_common(Path(common)) if common else None
     except Exception:
         pass
-    return None
+    if cwd_hub is not None and _session_dir(cwd_hub, session_id).is_dir():
+        return cwd_hub
+    return _remembered_hub(session_id) or cwd_hub
 
 
 def main(argv: list[str]) -> int:
     if len(argv) == 2 and argv[0] == "count":
-        hub = _resolve_hub()
+        hub = _resolve_hub(argv[1])
         print(probe_count(hub, argv[1]) if hub else 0)
         return 0
     print("usage: _em_turn_state.py count <session_id>", file=sys.stderr)

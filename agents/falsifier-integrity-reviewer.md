@@ -2,7 +2,7 @@
 name: falsifier-integrity-reviewer
 omitClaudeMd: true
 executes-rows: false
-description: "Static review of an exit-criterion falsifier: can it report red at all."
+description: "Static review of an exit-criterion falsifier."
 model: sonnet
 effort: low
 color: yellow

@@ -100,7 +100,7 @@ def resolve_settings_home() -> Path:
 
     Precedence: an explicit `COORDINATOR_SETTINGS_HOME` override is used
     AS-IS; otherwise `CLAUDE_HOME` (or `HOME`) joined with the fixed
-    `.coordinator-claude-settings` suffix -- bit-for-bit the same precedence
+    `.agent-coordinator-settings` suffix -- bit-for-bit the same precedence
     every sibling hook script in this directory carries its own copy of
     (see `handoff-segment-inject.py` / `pickup-autofire.py` / `mise-
     autofire.py`'s own `resolve_settings_home`) -- each hook script here is
@@ -111,7 +111,7 @@ def resolve_settings_home() -> Path:
     if override:
         return Path(override)
     base = os.environ.get("CLAUDE_HOME") or str(Path.home())
-    return Path(base) / ".coordinator-claude-settings"
+    return Path(base) / ".agent-coordinator-settings"
 
 
 def _append_durable_line(line: str) -> None:

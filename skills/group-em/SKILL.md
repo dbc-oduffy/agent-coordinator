@@ -1,13 +1,14 @@
 ---
 name: group-em
-description: "PM-GATED. Box-wide peer monitoring only."
+disable-model-invocation: true
+description: "PM-GATED. Cross-box peer monitoring only."
 allowed-tools: ["Read", "Bash", "Glob", "Grep", "Agent", "SendMessage", "Monitor", "TaskStop"]
-argument-hint: "[no arguments — invoke from the group-em home to take box-wide G-EM standing]"
+argument-hint: "[no arguments — invoke from the group-em home to take cross-box G-EM standing]"
 ---
 
 # Group EM — Peer-Session Monitoring and Wave Coordination
 
-`/group-em`, run from the machine-local group-em home, switches this session into box-wide G-EM
+`/group-em`, run from the machine-local group-em home, switches this session into cross-box G-EM
 standing: monitoring other sessions and moving them along; a **mode, not an operation**. There is
 one network-wide G-EM, last writer wins: `/group-em` on any box displaces the holder on any other
 (`references/multibox.md`). **Outside the home, `/group-em` renders NOT ENTERED** (`group-em-home ensure`).
@@ -39,8 +40,13 @@ decisions). **DOES coordinate execution waves and cross-session sequencing**.
 
 ## Slot budgets
 
-Match each requesting EM's CPU, RAM and VRAM budgets to measured fleet headroom. Each figure
-includes their margin. Ask the requester to measure unknown needs. Add no second margin or
+Live per-box readings (RAM, GPU, sessions) come from `python3 coordinator/bin/group-em-box-specs.py`, run when you need them; the entry banner carries none.
+Match each requesting EM's RAM and VRAM budgets to measured fleet headroom. Each figure
+includes their margin. Ask the requester to measure unknown needs. CPU is never booked: no core
+count, pin, budget or reservation in an ask or a grant. Work made of N like units (heads,
+shards, test packs) is granted as many at once as measured free RAM and VRAM divide by the
+per-unit peak, sharded across every box that fits. Never grant a serial or one-at-a-time booking,
+even when the ask says "serial". Add no second margin or
 fractional cap (`A-GPU-IS-SHARED-BY-MEASURED-VRAM-SUM`,
 `A-BOX-MEMORY-IS-THE-KERNEL-VERDICT-NOT-A-FREE-PAGES-FLOOR`).
 
@@ -63,14 +69,14 @@ MANDATORY.** **Raise the pair yourself, from this session**, on entering the mod
    Read `references/watch.md` to arm, check liveness, or handle a wake.
 
 3. **Events wake you; no cron tick exists** (`A-CRON-TICK-IS-A-POLL-WHEN-EVENTS-EXIST`). Wakes: the watch run's completion; peer
-   `SendMessage`s (on Agy, `send_message` is subagent-only — reach live box peers via `unimatrix-send --to <peer>`); `notify_when_idle` one-shots; the **memory governor** (`$COORDINATOR_SETTINGS_HOME/bin/group-em-memory-governor` once, then wait on `group-em-memory-governor-wait <its log>`; `group-em-residue.md` § Memory governor). On PAUSED, tell its owner. Admit a heavy command by `$COORDINATOR_SETTINGS_HOME/bin/box-memory-snapshot --admit-peak <GiB>` (HOLD is exit 4), naming that gate in a pre-clearance (`group-em-residue.md` § Memory tools; `A-SPAWNED-TEST-RUNNER-CARRIES-A-DEPTH-SENTINEL-AND-A-PROCESS-CAP`). **Freeing memory is your core duty:** trim, re-measure, then admit or deny; never a PM ask or a HOLD before the trim (`THE-G-EM-FREES-BOX-MEMORY-ITSELF-BEFORE-IT-HOLDS-OR-ASKS-THE-PM`). **Idle capacity is the failure, not overload:** admit on MEASURED peaks, run CPU, RAM and GPU work side by side while they fit, and never stop a running job to admit another that fits beside it. A slot's CPU, RAM and VRAM budgets are the requesting EM's declared figures, each already including its modest headroom, or that EM asks for the measurement first. The Group EM matches those budgets to measured fleet headroom and schedules; it adds no second margin and invents no cap (`A-GPU-IS-SHARED-BY-MEASURED-VRAM-SUM`, `A-BOX-MEMORY-IS-THE-KERNEL-VERDICT-NOT-A-FREE-PAGES-FLOOR`). **Cross-box placement is yours, from one query:** `fleet-capacity` is THE placement input; an `UNREACHABLE` box is a PM ask ("power it on?"), never dropped; requirements before headroom (`references/multibox.md` § Placement; `CROSS-BOX-PLACEMENT-IS-THE-G-EM-S-FROM-ONE-QUERY`).
+   `SendMessage`s (on Agy, `send_message` is subagent-only — reach live box peers via `unimatrix-send --to <peer>`); `notify_when_idle` one-shots; the **memory governor** (`$COORDINATOR_SETTINGS_HOME/bin/group-em-memory-governor` once, then wait on `group-em-memory-governor-wait <its log>`; `group-em-residue.md` § Memory governor). On PAUSED, tell its owner. Admit a heavy command by `$COORDINATOR_SETTINGS_HOME/bin/box-memory-snapshot --admit-peak <GiB>` (HOLD is exit 4), naming that gate in a pre-clearance (`group-em-residue.md` § Memory tools; `A-SPAWNED-TEST-RUNNER-CARRIES-A-DEPTH-SENTINEL-AND-A-PROCESS-CAP`). **Freeing memory is your core duty:** trim, re-measure, then admit or deny; never a PM ask or a HOLD before the trim (`THE-G-EM-FREES-BOX-MEMORY-ITSELF-BEFORE-IT-HOLDS-OR-ASKS-THE-PM`). **Idle capacity is the failure, not overload:** admit on MEASURED peaks, run CPU, RAM and GPU work side by side while they fit, and never stop a running job to admit another that fits beside it. A slot's RAM and VRAM budgets (never cores) are the requesting EM's declared figures, each already including its modest headroom, or that EM asks for the measurement first. The Group EM matches those budgets to measured fleet headroom and schedules; it adds no second margin and invents no cap (`A-GPU-IS-SHARED-BY-MEASURED-VRAM-SUM`, `A-BOX-MEMORY-IS-THE-KERNEL-VERDICT-NOT-A-FREE-PAGES-FLOOR`). **Cross-box placement is yours, from one query:** `fleet-capacity` is THE placement input; an `UNREACHABLE` box is a PM ask ("power it on?"), never dropped; requirements before headroom (`references/multibox.md` § Placement; `CROSS-BOX-PLACEMENT-IS-THE-G-EM-S-FROM-ONE-QUERY`).
 
-   **You sequence box capacity.** Peers ask for a slot; you release them in order as headroom allows. A bulk disk job runs one subtree at a time at verified Idle priority, to completion; a stop is done once its pids are confirmed gone (`A-BULK-DISK-JOB-RUNS-AT-IDLE-PRIORITY-AND-ITS-STOP-IS-VERIFIED`). **Cap what agents run, not how many** (`A-BOX-CAP-COUNTS-COMMANDS-NOT-AGENTS`). A slot is occupied only by a live PID, named in the
+   **You sequence box capacity.** Peers ask for a slot; you admit them concurrently as measured headroom allows. A bulk disk job runs at verified Idle priority, to completion; a stop is done once its pids are confirmed gone (`A-BULK-DISK-JOB-RUNS-AT-IDLE-PRIORITY-AND-ITS-STOP-IS-VERIFIED`). **Cap what agents run, not how many** (`A-BOX-CAP-COUNTS-COMMANDS-NOT-AGENTS`). A slot is occupied only by a live PID, named in the
    report and confirmed alive (`A-RUNNING-CLAIM-CARRIES-A-LIVE-PID`). **A deploy slot names its
    commit set, never `HEAD`**; GO terms: `group-em-residue.md` § GO terms (`A-DEPLOY-GO-ON-A-TREE-SUITE-SHIPS-A-COMMIT-THE-SUITE-NEVER-SAW`).
 
-**THE G-EM MANAGES BOX RESOURCES AND AIR-TRAFFIC CONTROL AND MAKES NO RULINGS.** Resources: GPU, UBT, RAM and core
-slots, admission of heavy commands. Air-traffic control: sequencing, routing a message to its
+**THE G-EM MANAGES BOX RESOURCES AND AIR-TRAFFIC CONTROL AND MAKES NO RULINGS.** Resources: GPU, UBT, RAM and CPU
+headroom, admission of heavy commands. Air-traffic control: sequencing, routing a message to its
 owner, finding the owner of orphaned work. It may break glass on box acts (SSH, process kills,
 daemon restarts); killing a process, on any box, is yours to decide, never a PM ask
 (`group-em-escalation-threshold.md` § Process kills). A ruling a peer surfaces (an engineering call, direction, "do I execute?", an

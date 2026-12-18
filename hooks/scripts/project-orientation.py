@@ -195,7 +195,30 @@ def _w(text: str) -> None:
     oracle's `echo` would add one; `handle_cache_present`'s raw `cache_text`
     re-emission passes no added newline, matching the oracle's `cat "$CACHE"`.
     """
-    sys.stdout.buffer.write(text.encode("utf-8"))
+    data = text.encode("utf-8")
+    _OUT_USED[0] += len(data)
+    sys.stdout.buffer.write(data)
+
+
+# Boot output cap in bytes, set by `main()` for the `--lightweight` hook; None leaves the cache body whole.
+# Banners are never dropped; the cache body takes whatever the cap leaves after them.
+_OUT_CAP: Optional[int] = None
+_OUT_USED = [0]
+_CLIP_MARK = "[clipped: read state/orientation_cache.md]\n"
+_BOOT_OUT_CAP = 800
+
+
+def _w_cache(cache_text: str) -> None:
+    """Emit the orientation cache body, clipped at a line boundary to the room left under `_OUT_CAP`."""
+    body = cache_text
+    if _OUT_CAP is not None:
+        room = _OUT_CAP - _OUT_USED[0] - 1
+        data = cache_text.encode("utf-8")
+        if len(data) > room:
+            keep = data[: max(room - len(_CLIP_MARK), 0)]
+            keep = keep[: keep.rfind(b"\n") + 1]
+            body = keep.decode("utf-8", "ignore") + _CLIP_MARK
+    _w(body)
 
 
 # Boot staleness collector. None = inactive (every `_w_fold` prints in full);
@@ -301,7 +324,7 @@ def _settings_home() -> Path:
     v = os.environ.get("COORDINATOR_SETTINGS_HOME")
     if v:
         return Path(v)
-    return _claude_home() / ".coordinator-claude-settings"
+    return _claude_home() / ".agent-coordinator-settings"
 
 
 def _resolve_agent_klabauter_root_native() -> Optional[str]:
@@ -2558,52 +2581,14 @@ def _cache_age_minutes(cache_text: str) -> Optional[float]:
     return delta.total_seconds() / 60.0
 
 
-def _render_age(minutes: float) -> str:
-    """Compact age string -- `42s` / `3m` / `2h` / `4d`.
-
-    The ONLY age renderer on this path; `_cache_age_minutes()` above is the only age
-    computation. A negative value (cache `generated_at` in the future -- clock skew between
-    the writing and reading host) renders `0s` rather than a negative age.
-    """
-    seconds = minutes * 60.0
-    if seconds <= 0:
-        return "0s"
-    if seconds < 60:
-        return f"{int(seconds)}s"
-    if minutes < 60:
-        return f"{int(minutes)}m"
-    hours = minutes / 60.0
-    if hours < 24:
-        return f"{int(hours)}h"
-    return f"{int(hours / 24)}d"
-
-
 def cache_banner_line(cache_text: Optional[str]) -> str:
-    """The `── Orientation (RAM cache) ──` banner, carrying a READ-TIME clock anchor.
+    """The `── Orientation (RAM cache) ──` banner: a constant line.
 
-    The reading model has no clock: nothing else in its context states the current time, so the
-    cache's own `generated_at` is an uninterpretable absolute -- a cache regenerated three
-    minutes ago at this session's own boot is indistinguishable from yesterday's. This line
-    carries both halves of the fix: the absolute `now` stamp (the model's only clock anchor)
-    and the relative age (what makes `generated_at` interpretable). BOTH are computed here, at
-    read time -- the cache file cannot know when it will be read, so neither belongs in its
-    frontmatter.
-
-    Degrades rather than raising: an absent or unparseable `generated_at` still yields the
-    `now` stamp with the age reported unknown, and any unexpected failure falls back to the
-    bare banner. This runs on the session-boot path and must never break a session.
+    Carries no wall-clock or age: a per-boot varying token in injected context breaks the
+    prompt-cache prefix. Freshness is reported only by the staleness banners, which fire
+    when the cache is actually stale. `cache_text` is accepted for call-site compatibility.
     """
-    try:
-        now = datetime.now(timezone.utc).strftime(_GENERATED_AT_FORMAT)
-    except Exception:
-        return "── Orientation (RAM cache) ──\n"
-    try:
-        age = _cache_age_minutes(cache_text) if cache_text else None
-    except Exception:
-        age = None
-    if age is None:
-        return f"── Orientation (RAM cache) — age unknown (no parseable generated_at) · now {now} ──\n"
-    return f"── Orientation (RAM cache) — regenerated {_render_age(age)} ago · now {now} ──\n"
+    return "── Orientation (RAM cache) ──\n"
 
 
 def orientation_cache_staleness_banner(repo_root: Optional[str], cache_text: Optional[str]) -> None:
@@ -2821,7 +2806,7 @@ def handle_cache_present(cache: Path, repo_root: Optional[str]) -> bool:
         if fresh:
             _w("\n")
             _w("── Orientation (RAM cache, structurally current) ──\n")
-            _w(cache_text)
+            _w_cache(cache_text)
             _w("\n")
             return True
 
@@ -2836,7 +2821,7 @@ def handle_cache_present(cache: Path, repo_root: Optional[str]) -> bool:
 
         _w("\n")
         _w("── Orientation (RAM cache, stale) ──\n")
-        _w(cache_text)
+        _w_cache(cache_text)
         _w("\n")
         _w(f"── Orientation: stale — {changed} and others changed since generation ──\n")
         return True
@@ -2844,7 +2829,7 @@ def handle_cache_present(cache: Path, repo_root: Optional[str]) -> bool:
     # CACHE_HEAD missing or invalid — emit cache without staleness guarantee
     _w("\n")
     _w("── Orientation (RAM cache, HEAD unverifiable) ──\n")
-    _w(cache_text)
+    _w_cache(cache_text)
     _w("\n")
     return True
 
@@ -2883,7 +2868,7 @@ def handle_cache_present_boot(cache: Path, cache_text: Optional[str] = None) -> 
     _w(cache_banner_line(cache_text))
     if _SOURCE in _CACHE_BODY_SKIPPED_SOURCES:
         return True
-    _w(cache_text)
+    _w_cache(cache_text)
     _w("\n")
     return True
 
@@ -3107,27 +3092,6 @@ def full_mode(repo_root: Optional[str], state_root: str, rag_state: str) -> None
     _w("\n")
 
 
-def pending_freshness_banner(repo_root: Optional[str]) -> None:
-    """One factual, non-imperative boot line of pending doc-freshness signals; never raises."""
-    # read_pending is read-only and spawn-free, so a repeated boot repeats the same line.
-    try:
-        import _freshness_pending
-
-        pending = _freshness_pending.read_pending(repo_root or os.getcwd())
-        due = [s for s in pending.get("due", []) if isinstance(s, str)]
-        if not due:
-            return
-        observed = ""
-        ts = pending.get("ts")
-        if isinstance(ts, (int, float)) and not isinstance(ts, bool):
-            observed = datetime.fromtimestamp(ts, timezone.utc).strftime("%Y-%m-%d %H:%MZ")
-        head = pending.get("head") if isinstance(pending.get("head"), str) else ""
-        detail = ", ".join(p for p in (f"observed {observed}" if observed else "", f"head {head[:8]}" if head else "") if p)
-        _w(f"Doc freshness: {', '.join(due)} pending" + (f" ({detail})" if detail else "") + "\n")
-    except Exception:
-        return
-
-
 def _run_banners(banners: list) -> None:
     """Run each banner fail-open, folding staleness-class lines into one counted line.
 
@@ -3149,6 +3113,17 @@ def _run_banners(banners: list) -> None:
 
 
 def main(argv: list) -> int:
+    """Run the boot hook; the cache-body cap applies for this call only."""
+    global _OUT_CAP
+    _OUT_USED[0] = 0
+    _OUT_CAP = _BOOT_OUT_CAP if "--lightweight" in argv else None
+    try:
+        return _main(argv)
+    finally:
+        _OUT_CAP = None
+
+
+def _main(argv: list) -> int:
     lightweight = "--lightweight" in argv
 
     # B-F2: drain the SessionStart hook's stdin JSON defensively, bounded to
@@ -3204,7 +3179,6 @@ def main(argv: list) -> int:
 
         _run_banners(
             [
-                lambda: pending_freshness_banner(repo_root),
                 lambda: _rag_maintenance_banner(repo_root, rag_state, rag_detail),
                 lambda: exec_summary_staleness_banner(repo_root),
                 lambda: peer_recheck_staleness_banner(repo_root),

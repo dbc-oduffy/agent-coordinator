@@ -1,33 +1,3 @@
-<!-- Not vestigial: reviewer/persona agents do not use this mechanism (they Edit a
-     pre-provisioned state/subagent-share/<session-id>/<provision_key>.md path instead). This
-     snippet's one remaining live role is the general findings-deliverable EM-persist fallback
-     for a no-Bash / Write-blocked findings agent (any agent, not just reviewers) that cannot
-     self-persist and is handed a pre-scaffolded sentinel to Edit. -->
-
-<!-- WHEN TO USE: self-scaffolding findings-agents whose deliverable is a
-     structured findings sidecar confined to <machinery_root>/subagent-share/<session-id>/ -- i.e., agents that
-     scaffold their own sidecar path (via coordinator-doc-new) and inject their entire findings
-     body via a single Edit on the sentinel line. Not reviewer/persona agents proper -- those are
-     auto-provisioned a state/subagent-share/<session-id>/<provision_key>.md sidecar at spawn and
-     are routed through snippets/persona-persisting-findings.md instead (see the "Not vestigial"
-     note above). For worker/scout/auditor agents that produce a freeform report file, see
-     findings-self-persist-bash.md instead. -->
-
-<!--
-  Purpose: scaffold-then-Edit pattern for findings-agents that must persist their
-  deliverable to a sidecar on disk instead of returning inline. The Claude Code harness BLOCKS
-  subagent report-file Writes; this mechanism sidesteps the block by Editing a pre-scaffolded
-  confined file rather than Writing a fresh one.
-  Negative-spec (Mode A only): there is no EM-injected sidecar path; the agent always scaffolds
-  its own sidecar in <machinery_root>/subagent-share/<session-id>/ via coordinator-doc-new. Mode B
-  (claim-marker ceremony + agent-id .allow files) is retired. Confinement is
-  <machinery_root>/subagent-share/<session-id>/ only -- the one home, shared with every other
-  typed subagent sidecar. state/review-trail/findings/ is the RETIRED markdown home and nothing
-  writes it; `coordinator-doc-new --type review-findings` has not emitted there since the
-  2026-07-24 provisioning reconciliation, and `review-findings-ledger` refuses a target
-  outside a subagent-share segment, so a sidecar written to the old home cannot be verified.
--->
-
 ## HARD RULE: Scaffold first (if needed), read everything, Edit last
 
 Your deliverable is a **sidecar file on disk**, not inline text. Persist it via a single Edit
@@ -87,5 +57,3 @@ DONE: <sidecar-path> | verdict: <OK|WARN|BLOCKED> | findings: <N>
 ```
 
 Do not return your findings body inline. The EM reads findings from the sidecar on disk.
-
-<!-- See also: findings-self-persist-bash.md (Bash-redirect persistence for worker/scout/auditor agents) -->

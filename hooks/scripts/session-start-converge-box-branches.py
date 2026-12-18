@@ -41,7 +41,7 @@ def _origin_url(repo: Path) -> Optional[str]:
 
 def _stamp_path() -> Path:
     home = os.environ.get("COORDINATOR_SETTINGS_HOME") or str(
-        Path(os.environ.get("CLAUDE_HOME") or Path.home()) / ".coordinator-claude-settings")
+        Path(os.environ.get("CLAUDE_HOME") or Path.home()) / ".agent-coordinator-settings")
     return Path(home) / "cache" / "box-branch-converge" / "last-start.json"
 
 

@@ -225,22 +225,13 @@ The sole statement of how `{letter}-claims.json` worker fields map to `research-
 - **Fan-out differs from `worker_count`, or a worker ran outside the strategy:** the claims gate halts the run before the sweep, naming the counts; a worker with no `## Notebook {letter}` section writes `in_strategy: false` and returns `SKIPPED`.
 - **All workers fail (zero claims):** the claims gate halts the run before the sweep; the EM reports the remedy to the PM.
 
-## Coverage-Auditor Lifecycle
+## Coverage Cross-Reference
 
-Pipeline D uses the **always-on** coverage auditor — dispatched by the EM as a plain `Agent` **after** the sweep returns and **before** notebook cleanup. The auditor answers the same two questions as the web/repo auditor: (1) did the synthesis carry each worker claim? (2) what did the synthesis compress, and where can a reader go deeper?
+Pipeline D runs the **always-on** `coverage` stage of `notebooklm.manifest.yaml`: a `coordinator:lean-research-shell` step that runs `scripts/coverage_crossref.py` **after** the sweep returns and **before** notebook cleanup. It answers one question: did the synthesis carry each worker claim?
 
-**D-specific divergence — MCP tool grant:** the on-disk `{letter}-claims.json` files are a lossy extraction of the actual NotebookLM notebook content. The D auditor is additionally granted the `notebook_query` and `cross_notebook_query` MCP tools to verify claims against the actual notebooks — `cross_notebook_query` verifies a cross-notebook claim against all spanned notebooks in one aggregated call. The EM grants these at dispatch time. Notebook IDs/names are sourced from each `{letter}-summary.md` YAML frontmatter (`notebook_id` / `notebook_name` fields) — do not parse them from markdown prose.
+**D-specific divergence:** the script checks the on-disk `{letter}-claims.json` files only. They are a lossy extraction of the actual NotebookLM notebook content, and the stage runs no `notebook_query` or `cross_notebook_query`; a claim the script reports absent can be checked against its notebook by hand before deletion.
 
-**Graduated bootstrap for MCP tools (required):**
-
-1. On Agy: check `<mcp_servers>` for `gemini-notebook-mcp`, `read_file("<appDataDir>/mcp/gemini-notebook-mcp/<tool>.json")`, and invoke via `call_mcp_tool`. On Claude, try exact names: `ToolSearch("select:mcp__gemini-notebook-mcp__notebook_query,mcp__gemini-notebook-mcp__cross_notebook_query")`
-2. On Claude, if Step 1 returns nothing, keyword fallback: `ToolSearch("+notebooklm notebook_query", max_results=5)`
-3. If unavailable on the active host — **graceful degrade:** proceed on `{letter}-claims.json` only and include this note in the sidecar header:
-
-   > `DEGRADED: notebooklm MCP tools unavailable. Coverage audit based on on-disk claims.json only.`
-   > `Notebook queries were not run. A re-audit with MCP tools available may surface additional gaps.`
-
-**Cleanup-deferred ordering (hard constraint):** notebook deletion (`--cleanup`) MUST be deferred until **after** the auditor sidecar is written. The completion sequence is: run auditor → confirm sidecar exists → THEN delete notebooks. The `coverage` stage of `notebooklm.manifest.yaml` runs the auditor before any deletion, and `/research` closes the run. The sweep agent does not delete notebooks directly; deletion is an EM-step that runs post-audit.
+**Cleanup-deferred ordering (hard constraint):** notebook deletion (`--cleanup`) MUST be deferred until **after** the coverage sidecar is written. The completion sequence is: run the coverage stage → confirm sidecar exists → THEN delete notebooks. The sweep agent does not delete notebooks directly; deletion is an EM-step that runs post-coverage.
 
 ## Fidelity Relay: OUT OF SCOPE
 

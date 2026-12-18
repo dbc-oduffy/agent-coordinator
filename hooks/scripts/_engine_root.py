@@ -48,20 +48,9 @@ def _settings_home_registry_dir() -> Path:
 def _settings_home() -> Path:
     """Mirror the machine-local settings-home ladder without importing the engine."""
     override = os.environ.get("COORDINATOR_SETTINGS_HOME")
-    legacy_name = ".coordinator-claude-settings"
-    if override and os.path.basename(os.path.normpath(override)) != legacy_name:
+    if override:
         return Path(override)
-    try:
-        base = Path(os.environ.get("CLAUDE_HOME") or Path.home())
-    except RuntimeError:
-        if override:
-            return Path(override)
-        raise
-    current = base / ".agent-coordinator-settings"
-    legacy = base / legacy_name
-    if override and os.path.normcase(os.path.normpath(override)) != os.path.normcase(os.path.normpath(legacy)):
-        return Path(override)
-    return current if current.is_dir() else legacy
+    return Path(os.environ.get("CLAUDE_HOME") or Path.home()) / ".agent-coordinator-settings"
 
 
 # Resolution classes returned alongside the root by
@@ -236,7 +225,7 @@ def _registry_value(reg_dir: Path, key: str) -> str | None:
 
 def _harness_home_dir() -> Path | None:
     """The harness install root (`~/.claude`, i.e. `Path.home() / ".claude"`) —
-    NOT the settings-home (`_settings_home()`, `~/.coordinator-claude-settings`
+    NOT the settings-home (`_settings_home()`, `~/.agent-coordinator-settings`
     by default), a distinct directory.
 
     `~/.claude` is a backup/harness-config repo, never a coordinator working

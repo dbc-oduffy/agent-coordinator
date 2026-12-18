@@ -71,7 +71,7 @@ from datetime import datetime, timezone
 from functools import lru_cache
 from pathlib import Path, PureWindowsPath
 from types import ModuleType
-from typing import Any, Dict, List, Optional, Set, Tuple
+from typing import Any, Dict, Iterator, List, Optional, Set, Tuple
 
 import _engine_root as _er  # noqa: E402 -- sibling module, resolved off this script's own directory
 from _win_portability import no_console_spawn_kwargs, noninteractive_git_env  # noqa: E402
@@ -81,7 +81,6 @@ SCRIPTS_DIR = Path(__file__).resolve().parent
 _HOOKS_DIR = SCRIPTS_DIR.parent
 if str(_HOOKS_DIR) not in sys.path:
     sys.path.insert(0, str(_HOOKS_DIR))
-import fail_open_launcher as _fol  # noqa: E402 -- sibling module, resolved off this script's parent dir
 
 #: `SCRIPTS_DIR.parents[2]` was correct only under the nested plugin layout
 #: (`<repo>/coordinator/hooks/scripts/`) -- under the flat mirror layout this
@@ -104,6 +103,13 @@ if _PLUGIN_ROOT is None:
 #: a fixed depth, matching `_engine_root`'s own dual-layout discipline.
 REPO_ROOT = _PLUGIN_ROOT if (_PLUGIN_ROOT / ".git").exists() else _PLUGIN_ROOT.parent
 HOOKS_JSON_PATH = _PLUGIN_ROOT / "hooks" / "hooks.json"
+
+#: The in-process dispatcher's handler list: one `{matcher, script | door_op}`
+#: entry per leg, per event. hooks.json only delegates each event to
+#: `DISPATCHER_TAIL`; the legs live here.
+DISPATCH_MANIFEST_PATH = _PLUGIN_ROOT / "hooks" / "dispatch-manifest.json"
+DISPATCHER_TAIL = "scripts/hook-dispatch.py"
+_MANIFEST_SCRIPT_PREFIX = "${CLAUDE_PLUGIN_ROOT}/hooks/scripts/"
 
 #: The manifest's home, a sidecar beside `hooks.json` -- never a key inside it.
 #: The harness validates `hooks.json` against its own hook schema and warns at
@@ -228,11 +234,16 @@ _DUAL_DELIVERY_REASONS["scripts/guard-corpus-first.py"] = (
     "The Agent leg runs through preuse-agent-dispatch.py. The direct registration "
     "covers WebSearch, WebFetch, Workflow and project-rag tools. The matchers are disjoint."
 )
+_DUAL_DELIVERY_REASONS["scripts/em-presubmit-advisory.py"] = (
+    "The Write|Edit|MultiEdit|NotebookEdit leg runs through preuse-write-dispatch.py; "
+    "direct PreToolUse registrations cover Read|Grep|Glob, Bash|PowerShell and Workflow. Matchers are disjoint."
+)
 _DECLARED_DUAL_DELIVERY = {
     "scripts/runtime-tripwire-em-check.py": 2,
     "scripts/watchdog-undischarged-next-move.py": 2,
     "scripts/block-dispatch-suite-invocation.py": 2,
     "scripts/guard-corpus-first.py": 2,
+    "scripts/em-presubmit-advisory.py": 2,
 }
 
 
@@ -319,39 +330,27 @@ def _load_hooks_json() -> Dict[str, Any]:
         raise EmitterError(f"cannot read/parse hooks.json: {exc}") from exc
 
 
-def _walk_registrations(
-    doc: Dict[str, Any],
-) -> Tuple[Dict[str, str], Dict[str, Set[str]]]:
-    """Structurally partitions every hooks.json `args` array into
-    registration tokens (main script token per hook entry) vs the bootstrap
-    trampoline (`_hook_venv_inject.py`, `_hook_boot.py` -- always present,
-    never a registration). `_comment` prose is never scanned -- only actual
-    `args` arrays -- so a comment-only mention (e.g. a retired script) is
-    correctly invisible to this walk (AC-3, AC-6).
+def _load_dispatch_manifest() -> Dict[str, Any]:
+    try:
+        with DISPATCH_MANIFEST_PATH.open("r", encoding="utf-8") as fh:
+            return json.load(fh)
+    except Exception as exc:  # noqa: BLE001 - fail closed, report why
+        raise EmitterError(f"cannot read/parse dispatch-manifest.json: {exc}") from exc
 
-    Returns `(raw_token_by_tail, matchers_by_tail)`: the first raw token
-    seen for each tail key (for error messages / carrier resolution), and
-    the union of every hook-block `matcher` string a tail key was
-    registered under (a script CAN appear under >1 matcher block -- e.g.
-    two distinct PreToolUse entries -- and AC-3's "exactly one" collapses
-    those into one manifest entry, not one per hooks.json occurrence).
-    """
-    raw_token_by_tail: Dict[str, str] = {}
-    matchers_by_tail: Dict[str, Set[str]] = {}
 
+def _check_hooks_json_delegates(doc: Dict[str, Any]) -> None:
+    """Fails closed unless every hooks.json registration is the in-process
+    dispatcher followed by its own event name. Any other non-trampoline `.py`
+    registration is a per-script carrier the manifest walk cannot see."""
     hooks = doc.get("hooks")
     if not isinstance(hooks, dict):
         raise EmitterError("hooks.json has no top-level 'hooks' object")
-
     for event_name, entries in hooks.items():
         if not isinstance(entries, list):
             continue
         for entry in entries:
             if not isinstance(entry, dict):
                 continue
-            matcher = entry.get("matcher", "")
-            if not isinstance(matcher, str):
-                matcher = ""
             hook_list = entry.get("hooks", [])
             if not isinstance(hook_list, list):
                 continue
@@ -361,14 +360,56 @@ def _walk_registrations(
                 args = hook.get("args", [])
                 if not isinstance(args, list):
                     continue
-                py_tokens = [a for a in args if isinstance(a, str) and a.endswith(".py")]
-                for token in py_tokens:
-                    key = tail_key(token)
-                    if key in _TRAMPOLINE_TAILS:
-                        continue
-                    raw_token_by_tail.setdefault(key, token)
-                    matchers_by_tail.setdefault(key, set()).add(matcher)
+                main = [
+                    (i, a)
+                    for i, a in enumerate(args)
+                    if isinstance(a, str)
+                    and a.endswith(".py")
+                    and tail_key(a) not in _TRAMPOLINE_TAILS
+                ]
+                if len(main) != 1 or tail_key(main[0][1]) != DISPATCHER_TAIL:
+                    raise EmitterError(
+                        f"hooks.json event {event_name!r} registers "
+                        f"{[a for _i, a in main]!r}, not {DISPATCHER_TAIL} alone -- "
+                        "every event must delegate to the in-process dispatcher"
+                    )
+                idx = main[0][0]
+                if idx + 1 >= len(args) or args[idx + 1] != event_name:
+                    raise EmitterError(
+                        f"hooks.json event {event_name!r} runs {DISPATCHER_TAIL} "
+                        f"without its own event name as the next argument"
+                    )
 
+
+def _manifest_events(manifest: Dict[str, Any]) -> Iterator[Tuple[str, Dict[str, Any], str]]:
+    if not isinstance(manifest, dict):
+        raise EmitterError("dispatch-manifest.json is not a JSON object")
+    for event_name, entries in manifest.items():
+        if not isinstance(entries, list):
+            continue
+        for entry in entries:
+            if isinstance(entry, dict):
+                matcher = entry.get("matcher", "")
+                yield event_name, entry, matcher if isinstance(matcher, str) else ""
+
+
+def _walk_manifest(
+    manifest: Dict[str, Any],
+) -> Tuple[Dict[str, str], Dict[str, Set[str]]]:
+    """Every `script` leg of dispatch-manifest.json, as the same
+    `(raw_token_by_tail, matchers_by_tail)` shape the builders consume: keyed
+    `scripts/<script>`, matchers unioned across the legs naming that script.
+    `door_op` legs carry no script and are read by `_door_matchers_for_op`."""
+    raw_token_by_tail: Dict[str, str] = {}
+    matchers_by_tail: Dict[str, Set[str]] = {}
+    for _event, entry, matcher in _manifest_events(manifest):
+        script = entry.get("script")
+        if not isinstance(script, str) or not script:
+            continue
+        token = _MANIFEST_SCRIPT_PREFIX + script
+        key = tail_key(token)
+        raw_token_by_tail.setdefault(key, token)
+        matchers_by_tail.setdefault(key, set()).add(matcher)
     return raw_token_by_tail, matchers_by_tail
 
 
@@ -533,7 +574,7 @@ def build_carrier_write_dispatch(matchers_by_tail: Dict[str, Set[str]]) -> Dict[
     if len(carrier_matcher_tokens) != 1:
         raise EmitterError(
             f"write_dispatch carrier ({carrier_tail}) matcher is not singular in "
-            f"hooks.json: {carrier_matcher_tokens!r}"
+            f"dispatch-manifest.json: {carrier_matcher_tokens!r}"
         )
     carrier_matcher = next(iter(carrier_matcher_tokens))
     carrier_tool_names = _matcher_tool_names(carrier_matcher)
@@ -581,7 +622,7 @@ def build_carrier_stop_family(matchers_by_tail: Dict[str, Set[str]]) -> Dict[str
     if len(carrier_matcher_tokens) != 1:
         raise EmitterError(
             f"stop_family carrier ({carrier_tail}) matcher is not singular in "
-            f"hooks.json: {carrier_matcher_tokens!r}"
+            f"dispatch-manifest.json: {carrier_matcher_tokens!r}"
         )
     carrier_matcher = next(iter(carrier_matcher_tokens))
     carrier_tool_names = _matcher_tool_names(carrier_matcher)
@@ -608,43 +649,23 @@ def build_carrier_stop_family(matchers_by_tail: Dict[str, Set[str]]) -> Dict[str
 
 
 #: The bash carrier's registered transport: the native door, running
-#: `hooks.preuse_bash_dispatch` through `door_launch.py`. `_walk_registrations`
-#: keys on the target script at `args[2]`, and a door's `args[2]` is the launcher --
+#: `hooks.preuse_bash_dispatch` as a `door_op` leg of dispatch-manifest.json.
+#: `_walk_manifest` keys on `script` legs, and a `door_op` leg carries none --
 #: so the carrier that actually delivers the bash guards is invisible to
-#: that walk. Resolving it needs its own reader, keyed on the op the door names.
+#: that walk. Resolving it needs its own reader, keyed on the op the leg names.
 _BASH_CARRIER_DOOR_OP = "hooks.preuse_bash_dispatch"
 
 
-def _door_matchers_for_op(doc: Dict[str, Any], op: str) -> Set[str]:
-    """Every hook-block matcher registered as a native door naming `op`.
+def _door_matchers_for_op(manifest: Dict[str, Any], op: str) -> Set[str]:
+    """Every dispatch-manifest matcher whose leg names `door_op == op`.
 
-    The door sibling of `_walk_registrations`, and deliberately narrow: it keys on
-    the op rather than promoting every door registration into the manifest, because only
-    one of them is a guard CARRIER. Door recognition and the op read are
-    `fail_open_launcher.native_door_op`, the same reader the carrier's own
-    fail-open runtime uses.
-    """
+    The door sibling of `_walk_manifest`, and deliberately narrow: it keys on
+    the op rather than promoting every door leg into the manifest, because only
+    one of them is a guard CARRIER."""
     out: Set[str] = set()
-    hooks = doc.get("hooks")
-    if not isinstance(hooks, dict):
-        return out
-    for _event_name, entries in hooks.items():
-        if not isinstance(entries, list):
-            continue
-        for entry in entries:
-            if not isinstance(entry, dict):
-                continue
-            matcher = entry.get("matcher", "")
-            if not isinstance(matcher, str):
-                matcher = ""
-            hook_list = entry.get("hooks", [])
-            if not isinstance(hook_list, list):
-                continue
-            for hook in hook_list:
-                if not isinstance(hook, dict):
-                    continue
-                if _fol.native_door_op(hook) == op:
-                    out.add(matcher)
+    for _event, entry, matcher in _manifest_events(manifest):
+        if entry.get("door_op") == op:
+            out.add(matcher)
     return out
 
 
@@ -677,7 +698,7 @@ def build_carrier_bash_dispatch(
     if len(carrier_matcher_tokens) != 1:
         raise EmitterError(
             f"bash_dispatch carrier ({carrier_tail}) matcher is not singular in "
-            f"hooks.json: {carrier_matcher_tokens!r}"
+            f"dispatch-manifest.json: {carrier_matcher_tokens!r}"
         )
     carrier_matcher = next(iter(carrier_matcher_tokens))
     carrier_matcher_set = set(_matcher_tool_names(carrier_matcher))
@@ -727,7 +748,7 @@ def build_carrier_advisory_dispatch(doc: Dict[str, Any]) -> Dict[str, Any]:
     if len(carrier_matcher_tokens) != 1:
         raise EmitterError(
             f"advisory_dispatch carrier ({carrier_tail}) matcher is not singular "
-            f"in hooks.json: {carrier_matcher_tokens!r}"
+            f"in dispatch-manifest.json: {carrier_matcher_tokens!r}"
         )
     carrier_matcher = next(iter(carrier_matcher_tokens))
 
@@ -765,7 +786,7 @@ def build_carrier_fanin(
     if len(carrier_matcher_tokens) != 1:
         raise EmitterError(
             f"fan-in carrier ({carrier_tail}) matcher is not singular in "
-            f"hooks.json: {carrier_matcher_tokens!r}"
+            f"dispatch-manifest.json: {carrier_matcher_tokens!r}"
         )
     carrier_matcher = next(iter(carrier_matcher_tokens))
 
@@ -935,10 +956,12 @@ def _emission_provenance() -> Dict[str, Any]:
 
 
 def build_block() -> Dict[str, Any]:
-    """The manifest block for the current `hooks.json`, built and validated
-    against one read of it."""
-    doc = _load_hooks_json()
-    raw_token_by_tail, matchers_by_tail = _walk_registrations(doc)
+    """The manifest block for the current dispatcher topology: hooks.json is
+    checked to delegate every event to `hook-dispatch.py`, then the legs are
+    read from `dispatch-manifest.json` in one pass."""
+    _check_hooks_json_delegates(_load_hooks_json())
+    doc = _load_dispatch_manifest()
+    raw_token_by_tail, matchers_by_tail = _walk_manifest(doc)
 
     carrier_write_dispatch = build_carrier_write_dispatch(matchers_by_tail)
     carrier_stop_family = build_carrier_stop_family(matchers_by_tail)
@@ -1003,7 +1026,7 @@ def build_block() -> Dict[str, Any]:
     #
     # A guard that is ONLY fan-in-carried never had an `args` entry, so it is not
     # in `raw_token_by_tail` and this loop never asks about it -- the check is
-    # over hooks.json tokens, which is what it always measured.
+    # over dispatch-manifest.json script legs, which is what it always measured.
     seen_tails: Dict[str, int] = {}
     for carrier in carriers.values():
         for guard in carrier["guards"]:
@@ -1060,7 +1083,7 @@ def build_block() -> Dict[str, Any]:
     if overlap:
         raise EmitterError(
             f"AC-3 exhaustiveness violation: retired tail(s) {sorted(overlap)} "
-            "are live registrations in hooks.json -- retired list is stale"
+            "are live legs in dispatch-manifest.json -- retired list is stale"
         )
 
     block = {

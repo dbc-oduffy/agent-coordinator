@@ -21,7 +21,6 @@ _ML_SPAWN_TIMEOUT_S = 2.0
 
 
 _SETTINGS_DIR_NAME = ".agent-coordinator-settings"
-_LEGACY_SETTINGS_DIR_NAME = ".coordinator-claude-settings"
 
 
 def _settings_home() -> str:
@@ -35,30 +34,17 @@ def _settings_home() -> str:
 
     Precedence (most-specific first):
       1. COORDINATOR_SETTINGS_HOME — explicit override.
-      2. ${CLAUDE_HOME:-$HOME}/.agent-coordinator-settings, else the legacy .coordinator-claude-settings;
-         a legacy-named override maps to the new home when it exists.
+      2. ${CLAUDE_HOME:-$HOME}/.agent-coordinator-settings.
 
     Negative-spec: pure path arithmetic — never reads a file to resolve this.
     """
     override = os.environ.get("COORDINATOR_SETTINGS_HOME")
-    if override and os.path.basename(os.path.normpath(override)) != _LEGACY_SETTINGS_DIR_NAME:
+    if override:
         return override
     # Path.home(), not os.path.expanduser("~"): expanduser silently returns the
     # literal "~" when every home rung is unset; Path.home() raises instead.
-    try:
-        home = os.environ.get("CLAUDE_HOME") or str(Path.home())
-    except RuntimeError:
-        if override:
-            return override
-        raise
-    new = os.path.join(home, _SETTINGS_DIR_NAME)
-    legacy = os.path.join(home, _LEGACY_SETTINGS_DIR_NAME)
-    # invariant: a legacy-named override (inherited from a pre-cutover session env) or the
-    # default resolves to the new home whenever it exists, mirroring agent-klabauter's
-    # _settings_home._stale_legacy_override; any other override is honoured verbatim.
-    if override and os.path.normcase(os.path.normpath(override)) != os.path.normcase(os.path.normpath(legacy)):
-        return override
-    return new if os.path.isdir(new) else legacy
+    home = os.environ.get("CLAUDE_HOME") or str(Path.home())
+    return os.path.join(home, _SETTINGS_DIR_NAME)
 
 
 def _reader_invocation() -> list[str]:
@@ -83,7 +69,7 @@ class _Namespace:
         if not os.path.isfile(impl_path):
             raise RuntimeError(
                 f"machine-local reader not found at {impl_path}; "
-                f"install coordinator-claude to populate <settings-home>/bin/ "
+                f"install agent-coordinator to populate <settings-home>/bin/ "
                 f"(run `machine-local dir` or `coordinator-settings-home` to "
                 f"locate your settings home)"
             )

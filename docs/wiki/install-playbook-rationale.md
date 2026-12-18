@@ -97,7 +97,7 @@ second and third by hand.
 repo root and populate `PERSONAL_REVIEW_PATTERNS` with this machine's real codenames. This is the
 one percolation step no installer phase performs for you — it requires knowledge (which machine
 names are private) that only the operator has. The settings-home copy is the second rung of the
-ladder in `coordinator/docs/wiki/install-playbook-rationale/percolate-setup.md`; a `~/.coordinator-claude-settings/setup/` tree is a retired orphan.
+ladder in `coordinator/docs/wiki/install-playbook-rationale/percolate-setup.md`; a `~/.agent-coordinator-settings/setup/` tree is a retired orphan.
 
 **Verifying the surface is complete:** run
 `python3 "$(python3 coordinator/hooks/scripts/_engine_root.py)/coordinator/bin/publish.py" --dry-run agent-coordinator`

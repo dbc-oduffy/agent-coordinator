@@ -1,9 +1,7 @@
 """PostToolUse hook: name each new or changed Python function that declares no return.
 
-After a Write/Edit/MultiEdit of a non-test `.py` file, runs `scripts/declaration_gate.py`'s
-`find_undeclared` against the file's own git repo (any repo the plugin loads in) and, when `ty`
-resolves on PATH, a bounded `ty check` of that file. Findings return as
-`hookSpecificOutput.additionalContext` so the author sees them in the same turn.
+After a Write/Edit/MultiEdit of a non-test `.py` file, scans for undeclared returns against
+the file's own git repo. Bounded findings return as `hookSpecificOutput.additionalContext`.
 
 An edit of `hooks/hooks.json` instead returns `hook_door_lint.findings` for unlisted and pending-port
 non-door registrations.
@@ -24,8 +22,10 @@ GATE_PATH = Path(__file__).resolve().parents[2] / "scripts" / "declaration_gate.
 DOOR_LINT_PATH = Path(__file__).resolve().parents[2] / "scripts" / "hook_door_lint.py"
 MIRROR_PREFIXES = ("coordinator/bin/", "coordinator/lib/")
 MIRROR_NOTE = "agent-klabauter-authored mirror: declare the return in agent-klabauter, not here"
-TY_TIMEOUT_S = 5.0
-TY_MAX_LINES = 5
+MAX_FINDINGS = 5
+MAX_CONTEXT_BYTES = 2048
+DECLARATION_HEADING = "DECLARATION-GATE (A-NEW-PYTHON-FUNCTION-DECLARES-ITS-RETURN):"
+OMITTED_FINDINGS = "Additional declaration findings omitted."
 
 
 def _load_gate() -> Optional[ModuleType]:
@@ -104,18 +104,22 @@ def check(file_path: str, cwd: Optional[str] = None) -> Optional[str]:
     except ValueError:
         return None
     findings, _errors = gate.scan(repo_root, [abs_path], "HEAD")
-    lines = []
-    for f in findings:
+    if not findings:
+        return None
+    lines = [DECLARATION_HEADING]
+    remaining_bytes = MAX_CONTEXT_BYTES - len(f"{DECLARATION_HEADING}\n{OMITTED_FINDINGS}".encode("utf-8"))
+    for f in findings[:MAX_FINDINGS]:
         line = gate._render(f)
         if f["path"].startswith(MIRROR_PREFIXES):
             line += f" [{MIRROR_NOTE}]"
+        line_bytes = 1 + len(line.encode("utf-8"))
+        if line_bytes > remaining_bytes:
+            break
         lines.append(line)
-    ty = gate.run_ty([abs_path], TY_TIMEOUT_S)
-    if ty.ran and ty.returncode not in (0, None) and ty.output:
-        lines.append("ty: " + " | ".join(ty.output.splitlines()[:TY_MAX_LINES]))
-    if not lines:
-        return None
-    return "DECLARATION-GATE (A-NEW-PYTHON-FUNCTION-DECLARES-ITS-RETURN):\n" + "\n".join(lines)
+        remaining_bytes -= line_bytes
+    if len(lines) - 1 < len(findings):
+        lines.append(OMITTED_FINDINGS)
+    return "\n".join(lines)
 
 
 def main() -> int:

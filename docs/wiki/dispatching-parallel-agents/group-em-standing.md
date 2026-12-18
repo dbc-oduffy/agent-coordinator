@@ -44,13 +44,15 @@ No holder, a lapsed one, or no peers all render no line — silence is the commo
 failed check. `name` is advisory and a rename voids it; the session id is what joins. Pinned by
 `coordinator/tests/test_assert_em_role_group_em_line.py`.
 
-## `/color` and `/rename` are a one-time act, not automation
+## Session titles are identity, never the job
 
-Hooks cannot invoke `/` slash commands. Nomination therefore performs no automatic recolour and
-no automatic rename — there is no hook-driven path to either. What exists instead: the nominated
-session runs `/color` and `/rename` on itself once, or is launched already configured via
-`claude -n`. A one-off self-configuration act at nomination time is not the same thing as prose
-governing ongoing behaviour, and no artifact should imply the latter.
+The SessionStart hook sets the session title to the `<repo>-<shortid>` identity (for example
+`coordinator-content-repo-b86a`) through `hookSpecificOutput.sessionTitle`, on startup, resume and fork. No
+session is titled, renamed or routed by its task, and nomination performs no rename: a nominated
+session never runs `/rename`. `/color` has no hook-driven path (a hook cannot run `/` slash
+commands); the nominated session may run `/color` on itself once, or be launched already
+configured via `claude -n`. That one-off self-configuration act is not prose governing ongoing
+behaviour, and no artifact should imply the latter.
 
 ## Lapse, not re-bind
 
@@ -101,31 +103,24 @@ Python; the rule is stated here. Tripwire: `A-TREE-KILL-MUST-REACH-MSYS-CHILDREN
 HOLD-file wait counts down while the run is held, so the run is capped before it starts. Wait for
 release first, then start the timer. Tripwire: `A-CAP-TIMER-STARTS-AFTER-THE-HOLD`.
 
-**CPU splits by thirds: one third of the cores is shared by regular work, two thirds go to heavy runs
-at full width.** CPU-heavy: builds and cooks, indexer workers and reindexes, extraction, bundle/gzip,
-engine publishes, batches of headless-browser runs, and CPU model inference (its BLAS threads take
-every core unless `OMP_NUM_THREADS`/`MKL_NUM_THREADS` cap them). A heavy run's affinity mask and
-thread count cover the heavy two thirds, never fewer: a slow job squeezed onto a narrow reservation
-only runs slower for longer. Heavy runs take the heavy pool in turn, released in order as it frees;
-it is held only by a live PID — a dead holder frees it. Its box `Monitor` emits `CPU HIGH` when load
-holds at or above 85% for a minute and `CPU OK` when it falls below 70%. Efficiency is held by the
-GO's time window and expected rate (`group-em-residue.md` § GO terms), not by narrowing the cores.
-Tripwire: `A-CPU-HEAVY-RUN-TAKES-A-CPU-SLOT`.
-
-**The GPU is a slot class of one: one VRAM-heavy run holds it at a time.** VRAM-heavy: a UE editor
-or cook on a hardware RHI, a GPU embedder or its sidecars, model inference. A GPU run also takes a
-CPU slot. Read VRAM with `nvidia-smi --query-gpu=memory.used,memory.total --format=csv`; a run that
-exhausts VRAM alone (an editor batch growing per item) is batched smaller, never re-run whole. A
-software renderer (`--use-angle=swiftshader`) holds no GPU slot but rasterises on every core: pin
-its root's affinity (`start /affinity F`) so the children inherit it. From Git Bash under
-`MSYS_NO_PATHCONV=1`, `cmd //c start //affinity …` passes `//c` literally and cmd silently ignores
-every switch: single slashes there, and read the process's affinity back before calling it pinned. A
-UE editor resets its own mask to all cores at startup whatever its parent held, so a launch pin alone
-never holds: re-pin the editor PID after spawn and keep a readback loop re-pinning until it exits. The shared project-rag embed
+**Heavy CPU and GPU runs run concurrently by default; the Group EM admits each on measured headroom.**
+CPU-heavy: builds and cooks, indexer workers and reindexes, extraction, bundle/gzip, engine
+publishes, batches of headless-browser runs, and CPU model inference (its BLAS threads take every
+core unless `OMP_NUM_THREADS`/`MKL_NUM_THREADS` cap them). VRAM-heavy: a UE editor or cook on a
+hardware RHI, a GPU embedder or its sidecars, model inference. Each heavy run declares its RAM
+and VRAM budgets, never a core count; the Group EM admits it when the sum of live budgets plus the
+new one fits measured memory with a reasonable headroom buffer, and reads measured CPU load only to
+pick the fastest box (`box-memory-snapshot --admit-peak`, `fleet-capacity`, VRAM read
+with `nvidia-smi --query-gpu=memory.used,memory.total --format=csv`). A HOLD names the resource, the
+need and the free amount, and lifts as soon as the measurement fits; a run is never pinned to a core
+subset or queued behind a run that fits beside it. Its box `Monitor` emits `CPU HIGH` when load holds
+at or above 85% for a minute and `CPU OK` when it falls below 70%. Efficiency is held by the GO's time
+window and expected rate (`group-em-residue.md` § GO terms). A run that exhausts VRAM alone (an
+editor batch growing per item) is batched smaller, never re-run whole. The shared project-rag embed
 sidecars hold VRAM and respawn on the next query, so a kill frees nothing: their owner parks them with
 `python3 project_rag_scripts/park_embed_sidecars.py park --minutes N --holder <session>` (repo from
-`machine-local get repos.project_rag`), which lapses on its own. Tripwire:
-`A-VRAM-HEAVY-RUN-TAKES-THE-GPU-SLOT`.
+`machine-local get repos.project_rag`), which lapses on its own. Tripwires:
+`A-GPU-JOB-WAITS-ONLY-ON-A-MEASURED-SHORTFALL`, `A-GPU-IS-SHARED-BY-MEASURED-VRAM-SUM`.
 
 **A GPU-hiding guard sets `CUDA_VISIBLE_DEVICES="-1"`, never `""`, in the root `conftest.py`.** On
 Windows an empty `os.environ` value is deleted, so a child spawned without an explicit `env=` sees

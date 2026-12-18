@@ -124,13 +124,13 @@ If a waive rationale boils down to "the plan was already reviewed," that's the s
 
 **4. "We've done a lot of review already" is the shape wrap-up pressure takes.** At `/workstream-complete`, token-budget anxiety and session-fatigue create implicit "close out" pressure. Dressed up, that becomes "distributed coverage upstream was sufficient." Bare, it's: one more dispatch felt like one more thing. Naming this pattern explicitly is the durable fix — future EMs hitting the same pressure can recognize the shape.
 
-**5. "The handoff says the Staff Engineer reviewed it" — plan-vs-code conflation at chain-ends.** When reading a predecessor handoff, a "the Staff Engineer review → N findings folded" note refers to the *plan* the Staff Engineer reviewed before executors fired. Plan-level reviews do not appear in `state/review-trail/*.json`. The trail is the mechanical boundary: if no trail record exists for a sha-range, that range has no code-output coverage regardless of what handoff narrative says about plan-level reviews. This variant fires specifically at chain-ends, where the EM scans the chain's review history and sees "the Staff Engineer reviewed" without distinguishing plan-review from diff-review. The tell: the cited review refers to a `docs/plans/*.review-the Staff Engineer.md` or a plan critique, not a `code-reviewer` dispatch. The Staff Engineer judging the plan before executors fired is *design intent* coverage; it says nothing about what the executors actually produced.
+**5. "The handoff says the Staff Engineer reviewed it" — plan-vs-code conflation at chain-ends.** A predecessor handoff's "the Staff Engineer review → N findings folded" refers to the *plan* reviewed before executors fired; plan-level reviews leave no `state/review-trail/*.json` record, so a sha-range without one has no code-output coverage whatever the narrative says. This fires at chain-ends, where the EM sees "the Staff Engineer reviewed" without separating plan-review from diff-review. The tell: the cited review is a `docs/plans/*.review-the Staff Engineer.md` or plan critique, not a `code-reviewer` dispatch; it covers design intent, not what executors produced.
 
 **The pattern-match tell:** if the EM is drafting a "waiving with rationale" sentence on a row-3+ session, the rationale itself is the tell. Compose the sentence; read it back; if it leans on plan-time coverage, executor gates, distributed/heavy upstream review, or "we've already done a lot" — run the `code-reviewer`. It's one dispatch. The marker trail records `verdict=ok` in seconds and downstream load-shedding still benefits.
 
 **Summary.** Plan-time review (coordinator:plan pre-flight) and post-impl review (workstream-complete `code-reviewer`) catch different defect classes — pre-flight finds substrate/path/framework mismatches, post-impl finds integration/test-coverage/edge-case gaps. Doctrine-table defaults are defaults, not negotiation starting points; don't drop workstream-complete review because "pre-flight passed."
 
-**Worked example.** A multi-executor session shipped a substantial workstream with plan-time prior-art-check (7 findings folded), plan-time the Staff Engineer review (8 findings folded), per-executor self-acceptance gates (all PASS), and a final-segment validation including an OOM smoke test. The EM waived workstream-complete `code-reviewer` on the rationale "distributed coverage upstream." The audited holes: a the Staff Engineer plan-time finding had been factually wrong (the executor caught it — meaning plan-review surface had a leak that *more downstream eyes*, not fewer, was the right response to); one executor segment swept up unrelated concurrent work whose commit message described only the headline change; the OOM smoke passed in 8s of a 600s budget without verifying it had actually exercised the install path vs. short-circuiting on cached state. None of these were catchable by plan-time review or by mechanical executor gates. They were exactly the class of finding a fresh `code-reviewer` lens on the actual diff catches.
+**Worked example.** A multi-executor session with plan-time prior-art-check and the Staff Engineer review, passing executor self-acceptance gates and an OOM smoke test, waived `code-reviewer` as "distributed coverage upstream." The audited holes: a factually wrong the Staff Engineer plan-time finding, an executor segment that swept up unrelated concurrent work, and an OOM smoke that passed in 8s of 600s without exercising the install path. None were catchable by plan-time review or mechanical gates; a fresh `code-reviewer` lens on the diff catches exactly that class.
 
 ## Per-wave sidecars are integration inputs, never the close's review record (historical — rule (d) below, "the close review still runs, whole-diff, unchanged," is NO LONGER TRUE: the close runs no review at all now. Kept for C11 to rewrite, not as current instruction.)
 
@@ -238,55 +238,11 @@ Neither path silently drops a cross-repo review. Tripwire:
 
 Records land at `state/review-trail/YYYY-MM-DD-HHMMSS-{session-id-short}.json` (git-tracked, per-session, no concurrent-write risk — one file per session).
 
-**Helper (historical — retired, see banner above):** `coordinator-write-review-trail.py` was a
-pure-Python shape-(b) trampoline over the native `review_trail.write` op — named-arg interface:
+**Helper (retired — DO NOT RUN):** `coordinator-write-review-trail.py` was a trampoline over the native `review_trail.write` op (`--sha-range`, `--reviewer`, `--scope`, `--verdict`, `--diff-loc`, `--reviewer-evidence`); the op refuses (-32006, K-060 gravestone), records nothing and says nothing about your close. The live mechanism is the reviewer's own sidecar receipt. `--reviewer-evidence` correlated the `--reviewer` claim with an artifact (a sidecar path under `state/subagent-share/` or `.coordinator-local/plan-sidecars/`, or a dispatch id from `dispatched-agents.txt`); `em-verified`/`waived` took ≥20 characters of justification.
 
-```text
-RETIRED — DO NOT RUN. Kept as a shape record, not an invocation. The op behind this
-refuses (-32006, K-060 gravestone); running it records nothing and tells you nothing
-about your close. The live mechanism is the reviewer's own sidecar receipt.
+**Reviewer enum (historical; source of truth `_VALID_REVIEWERS` in the engine's `coordinator_core/ops/review_trail_write.py`):** `code-reviewer | staff-eng | code-reviewer+staff-eng | em-verified | waived | ubt-compile | wsc-auto-adjudication`. `em-verified` names a review the EM performed directly: weaker than a delegate reviewer, stronger than `waived`. `code-reviewer` means a dispatch of `agents/code-reviewer.md` (Sonnet-locked, read-only); a generic Sonnet dispatch labelled `code-reviewer` is not it. Older records carrying `reviewer: "sonnet"` stay as data.
 
-    python3 coordinator-write-review-trail.py \
-      --sha-range abc123..def456 \
-      --reviewer code-reviewer \
-      --scope chain \
-      --verdict ok \
-      --diff-loc 247 \
-      --reviewer-evidence state/subagent-share/<session>/coordinatorcode-reviewer-<id>.md
-```
-
-`--reviewer-evidence` correlates the `--reviewer` claim with an artifact showing the review ran.
-Delegate values (`code-reviewer`, `code-reviewer+staff-eng`, `staff-eng`, `ubt-compile`) take an
-existing sidecar path under `state/subagent-share/` or `.coordinator-local/plan-sidecars/`, or a dispatch id
-matching column 1 of this session's own `dispatched-agents.txt`. `em-verified`/`waived` take ≥20
-characters of justification instead. Exempt: `wsc-auto-adjudication`, and a delegate reviewer at
-`--verdict pending`. The value gates the write and is not persisted into the record.
-
-Session-id resolution uses strict precedence, env-only: `CLAUDE_SESSION_ID` (explicit override) first; then `CLAUDE_CODE_SESSION_ID` (platform-injected, per-session, unclobberable — Claude Code ≥ ~2.1.150) — resolved server-side by the native op (`coordinator_core/ops/session_context.py:resolve_current_session_id`, the engine repo). An unresolvable session id is reported as unresolved rather than papered over. The write is additive-create/last-write-wins: same timestamp + session-id-short → same filename → the new write overwrites atomically (no collision-fail).
-
-**Reviewer enum current values (post the persona-to-role-slug migration; source of
-truth: `_VALID_REVIEWERS` in the engine repo's `coordinator_core/ops/review_trail_write.py`):**
-`code-reviewer | staff-eng | code-reviewer+staff-eng | em-verified | waived | ubt-compile | wsc-auto-adjudication`
-
-`em-verified` names a review the EM performed directly — distinct from `waived`, which asserts
-none happened. Consumers weighting trust by `reviewer` read it as weaker than a delegate reviewer,
-stronger than a waiver.
-
-Historical JSON records written before 2026-05-18 retain `reviewer: "sonnet"` as data. No back-compat read path is required — historical records are not consumed by the weekly prelude's sha-range logic. New writes must use the current enum.
-
-The `code-reviewer` value refers specifically to a dispatch of `agents/code-reviewer.md` (Sonnet-locked, read-only). Do NOT substitute a generic Sonnet dispatch and label it `code-reviewer` — the agent file is the contract.
-
-**Daily roll-up (historical — this mechanism is retired, see banner above):** `/workday-complete`
-Step 9 used to read the day's review records by walking `state/review-trail/` and
-`archive/review-trail/**` (unioned — this covered the morning-after-weekly-reset edge case) and
-emit one `**Reviewed:**` line per record into the day's changelog block. No trail record has been
-written since the writer's retirement, so this step now has nothing to read:
-
-```
-**Reviewed:** sha_range=abc..def reviewer=sonnet verdict=ok diff_loc=247
-```
-
-If no review records exist for today AND today had non-trivial commits, Step 9 emits `**Reviewed:** none — flag for /workweek-complete Step 7`.
+**Daily roll-up (retired):** `/workday-complete` Step 9 once emitted one `**Reviewed:** sha_range=… reviewer=… verdict=… diff_loc=…` line per trail record (walking `state/review-trail/` and `archive/review-trail/**`); no record is written now, so it has nothing to read. With non-trivial commits and no records it emits `**Reviewed:** none — flag for /workweek-complete Step 7`.
 
 **Weekly archival:** `/workweek-complete` Step 13 moves `state/review-trail/*.json` to `archive/review-trail/<week-starting>/` as part of the same archival sweep that moves `state/week-changelog/`. Archival happens AFTER Step 7 has consumed the trail (Step 7 runs before Step 13).
 
@@ -646,37 +602,11 @@ chain-terminal two-oracle brightline gate. Nothing computes a terminus reviewer-
 the brightline stays mandatory on `gates['review_scale']`'s measurement alone. What follows is the
 design record, not invocable behaviour.
 
-*Reviewer-quantity chain+plan two-oracle detector plan.* The session-scoped `--session-id` gate (§ Session-scoped diff above) answers a mid-chain question — does THIS session's own diff need partitioning. It structurally cannot answer the chain-terminal question — does the WHOLE closing chain, aggregated across every contributing session, carry enough reviewers for its actual size and risk. The gate lives at the engine repo (`coordinator_core/ops/review_brightline_gate.py`) and is invoked in a NEW mode, additive to the existing `--session-id` mode:
+*Design record: reviewer-quantity chain+plan two-oracle detector.* The session-scoped `--session-id` gate (§ Session-scoped diff above) answers the mid-chain question (does THIS session's diff need partitioning); it cannot answer whether the WHOLE closing chain carries enough reviewers. The gate at the engine repo (`coordinator_core/ops/review_brightline_gate.py`) added a mode, `review-brightline-gate --from-handoff <closing-handoff-path> [<git-range>]` (resolved per `coordinator/snippets/resolve-coordinator-bin.md`), emitting `BRIGHTLINE reviewers_required=… reviewers_suggested=… reviewers_low=… plan_oracle=… chain_oracle=… session_oracle=… tier=<none|A|B> verdict=<single-reviewer-ok|PARTITION-MANDATORY> basis="..."`.
 
-`review-brightline-gate --from-handoff <closing-handoff-path> [<git-range>]`, resolved per
-`coordinator/snippets/resolve-coordinator-bin.md`.
+**Composition.** `reviewers_required = max(plan_oracle, chain_oracle, session_oracle)` — the plan's declared count, a chain-derived estimate over the handoff's predecessor DAG, and the session signal, each computed independently; the max is the fail-safe direction (excluding moves toward MORE review).
 
-which emits one stdout line:
-
-```
-BRIGHTLINE reviewers_required=<int> reviewers_suggested=<int> reviewers_low=<int> plan_oracle=<int> chain_oracle=<int> session_oracle=<int> tier=<none|A|B> verdict=<single-reviewer-ok|PARTITION-MANDATORY> basis="..."
-```
-
-(The `--from-handoff` invocations above and below are the POSIX-host form; a PowerShell host
-uses rung 0 / Shape W — see `coordinator/snippets/resolve-coordinator-bin.md`.)
-
-**Two-oracle composition.** `reviewers_required = max(plan_oracle, chain_oracle, session_oracle)` — the governing plan's own declared reviewer count, a chain-derived estimate walking the closing handoff's predecessor DAG, and the pre-existing session-scoped brightline signal are each computed independently and the maximum wins. No single oracle is trusted alone: a plan can under-declare, a chain walk can miss an unwalked predecessor, and the session-scoped signal by itself undercounts at a terminus (the asymmetry note above). Taking the max is the fail-safe direction — the same "excluding moves commits toward MORE review, never less" posture the coverage gate uses (§ `--on-record-error skip|fail`).
-
-**Tiered disagreement guard — not a uniform hard stop.** When the oracles disagree, severity is classified into a tier, and only one tier halts:
-
-- **Tier `A`** (declared-but-unwalked-repo — the plan names a repo the chain walk never actually visited): **HARD stop.** Override is gated on the `/autonomous` sentinel being present AND a recorded reviewer whose findings artifact names the unwalked repo — both conditions, not either.
-- **Tier `B`** (a magnitude disagreement between oracles that doesn't rise to the declared-but-unwalked case) and **`none`** (oracles agree): **communicate loudly, do not halt.** The runner surfaces the three oracle numbers + `basis` and requires a recorded EM reviewer-count decision, cross-checked against findings artifacts already under `state/subagent-share/<session-id>/` — but does not block progress to Step 3.
-
-**Enforcement wrapper — `wsc-coverage-gate-runner brightline-gate`.** `/workstream-complete`'s `d-run-chain-plan-brightline-gate` directive does not call `review-brightline-gate --from-handoff` directly; it calls the engine's enforcer subcommand that wraps it and owns the halt-or-communicate policy above:
-
-`wsc-coverage-gate-runner brightline-gate --from-handoff "$WSC_CONSUMED_HANDOFF"`, resolved per
-`coordinator/snippets/resolve-coordinator-bin.md`.
-
-This mirrors the existing `wsc-coverage-gate-runner coverage-gate --from-handoff` DAG-mode invocation (§ `review-coverage-gate.py` above) — same binary, same settings-home resolution, sibling subcommand for reviewer-quantity instead of coverage.
-
-**Terminus-only — the `--session-id` mode is UNCHANGED.** This is additive, not a replacement. Nothing about the existing `--session-id "$WSC_SID"` mid-chain invocation changes; `/workstream-complete` at any disposition other than `chain-terminal` keeps using it exactly as documented in § Session-scoped diff above.
-
-**Contract for G3 review-pipeline agents.** `reviewers_required` is the field to key on for row-selection / partitioning decisions downstream — not `verdict` alone, and not any single oracle field in isolation. `plan_oracle`, `chain_oracle`, and `session_oracle` are diagnostic breakdown, useful for explaining a disagreement, not for re-deriving the required count (that's `reviewers_required`, already the max). `tier` communicates severity of any oracle disagreement; only `tier=A` is a hard-stop signal, `B`/`none` are communicate-and-record signals.
+**Tiered disagreement guard.** Tier `A` (the plan names a repo the chain walk never visited): HARD stop, overridable only with the `/autonomous` sentinel AND a recorded reviewer whose findings name the unwalked repo. Tier `B` (magnitude disagreement) and `none`: communicate loudly, require a recorded EM reviewer-count decision, do not halt. The enforcer wrapper was `wsc-coverage-gate-runner brightline-gate --from-handoff "$WSC_CONSUMED_HANDOFF"` (sibling of `coverage-gate`), reached via `/workstream-complete`'s `d-run-chain-plan-brightline-gate` directive. It was terminus-only; `--session-id` mode stayed unchanged at every other disposition. Downstream keyed on `reviewers_required`, not `verdict` or any single oracle field.
 
 ## The reviewer is confined to Read/Grep/Glob — "review the diff" must mean a frozen file, not a live git command
 
@@ -688,11 +618,11 @@ Every non-weekly gate that dispatches it — `/workstream-complete`'s `d-freeze-
 
 **Three fidelity losses follow from that substitution, and they compound at exactly the checkpoints doctrine treats as strictest:**
 
-1. **Deletions are invisible.** Code removed by the change under review is, by definition, not present on disk for the reviewer to read. A reviewer that dropped error handling, silently narrowed a validation, or deleted a test cannot be caught by a reviewer reading only what remains.
-2. **No before/after.** Reading current file contents gives no way to distinguish which lines are new (the thing under review) from which lines were already there. Every line in the file reads as equally "the diff."
-3. **No attribution — the sharpest of the three.** On a shared `work/*` branch with concurrent EM sessions (the routine case here, not an edge case — see § Multi-session shared-branch union-coverage hazard above), a peer session's edits landed in the same working tree the reviewer opens. A reviewer reading current file contents cannot tell its own session's work from a concurrent peer's. This degrades precisely the checkpoints doctrine treats as the strictest: the `/mise-en-place` re-review gate and any chain-end review are both explicitly designed around "read enough of the accumulated change to catch what per-slice review missed" — and that design assumption fails silently when the artifact being read is the tree, not the change.
+1. **Deletions are invisible.** Removed code is not on disk to be read: dropped error handling, a narrowed validation or a deleted test goes uncaught.
+2. **No before/after.** Current file contents cannot distinguish new lines (under review) from existing ones.
+3. **No attribution — the sharpest.** On a shared `work/*` branch with concurrent EM sessions (the routine case; see § Multi-session shared-branch union-coverage hazard above), a peer's edits sit in the same working tree, so the reviewer cannot tell its own session's work from a peer's. That fails silently at the strictest checkpoints (the `/mise-en-place` re-review gate, chain-end review), which read "enough of the accumulated change to catch what per-slice review missed."
 
-**The canonical fix, and why it's frozen-at-dispatch rather than "give the reviewer git":** the dispatching EM materializes a frozen diff — `git diff <range> > state/review-trail/diffs/<slice-id>.diff` — before dispatch, and injects that path into the brief as the primary artifact; the working tree remains available as context only. Partitioned dispatches get one frozen diff per slice, delivered alongside (not instead of) the existing path list. Frozen-at-dispatch is the load-bearing property, not an implementation detail: a diff written to disk at dispatch time cannot drift under concurrent commits the way a live git query or a working-tree read can, so the review target is stable for exactly as long as the review takes, however long that is. This is also why it's the *right* shape rather than a workaround: it preserves the reviewer's read-only posture completely (no guard change, no new Bash surface to audit), and it gives a *stronger* guarantee than live git access would — live `git diff` at read time is still vulnerable to a peer's commit landing mid-review, where a frozen file is not.
+**The canonical fix is frozen-at-dispatch, not "give the reviewer git":** the dispatching EM writes `git diff <range> > state/review-trail/diffs/<slice-id>.diff` before dispatch and injects that path into the brief as the primary artifact (working tree as context only); partitioned dispatches get one frozen diff per slice, alongside the path list. A diff on disk cannot drift under concurrent commits, which even live `git diff` at read time cannot promise, and it keeps the reviewer's read-only posture with no guard change or new Bash surface.
 
 **Tripwire for future EMs:** if you are dispatching `code-reviewer` and your brief contains no path under `state/review-trail/diffs/`, the reviewer is not reviewing a diff — it is reading files. Check the brief before dispatch, not after the findings come back thin.
 
@@ -700,7 +630,7 @@ Every non-weekly gate that dispatches it — `/workstream-complete`'s `d-freeze-
 
 One asymmetry survives, and it must not be harmonised away: the weekly gate's range is `origin/main...HEAD`, because a frozen merge-boundary diff is its actual contract — the whole week's shipped delta, every time. Every other surface must instead pass a **scope-appropriate range** — session-scoped at `/workstream-complete` and `/handoff` (`--session-id`) — and must never default to `origin/main...HEAD` on a shared `work/*` branch, where that range would sweep concurrent sessions' already-reviewed commits into the review (the multi-EM-brightline-noise failure this section's `--session-id` fix above exists to prevent). `freeze-review-diff.py` refuses to default `--range` precisely so this stays an explicit caller decision rather than a silently-reused constant.
 
-**Why this took until now to surface.** The degradation was invisible to every mechanical gate in this file — no test asserts on what a reviewer *read*, only on whether it ran and what verdict it returned. It surfaced because a `code-reviewer` instance, dispatched by a example-cockpit-repo EM, disclosed its own tool-surface limit in its findings sidecar rather than quietly reviewing whatever it could see and reporting a clean verdict. That EM routed the disclosure as a cross-repo field report instead of treating it as noise. Agents naming their own confinement in their output — rather than papering over the gap — is exactly the behavior this system depends on to catch what no mechanical gate is watching for; it is worth explicitly preserving as a norm, not filed away as an incidental finding.
+**Norm to preserve.** No mechanical gate asserts on what a reviewer *read*, only that it ran and returned a verdict; the gap surfaced because a `code-reviewer` disclosed its own tool-surface limit in its findings sidecar. Agents naming their own confinement, rather than papering over it, is what catches what no gate watches.
 
 ## The wsc_commit tail is a fragile multi-step engine op — verify its effects after firing
 
@@ -710,12 +640,12 @@ One asymmetry survives, and it must not be harmonised away: the weekly gate's ra
 
 **Rule — after `wsc_commit` returns, verify four effects before treating the workstream as closed:**
 
-1. **Completion entry is filled, not a bare scaffold** *(doe-L99)*. `wsc_commit` applies `f_slots` to in-memory `ctx` nodes but did not (historically) write the step-2.6.6c prose / `nature` / `commits` into the scaffolded `archive/completed` entry FILE — it committed a bare scaffold (`nature:infra` default, placeholder prose, `commits:[]`). Read the committed entry; if it is a scaffold, the fill residues must land via an explicit EM `Edit` (or the op fixed to fill from `f_slots` + `resolved_state`).
-2. **`review_trail` param was present when `b_adjudication` was passed** *(doe-L98)*. Whenever `b_adjudication` is passed, `wsc_commit` REQUIRES a top-level `review_trail:{sha_range,reviewer,scope,verdict,diff_loc}` dict (read at `wsc_commit.py:1591`, separate from `b_adjudication`) — else `coordinator-write-review-trail.py` (the engine repo `coordinator/bin/`) raises a `failed_critical` and the op exits 1. The D-5 jq payload in `skills/workstream-complete/SKILL.md` must carry `review_trail`, not just `b_adjudication`.
-3. **No actioned-memo inbox path was passed in `wsc_paths`** *(doe-L67)*. `sweep-actioned-memos.py` (migrated to the engine repo's `coordinator/bin/`; over the native `fleet.archive_actioned_memos` op) moves actioned memos inbox→archive during the archival phase BEFORE the stage step git-adds `wsc_paths`; passing a memo-inbox path in `wsc_paths` makes the stage fail with `pathspec did not match` (commit+push then skip). Pass only non-memo session artifacts — the sweep owns actioned-memo staging.
-4. **YOUR consumed handoff actually shipped** *(doe-L154)*. `wsc_resolve` can populate `resolved_state.consumed_handoff` with a foreign-repo / phantom handoff path (and `resolved_state.sid` null), so Step 2.7's stamp-only targets the wrong handoff and leaves your real consumed handoff frozen at `consumed`/`claimed`/`in_flight`. After `wsc_commit`, grep `state/handoffs/` for your session id against BOTH vocabularies (`grep -rlE "(claimed_by|consumed_by): <sid>" state/handoffs/` — The lifecycle-vocabulary overhaul renamed `consumed_by` to `claimed_by`; the write path hasn't cut over but the on-disk corpus is mixed, so dual-read) and confirm that handoff is `deployment_state:shipped`; if not, ship it manually via `archive-stamp-cli`'s `stamp-shipped-in` + `ship-handoff` verbs.  `wsc_resolve` returned a project-rag handoff path in place of the actual cockpit handoff the session consumed; `wsc_commit`'s Step-2.7 handoff-ship non-critically failed to stamp it, leaving the real handoff stranded at `in_flight`. The op-tail's `failed` array is the tell — check it for a handoff-stamp miss specifically, then run `coordinator-handoff-archive.sh <correct-handoff> --stamp-only` by hand. The root cause is `wsc_resolve`'s cross-repo `consumed_by`-scope leak in the engine's disposition detection, not a doctrine-repo-side fix.
+1. **Completion entry is filled, not a bare scaffold** *(doe-L99)*. `wsc_commit` could commit a bare scaffold (`nature:infra` default, placeholder prose, `commits:[]`) instead of the step-2.6.6c fill. Read the committed entry; land fill residues via an explicit EM `Edit` if it is a scaffold.
+2. **`review_trail` param was present when `b_adjudication` was passed** *(doe-L98)*. `b_adjudication` REQUIRES a top-level `review_trail:{sha_range,reviewer,scope,verdict,diff_loc}` dict, else `coordinator-write-review-trail.py` raises `failed_critical` and the op exits 1; the D-5 jq payload in `skills/workstream-complete/SKILL.md` must carry it.
+3. **No actioned-memo inbox path was passed in `wsc_paths`** *(doe-L67)*. `sweep-actioned-memos.py` moves actioned memos inbox→archive BEFORE the stage step git-adds `wsc_paths`; a memo-inbox path there fails the stage (`pathspec did not match`). Pass only non-memo session artifacts.
+4. **YOUR consumed handoff actually shipped** *(doe-L154)*. `wsc_resolve` can return a foreign-repo / phantom handoff path (`resolved_state.sid` null), so Step 2.7's stamp-only targets the wrong handoff and leaves yours at `consumed`/`claimed`/`in_flight`. After `wsc_commit`, grep `state/handoffs/` for your session id against BOTH vocabularies (`grep -rlE "(claimed_by|consumed_by): <sid>" state/handoffs/` — the on-disk corpus is mixed) and confirm `deployment_state:shipped`; else ship it via `archive-stamp-cli`'s `stamp-shipped-in` + `ship-handoff`. The op-tail's `failed` array shows a handoff-stamp miss; fix by hand with `coordinator-handoff-archive.sh <correct-handoff> --stamp-only`.  Root cause is `wsc_resolve`'s cross-repo `consumed_by`-scope leak in the engine's disposition detection.
 
-**cc_invoke timeout floor** *(doe-L92)*: the `cc_invoke` default `CC_INVOKE_TIMEOUT_SECS=10` is too short for the commit+push tail — it can time out mid-tail, leaving a partial commit (e.g. an unfilled completion entry committed before fill). Set `CC_INVOKE_TIMEOUT_SECS=180` for the `wsc_commit` invoke (or raise the op-specific default). A timeout mid-tail is not cleanly idempotent-recoverable if it committed a half-baked artifact.
+**cc_invoke timeout floor** *(doe-L92)*: the default `CC_INVOKE_TIMEOUT_SECS=10` can time out mid-tail and leave a half-baked committed artifact; set `CC_INVOKE_TIMEOUT_SECS=180` for the `wsc_commit` invoke.
 
 These are engine-owned bugs / robustness gaps (each routed via cross-repo memo to the engine repo). The durable EM-facing discipline is the post-commit effect-verification above: the exit code says the op ran, not that the four effects landed correctly.
 
@@ -725,11 +655,9 @@ These are engine-owned bugs / robustness gaps (each routed via cross-repo memo t
 
 `wsc-session-disposition` resolves `WSC_DISPOSITION` (§ Two-oracle chain+plan contract above — `chain-terminal` gates the terminus-only oracle mode) via multiple internal detectors. Detector C infers chain-terminal status from scope overlap: if the closing session's declared scope shares a directory with a prior session's baton/handoff scope, Detector C treats that as evidence the closing session is the terminal link in the same chain.
 
-**The false-positive.** Sharing a directory is not the same claim as being the same chain. Two independent sessions can legitimately both touch files under one shared directory without either being downstream of the other — Detector C conflated "scope overlaps" with "is chain-terminal for this baton," and on the observed instance it would have re-stamped a peer session's already-shipped baton as if it belonged to the closing session's own chain, corrupting that baton's shipped/consumed provenance.
+**The false-positive.** Sharing a directory is not being the same chain: two independent sessions can touch one directory without either being downstream. Detector C conflated "scope overlaps" with "is chain-terminal for this baton" and would have re-stamped a peer's already-shipped baton as the closing session's own, corrupting its shipped/consumed provenance. A mis-fired `chain-terminal` routes the session into the terminus-only brightline mode and the chain-end union-coverage walk (§ Multi-session shared-branch union-coverage hazard) over the WRONG chain.
 
-**Why this matters beyond the one instance:** a mis-fired `chain-terminal` disposition routes the closing session into the terminus-only two-oracle brightline mode (§ Two-oracle chain+plan contract) and into the chain-end union-coverage walk (§ Multi-session shared-branch union-coverage hazard) over the WRONG chain — the gate would compute reviewer-quantity and coverage against ancestry that isn't actually this session's, while a genuinely-unrelated peer baton gets its shipped state clobbered.
-
-**Rule of thumb for detector authors:** directory/path overlap is a *candidate* signal for chain membership, never sufficient proof on its own — chain identity needs an actual ancestry edge (a consumed-handoff link, a `Deliverable-Id:`/`Session-Id:` trailer match, or an explicit predecessor pointer), not co-located scope. Treat shared-directory overlap the same way § `Deliverable-Id:` trailer treats attribution: follow the work, not the location it happened to touch.
+**Rule for detector authors:** path overlap is a *candidate* signal, never proof. Chain identity needs an ancestry edge (a consumed-handoff link, a `Deliverable-Id:`/`Session-Id:` trailer match, or an explicit predecessor pointer); follow the work, not the location it touched (as § `Deliverable-Id:` trailer does for attribution).
 
 ## /workstream-start red predicate — standing structural test, not a one-time grep
 

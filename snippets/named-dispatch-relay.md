@@ -6,10 +6,10 @@
 <!-- named-dispatch three-class partition): the standard `SendMessage`-to-`"main"` relay clause, -->
 <!-- for consumers whose population does not already match a class exactly through the resident -->
 <!-- variant paste. Consumers: the four class-1 types that previously lacked the clause -->
-<!-- (docs-checker, research-sweep, research-synthesizer, structured-synthesizer), plus the seven -->
+<!-- (docs-checker, research-sweep, research-synthesizer, structured-synthesizer), plus the six -->
 <!-- assessment-VARIANT consumers that lost the resident line when `VARIANT:assessment` was -->
-<!-- stripped of it (coverage-auditor, doc-link-checker, prior-art-checker, -->
-<!-- external-pattern-checker, research-specialist, repo-specialist, research-worker) — all eleven -->
+<!-- stripped of it (doc-link-checker, prior-art-checker, -->
+<!-- external-pattern-checker, research-specialist, repo-specialist, research-worker) — all ten -->
 <!-- declare `SendMessage` and keep the standard relay form. `VARIANT:review-findings` in -->
 <!-- `subagent-sandbox-preamble.md` KEEPS its own resident copy of this line (its six consumers are -->
 <!-- all class 2, so its membership already matches a class exactly); this injected block does not -->

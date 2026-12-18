@@ -1,8 +1,9 @@
 ---
 name: lean-web-researcher
+mcpServers: []
 omitClaudeMd: true
 executes-rows: false
-description: "Web researcher: public sources into a named report."
+description: "Web researcher: public sources to a report."
 model: sonnet
 effort: low
 tools: ["Read", "Write", "Glob", "WebSearch", "WebFetch", "Bash", "PowerShell"]

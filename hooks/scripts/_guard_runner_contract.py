@@ -323,6 +323,7 @@ ENROLLED_GUARD_MODULES: Tuple[str, ...] = (
     "guard-decision-record-authority.py",
     "guard-abs-path-literal-on-write.py",
     "guard-state-binary-write.py",
+    "em-presubmit-advisory.py",
 )
 
 #: `guard-doctrine-changelog-prose.py`'s `GuardScopeDescriptor` (C3b). Lives

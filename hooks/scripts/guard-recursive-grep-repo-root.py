@@ -35,7 +35,7 @@ _XARGS_ARG = set("IniPLdEsaJ")
 _MAX_DIR_TARGETS = 3
 _LARGE_TREES = {"corpus", "node_modules", ".venv", "venv", "intermediate", "deriveddatacache",
                 "saved", "binaries"}
-_LARGE_SUFFIXES = ("appdata/local/coordinator", "appdata/local/temp", ".coordinator-claude-settings",
+_LARGE_SUFFIXES = ("appdata/local/coordinator", "appdata/local/temp", ".agent-coordinator-settings",
                    "state/warp", "state/workstreams", "tmp/coordinator", "temp/coordinator")
 _ESCAPED = set(" \t\"';&|()<>$`")
 _ROOTISH = re.compile(r"^(?:\.{1,2}[\\/]+)*\.{1,2}[\\/]*$")

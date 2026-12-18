@@ -34,7 +34,7 @@ Usage (unchanged surface -- zero caller repoints):
 
 Options:
     -h, --help    Print this usage text and exit 0. Does NOT run the backfill
-        (fix for cross-repo/inbox/2026-08-11-project-rag-em-backfill-changelog-
+        (fix for cross-repo/inbox/2026-08-11-example-retrieval-repo-em-backfill-changelog-
         cli-three-defects.md item 1: prior to this fix, --help had no
         interception here, so it was swallowed as an ignored positional and
         the backfill ran -- writing files with no output naming them as

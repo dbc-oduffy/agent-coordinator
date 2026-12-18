@@ -22,18 +22,7 @@ verifier to check the engine dependency and the host checks to verify native beh
 ### The settings home
 
 The **settings home** contains `bin/`, `machine-local/`, the plugin copy and `state/`.
-The cutover-capable engine uses `~/.agent-coordinator-settings` for fresh installs.
-Existing `~/.coordinator-claude-settings` installs use the installed engine's
-`python -m coordinator_core.install.settings_home_cutover check` before migration.
-Run from the published engine root with its enrolled Python. Record the engine revision,
-check output and exit code (0 moved with no owned blockers, 3 unmoved or neither
-directory exists, 1 owned blocker or incomplete scan). Review the holder list even
-when check exits 0.
-Never create the destination manually. Its presence changes peer routing immediately.
-In the Group EM's quiet window, resolve any reported holders and run the same module
-with `apply`. Afterward require check exit 0, ready peer routes, a fresh session launch
-and a warm engine response. Record the `undo --dry-run` output and retain the journal
-for recovery with `undo`.
+The engine uses `~/.agent-coordinator-settings`.
 Every run rebuilds `install-receipt.json` from that run's resolution journal, so its writer
 list names this run's writers. If the rebuild fails, the install prints an `[ADVISORY]` line
 and the receipt on disk may be from an earlier run.
@@ -242,6 +231,13 @@ gh auth status
 stubs disabled (Settings, Apps, Advanced app settings, App execution aliases), and Smart App Control
 checked (§ Windows: Smart App Control).
 
+#### Check agy’s Homebrew Python on macOS
+
+If you chose Homebrew Python, check for both `pyenv` shims and a python.org
+`/Library/Frameworks/Python.framework/Versions/.../bin` entry prepended after
+`brew shellenv` in `~/.zprofile`. Move any shadowing entry later on `PATH`, open a
+fresh login shell and confirm `command -v python3` returns `/opt/homebrew/bin/python3`.
+
 ### `gh` without Homebrew
 
 Linux: use the distro `gh` package or the official GitHub CLI installation instructions
@@ -401,9 +397,7 @@ exists. Both commands are read-only:
 "${COORDINATOR_SETTINGS_HOME:-$HOME/.agent-coordinator-settings}/bin/machine-local" get repos.agent_klabauter
 ```
 
-PowerShell: `& "$(if ($env:COORDINATOR_SETTINGS_HOME) { $env:COORDINATOR_SETTINGS_HOME } else { "$HOME\.agent-coordinator-settings" })\bin\machine-local" get repos.agent_klabauter`.
-(When upgrading an existing legacy box before the § The settings home cutover, probe `.coordinator-claude-settings` instead.)
-A printed engine path means a prior install registered an engine: reuse it, and let `--plan` report
+PowerShell: `& "$(if ($env:COORDINATOR_SETTINGS_HOME) { $env:COORDINATOR_SETTINGS_HOME } else { "$HOME\.agent-coordinator-settings" })\bin\machine-local" get repos.agent_klabauter`.      A printed engine path means a prior install registered an engine: reuse it, and let `--plan` report
 the host's runtime decision (`codex_runtime`, `agy_runtime`, `grok_runtime`, `muse_runtime` or
 `vibe_runtime`, each `enrol` or `skip`). No output, a missing `machine-local` or a nonzero exit
 means a cold box: start at Step 1.
@@ -547,7 +541,7 @@ and Step 2 fails on its first command with an unset root otherwise. The order is
 **Look before you clone:**
 
 ```bash
-# 1. Already registered? (Use .coordinator-claude-settings only on an unmigrated legacy box.)
+# 1. Already registered?
 "${COORDINATOR_SETTINGS_HOME:-$HOME/.agent-coordinator-settings}/bin/machine-local" \
     get repos.agent_klabauter 2>/dev/null
 # Set this to the absolute coordinator clone path selected in Step 1a (e.g. "$PWD").
@@ -586,8 +580,7 @@ registry="${COORDINATOR_SETTINGS_HOME:-$HOME/.agent-coordinator-settings}/bin/ma
 "$registry" set repos.agent_klabauter "$engine_clone"
 ```
 
-PowerShell: `& "$settingsHome\bin\machine-local" set repos.agent_klabauter "<absolute path of verified engine clone>"`
-(use `.coordinator-claude-settings` only when upgrading an existing legacy box before cutover).
+PowerShell: `& "$settingsHome\bin\machine-local" set repos.agent_klabauter "<absolute path of verified engine clone>"`.
 
 Read the existing channel with `"$registry" get engine.target` (PowerShell: `& "$settingsHome\bin\machine-local" get engine.target`). Preserve a configured
 channel. On a fresh public installation, set the channel with `"$registry" set engine.target main`.
@@ -600,8 +593,7 @@ falls through to any sibling engine checkout it can find.
 > `<settings-home>/machine-local/registry.local.toml` (`<settings-home>` is
 > `${COORDINATOR_SETTINGS_HOME:-$HOME/.agent-coordinator-settings}` on POSIX or
 > `$(if ($env:COORDINATOR_SETTINGS_HOME) { $env:COORDINATOR_SETTINGS_HOME } else { "$HOME\.agent-coordinator-settings" })`
-> in PowerShell; create `<settings-home>/machine-local` if absent — use `.coordinator-claude-settings`
-> only when upgrading an existing legacy box before cutover, never create `.coordinator-claude-settings` on a fresh box):
+> in PowerShell; create `<settings-home>/machine-local` if absent):
 >
 > ```toml
 > [repos]
@@ -645,8 +637,9 @@ without loading the plugin. POSIX uses
 Then invoke from any directory with absolute roots.
 POSIX: `python3 "<klabauter-clone>/lib/install/coordinator_install.py" --plan`;
 PowerShell: `& "<resolved-python>" "<klabauter-clone>/lib/install/coordinator_install.py" --plan`.
-Show the returned orientation before asking posture and optional choices. Apply the complete
-answers using the same script with `--answers <answers-file>`; never invent decision IDs.
+Show the returned orientation. On `update` or `repair`, reuse a recorded posture and name and
+ask only decisions with no recorded answer. On `fresh`, ask posture and the operator name.
+Apply the complete answers using the same script with `--answers <answers-file>`; never invent decision IDs.
 The installer persists posture into `~/.claude/coordinator-identity.yaml`, custom text as
 `posture_text`; never hand-write em-context.md.
 
@@ -659,13 +652,16 @@ do not replace script results; defer normal project work until the install is re
 ### Ask the human once
 
 Show `orientation` from the current `--plan` output. Then present one questionnaire in one
-message using exactly the entries in `decisions`, in order. Use each entry's `id`, `question`,
-`why`, `options` and `default`. Explain what declining leaves out and let the human choose or
-accept the emitted default. For an operator name already supplied by the human, show the known
-value for confirmation. Ask for any step consent from `answers_shape` in the same message.
-Never answer an optional extra for the human, and never drop one because a non-interactive
-default would skip it. Ask every decision on every guided install; never inherit a posture or
-operator name silently.
+message. When `environment.track` is `update` or `repair`, an installation is already present
+and this machine has one identity. Reuse a recorded answer and do not ask it again. Recorded
+posture is `engagement_posture` and the recorded name is `operator_name` in
+`~/.claude/coordinator-identity.yaml`; pass both in `--answers` when those fields are present.
+Ask a decision only when no recorded answer exists, using that entry's `id`, `question`,
+`why`, `options` and `default`, in `decisions` order. A plan `default` is not a recorded
+answer. On a `fresh` track, ask posture and the operator name; never invent either. Explain
+what declining leaves out and let the human choose or accept the emitted default. Ask for any
+step consent from `answers_shape` in the same message. Never answer an optional extra for the
+human, and never drop one because a non-interactive default would skip it.
 
 If `decisions` includes `launch_handbrake`, explain **Take off the handbrake**. `no` leaves
 the launchers at auto-approve with medium reasoning effort and `yes` selects bypass mode.
@@ -698,8 +694,7 @@ cold run remains required before claiming this sequence runtime-verified.
    ```bash
    "${COORDINATOR_SETTINGS_HOME:-$HOME/.agent-coordinator-settings}/bin/machine-local" get repos.agent_klabauter
    ```
-   PowerShell: `& "$(if ($env:COORDINATOR_SETTINGS_HOME) { $env:COORDINATOR_SETTINGS_HOME } else { "$HOME\.agent-coordinator-settings" })\bin\machine-local" get repos.agent_klabauter`
-   (use `.coordinator-claude-settings` only on an unmigrated legacy box).
+   PowerShell: `& "$(if ($env:COORDINATOR_SETTINGS_HOME) { $env:COORDINATOR_SETTINGS_HOME } else { "$HOME\.agent-coordinator-settings" })\bin\machine-local" get repos.agent_klabauter`.
    Expect the Step 1e path. **Do not use `machine-local keys` as the check** — it prints a fatal
    malformed-registry error yet exits 0. `get` exits 2 correctly.
 2. **Windows:** disable the Python App Execution Alias stubs first and check Smart App Control
@@ -810,7 +805,7 @@ Use this script.
 
 | Lands | agy |
 |---|---|
-| Doctrine block (`coordinator-doctrine`, `global-doctrine/CLAUDE.md` then `rules/rules.md`, beside the peer block) | `~/.gemini/GEMINI.md` (cap 24000 B) |
+| Doctrine block (`coordinator-doctrine`, `global-doctrine/AGENTS.md` then `rules/rules.md`, beside the peer block) | `~/.gemini/GEMINI.md` (cap 24000 B) |
 | Skills & Plugin | generated strict-valid `agy-plugin` tree under `<settings-home>/unimatrix/agy-plugin` installed via `agy plugin install` into `~/.gemini/config/plugins/coordinator` (removing any legacy `~/.gemini/config/plugins.json` path entry), plus `skills.json` |
 | Guard hooks | `PreToolUse`, `PreInvocation`, `PostToolUse`, and `Stop` groups in `~/.gemini/config/hooks.json`, merged with the peer-bootstrap hook |
 | Lifecycle and role context | flat `SessionStart` handler list |

@@ -242,22 +242,36 @@ def _reminder(streak: int, submitted: bool = False) -> dict:
 def _apply_gradient(op: str, event: dict, body: dict, elapsed: float) -> dict:
     """Translate an engine deny on the write/shell seam into the R2 nag gradient.
 
-    invariant: prose, non-EM and in-XS-lane calls are never denied here; a code
-    deny stands only at CONSECUTIVE_LIMIT counted edits with the check inside
-    its manifest timeout, and every other marked deny degrades to a reminder.
+    invariant: prose and non-EM calls are never denied here, and neither is an
+    in-XS-lane call after the first engine submit; before it there is no lane
+    carve-out. A code deny stands only at CONSECUTIVE_LIMIT counted edits with the
+    check inside its manifest timeout, and every other marked deny degrades to a reminder.
     """
-    if op not in _GRADIENT_OPS or not isinstance(body, dict):
+    tool = event.get("tool_name")
+    raw_input = event.get("tool_input")
+    native_submit = False
+    if op == "hooks.em_submit_injection" and tool == "Workflow":
+        if isinstance(raw_input, str):
+            try:
+                raw_input = json.loads(raw_input)
+            except ValueError:
+                raw_input = None
+        name = raw_input.get("name") if isinstance(raw_input, dict) else None
+        native_submit = isinstance(name, str) and name.rsplit(":", 1)[-1] in ("engine-ask", "bug-blitz")
+    if (op not in _GRADIENT_OPS and not native_submit) or not isinstance(body, dict):
         return body
     targets = _edit_targets(event)
-    tool_input = event.get("tool_input") if isinstance(event.get("tool_input"), dict) else {}
+    tool_input = raw_input if isinstance(raw_input, dict) else {}
     command = str(tool_input.get("command") or "")
     path, state = _gradient_state(event)
     state["last_elapsed_s"] = round(elapsed, 6)
 
-    if event.get("tool_name") in ("Bash", "PowerShell") and _ENGINE_SUBMIT_RE.search(command):
+    if native_submit or (tool in ("Bash", "PowerShell") and _ENGINE_SUBMIT_RE.search(command)):
         state["streak"] = 0
         state["submitted"] = True
         _save_gradient_state(path, state)
+        if native_submit:
+            return body
     elif targets and not _is_non_em(event):
         code_targets = [(p, n) for p, n in targets if Path(p).suffix.lower() not in _PROSE_EXTS]
         if code_targets:
@@ -273,10 +287,6 @@ def _apply_gradient(op: str, event: dict, body: dict, elapsed: float) -> dict:
     submitted = state.get("submitted") is True
     specific = body.get("hookSpecificOutput")
     if not isinstance(specific, dict):
-        if targets and not _is_non_em(event) and any(
-            Path(p).suffix.lower() not in _PROSE_EXTS for p, _ in targets
-        ):
-            return _reminder(max(int(state.get("streak") or 0), 1), submitted)
         return body
     if specific.get("permissionDecision") != "deny":
         ctx = specific.get("additionalContext")
@@ -305,7 +315,7 @@ def _apply_gradient(op: str, event: dict, body: dict, elapsed: float) -> dict:
         if not _is_non_em(event) and event.get("tool_name") in ("Bash", "PowerShell"):
             state["streak"] = int(state.get("streak") or 0) + 1
             _save_gradient_state(path, state)
-    in_lane = len(state.get("files") or []) <= _XS_LANE_MAX_FILES and int(state.get("lines") or 0) <= _XS_LANE_MAX_LINES
+    in_lane = submitted and len(state.get("files") or []) <= _XS_LANE_MAX_FILES and int(state.get("lines") or 0) <= _XS_LANE_MAX_LINES
     streak = int(state.get("streak") or 0)
     if in_lane or streak < CONSECUTIVE_LIMIT or elapsed >= INTERNAL_DEADLINE_SECONDS:
         return _reminder(max(streak, 1), submitted)
@@ -313,6 +323,160 @@ def _apply_gradient(op: str, event: dict, body: dict, elapsed: float) -> dict:
         specific = {**specific, "permissionDecisionReason": reason + " Submit through engine_ask.submit via coordinator-invoke / workflow.fire."}
         return {**body, "hookSpecificOutput": specific}
     return body
+
+
+# Subagent-reachable door ops, decided from the engine handler source (manifest matcher in brackets):
+#   hooks.em_submit_injection [Read|Grep|Bash|Workflow, UserPromptSubmit]: ADMITTED. Advisory only; its
+#       handler's _evaluate returns no_advisory() for any payload carrying agent_id, so the result is empty.
+#   hooks.preuse_search_dispatch [Read|Grep|Glob]: KEPT. First leg is the guard_em_prefire_survey deny and
+#       its advisories are per-agent, so it must run for a subagent.
+#   hooks.taskstop_launch_recorder [Bash|PowerShell]: KEPT. A recorder with side effects, not an advisory.
+#   hooks.postuse_advisory_dispatch [Write|Edit|...]: KEPT. Persists run state and context-pressure advisories.
+#   hooks.preuse_bash_dispatch, hooks.preuse_write_dispatch, hooks.guard_editor_python_direct: KEPT. Guards.
+_SUBAGENT_SKIP_OPS = frozenset({"hooks.em_submit_injection"})
+
+
+def _trace(path: str, op: str) -> str:
+    """The ``door-path: <short-circuit|warm|cold> <op>`` stderr line when COORDINATOR_DOOR_TRACE is truthy, else ''."""
+    if os.environ.get("COORDINATOR_DOOR_TRACE", "").strip().lower() in ("1", "true", "yes", "on"):
+        return "door-path: %s %s\n" % (path, op)
+    return ""
+
+
+def _is_guard_deny(body: dict) -> bool:
+    """True for a deny whose reason carries none of the nag ``_DENY_MARKERS``: a real guard verdict."""
+    specific = body.get("hookSpecificOutput")
+    if not isinstance(specific, dict) or specific.get("permissionDecision") != "deny":
+        return False
+    reason = str(specific.get("permissionDecisionReason") or "")
+    return not any(marker in reason for marker in _DENY_MARKERS)
+
+
+_STATE_OVERRIDE_RE = re.compile(r"^COORDINATOR_[A-Z0-9_]*(?:STATE_DIR|HUBS?_DIR|TALLY_DIR)$")
+
+
+def _warm_unfaithful_env(env) -> bool:
+    """True when the caller's env carries a state-dir override the resident daemon cannot see.
+
+    invariant: the daemon answers with its own environment and the wire forwards only the
+    forwarder's prefixes, so such an override makes the warm verdict differ from the cold one.
+    """
+    return any(_STATE_OVERRIDE_RE.match(k) and v for k, v in env.items())
+
+
+def _forwardable_env(fwd, environ) -> dict[str, str]:
+    """Caller env vars the forwarder's own prefixes (plus caller-role names) put on the wire; no engine import."""
+    prefixes = tuple(getattr(fwd, "_FORWARDED_ENV_PREFIXES", ()))
+    return {k: v for k, v in environ.items() if (prefixes and k.startswith(prefixes)) or k in _CALLER_ROLE_ENV}
+
+
+_LOOPBACK_HOST = "127.0.0.1"
+_RUNTIME_BASE_ENV = "COORDINATOR_WARM_RUNTIME_BASE"
+_RUNTIME_BASE_KEY_FILE = ".coordinator-warm-runtime-base"
+_HANDOVER_TOKEN_ENV = "COORDINATOR_WARM_HANDOVER_TOKEN"
+
+
+def _runtime_base() -> Path | None:
+    """The warm runtime base the engine's ``breadcrumb._runtime_base`` resolves, or ``None`` when unknowable here.
+
+    invariant: mirrors the engine ladder (env override, settings-home key file, LOCALAPPDATA, ``~/.cache``);
+    an unset COORDINATOR_SETTINGS_HOME is unknowable here, so it defers to the engine rather than guessing.
+    """
+    override = os.environ.get(_RUNTIME_BASE_ENV, "").strip()
+    if override:
+        return Path(override)
+    home = os.environ.get("COORDINATOR_SETTINGS_HOME", "").strip()
+    if not home:
+        return None
+    try:
+        configured = (Path(home) / "machine-local" / _RUNTIME_BASE_KEY_FILE).read_text(encoding="utf-8").strip()
+    except OSError:
+        configured = ""
+    if configured and Path(configured).is_absolute():
+        return Path(configured)
+    local = os.environ.get("LOCALAPPDATA")
+    return Path(local) if local else Path.home() / ".cache"
+
+
+def _engine_token(root: Path) -> str | None:
+    """The engine's client token (``skew.compute_client_token``) from the stamp files, or ``None`` when unstamped."""
+    pkg = root / "coordinator_core"
+    if not (pkg / "_engine_stamp").read_bytes():
+        return None
+    head = (pkg / "_engine_source_head").read_bytes()
+    if not head:
+        return None
+    live = hashlib.sha1(b"engine-stamp:" + head).hexdigest()[:16]
+    successor, _, superseded = os.environ.get(_HANDOVER_TOKEN_ENV, "").partition(":")
+    return successor if successor and live == superseded else live
+
+
+def _discover_backend(fwd, clone_root) -> tuple | None:
+    """``(host, port, hook_path, cookie)`` for the live warm listener read straight from disk, else ``None``.
+
+    Imports no ``coordinator_core``. Any doubt (unrouted clone, unstamped or skewed engine, absent or
+    malformed record, unknown runtime base) returns ``None`` so the caller defers to the forwarder's
+    ``_resolve_backend``, which owns spawn, eviction and every diagnostic.
+    """
+    try:
+        if not isinstance(clone_root, str) or not clone_root.strip() or fwd._normalize_clone_root(clone_root) is None:
+            return None
+        engine_root = fwd._resolved_engine_root()
+        base = _runtime_base()
+        if not engine_root or base is None:
+            return None
+        root = Path(engine_root)
+        token = _engine_token(root)
+        svc = base / "coordinator" / "warm" / hashlib.sha1(str(root.resolve()).encode("utf-8")).hexdigest()[:16]
+        record = json.loads((svc / "warm-http.json").read_text(encoding="utf-8"))
+        if not isinstance(record, dict) or token is None:
+            return None
+        if record.get("engine_sha") and record["engine_sha"] != token:
+            return None
+        port = record.get("port")
+        if not isinstance(port, int) or isinstance(port, bool) or port <= 0:
+            return None
+        hook_path = record.get("hook_path")
+        try:
+            cookie = (svc / "warm.cookie").read_text(encoding="ascii").strip() or None
+        except (OSError, UnicodeDecodeError):
+            cookie = None
+        return _LOOPBACK_HOST, port, hook_path if isinstance(hook_path, str) and hook_path else "/hook", cookie
+    except Exception:  # noqa: BLE001 -- trap: no fast-path answer is never a deny; the forwarder decides
+        return None
+
+
+def _evaluate_warm(op: str, event: dict) -> dict | None:
+    """The op's response body from the resident warm listener, or ``None`` on any miss.
+
+    Posts the event to ``<hook_path>/<op>`` through the forwarder's own ``_resolve_backend`` and
+    ``_forward``, with the same plugin_root and env injection the forwarder applies. Never raises:
+    a miss (no backend, transport error, non-200, unparseable body, or a caller env the daemon
+    cannot honour) is the caller's cue to run cold, never a deny. A live listener is found by
+    ``_discover_backend``, which imports no ``coordinator_core``; only a miss there reaches the forwarder's
+    ``_resolve_backend``.
+    """
+    try:
+        fwd = _forwarder()
+        if _warm_unfaithful_env(_event_env(event)):
+            return None
+        clone_root = os.environ.get("COORDINATOR_CLONE_ROOT") or event.get("cwd")
+        backend = _discover_backend(fwd, clone_root)
+        if backend is None:
+            backend, _arm, _cause = fwd._resolve_backend(clone_root if isinstance(clone_root, str) else None)
+        if backend is None:
+            return None
+        host, port, hook_path, cookie_value = backend
+        if not isinstance(event.get("env"), dict):
+            event = {**event, "env": _forwardable_env(fwd, os.environ)}
+        body = fwd._with_injected_plugin_root(json.dumps(event).encode("utf-8"), clone_root)
+        status, resp = fwd._forward(host, port, fwd._apply_registration_op(hook_path, "/hook/" + op), body, cookie_value)
+        if status != 200:
+            return None
+        parsed = json.loads(resp.decode("utf-8")) if resp else {}
+        return parsed if isinstance(parsed, dict) else None
+    except Exception:  # noqa: BLE001 -- trap: a warm miss is never a deny; the cold path decides
+        return None
 
 
 def run_op(op: str, flags: list, stdin_bytes: bytes) -> tuple[int, str, str]:
@@ -324,27 +488,32 @@ def run_op(op: str, flags: list, stdin_bytes: bytes) -> tuple[int, str, str]:
         event = {}
     if not isinstance(event, dict):
         event = {}
-    # invariant: suppression for the agent-dispatch nag is decided by the
-    # engine op from the forwarded payload, never short-circuited here, so
-    # agent_id, exempt role, receipt and PM-direct inputs all reach the op.
-    try:
-        if not _forwarder()._ensure_engine_on_sys_path():
-            return _fail_open("engine not found", op, quiet)
-        started = time.monotonic()
-        body = _evaluate(op, event)
-        elapsed = time.monotonic() - started
-    except Exception as exc:  # noqa: BLE001 -- trap: any engine failure fails open, never denies
-        return _fail_open("op not runnable", "%s (%s: %s)" % (op, type(exc).__name__, exc), quiet)
+    if event.get("agent_id") and op in _SUBAGENT_SKIP_OPS:
+        return 0, "", _trace("short-circuit", op)
+    started = time.monotonic()
+    body = _evaluate_warm(op, event)
+    path = "warm"
+    if body is None:
+        path = "cold"
+        try:
+            if not _forwarder()._ensure_engine_on_sys_path():
+                return _fail_open("engine not found", op, quiet)
+            started = time.monotonic()
+            body = _evaluate(op, event)
+        except Exception as exc:  # noqa: BLE001 -- trap: any engine failure fails open, never denies
+            code, out, err = _fail_open("op not runnable", "%s (%s: %s)" % (op, type(exc).__name__, exc), quiet)
+            return code, out, err + _trace("cold", op)
+    elapsed = time.monotonic() - started
     if op in _NAG_OPS and isinstance(body, dict) and body:
         try:
-            if _is_silent_class(event):
+            if _is_silent_class(event) and not _is_guard_deny(body):
                 # invariant: a non-EM or dispatched-child class is silent and unblocked on every
-                # nag seam, even if the engine op misclassifies it.
-                return 0, "", ""
+                # nag seam, even if the engine op misclassifies it; a guard deny (no nag marker) is not a nag.
+                return 0, "", _trace(path, op)
         except Exception:  # noqa: BLE001 -- trap: classification failure fails open to silence, never a nag
             return 0, "", ""
     try:
         body = _apply_gradient(op, event, body, elapsed)
     except Exception:  # noqa: BLE001 -- trap: gradient failure fails open to the engine verdict, never a new deny
         pass
-    return 0, json.dumps(body) if body else "", ""
+    return 0, json.dumps(body) if body else "", _trace(path, op)

@@ -15,8 +15,6 @@ Phase 3d emits a structured YAML manifest (`schema_version: 2`, `deletions:` and
 
 The prose failure mode that drove the original awk guidance still applies to the prose table (if retained): a `grep '\.md'` over the manifest body matches paths in both the `artifact_path` column AND paths cross-referenced in the `reason` text, silently expanding the deletion list. YAML consumption eliminates this failure mode structurally — each field is typed and separately addressable; the `artifact_path` field is never confused with `reason` text.
 
-<!-- negative-spec: do not use awk -F'|' or grep-based column extraction on the Phase 3d prose table to build deletion lists. The prose table is a derived view; only the YAML deletions: list is authoritative. -->
-
 ## See also
 
 - `pipelines/artifact-distillation/PIPELINE.md` Phase 5 step 5 — primary consumer

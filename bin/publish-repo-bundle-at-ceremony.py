@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """coordinator/bin/publish-repo-bundle-at-ceremony.py -- detached sequencer chained
-after `scip-rebuild --ceremony NAME`: waits on the rebuild, then suggests project-rag's
+after `scip-rebuild --ceremony NAME`: waits on the rebuild, then suggests example-retrieval-repo's
 `publish-repo-bundle` verb. It never runs that verb, which can embed.
 
 Spawned (never invoked directly by a ceremony) as the detached argv of
@@ -23,7 +23,7 @@ Negative-spec:
     reap a dead one's rebuild and dedupes a concurrent one. Neither case publishes.
   - Does NOT run `publish-repo-bundle`: no ceremony triggers an embed (PM, 2026-11-28); the
     suggestion line is written only when the rebuild it just ran exited 0.
-  - Does NOT infer `--repo` from a git remote or re-derive project-rag's slug
+  - Does NOT infer `--repo` from a git remote or re-derive example-retrieval-repo's slug
     resolution -- `--repo` is passed through only when the operator supplied it.
   - No bash, no `shell=True`, no string-built argv.
 """
@@ -122,9 +122,9 @@ def _resolve_registry_key(key: str) -> tuple[str | None, str | None]:
 
 
 def _installed_cli() -> Path | None:
-    """The installed `project-rag-cli`: PATH first, then the Scripts dirs of the running
+    """The installed `example-retrieval-repo-cli`: PATH first, then the Scripts dirs of the running
     interpreter, the console interpreter and the user scheme. None when none holds it."""
-    found = shutil.which("project-rag-cli")
+    found = shutil.which("example-retrieval-repo-cli")
     if found:
         return Path(found)
     dirs: list[str] = []
@@ -134,7 +134,7 @@ def _installed_cli() -> Path | None:
         base = Path(interp).parent
         dirs.extend((str(base / "Scripts"), str(base)))
     for d in dict.fromkeys(dirs):
-        found = shutil.which("project-rag-cli", path=d)
+        found = shutil.which("example-retrieval-repo-cli", path=d)
         if found:
             return Path(found)
     return None
@@ -142,9 +142,9 @@ def _installed_cli() -> Path | None:
 
 def _unresolved_cli_line(prefix: str, reason: str | None) -> str:
     """The line for an unresolved CLI key. A box with `repos.project_rag`
-    registered has project-rag installed, so the key not resolving there is a
+    registered has example-retrieval-repo installed, so the key not resolving there is a
     broken registry or a scrubbed publish -- a defect. Only a box without
-    project-rag skips."""
+    example-retrieval-repo skips."""
     _, absent = _resolve_registry_key("repos.project_rag")
     if absent is None:
         return f"{prefix}: defect -- {reason}, but repos.project_rag is registered"
@@ -619,7 +619,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--cli",
         default=None,
-        help="explicit project-rag CLI path (skips the registry read when given)",
+        help="explicit example-retrieval-repo CLI path (skips the registry read when given)",
     )
     parser.add_argument(
         "--repo",

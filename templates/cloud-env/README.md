@@ -36,7 +36,7 @@ tightened allowlist; the `pip` install is what would not.
 Paste both. They are `.env` format, one per line:
 
 ```
-COORDINATOR_SETTINGS_HOME=/root/.coordinator-claude-settings
+COORDINATOR_SETTINGS_HOME=/root/.agent-coordinator-settings
 ```
 
 **Do not add `COORDINATOR_ENGINE_ROOT` here.** It is a live-tree override

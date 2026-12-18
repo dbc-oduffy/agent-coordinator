@@ -114,7 +114,7 @@ Any boundary-touching finding (module move, interface change, cross-system surfa
 
 The rotational architecture audit (`/architecture-audit`) is easy for the PM to forget. Step 7.6 makes it self-enforcing on two triggers:
 
-**Hard floor (automatic):** `"${COORDINATOR_SETTINGS_HOME:-$HOME/.coordinator-claude-settings}/bin/check-arch-audit-staleness"` (PowerShell: `& "$env:COORDINATOR_SETTINGS_HOME\bin\check-arch-audit-staleness.exe"`, same arguments) (guarded trusted-root resolve; see CLAUDE-PLUGIN-ROOT-SOURCE-GUARD, `coordinator/docs/wiki/coordinator-tripwires/draft-plan-aging.md` reads the `Last targeted audit` clock from `state/health-ledger.md`:
+**Hard floor (automatic):** `"${COORDINATOR_SETTINGS_HOME:-$HOME/.agent-coordinator-settings}/bin/check-arch-audit-staleness"` (PowerShell: `& "$env:COORDINATOR_SETTINGS_HOME\bin\check-arch-audit-staleness.exe"`, same arguments) (guarded trusted-root resolve; see CLAUDE-PLUGIN-ROOT-SOURCE-GUARD, `coordinator/docs/wiki/coordinator-tripwires/draft-plan-aging.md` reads the `Last targeted audit` clock from `state/health-ledger.md`:
 
 - `STALE` (>10 days, or never targeted-audited with a ledger present) → auto-fold a **targeted-on-diff** audit this cycle.
 - `FRESH` → no fold.

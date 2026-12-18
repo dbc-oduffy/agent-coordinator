@@ -66,7 +66,7 @@ fi
 
 ```bash
 # PowerShell host: & "$env:COORDINATOR_SETTINGS_HOME\bin\coordinator-setup-state.exe"
-"${COORDINATOR_SETTINGS_HOME:-$HOME/.coordinator-claude-settings}/bin/coordinator-setup-state" \
+"${COORDINATOR_SETTINGS_HOME:-$HOME/.agent-coordinator-settings}/bin/coordinator-setup-state" \
     check setup_concluded && echo "ready to chain"
 ```
 

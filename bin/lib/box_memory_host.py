@@ -38,11 +38,24 @@ def unsupported(prog: str, platform: str, reason: str) -> int:
 def require_psutil(prog: str) -> int | None:
     """Return None when psutil imports; otherwise print one stderr line and return 1."""
     try:
-        import psutil  # noqa: F401
+        _load_psutil()
     except ImportError:
         print(f"{prog}: psutil is required (pip install psutil)", file=sys.stderr)
         return 1
     return None
+
+
+def _load_psutil() -> types.ModuleType:
+    try:
+        return importlib.import_module("psutil")
+    except ModuleNotFoundError as exc:
+        if exc.name != "psutil":
+            raise
+        try:
+            _engine_module("coordinator_core")
+        except OSError:
+            raise exc
+        return importlib.import_module("psutil")
 
 
 def load_governor(path: Path | None = None) -> types.ModuleType:
@@ -162,7 +175,7 @@ def proc_table() -> list[ProcRow]:
 
 def proc_cmdline(pid: int) -> str:
     """Command line of one pid (one open); "" when unreadable or the process is gone."""
-    import psutil
+    psutil = _load_psutil()
 
     try:
         return " ".join(psutil.Process(pid).cmdline())
@@ -227,7 +240,7 @@ def memory_status_darwin(avail_mb_fn=None, vm_fn=None, swap_fn=None) -> MemorySt
     if avail_mb_fn is None:
         avail_mb_fn = _host_sampler().avail_mb
     if vm_fn is None or swap_fn is None:
-        import psutil
+        psutil = _load_psutil()
 
         vm_fn = vm_fn or (lambda: psutil.virtual_memory().total)
         swap_fn = swap_fn or (lambda: (lambda s: (s.total, s.used))(psutil.swap_memory()))
@@ -442,7 +455,7 @@ def admission_file() -> Path:
 
 def tree_rss_mb(pid: int) -> float:
     """RSS in MB of ``pid`` plus its descendants (psutil)."""
-    import psutil
+    psutil = _load_psutil()
 
     proc = psutil.Process(pid)
     total = proc.memory_info().rss
@@ -455,7 +468,7 @@ def tree_rss_mb(pid: int) -> float:
 
 
 def pid_alive(pid: int) -> bool:
-    import psutil
+    psutil = _load_psutil()
 
     return psutil.pid_exists(pid)
 
@@ -465,7 +478,7 @@ _CREATE_TIME_TOLERANCE_S = 1.0
 
 def pid_create_time(pid: int) -> float | None:
     """Process create_time (epoch seconds) of ``pid``, or None when unreadable or gone."""
-    import psutil
+    psutil = _load_psutil()
 
     try:
         return float(psutil.Process(pid).create_time())
@@ -482,12 +495,62 @@ _UNSTAMPED_MAX_AGE_S = 6 * 3600.0
 
 def pid_image(pid: int) -> str | None:
     """Executable name of ``pid`` (lower-case), or None when unreadable or gone."""
-    import psutil
+    psutil = _load_psutil()
 
     try:
         return str(psutil.Process(pid).name()).lower()
     except Exception:
         return None
+
+
+DOOR_IMAGES = frozenset({
+    "coordinator-invoke.exe", "coordinator-invoke", "box-memory-snapshot.exe", "box-memory-snapshot",
+})
+_MAX_DOOR_HOPS = 2
+
+
+def parent_pid(pid: int) -> int | None:
+    """Parent pid of ``pid``, or None when unreadable or gone."""
+    psutil = _load_psutil()
+
+    try:
+        return int(psutil.Process(pid).ppid())
+    except Exception:
+        return None
+
+
+def invoking_owner(
+    ppid_fn=None, parent_fn=parent_pid, image_fn=pid_image,
+    create_time_fn=pid_create_time, alive_fn=pid_alive,
+) -> tuple[int, float | None, str | None]:
+    """Resolve the process that owns an ``--admit-peak`` reservation: ``(pid, create_time, reason)``.
+
+    Starts at the caller's parent and climbs at most two hops while the current process is a native
+    door image, accepting a parent only when it is alive and born no later than the door it spawned
+    (a later birth is a reused pid). A validation failure stops the climb at the current door pid
+    with ``reason`` naming why; a first parent that is not a door image is the owner, reason None.
+    """
+    import os
+
+    p = (ppid_fn or os.getppid)()
+    hops = 0
+    while hops < _MAX_DOOR_HOPS and (image_fn(p) or "") in DOOR_IMAGES:
+        born = create_time_fn(p)
+        if born is None:
+            return p, None, f"door pid {p} birth unreadable"
+        g = parent_fn(p)
+        if g is None or g <= 0:
+            return p, born, f"parent of door pid {p} unreadable"
+        if not alive_fn(g):
+            return p, born, f"parent pid {g} of door pid {p} is gone"
+        g_born = create_time_fn(g)
+        if g_born is None:
+            return p, born, f"parent pid {g} of door pid {p} birth unreadable"
+        if g_born > born + _CREATE_TIME_TOLERANCE_S:
+            return p, born, f"parent pid {g} born after door pid {p} (reused pid)"
+        p = g
+        hops += 1
+    return p, create_time_fn(p), None
 
 
 def _image_is_declared_command(image: str | None, line: dict) -> bool:
@@ -533,6 +596,7 @@ def _safe_holds(line, pid, alive_fn, create_time_fn, image_fn=None, now_fn=None)
 
 _SLOT_GRANT_KIND = "group-em-slot-grant"
 _SLOT_GRANT_TTL_CEILING_S = 240 * 60
+_SLOT_GRANT_NO_START_GRACE_S = 10 * 60
 
 
 def slot_grants_dir(admission_path) -> Path:
@@ -551,15 +615,120 @@ def _iso_epoch(value) -> float | None:
         return None
 
 
-def _grant_holdings(grants_dir, covered: set, now: float) -> list[dict]:
-    """One entry per unexpired slot grant whose (grantee, run) has no START or END in the ledger.
+def _default_issuer_live_fn(grants_dir, now: float) -> types.FunctionType:
+    """``issuer_live_fn`` reading the box holder once; False only for a verified holder that is not this issuer or not live."""
+    try:
+        holder = _engine_module("coordinator_core.group_em.nomination").box_holder(Path(grants_dir).parent, now)
+    except Exception:
+        holder = None
 
-    Pure file reads (one listing per issuer, one read per grant), no spawn. The issuer's
-    holder-liveness is not checked, so a grant counts until it expires, is revoked, or its job
-    writes an END. The full declared peak counts: a grant names no pid to take an RSS from.
+    def issuer_live(issuer_sid) -> bool:
+        if not isinstance(holder, dict):
+            return True
+        return str(holder.get("session_id") or "") == str(issuer_sid) and bool(holder.get("live"))
+
+    return issuer_live
+
+
+def _default_grantee_live_fn(sid) -> tuple[bool, str]:
+    """``(live, basis)`` from ``session_live_with_basis``; a raise reads as undecidable."""
+    return _engine_module("coordinator_core.session.liveness").session_live_with_basis(sid)
+
+
+def _default_run_terminal_fn(repo_root: Path | None = None) -> types.FunctionType:
+    """``run_terminal_fn`` reading the warp run record: True only when ``<run>``'s ``halted.json`` marker is halted, landed, superseded or closed.
+
+    An absent marker, a label that is not a run id, or any read failure answers False (never terminal).
+    """
+    root = repo_root if repo_root is not None else Path(__file__).resolve().parents[3]
+
+    def run_terminal(run) -> bool:
+        return bool(_engine_module("coordinator_core.warp_live", root)._holds_ended_marker(root, run))
+
+    return run_terminal
+
+
+def _grant_stale(rec, issuer_sid, issuer_live_fn, grantee_live_fn, run_terminal_fn, memo: dict) -> bool:
+    """True only on a positive answer that the grant can no longer be used: dead issuer, dead grantee or terminal run.
+
+    A lookup that raises, returns None or reports basis ``"unknown"`` is undecidable and keeps the grant.
+    """
+    def ask(key: object, fn: types.FunctionType, arg: object) -> object:
+        if key not in memo:
+            try:
+                memo[key] = fn(arg)
+            except Exception:
+                memo[key] = None
+        return memo[key]
+
+    if ask(("issuer", issuer_sid), issuer_live_fn, issuer_sid) is False:
+        return True
+    grantee = rec.get("grantee_session_id")
+    if isinstance(grantee, str) and grantee:
+        verdict = ask(("grantee", grantee), grantee_live_fn, grantee)
+        if isinstance(verdict, tuple) and len(verdict) == 2 and verdict[0] is False and verdict[1] != "unknown":
+            return True
+    run = rec.get("run")
+    if run_terminal_fn is not None and isinstance(run, str) and ask(("run", run), run_terminal_fn, run) is True:
+        return True
+    return False
+
+
+def _grantee_positively_live(grantee, grantee_live_fn, memo: dict) -> bool:
+    """True only on a positive ``(True, basis)`` answer (shares ``_grant_stale``'s memo); undecidable is False."""
+    if not isinstance(grantee, str) or not grantee:
+        return False
+    key = ("grantee", grantee)
+    if key not in memo:
+        try:
+            memo[key] = grantee_live_fn(grantee)
+        except Exception:
+            memo[key] = None
+    verdict = memo[key]
+    return isinstance(verdict, tuple) and len(verdict) == 2 and verdict[0] is True
+
+
+def _grant_covered(rec: dict, key: tuple, covered: set) -> bool:
+    """True when the ledger already holds a START or END for the grant's (grantee, run), or for a run its
+    ``run_prefix`` / ``run_set`` admits under the same grantee."""
+    if key in covered:
+        return True
+    prefix, members = rec.get("run_prefix"), rec.get("run_set")
+    prefix = prefix if isinstance(prefix, str) and prefix else None
+    members = members if isinstance(members, list) else []
+    if prefix is None and not members:
+        return False
+    return any(
+        grantee == key[0] and isinstance(run, str) and ((prefix is not None and run.startswith(prefix)) or run in members)
+        for grantee, run in covered
+    )
+
+
+def _grant_holdings(
+    grants_dir, covered: set, now: float, *, issuer_live_fn=None, grantee_live_fn=None, run_terminal_fn=None,
+) -> list[dict]:
+    """One entry per unexpired slot grant whose (grantee, run) has no START or END in the ledger and that can still be used.
+
+    Pure file reads (one listing per issuer, one read per grant), no spawn. A grant is dropped only
+    on a positive answer: its issuer is not the live verified box holder (``issuer_live_fn(issuer_sid)``
+    is False; the holder is read once per call), its grantee session is positively not live
+    (``grantee_live_fn(sid)`` -> ``(False, basis)`` with basis other than ``"unknown"``), or its run
+    is terminal (``run_terminal_fn(run)`` is True; None reads the warp run record via ``_default_run_terminal_fn``).
+    An exception or undecidable lookup keeps the grant counted. Otherwise a grant counts until it
+    expires, is revoked, or its job writes an END; a receipted grant whose grantee is positively live
+    outlives ``expires_at`` and the TTL ceiling (the ``check_slot_grant`` rule), and a START or END for
+    a run its ``run_prefix`` / ``run_set`` admits covers it. Each row carries the grant's full declared
+    peak; ``_holdings`` nets it by the RSS of the pids a START naming the grant's ``slot_id`` holds.
     """
     import json
 
+    if issuer_live_fn is None:
+        issuer_live_fn = _default_issuer_live_fn(grants_dir, now)
+    if grantee_live_fn is None:
+        grantee_live_fn = _default_grantee_live_fn
+    if run_terminal_fn is None:
+        run_terminal_fn = _default_run_terminal_fn()
+    memo: dict = {}
     out = []
     try:
         files = list(Path(grants_dir).glob("*/*.json"))
@@ -576,15 +745,26 @@ def _grant_holdings(grants_dir, covered: set, now: float) -> list[dict]:
         peak = rec.get("declared_peak_mb")
         if issued is None or expires is None or isinstance(peak, bool) or not isinstance(peak, (int, float)):
             continue
-        if peak <= 0 or not issued <= now < expires or expires - issued > _SLOT_GRANT_TTL_CEILING_S:
+        if peak <= 0 or now < issued:
             continue
         key = (rec.get("grantee_session_id"), rec.get("run"))
-        if key in covered:
+        if not now < expires or expires - issued > _SLOT_GRANT_TTL_CEILING_S:
+            # past the nominal window only a receipted grant of a positively live grantee still admits
+            slot_id = rec.get("slot_id")
+            receipted = (
+                isinstance(slot_id, str) and bool(slot_id) and isinstance(key[0], str) and bool(key[0])
+                and (Path(grants_dir).parent / "slot-receipts" / key[0] / f"{slot_id}.json").is_file()
+            )
+            if not receipted or not _grantee_positively_live(key[0], grantee_live_fn, memo):
+                continue
+        if _grant_covered(rec, key, covered):
+            continue
+        if _grant_stale(rec, file.parent.name, issuer_live_fn, grantee_live_fn, run_terminal_fn, memo):
             continue
         out.append({
             "session_id": key[0], "run": key[1], "pid": None, "image": None,
-            "grant_issuer_session_id": file.parent.name,
-            "bytes": int(peak * 1024 * 1024),
+            "grant_issuer_session_id": file.parent.name, "issued_at": issued,
+            "slot_id": rec.get("slot_id"), "bytes": int(peak * 1024 * 1024),
         })
     return out
 
@@ -630,8 +810,118 @@ def _verified_pool_line(line, alive_fn, create_time_fn, image_fn, now_fn) -> boo
             and len(pids) == 1 and _safe_holds(line, pids[0], alive_fn, create_time_fn, image_fn, now_fn))
 
 
-def _holdings(path, rss_fn, alive_fn, create_time_fn, image_fn, now_fn) -> list[dict]:
-    """Live process/grant holdings; valid linked allocations share their active parent's pool."""
+_GRANT_LIVENESS_KEYS = ("issuer_live_fn", "grantee_live_fn", "run_terminal_fn")
+_HOLDINGS_SEAM_KEYS = _GRANT_LIVENESS_KEYS + ("cgroup_rss_fn", "cgroup_pids_fn", "job_pids_fn")
+_HOST_IMAGES = frozenset({"claude", "claude.exe", "codex", "codex.exe", "node", "node.exe"})
+_MIN_RUN_LABEL = 8
+_RUNNER_IMAGES = frozenset({"python", "pythonw", "python3", "py", "pwsh", "powershell", "bash", "sh", "cmd", "uv"})
+_RESOLVE_BUDGET_S = 0.2
+
+
+def cgroup_pids(cgroup: str) -> list[int]:
+    """Pids listed in cgroup-v2 ``cgroup`` (a path under /sys/fs/cgroup); empty off Linux or when unreadable."""
+    rel = str(cgroup).strip("/")
+    if sys.platform != "linux" or not rel or ".." in rel.split("/"):
+        return []
+    try:
+        return [int(p) for p in (Path("/sys/fs/cgroup") / rel / "cgroup.procs").read_text().split()]
+    except (OSError, ValueError):
+        return []
+
+
+def cgroup_rss_mb(cgroup: str) -> float:
+    """RSS in MB of every process listed in cgroup-v2 ``cgroup``; 0.0 off Linux or when unreadable."""
+    psutil = _load_psutil()
+
+    total = 0
+    for pid in cgroup_pids(cgroup):
+        try:
+            total += psutil.Process(pid).memory_info().rss
+        except psutil.Error:
+            pass
+    return total / (1024 * 1024)
+
+
+def resolve_job_pids(keys) -> dict:
+    """``{(session_id, run): [root pids]}`` of live job processes, from ONE ``psutil.process_iter`` pass for every key (no subprocess).
+
+    A process belongs to a run when a whole argv token-bounded occurrence of the run label appears in its
+    command line. Agent-host images (claude, codex, node), this process and its ancestors never match, and
+    labels under ``_MIN_RUN_LABEL`` characters are too ambiguous to resolve. Only the topmost matching
+    process of a chain is returned (its tree RSS already covers the rest). A pid matching two labels goes to the first.
+    """
+    import os
+    import time
+
+    psutil = _load_psutil()
+
+    labels = {key: re.compile(r"(?<![\w-])" + re.escape(key[1]) + r"(?![\w-])")
+              for key in keys if isinstance(key[1], str) and len(key[1]) >= _MIN_RUN_LABEL}
+    if not labels:
+        return {}
+    skip, cur = set(), os.getpid()
+    while cur and cur not in skip:
+        skip.add(cur)
+        cur = parent_pid(cur) or 0
+    matched: dict = {}
+    ppid: dict = {}
+    candidates = []
+    if sys.platform == "win32":  # one table read; psutil.process_iter opens every process
+        table = [(row.pid, row.ppid, row.image) for row in proc_table()]
+    else:
+        table = [(p.info["pid"], p.info.get("ppid"), p.info.get("name"))
+                 for p in psutil.process_iter(["pid", "ppid", "name"])]
+    for pid, parent, image in table:
+        ppid[pid] = parent
+        name = str(image or "").lower()
+        if pid not in skip and name not in _HOST_IMAGES:
+            candidates.append((0 if name.split(".")[0] in _RUNNER_IMAGES else 1, pid))
+    candidates.sort(key=lambda item: item[0])
+    deadline = time.monotonic() + _RESOLVE_BUDGET_S
+    for _, pid in candidates:
+        if time.monotonic() > deadline:
+            break  # the unread rest stays uncredited (fail-closed)
+        line = proc_cmdline(pid)
+        if not line or "box-memory-snapshot" in line:
+            continue
+        for key, rx in labels.items():
+            if rx.search(line):
+                matched[pid] = key
+                break
+    out: dict = {}
+    for pid, key in matched.items():
+        if ppid.get(pid) in matched:
+            continue
+        out.setdefault(key, []).append(pid)
+    return out
+
+
+def _holdings(
+    path, rss_fn, alive_fn, create_time_fn, image_fn, now_fn, *, cgroup_rss_fn=None, cgroup_pids_fn=None,
+    job_pids_fn=None, **grant_fns,
+) -> list[dict]:
+    """Live process/grant holdings; valid linked allocations share their active parent's pool.
+
+    A START's holding pids and its optional ``cgroup`` (a delegated systemd cgroup the holder launched)
+    are one reservation: the declared peak is netted once by the summed measured RSS of all of them,
+    carried on the first holding pid's row; the other pids' rows carry 0 bytes. A cgroup's pids come from
+    ``cgroup_pids_fn`` (or are measured whole by ``cgroup_rss_fn``) and a pid or cgroup credited to one
+    row is never credited to another.
+
+    A START carrying the ``slot_id`` of a live slot grant of the same session is bound to that grant:
+    its holding pids (and cgroup) are credited to the grant row (declared peak minus their RSS, floored
+    at 0, each pid once; the row then counts toward admission like a ``job_pids`` row) and its own
+    rows carry only the declared peak in excess of the grant's, so the grant's budget is not charged twice.
+
+    A pid-less slot grant with no bound START is netted the same way by the RSS of its own job's
+    process trees, resolved by ``job_pids_fn(keys)`` (one enumeration for every grant; default ``resolve_job_pids``) to
+    ``{(session_id, run): [pid]}``; a lookup that raises or finds nothing credits nothing (the full
+    declared peak stays reserved). ``grant_fns`` are the ``_grant_holdings`` liveness seams.
+    """
+    cgroup_pids_fn = cgroup_pids_fn or cgroup_pids
+    job_pids_fn = job_pids_fn or resolve_job_pids
+    claimed_pids: set = set()
+    claimed_cgroups: set = set()
     starts, covered = _ledger_starts(path)
     # Pool links are allocation accounting within one registered budget. Without
     # a live birth-verified parent or with malformed/oversized allocations, keep
@@ -657,51 +947,156 @@ def _holdings(path, rss_fn, alive_fn, create_time_fn, image_fn, now_fn) -> list[
         allocations = [_num(line.get("declared_peak_mb")) for _, line in children]
         if all(value is not None and 0 < value <= peak for value in allocations) and sum(allocations) <= peak:
             pooled.update(key for key, _ in children)
-    out = _grant_holdings(slot_grants_dir(path), covered, now_fn())
+    grants = _grant_holdings(slot_grants_dir(path), covered, now_fn(), **grant_fns)
+    out: list = []
+    by_slot = {(row["session_id"], row["slot_id"]): row for row in grants
+               if isinstance(row.get("slot_id"), str) and row["slot_id"]}
     for key, line in starts.items():
         if key in pooled:
             continue
         peak = line.get("declared_peak_mb")
         if isinstance(peak, bool) or not isinstance(peak, (int, float)) or peak <= 0:
             continue
+        holding, used = [], 0.0
         for pid in line.get("pids") or []:
             if not _safe_holds(line, pid, alive_fn, create_time_fn, image_fn, now_fn):
                 continue
+            if pid in claimed_pids:
+                holding.append(pid)  # already credited to an earlier row: held, never credited twice
+                continue
             try:
-                held = max(0.0, peak - rss_fn(pid))
+                used += rss_fn(pid)
             except Exception:
                 continue
+            holding.append(pid)
+        if not holding:
+            continue
+        claimed_pids.update(holding)
+        cgroup = line.get("cgroup")
+        if isinstance(cgroup, str) and cgroup and cgroup not in claimed_cgroups:
+            claimed_cgroups.add(cgroup)
+            try:
+                if cgroup_rss_fn is not None:
+                    used += cgroup_rss_fn(cgroup)
+                else:
+                    for member in cgroup_pids_fn(cgroup):
+                        if member in claimed_pids:
+                            continue
+                        try:
+                            used += rss_fn(member)
+                        except Exception:
+                            continue
+                        claimed_pids.add(member)
+            except Exception:
+                pass
+        slot_id = line.get("slot_id")
+        bound = by_slot.get((line.get("session_id"), slot_id)) if isinstance(slot_id, str) and slot_id else None
+        if bound is not None:
+            bound.setdefault("_grant_mb", bound["bytes"] / (1024 * 1024))
+            bound["_used_mb"] = bound.get("_used_mb", 0.0) + used
+            bound.setdefault("job_pids", []).extend(holding)
+        for index, pid in enumerate(holding):
             try:
                 image = image_fn(pid) if image_fn else None
             except Exception:
                 image = None
+            if index != 0:
+                held = 0.0
+            elif bound is None:
+                held = max(0.0, peak - used)
+            else:
+                held = max(0.0, peak - bound["_grant_mb"])
             out.append({
                 "session_id": line.get("session_id"), "run": line.get("run"), "pid": pid,
-                "image": image, "bytes": int(held * 1024 * 1024),
+                "image": image, "bytes": int(held * 1024 * 1024), "ts": line.get("ts"),
             })
-    return out
+    for row in grants:
+        if "_used_mb" in row:
+            row["bytes"] = max(0, row["bytes"] - int(row.pop("_used_mb") * 1024 * 1024))
+    unbound = [row for row in grants if not row.get("job_pids")]
+    if unbound:
+        try:
+            found = job_pids_fn([(row["session_id"], row["run"]) for row in unbound]) or {}
+        except Exception:
+            found = {}
+        for row in unbound:
+            used, job = 0.0, []
+            for pid in found.get((row["session_id"], row["run"]), []):
+                if pid in claimed_pids:
+                    continue
+                try:
+                    used += rss_fn(pid)
+                except Exception:
+                    continue
+                claimed_pids.add(pid)
+                job.append(pid)
+            if job:
+                row["bytes"] = max(0, row["bytes"] - int(used * 1024 * 1024))
+                row["job_pids"] = job
+    return grants + out
+
+
+_HEADROOM_WINDOW_S = 600
+
+
+def _counts_toward_admission(row: dict, now: float) -> bool:
+    """A slot grant (no pid) with no START counts only within ``_SLOT_GRANT_NO_START_GRACE_S`` of its ``issued_at``; a grant whose job tree is already running (``job_pids``) keeps counting; a live process's headroom counts only while its row is within the window.
+
+    A missing or non-numeric ``ts`` counts (fail-closed).
+    """
+    if row.get("pid") is None:
+        issued = row.get("issued_at")
+        if row.get("job_pids") or isinstance(issued, bool) or not isinstance(issued, (int, float)):
+            return True
+        return now - issued <= _SLOT_GRANT_NO_START_GRACE_S
+    ts = row.get("ts")
+    if isinstance(ts, bool) or not isinstance(ts, (int, float)):
+        return True
+    return now - ts <= _HEADROOM_WINDOW_S
+
+
+def decision_reserved_bytes(
+    path, rss_fn=tree_rss_mb, alive_fn=pid_alive, create_time_fn=pid_create_time,
+    image_fn=pid_image, now_fn=None, **grant_fns,
+) -> int:
+    """Bytes admission subtracts from OS available memory: ``reserved_bytes`` restricted to rows ``_counts_toward_admission``.
+
+    ``grant_fns`` are the ``_grant_holdings`` liveness seams.
+    """
+    import time
+
+    now = now_fn() if now_fn else time.time()
+    rows = _holdings(path, rss_fn, alive_fn, create_time_fn, image_fn, lambda: now, **grant_fns)
+    return sum(r["bytes"] for r in rows if _counts_toward_admission(r, now))
 
 
 def reserved_bytes(
     path, rss_fn=tree_rss_mb, alive_fn=pid_alive, create_time_fn=pid_create_time,
-    image_fn=pid_image, now_fn=None,
+    image_fn=pid_image, now_fn=None, **grant_fns,
 ) -> int:
     """Sum over holding START pids with no matching END of max(0, declared peak - tree RSS), in bytes.
 
+    A START's pids and its optional ``cgroup`` are netted once together (``_holdings``); the RSS of a
+    delegated cgroup is never both charged against the reservation and counted separately.
+
     Plus the full declared peak of each unexpired slot grant (``slot_grants_dir``) whose
-    (grantee session, run) has no START or END row.
+    (grantee session, run) has no START or END row and that ``_grant_holdings`` does not find
+    stale (issuer not the live box holder, grantee positively not live, run terminal).
     START and END match on (session_id, run). A START without ``declared_peak_mb``, a pid that
     does not hold (see ``_pid_holds``: dead, recycled, unstamped and stale or without ``ts``, or
     an image that is not the declared command), an unreadable file or an unreadable RSS
     contributes 0. Reads only the last 1 MiB of the file.
+
+    This is the all-rows sum. Admission does not use it: it subtracts only reservations inside
+    the headroom window (aged live-pid reservations are excluded; a slot grant with no START and no running job tree counts only within its no-START grace window).
     """
     import time
 
-    rows = _holdings(path, rss_fn, alive_fn, create_time_fn, image_fn, now_fn or time.time)
+    rows = _holdings(path, rss_fn, alive_fn, create_time_fn, image_fn, now_fn or time.time, **grant_fns)
     return sum(r["bytes"] for r in rows)
 
 
-CONTROL_PLANE_CORE_RESERVE = 2
+CONTROL_PLANE_CORE_RESERVE = 1
 _CORE_RESERVE_ENV = "COORDINATOR_ADMISSION_CORE_RESERVE"
 
 
@@ -803,13 +1198,14 @@ def reserved_cores(
 
 def top_holders(
     path, limit: int = 5, rss_fn=tree_rss_mb, alive_fn=pid_alive, create_time_fn=pid_create_time,
-    image_fn=pid_image, now_fn=None,
+    image_fn=pid_image, now_fn=None, **grant_fns,
 ) -> list[dict]:
     """The ``limit`` largest holdings counted by ``reserved_bytes``, as dicts of session_id, run, pid, image, bytes."""
     import time
 
-    rows = _holdings(path, rss_fn, alive_fn, create_time_fn, image_fn, now_fn or time.time)
-    return sorted(rows, key=lambda r: r["bytes"], reverse=True)[:limit]
+    rows = _holdings(path, rss_fn, alive_fn, create_time_fn, image_fn, now_fn or time.time, **grant_fns)
+    top = sorted(rows, key=lambda r: r["bytes"], reverse=True)[:limit]
+    return [{k: v for k, v in r.items() if k != "ts"} for r in top]
 
 
 def compact_admission(
@@ -915,9 +1311,11 @@ def record_peak(admission_path, key: str, peak_gib: float) -> float:
 def register_command(
     admission_path, key: str, pid: int, peak_gib: float, create_time_fn=pid_create_time,
     *, reservation_session_id=None, reservation_run=None, pool_session_id=None, pool_run=None,
-    cores: int = 1,
+    cores: int = 1, create_time: float | None = None,
 ) -> None:
     """Append a START line stamped with ``ts`` and the pid's ``create_time`` (omitted when unreadable).
+
+    A given ``create_time`` is stamped as is instead of reading ``create_time_fn(pid)``.
 
     The headroom is reserved until END, pid death, or the pid's create_time changing. ``cores`` is
     the declared core count the CPU axis sums (``reserved_cores``).
@@ -929,7 +1327,7 @@ def register_command(
         "pids": [pid], "declared_peak_mb": peak_gib * 1024, "declared_cores": 0 if is_workflow_process(key) else max(1, int(cores)),
         "ts": time.time(),
     }
-    created = create_time_fn(pid)
+    created = create_time if create_time is not None else create_time_fn(pid)
     if created is not None:
         line["create_time"] = created
     if reservation_session_id is not None and reservation_run is not None:
@@ -958,7 +1356,7 @@ def _proc_peak_mb(proc, platform: str) -> float | None:
 def tree_peak_mb(pid: int, platform: str | None = None) -> float | None:
     """Peak RAM in MiB summed over ``pid`` and its live descendants; None when ``pid`` is unreadable."""
     try:
-        import psutil
+        psutil = _load_psutil()
 
         root = psutil.Process(pid)
         procs = [root, *root.children(recursive=True)]
@@ -1049,6 +1447,9 @@ class AdmitVerdict:
     declared_cores: int = 1
     reserved_cores: int = 0
     cpu_budget: int | None = None
+    measured_avail_bytes: int | None = None
+    reserved_bytes: int | None = None
+    commit_headroom_bytes: int | None = None
 
     @property
     def hold_reason(self) -> str:
@@ -1128,9 +1529,12 @@ def admit_and_register(
     cores: int = 1,
     cpu_budget: int | None = None,
     credit_own: bool = False,
+    owner_create_time: float | None = None,
     **reserved_kwargs,
 ) -> tuple[AdmitVerdict, int]:
     """Read reservations, decide and write the START line under one lock; returns (verdict, reserved bytes).
+
+    ``owner_create_time`` is stamped on the START line as the owner's birth instead of reading it from ``pid``.
 
     Two concurrent callers serialize, so the second sees the first's reservation. ``cores`` is the
     leg's declared cores (undeclared = 1) and ``cpu_budget`` the box budget (None = ``default_cpu_budget()``);
@@ -1139,7 +1543,6 @@ def admit_and_register(
     ``credit_own`` makes ``pid`` the owner of a default-mode reservation: its own live rows under the same
     ``key`` are not subtracted from the headroom it asks for, and on ADMIT they are ended so the new START replaces them.
     """
-    import dataclasses
     import time
 
     liveness = {k: v for k, v in reserved_kwargs.items() if k in ("alive_fn", "create_time_fn", "image_fn", "now_fn")}
@@ -1149,18 +1552,16 @@ def admit_and_register(
         if credit_own:
             rows = _holdings(admission_path, reserved_kwargs.get("rss_fn", tree_rss_mb),
                 reserved_kwargs.get("alive_fn", pid_alive), reserved_kwargs.get("create_time_fn", pid_create_time),
-                reserved_kwargs.get("image_fn", pid_image), reserved_kwargs.get("now_fn") or time.time)
+                reserved_kwargs.get("image_fn", pid_image), reserved_kwargs.get("now_fn") or time.time,
+                **{k: v for k, v in reserved_kwargs.items() if k in _HOLDINGS_SEAM_KEYS})
             own_run = f"{key}:{pid}"
             own_rows = [r for r in rows if r["pid"] == pid and r.get("run") == own_run]
-            reserved = sum(r["bytes"] for r in rows if r not in own_rows)
+            now = (reserved_kwargs.get("now_fn") or time.time)()
+            reserved = sum(r["bytes"] for r in rows if r not in own_rows and _counts_toward_admission(r, now))
         else:
-            reserved = reserved_bytes(admission_path, **reserved_kwargs)
-        adjusted = dataclasses.replace(
-            status,
-            avail_phys=max(0, status.avail_phys - reserved),
-            commit_used=status.commit_used + reserved,
-        )
-        verdict = admit(int(peak_gib * GIB), adjusted, cushion_pct=cushion_pct, commit_limit=commit_limit)
+            reserved = decision_reserved_bytes(admission_path, **reserved_kwargs)
+        verdict = admit_net_of_reserved(
+            int(peak_gib * GIB), status, reserved, cushion_pct=cushion_pct, commit_limit=commit_limit)
         if not is_workflow_process(key):
             verdict = _with_cpu_axis(verdict, cores, reserved_cores(admission_path, exclude_pid=pid, **liveness), cpu_budget)
         if verdict.admit:
@@ -1168,12 +1569,12 @@ def admit_and_register(
                 _append_admission(admission_path, {
                     "phase": "END", "session_id": row["session_id"], "run": row["run"], "pids": [],
                 })
-            register_command(admission_path, key, pid, peak_gib, cores=cores,
+            register_command(admission_path, key, pid, peak_gib, cores=cores, create_time=owner_create_time,
                              **{k: v for k, v in liveness.items() if k == "create_time_fn"})
     return verdict, reserved
 
 
-def _parent_pool_credit(admission_path, rows, selection, peak_mb, pid, reserved_kwargs):
+def _parent_pool_credit(admission_path, rows, selection, peak_mb, pid, reserved_kwargs) -> tuple[int, dict]:
     """Check active linked allocations independently of RSS reads, under admission_lock."""
     import math
     import time
@@ -1226,11 +1627,48 @@ def _parent_pool_credit(admission_path, rows, selection, peak_mb, pid, reserved_
     parent_rows = [row for row in rows if (row["session_id"], row["run"]) == parent_key and row["pid"] is not None]
     if len(parent_rows) != 1:
         raise ValueError("parent pool reservation/RSS evidence is missing or ambiguous")
-    return min(parent_rows[0]["bytes"], int(peak_mb * 1024**2)), {
+    counted = _counts_toward_admission(parent_rows[0], now())
+    return min(parent_rows[0]["bytes"], int(peak_mb * 1024**2)) if counted else 0, {
         "pool_session_id": parent_key[0], "pool_run": parent_key[1],
         "pool_peak_mb": capacity, "allocated_peak_mb": allocated + peak_mb,
         "remaining_peak_mb": capacity - allocated - peak_mb,
     }
+
+
+def grant_fit(
+    admission_path, peak_mb: float, status: MemoryStatus, *, session_id: str, run: str,
+    issuer_session_id: str | None = None, credit_cap_mb: float | None = None, cushion_pct: float = 25.0,
+    commit_limit: int | None = None, rows: list | None = None, report: dict | None = None, **reserved_kwargs,
+) -> AdmitVerdict:
+    """Memory verdict for ``(session_id, run)`` asking ``peak_mb`` as its own slot grant: the one arithmetic slot-grant issuance and the kernel own-grant admit share.
+
+    Reserved is every counted holding row (``_holdings``, ``_counts_toward_admission``) minus the credit:
+    the (session_id, run) grant rows (of ``issuer_session_id`` when given) or, when no issuer is given, that
+    lineage's own counted live START rows (a later phase of the same run is not charged against its earlier
+    phase's hold); the larger of the two, never their sum, capped at ``credit_cap_mb`` (default ``peak_mb``). ``rows`` reuses holdings the caller already read. ``report``, when a dict,
+    receives ``reserved`` and ``credited_bytes``. Memory axes only; the caller layers the CPU axis.
+    """
+    import time
+
+    now_fn = reserved_kwargs.get("now_fn") or time.time
+    if rows is None:
+        rows = _holdings(admission_path, reserved_kwargs.get("rss_fn", tree_rss_mb),
+            reserved_kwargs.get("alive_fn", pid_alive), reserved_kwargs.get("create_time_fn", pid_create_time),
+            reserved_kwargs.get("image_fn", pid_image), now_fn,
+            **{k: v for k, v in reserved_kwargs.items() if k in _HOLDINGS_SEAM_KEYS})
+    now = now_fn()
+    lineage = [row for row in rows if row["session_id"] == session_id and row["run"] == run]
+    grant_bytes = sum(row["bytes"] for row in lineage if row["pid"] is None
+                      and (issuer_session_id is None or row.get("grant_issuer_session_id") == issuer_session_id))
+    start_bytes = 0 if issuer_session_id is not None else sum(
+        row["bytes"] for row in lineage if row["pid"] is not None and _counts_toward_admission(row, now))
+    cap = peak_mb if credit_cap_mb is None else credit_cap_mb
+    credit = min(max(grant_bytes, start_bytes), int(cap * 1024**2))
+    reserved = max(0, sum(row["bytes"] for row in rows if _counts_toward_admission(row, now)) - credit)
+    if report is not None:
+        report.update(reserved=reserved, credited_bytes=credit)
+    return admit_net_of_reserved(int(peak_mb * 1024**2), status, reserved, cushion_pct=cushion_pct,
+                                 commit_limit=commit_limit)
 
 
 def admit_selected_reservation(
@@ -1246,7 +1684,6 @@ def admit_selected_reservation(
     peaks remain bounded by the parent's active registered budget. Default
     admission never calls this opt-in path.
     """
-    import dataclasses
     import time
 
     if (key is None) != (pid is None):
@@ -1258,23 +1695,28 @@ def admit_selected_reservation(
         sid, run = selection.get("session_id"), selection.get("run")
         rows = _holdings(admission_path, reserved_kwargs.get("rss_fn", tree_rss_mb),
             reserved_kwargs.get("alive_fn", pid_alive), reserved_kwargs.get("create_time_fn", pid_create_time),
-            reserved_kwargs.get("image_fn", pid_image), reserved_kwargs.get("now_fn", time.time))
+            reserved_kwargs.get("image_fn", pid_image), reserved_kwargs.get("now_fn", time.time),
+            **{k: v for k, v in reserved_kwargs.items() if k in _HOLDINGS_SEAM_KEYS})
         extra = {}
+        now = (reserved_kwargs.get("now_fn") or time.time)()
         if selection["kind"] == "own-grant":
             grant = selection.get("grant")
             if not isinstance(grant, dict):
                 raise ValueError("validated reservation grant is missing")
             if not sid or not run or grant.get("grantee_session_id") != sid or grant.get("run") != run:
                 raise ValueError("reservation selector does not match its grant")
-            credit_rows = [row for row in rows if row["pid"] is None and row["session_id"] == sid and row["run"] == run
-                           and row.get("grant_issuer_session_id") == grant.get("issuer_session_id")]
-            credit = min(sum(row["bytes"] for row in credit_rows), int(grant["declared_peak_mb"] * 1024**2))
+            fit: dict = {}
+            verdict = grant_fit(
+                admission_path, peak_gib * 1024, status, session_id=sid, run=run,
+                issuer_session_id=grant.get("issuer_session_id"), credit_cap_mb=grant["declared_peak_mb"],
+                cushion_pct=cushion_pct, commit_limit=commit_limit, rows=rows, report=fit, **reserved_kwargs,
+            )
+            credit, reserved = fit["credited_bytes"], fit["reserved"]
         else:
             credit, extra = _parent_pool_credit(admission_path, rows, selection, peak_gib * 1024, pid, reserved_kwargs)
-        reserved = sum(row["bytes"] for row in rows) - credit
-        adjusted = dataclasses.replace(status, avail_phys=max(0, status.avail_phys - reserved),
-                                       commit_used=status.commit_used + reserved)
-        verdict = admit(int(peak_gib * GIB), adjusted, cushion_pct=cushion_pct, commit_limit=commit_limit)
+            reserved = max(0, sum(row["bytes"] for row in rows if _counts_toward_admission(row, now)) - credit)
+            verdict = admit_net_of_reserved(int(peak_gib * GIB), status, reserved, cushion_pct=cushion_pct,
+                                            commit_limit=commit_limit)
         cpu_live = {k: v for k, v in reserved_kwargs.items() if k in ("alive_fn", "create_time_fn", "image_fn", "now_fn")}
         if not is_workflow_process(key or run):
             verdict = _with_cpu_axis(verdict, cores, reserved_cores(admission_path, exclude_key=(sid, run), **cpu_live), cpu_budget)
@@ -1287,6 +1729,28 @@ def admit_selected_reservation(
                 create_time_fn=lambda value: birth, reservation_session_id=sid, reservation_run=run, cores=cores,
                 **{k: extra[k] for k in ("pool_session_id", "pool_run") if k in extra})
     return verdict, reserved, {"kind": selection["kind"], "session_id": sid, "run": run, "credited_bytes": credit, **extra}
+
+
+def admit_net_of_reserved(
+    peak: int, status: MemoryStatus, reserved: int, *, cushion_pct: float = 25.0, commit_limit: int | None = None,
+) -> AdmitVerdict:
+    """``admit`` against ``status`` less ``reserved`` bytes, the verdict carrying measured available, reserved and commit headroom as three separate fields.
+
+    ``measured_avail_bytes`` is the host's own reading before any reservation, ``reserved_bytes`` the
+    signed-reservation remainder (already netted by live use), ``commit_headroom_bytes`` the commit
+    limit less measured commit use; only ``commit_ok`` is judged against commit.
+    """
+    import dataclasses
+
+    adjusted = dataclasses.replace(
+        status, avail_phys=max(0, status.avail_phys - reserved), commit_used=status.commit_used + reserved,
+    )
+    limit = status.commit_limit if commit_limit is None else commit_limit
+    return dataclasses.replace(
+        admit(peak, adjusted, cushion_pct=cushion_pct, commit_limit=commit_limit),
+        measured_avail_bytes=status.avail_phys, reserved_bytes=reserved,
+        commit_headroom_bytes=limit - status.commit_used,
+    )
 
 
 def admit(

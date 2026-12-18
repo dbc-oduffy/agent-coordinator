@@ -7,7 +7,10 @@ from __future__ import annotations
 from types import ModuleType
 
 import importlib.util
+import re
 from pathlib import Path
+
+_HTML_COMMENT = re.compile(r"<!--.*?-->\s*", re.DOTALL)
 
 _SCRIPTS = Path(__file__).resolve().parent
 _PLUGIN = _SCRIPTS.parents[1]
@@ -48,7 +51,7 @@ def is_unreal(payload) -> bool:
 
 def _read(path, *, report_invalid_utf8: bool = True) -> str:
     try:
-        return path.read_text(encoding="utf-8")
+        return _HTML_COMMENT.sub("", path.read_text(encoding="utf-8"))
     except UnicodeDecodeError:
         return f"Coordinator could not load {path}. Save the file as UTF-8." if report_invalid_utf8 else ""
     except OSError:
@@ -128,12 +131,8 @@ def render_context(payload, role, ue_route=None, *, codex_host=True) -> str:
 
 
 def event_advisory(payload, role) -> str:
-    """Reuse doctrine text and the pure retrieval-result checker, not Claude logs."""
+    """Per-event advisory; UserPromptSubmit is empty because the SessionStart coordinator_managed_context render already delivered the role."""
     event = payload.get("hook_event_name")
-    if event == "UserPromptSubmit":
-        if role == "em":
-            return _read(_em_role_path(payload))
-        return _read(_PLUGIN / "snippets" / "agent-role-worker.md") if role in ("worker", "workflow-agent", "reviewer") else ""
     if event == "PostToolUse":
         checker = _load("codex_project_rag_abort_banner", _SCRIPTS / "project_rag_abort_banner.py")
         # The shared checker suppresses a second Claude banner by reading Claude

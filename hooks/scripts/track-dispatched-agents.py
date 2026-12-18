@@ -76,9 +76,6 @@ only -- SubagentStart's stdout behavior is separate, see below):
              unconditionally on this leg; its product is the on-disk write
              side-effect, not stdout)
   exit 0  -- always (advisory bookkeeping; never blocks the Agent tool call)
-  As of the posttooluse-non-fire diagnostic, `main()` also appends one line
-  to a scratch canary log before any other processing; see
-  `_write_posttooluse_agent_canary`.
 
   SubagentStart leg -- NOT "stdout NOTHING": `_dispatch_subagent_start_ops`
   dispatches the bookkeeping op AND `hooks.cater_subagent_start`, then
@@ -177,7 +174,6 @@ import os
 import re
 import sys
 import threading
-from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -319,18 +315,6 @@ def _build_subagent_start_params(payload: dict) -> dict[str, str] | None:
         "dispatched_model": _SUBAGENT_START_PLACEHOLDER_TYPE,
         "subagent_type": agent_type,
     }
-
-
-def _subagent_start_record_key(payload: dict) -> str:
-    """Key for the SubagentStart start-timestamp record.
-
-    Same read, same fallback, as `SubagentStop`'s detector
-    (`subagent-zero-tool-use-detect.py:284-286`): `payload.get("agent_id")`
-    when that value is a `str`, else `""`. Do not normalise, prefix, or
-    re-key it -- the two records join on this value verbatim (#25).
-    """
-    agent_id = payload.get("agent_id")
-    return agent_id if isinstance(agent_id, str) else ""
 
 
 def _resolve_git_root_for_backpointer(cwd: Any) -> str | None:
@@ -560,173 +544,6 @@ def _resolve_report_type(policy_file: Path, child_subagent_type: str) -> str:
     return report_type if isinstance(report_type, str) else ""
 
 
-def _write_posttooluse_agent_canary(raw: str) -> None:
-    """Diagnostic scaffolding for
-    state/bug-backlog/2026-08-10-posttooluse-agent-does-not-fire-for-some-8c1d40be9f2a.yaml.
-
-    Discriminates whether the PostToolUse(Agent) hook PROCESS ever started
-    on a given Agent-tool return: a line present in the canary log means
-    this process ran at least this far, so a missing dispatched-agents.txt /
-    agent-audit.jsonl row on that spawn is a downstream (in-process) failure;
-    a line absent means the harness never delivered or killed the chain
-    before this point. Both consumer writers are already exonerated by
-    replay (fast, always-exit-0) -- this canary is the only thing that can
-    tell the two remaining hypotheses apart. Remove once that bug is closed
-    and the discriminator is no longer needed.
-
-    Parses `raw` only (the SAME stdin string `main()` already read via its
-    single `_read_stdin()` call) -- never reads stdin itself, so it cannot
-    starve `main()`'s own read on a machine running many concurrent
-    sessions. Wrapped entirely in try/except: an unwritable path, a full
-    disk, or a malformed payload degrades to "no canary line", never to a
-    broken hook -- this function's whole contract is fail-open.
-    """
-    try:
-        payload = json.loads(raw)
-        if not isinstance(payload, dict):
-            payload = {}
-    except Exception:
-        payload = {}
-
-    try:
-        tool_name = payload.get("tool_name") or ""
-        session_id = payload.get("session_id") or ""
-        cwd = payload.get("cwd") or None
-
-        tool_response = payload.get("tool_response")
-        if not isinstance(tool_response, dict):
-            tool_response = {}
-        agent_id = (
-            tool_response.get("agentId")
-            or tool_response.get("agent_id")
-            or payload.get("agent_id")
-            or ""
-        )
-        event = payload.get("hook_event_name") or ""
-
-        probe = Path(cwd).resolve() if isinstance(cwd, str) and cwd else Path.cwd()
-        git_dir = None
-        for candidate in (probe, *probe.parents):
-            marker = candidate / ".git"
-            if marker.is_dir():
-                git_dir = marker
-                break
-            if marker.is_file():
-                raw_pointer = marker.read_text(encoding="utf-8", errors="replace")
-                if not raw_pointer.startswith("gitdir:"):
-                    return
-                pointer = raw_pointer[len("gitdir:"):].strip()
-                if not pointer:
-                    return
-                pointer_path = Path(pointer)
-                if not pointer_path.is_absolute():
-                    pointer_path = (candidate / pointer_path).resolve()
-                git_dir = pointer_path
-                break
-        if git_dir is None:
-            return
-
-        commondir_file = git_dir / "commondir"
-        if commondir_file.is_file():
-            raw_common = commondir_file.read_text(encoding="utf-8", errors="replace").strip()
-            if not raw_common:
-                return
-            common_path = Path(raw_common)
-            if not common_path.is_absolute():
-                common_path = (git_dir / common_path).resolve()
-            common_dir = common_path
-        else:
-            common_dir = git_dir
-
-        from _session_hub_path import hub_for_common
-        log_dir = hub_for_common(common_dir) / "logs"
-        log_dir.mkdir(parents=True, exist_ok=True)
-        stamp = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-        line = f"{stamp}\t{tool_name}\t{session_id}\t{agent_id}\t{event}\n"
-        # Windows append-atomicity for concurrent writers is NOT independently
-        # verified here (see finding 1 in the 0d753c61e canary review, and the
-        # closure note in the linked bug-backlog entry): a torn/interleaved
-        # line under concurrent CRT "a"-mode writes is an accepted false
-        # negative for this discriminator -- a present-but-malformed line
-        # still proves the process ran this far, which is the only question
-        # this canary exists to answer.
-        with (log_dir / "posttooluse-agent-canary.log").open(
-            "a", encoding="utf-8"
-        ) as fh:
-            fh.write(line)
-    except Exception:
-        return
-
-
-def _write_subagent_start_record(payload: dict) -> None:
-    """Record a start timestamp for #25, keyed by `_subagent_start_record_key`.
-
-    Doctrine-plane-local write, beside but never inside
-    `posttooluse-agent-canary.log` (that file is removable scaffolding, see
-    module docstring's `_write_posttooluse_agent_canary` note -- this record
-    is not). Reuses the local-write shape already proven in
-    `_write_posttooluse_agent_canary`: git common-dir anchored, a UTC
-    `%Y-%m-%dT%H:%M:%SZ` stamp, append, fail-open. Does NOT reuse that
-    function's `agent_id` read (it reads `tool_response`, absent on a
-    SubagentStart payload) -- uses `_subagent_start_record_key` instead.
-
-    Why local and not the engine's store: see C7 body,
-    docs/plans/2026-09-11-register-unit-b-adopt-the-six-hook-events.md. The
-    stop-side record is the engine op's own durable write; a read-time join
-    on the same `agent_id` satisfies the acceptance criterion with no
-    engine-repo change.
-    """
-    try:
-        cwd = payload.get("cwd") or None
-        agent_id = _subagent_start_record_key(payload)
-
-        probe = Path(cwd).resolve() if isinstance(cwd, str) and cwd else Path.cwd()
-        git_dir = None
-        for candidate in (probe, *probe.parents):
-            marker = candidate / ".git"
-            if marker.is_dir():
-                git_dir = marker
-                break
-            if marker.is_file():
-                raw_pointer = marker.read_text(encoding="utf-8", errors="replace")
-                if not raw_pointer.startswith("gitdir:"):
-                    return
-                pointer = raw_pointer[len("gitdir:"):].strip()
-                if not pointer:
-                    return
-                pointer_path = Path(pointer)
-                if not pointer_path.is_absolute():
-                    pointer_path = (candidate / pointer_path).resolve()
-                git_dir = pointer_path
-                break
-        if git_dir is None:
-            return
-
-        commondir_file = git_dir / "commondir"
-        if commondir_file.is_file():
-            raw_common = commondir_file.read_text(encoding="utf-8", errors="replace").strip()
-            if not raw_common:
-                return
-            common_path = Path(raw_common)
-            if not common_path.is_absolute():
-                common_path = (git_dir / common_path).resolve()
-            common_dir = common_path
-        else:
-            common_dir = git_dir
-
-        from _session_hub_path import hub_for_common
-        log_dir = hub_for_common(common_dir) / "logs"
-        log_dir.mkdir(parents=True, exist_ok=True)
-        stamp = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-        line = f"{stamp}\t{agent_id}\n"
-        with (log_dir / "subagent-start-timestamps.log").open(
-            "a", encoding="utf-8"
-        ) as fh:
-            fh.write(line)
-    except Exception:
-        return
-
-
 def _agent_file_cannot_reach_code_intel(agent_type: str) -> bool:
     """True only when the plugin agent file for `agent_type` has a `tools:` list holding neither
     ToolSearch, LSP nor any mcp__project-rag tool; every other case (no tools key, unknown type,
@@ -764,12 +581,13 @@ def _agent_file_cannot_reach_code_intel(agent_type: str) -> bool:
 
 
 def _rag_nudge_bridge_text(payload: dict) -> str:
-    """The code-intelligence push for a subagent: the project-rag nudge where `.project-rag` is present,
-    else, for a code-question agent, the install-detected tools; "" when nothing applies.
+    """The code-intelligence duty for a subagent, never the nudge line.
 
-    Text and presence gate come from `_project_rag_guard.push_text`. "" too when the effective type's
-    agent file lists tools that cannot reach code intelligence. Informational only; every failure
-    returns "".
+    The engine's SubagentStart catering delivers the one-line nudge once per agent; this adds, for a
+    code-question agent, the MUST line plus the tier duty (or the install-detected tools where
+    `.project-rag` is absent), via `_project_rag_guard.push_text(include_nudge=False)`. "" for a
+    non-code agent and when the effective type's agent file lists tools that cannot reach code
+    intelligence. Informational only; every failure returns "".
     """
     try:
         import _project_rag_guard
@@ -783,7 +601,9 @@ def _rag_nudge_bridge_text(payload: dict) -> str:
         if effective and _agent_file_cannot_reach_code_intel(effective):
             return ""
 
-        return _project_rag_guard.push_text(payload.get("cwd"), payload.get("agent_type"), payload)
+        return _project_rag_guard.push_text(
+            payload.get("cwd"), payload.get("agent_type"), payload, include_nudge=False
+        )
     except Exception:
         return ""
 
@@ -805,7 +625,6 @@ def _emit_subagent_start_context(parts: list[str]) -> None:
 
 def main() -> int:
     raw = _read_stdin()
-    _write_posttooluse_agent_canary(raw)
 
     try:
         payload: Any = json.loads(raw)
@@ -817,7 +636,6 @@ def main() -> int:
     event = payload.get("hook_event_name")
 
     if event == "SubagentStart":
-        _write_subagent_start_record(payload)
         bridge = _rag_nudge_bridge_text(payload)
         fields = _build_subagent_start_params(payload)
         if fields is None:

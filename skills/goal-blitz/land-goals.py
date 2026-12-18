@@ -242,7 +242,7 @@ def _parents_first(to_land: list[tuple[str, dict]], existing: set[str]) -> list[
 
 def _settings_bin() -> Path:
     home = os.environ.get("COORDINATOR_SETTINGS_HOME") or str(
-        Path(os.environ.get("CLAUDE_HOME") or Path.home()) / ".coordinator-claude-settings"
+        Path(os.environ.get("CLAUDE_HOME") or Path.home()) / ".agent-coordinator-settings"
     )
     return Path(home) / "bin"
 

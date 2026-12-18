@@ -2,7 +2,7 @@
 name: lean-repo-scout
 omitClaudeMd: true
 executes-rows: false
-description: "Repo scout: project-rag inspection, writes stage report."
+description: "Repo scout: project-rag, stage report."
 model: sonnet
 effort: low
 tools: ["Read", "Glob", "Grep", "Write", "Bash", "PowerShell", "ToolSearch", "mcp__project-rag__*"]

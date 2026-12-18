@@ -13,7 +13,7 @@ Settings-home seam: the machine-local directory is no longer hardcoded to
 (_settings_home()) with full precedence:
   MACHINE_LOCAL_REGISTRY_DIR (rung-1, test isolation / explicit dir override)
   → COORDINATOR_SETTINGS_HOME/machine-local (rung-2, home-root override)
-  → ${CLAUDE_HOME:-$HOME}/.coordinator-claude-settings/machine-local (default)
+  → ${CLAUDE_HOME:-$HOME}/.agent-coordinator-settings/machine-local (default)
 
 Underscore prefix is intentional — discourages direct invocation.
 Users should call `machine-local` (the shell wrapper), not this file.
@@ -154,7 +154,6 @@ SCHEMA_EXPECTED = 1
 
 
 _SETTINGS_DIR_NAME = ".agent-coordinator-settings"
-_LEGACY_SETTINGS_DIR_NAME = ".coordinator-claude-settings"
 
 
 def _settings_home() -> str:
@@ -169,8 +168,7 @@ def _settings_home() -> str:
     Precedence (most-specific first):
       1. COORDINATOR_SETTINGS_HOME — explicit override (sandboxes/CI/XDG users).
          Non-empty; malformed/empty values are treated as unset.
-      2. ${CLAUDE_HOME:-$HOME}/.agent-coordinator-settings, else the legacy .coordinator-claude-settings;
-         a legacy-named override maps to the new home when it exists.
+      2. ${CLAUDE_HOME:-$HOME}/.agent-coordinator-settings.
 
     Note: MACHINE_LOCAL_REGISTRY_DIR is a DEEPER registry-dir override handled
     in _registry_dir() (rung-1, above this function). This function resolves the
@@ -183,24 +181,12 @@ def _settings_home() -> str:
     RAG-bait: settings-home inline seam; COORDINATOR_SETTINGS_HOME; CLAUDE_HOME redirect
     """
     override = os.environ.get("COORDINATOR_SETTINGS_HOME")
-    if override and os.path.basename(os.path.normpath(override)) != _LEGACY_SETTINGS_DIR_NAME:
+    if override:
         return override
     # Path.home(), not os.path.expanduser("~"): expanduser silently returns the
     # literal "~" when every home rung is unset; Path.home() raises instead.
-    try:
-        home = os.environ.get("CLAUDE_HOME") or str(Path.home())
-    except RuntimeError:
-        if override:
-            return override
-        raise
-    new = os.path.join(home, _SETTINGS_DIR_NAME)
-    legacy = os.path.join(home, _LEGACY_SETTINGS_DIR_NAME)
-    # invariant: a legacy-named override (inherited from a pre-cutover session env) or the
-    # default resolves to the new home whenever it exists, mirroring agent-klabauter's
-    # _settings_home._stale_legacy_override; any other override is honoured verbatim.
-    if override and os.path.normcase(os.path.normpath(override)) != os.path.normcase(os.path.normpath(legacy)):
-        return override
-    return new if os.path.isdir(new) else legacy
+    home = os.environ.get("CLAUDE_HOME") or str(Path.home())
+    return os.path.join(home, _SETTINGS_DIR_NAME)
 
 
 class AmbiguousRepoMatch(Exception):
@@ -218,7 +204,7 @@ def _registry_dir() -> str:
          it MUST remain as the highest-priority rung.
       2. <settings-home>/machine-local — resolved via _settings_home() (the C1
          settings-home seam inline mirror), which itself follows:
-             COORDINATOR_SETTINGS_HOME, else <home>/.coordinator-claude-settings
+             COORDINATOR_SETTINGS_HOME, else <home>/.agent-coordinator-settings
              (<home> being CLAUDE_HOME when set, else the user home)
 
     Spec backlink: docs/plans/2026-07-06-durable-substrate-to-settings-home.md § C2a
@@ -1868,7 +1854,7 @@ def cmd_dir(args: argparse.Namespace) -> int:
     to bind to, replacing any direct or hardcoded reads of ~/.claude/machine-local/.
 
     Always resolves through the settings-home seam (_settings_home()), which
-    honours COORDINATOR_SETTINGS_HOME, else <home>/.coordinator-claude-settings.
+    honours COORDINATOR_SETTINGS_HOME, else <home>/.agent-coordinator-settings.
     MACHINE_LOCAL_REGISTRY_DIR (test-isolation override) does NOT affect this
     subcommand — it overrides where reads happen (registry dir), not where the
     canonical settings-home-based machine-local directory is.
@@ -3622,8 +3608,8 @@ def cmd_migrate_publish_mirrors(args: argparse.Namespace) -> int:
             "    'repo:deep_research_claude' → 'publish-mirror:deep_research_claude'\n"
             "    'repo:deep_research'        → 'publish-mirror:deep_research_claude'\n"
             "  Example:\n"
-            "    Before: coordinator-claude|mirror|repo:coordinator_claude|...\n"
-            "    After:  coordinator-claude|mirror|publish-mirror:coordinator_claude|..."
+            "    Before: agent-coordinator|mirror|repo:coordinator_claude|...\n"
+            "    After:  agent-coordinator|mirror|publish-mirror:coordinator_claude|..."
         )
 
     if not changed:

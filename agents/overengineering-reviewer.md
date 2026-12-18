@@ -1,7 +1,7 @@
 ---
 name: overengineering-reviewer
 executes-rows: false
-description: "Personas are Opus-only. Kira: final whole-diff pass; cuts waste, may edit code. Not plans."
+description: "Personas are Opus-only. Kira: whole-diff pass; cuts waste, edits code. Not plans."
 persona: Kira
 # frontier role: stays on mistral-large-4 per PM ruling 2026-12-02 (zai-glm-5-3 is workhorse/default)
 model: opus

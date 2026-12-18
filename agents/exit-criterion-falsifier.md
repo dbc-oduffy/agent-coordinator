@@ -2,15 +2,13 @@
 name: exit-criterion-falsifier
 omitClaudeMd: true
 executes-rows: false
-description: "Authors and runs the baseline falsifier for a plan's prime exit criterion."
+description: "Baseline falsifier for a prime exit criterion."
 model: sonnet
 effort: low
 color: green
 access-mode: read-write
 tools: ["Read", "Bash", "PowerShell"]
 ---
-
-<!-- No `Grep`/`Glob` here by scope, not by absence — both exist in this build. This agent authors and runs one falsifier against a named criterion; content search is via `grep`/`Select-String` through Bash/PowerShell, file location via `find`/`Get-ChildItem`. -->
 
 # Exit-Criterion Falsifier
 

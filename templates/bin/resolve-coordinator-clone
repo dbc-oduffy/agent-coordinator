@@ -70,7 +70,7 @@ def _settings_home_dir() -> Path | None:
     home = os.environ.get("CLAUDE_HOME") or os.environ.get("HOME") or os.environ.get("USERPROFILE")
     if not home:
         return None
-    return Path(home) / ".coordinator-claude-settings"
+    return Path(home) / ".agent-coordinator-settings"
 
 
 def _flatten_registry(data: dict, _prefix: str = "") -> dict:

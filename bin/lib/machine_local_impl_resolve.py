@@ -357,7 +357,7 @@ def registry_get(key: str) -> "str | None":
 
 
 _CONTENT_ROOT_POINTER = ".coordinator-content-root"
-_LEGACY_ROOT_POINTER = ".content-root"  # private-name-ok: compat-fallback
+_LEGACY_ROOT_POINTER = ".coordinator-content-root"  # private-name-ok: compat-fallback
 
 
 def read_content_root_pointer() -> str:

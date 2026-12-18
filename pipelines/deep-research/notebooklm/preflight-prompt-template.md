@@ -12,7 +12,7 @@ You are the NotebookLM preflight stage. Check that NotebookLM can be reached bef
 1. Run the preflight script off the plugin root, never cwd-relative. Resolve the plugin root first; the resolver tries `CLAUDE_PLUGIN_ROOT` first, then the installed plugin. It prints one line, the plugin root; call it `<plugin-root>`:
 
    ```bash
-   "${COORDINATOR_SETTINGS_HOME:-${CLAUDE_HOME:-$HOME}/.coordinator-claude-settings}/bin/resolve-coordinator-clone" --content-root
+   "${COORDINATOR_SETTINGS_HOME:-${CLAUDE_HOME:-$HOME}/.agent-coordinator-settings}/bin/resolve-coordinator-clone" --content-root
    ```
 
    On PowerShell 7, use Shape W in `resolve-coordinator-bin.md` to run `coordinator-invoke.exe --bare install.content_root_resolve '{}'`. Read `path` as `<plugin-root>`; a null path is unresolved.

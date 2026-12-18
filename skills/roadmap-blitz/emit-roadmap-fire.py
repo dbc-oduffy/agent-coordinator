@@ -134,7 +134,7 @@ def settings_home() -> Path:
     if env:
         return Path(env)
     base = os.environ.get("CLAUDE_HOME") or str(Path.home())
-    return Path(base) / ".coordinator-claude-settings"
+    return Path(base) / ".agent-coordinator-settings"
 
 
 def default_invoke() -> Path:

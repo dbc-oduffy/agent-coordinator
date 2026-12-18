@@ -3,10 +3,8 @@
  * binds it (workflow.bind_args prepends the `args` binding {digest, repoRoot}) for workday-start,
  * workday-complete and workweek-start alike, so it enumerates no group id: it runs
  * args.digest.agent_work.groups in ascending `phase` and dispatches each entry on its own fields
- * (`agent`, `ruling_agent`, `argv`, `brief`, `inputs`). A digest with no argv entries ends by
- * writing the collected results to <repoRoot>/scratch/ceremony-runs/<run_id>/agent-results.json
- * and running digest.finish_argv with `--agent-results` itself, so no EM-held step sits between
- * the agents and finish.
+ * (`agent`, `ruling_agent`, `argv`, `brief`, `inputs`) and returns the collected groups for the
+ * script finish.
  *
  * Ordering: an entry whose inputs.depends_on names another entry key in its group is dispatched
  * only after that entry settles (needs-ruling pass included); if the predecessor failed, the
@@ -28,9 +26,8 @@
  * dependency depths, so a depends_on chain cannot deadlock across batches.
  *
  * Argv entries are never dispatched here: scripts/workday_start_argv_run.py runs them before the
- * workflow. A digest carrying argv entries is finished by that script too (`finish`), so the
- * workflow returns its collected groups and runs no finish; any other digest is finished by one
- * agent at the end.
+ * workflow. That script's `finish` finishes every digest, so the workflow returns its collected
+ * groups and runs no finish agent.
  *
  * Every agent names a literal agentType; its definition sets the tier.
  */
@@ -41,13 +38,12 @@ export const meta = {
   phases: [
     { title: 'Work', detail: 'one agent per judgment entry; report entries batched per group; argv entries are script-run' },
     { title: 'Rule', detail: 'needs-ruling results go to the group ruling_agent' },
-    { title: 'Finish', detail: 'a digest with no argv entries: write agent-results.json and run digest.finish_argv; otherwise the script finishes' },
+    { title: 'Finish', detail: 'the script finishes: workday_start_argv_run.py finish' },
   ],
 }
 
 // BEGIN workflow-shared (synced from workflows/_shared/fanout-helpers.mjs)
-// Haiku legs are schema-bound read-only legs on the leg-register floor.
-const TIER = {HAIKU: 'haiku', SONNET: 'sonnet', OPUS: 'opus'}
+// A kept opus model literal needs an `opus-justified: <why>` comment.
 // Split items into batches of at most maxPerAgent (default 10); one batch is one agent's work.
 const batchItems = (items, {maxPerAgent = 10} = {}) => {
   const n = Math.max(1, Math.floor(maxPerAgent)), out = []
@@ -79,15 +75,13 @@ if (!args.repoRoot && !digest.repo_root) {
 }
 const repoRoot = norm(args.repoRoot || digest.repo_root)
 
-const MID_RUN_DIRECTION_RULE = `RE-READ BEFORE YOU WRITE. The PM delivers direction to a running workflow by editing its
-artifacts, never by stopping it, and SendMessage cannot reach you. Immediately before you write
-your output, re-read every sizing, plan and handoff this brief names or that you read or write.
-A \`## PM direction\` section in a plan or handoff, or a \`requirement_register\` row in a sizing,
-that was absent from your first read and that you did not write yourself was added after your
-dispatch: it is binding. Apply it over
-this brief and over anything you read earlier, and name it in your return.`
+const MID_RUN_DIRECTION_RULE = `RE-READ BEFORE YOU WRITE. The PM directs a running workflow by editing its artifacts, and
+SendMessage cannot reach you. Immediately before you write your output, re-read every sizing, plan
+and handoff this brief names or that you read or write. A \`## PM direction\` section in a plan or
+handoff, or a \`requirement_register\` row in a sizing, absent from your first read and not written by
+you, was added after dispatch: it is binding. Apply it over this brief and name it in your return.`
 
-const LAUNCHER = 'Run every coordinator CLI through its settings-home launcher by absolute path, never as a bareword: on a POSIX shell "${COORDINATOR_SETTINGS_HOME:-${CLAUDE_HOME:-$HOME}/.coordinator-claude-settings}/bin/<cli>"; on PowerShell first `if (-not $env:COORDINATOR_SETTINGS_HOME) { $env:COORDINATOR_SETTINGS_HOME = Join-Path ($env:CLAUDE_HOME ?? $HOME) ".coordinator-claude-settings" }` then `& "$env:COORDINATOR_SETTINGS_HOME\\bin\\<cli>.exe"`.'
+const LAUNCHER = 'Run every coordinator CLI through its settings-home launcher by absolute path, never as a bareword: on a POSIX shell "${COORDINATOR_SETTINGS_HOME:-${CLAUDE_HOME:-$HOME}/.agent-coordinator-settings}/bin/<cli>"; on PowerShell first `if (-not $env:COORDINATOR_SETTINGS_HOME) { $env:COORDINATOR_SETTINGS_HOME = Join-Path ($env:CLAUDE_HOME ?? $HOME) ".agent-coordinator-settings" }` then `& "$env:COORDINATOR_SETTINGS_HOME\\bin\\<cli>.exe"`.'
 
 const COMMON = `You are one worker in a ceremony run (${digest.ceremony || 'ceremony'}, run ${digest.run_id}) in the repo at ${repoRoot}. Work from that directory. ${LAUNCHER} Commits: scoped explicit-file pathspecs only (never git add -A / . / commit -a), no destructive git ops, and run no test suite. Return exactly one result object for the entry you were given, with its key verbatim.`
 
@@ -115,12 +109,6 @@ const RESULT = {
   },
   required: ['key', 'outcome'],
 }
-const FINISH = {
-  type: 'object',
-  properties: { finish_exit: { type: 'number' }, stdout: { type: 'string' } },
-  required: ['finish_exit', 'stdout'],
-}
-
 const BATCH = {
   type: 'object',
   properties: { results: { type: 'array', items: RESULT } },
@@ -248,15 +236,8 @@ const runGroup = async g => {
 }
 
 const collected = {}
-const resultsPath = `${repoRoot}/scratch/ceremony-runs/${digest.run_id}/agent-results.json`
 const groups = [...digest.agent_work.groups].sort((a, b) => a.phase - b.phase)
 for (const g of groups) collected[g.id] = await runGroup(g)
 if (digest.chained) log('digest.chained present; the template does not run it')
 
-if (groups.some(g => (g.entries || []).some(e => kindOf(g, e) === 'run-argv'))) {
-  return { run_id: digest.run_id, finish_exit: null, briefing: null, scripted_finish: true, groups: collected }
-}
-
-const fin = await agent(`${COMMON}\n\nFinish phase. (1) With the Write tool, write this JSON to ${resultsPath} exactly (create the directory first if absent):\n${JSON.stringify({ groups: collected })}\n\n(2) Run the finish argv through the launcher for its first element (the CLI), with the remaining elements as arguments, followed by --agent-results ${resultsPath}, from the repo root. finish_argv:\n${JSON.stringify(digest.finish_argv)}\n\nReturn finish_exit (its exit code) and stdout (its standard output verbatim, the briefing).`, { label: 'finish-fallback:run', agentType: 'coordinator:lean-editor', phase: 'Finish', schema: FINISH, model: 'sonnet', effort: 'low' })
-
-return { run_id: digest.run_id, finish_exit: fin ? fin.finish_exit : null, briefing: fin ? fin.stdout : null }
+return { run_id: digest.run_id, finish_exit: null, briefing: null, scripted_finish: true, groups: collected }

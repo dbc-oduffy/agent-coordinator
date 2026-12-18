@@ -178,15 +178,13 @@ Begin convergence when ANY of these conditions are met (AND the floor is satisfi
 - **Synthesizer writes prose but no structured data file:** EM file-existence check catches this. The EM fires a correction Workflow (a synthesizer continuation) listing the expected output path and format, then re-validates the revised output.
 - **All verifiers fail:** The synthesizer finds no findings files and says so in its return value; the EM reports to PM
 
-## Coverage-Auditor Lifecycle
+## Coverage Cross-Reference
 
-Pipeline C uses a **reduced** coverage auditor — dispatched by the EM as a plain `Agent` **after** the Workflow completes and **before the run concludes**. The auditor answers one question for structured output: did every verifier finding get mapped to an output schema field, or if dropped, was it annotated?
+Pipeline C runs a **reduced** coverage check: the `coverage` stage of `structured.manifest.yaml`, a `coordinator:lean-research-shell` step that runs `scripts/coverage_crossref.py`. It answers one question for structured output: did every verifier finding get mapped to an output schema field, or if dropped, was it annotated?
 
-**Drop-justification oracle:** `{scratch-dir}/synthesis-annotations.md` (written by the synthesizer alongside the structured output). The auditor reads this file as the authoritative record of intentional drops. A finding absent from both the YAML output and `synthesis-annotations.md` is an unacknowledged silent drop — this is what the reduced auditor catches.
+**Drop-justification oracle:** `{scratch-dir}/synthesis-annotations.md` (written by the synthesizer alongside the structured output). The script reads this file as the authoritative record of intentional drops. A finding absent from both the YAML output and `synthesis-annotations.md` is an unacknowledged silent drop — this is what the reduced check catches.
 
-**Why reduced (not full A+C)?** Structured output is schema-locked YAML/JSON (`agents/structured-synthesizer.md:59`). There is no synthesis prose to distort — the fidelity failure mode the full auditor guards against (prose flattening, paraphrase drift) structurally cannot occur. The CONTESTED field-challenge mechanism already ensures every disputed value has explicit resolution before synthesis. The reduced auditor does not emit Coverage Pointers or a Completeness Map — it emits a field-mapping check: each `*-findings.md` row classified as `mapped` (field present in output), `dropped-annotated` (explicitly noted in `synthesis-annotations.md`), or `dropped-silent` (absent from both — flag).
-
-**Tool grant:** Read, Grep, Glob only. No write access to the structured output path.
+**Why reduced (not full A+C)?** Structured output is schema-locked YAML/JSON (`agents/structured-synthesizer.md:59`). There is no synthesis prose to distort — the fidelity failure mode the full cross-reference guards against (prose flattening, paraphrase drift) structurally cannot occur. The CONTESTED field-challenge mechanism already ensures every disputed value has explicit resolution before synthesis. The reduced check keys each `*-findings.md` Schema Field Table row by its field path and classifies it `present-with-pointer` (field path present in the output or in `synthesis-annotations.md`) or `absent` (in neither — flag). The script never writes the structured output path.
 
 ## Fidelity Relay: OUT OF SCOPE
 

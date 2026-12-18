@@ -2,7 +2,7 @@
 name: workflow-maker
 omitClaudeMd: true
 executes-rows: false
-description: "Emits a plan's spine as a Workflow script; returns path and wave map."
+description: "Plan spine to a Workflow script; path, wave map."
 model: sonnet
 effort: low
 color: cyan
@@ -41,13 +41,13 @@ The whole authoring surface is:
 Emit (or re-emit) a plan's script:
 
 ```bash
-"${COORDINATOR_SETTINGS_HOME:-${CLAUDE_HOME:-$HOME}/.coordinator-claude-settings}/bin/emit-dispatch-workflow" --plan <plan-path> [--out <script>] [--fire]
+"${COORDINATOR_SETTINGS_HOME:-${CLAUDE_HOME:-$HOME}/.agent-coordinator-settings}/bin/emit-dispatch-workflow" --plan <plan-path> [--out <script>] [--fire]
 ```
 
 Re-stamp an already-emitted script:
 
 ```bash
-"${COORDINATOR_SETTINGS_HOME:-${CLAUDE_HOME:-$HOME}/.coordinator-claude-settings}/bin/emit-dispatch-workflow" --restamp <script>
+"${COORDINATOR_SETTINGS_HOME:-${CLAUDE_HOME:-$HOME}/.agent-coordinator-settings}/bin/emit-dispatch-workflow" --restamp <script>
 ```
 
 - Without `--fire` the script is written and **nothing runs it**. Emit, read the wave map, and

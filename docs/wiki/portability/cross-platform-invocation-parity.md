@@ -133,7 +133,7 @@ Doctrine, skills, and snippets historically cited coordinator binaries in the ba
 (POSIX-host only):
 
 ```
-"${COORDINATOR_SETTINGS_HOME:-$HOME/.coordinator-claude-settings}/bin/<cmd>"
+"${COORDINATOR_SETTINGS_HOME:-$HOME/.agent-coordinator-settings}/bin/<cmd>"
 ```
 
 **On Windows PowerShell that is not executable.** The extensionless file is a shebang script, and
@@ -141,7 +141,7 @@ Doctrine, skills, and snippets historically cited coordinator binaries in the ba
 
 ```
 InvalidOperation: Cannot run a document in the middle of a pipeline:
-<drive>:\Users\<you>\.coordinator-claude-settings\bin\install-health-run.
+<drive>:\Users\<you>\.agent-coordinator-settings\bin\install-health-run.
 ```
 
 **Use the `.cmd` twin** — one exists beside every entry, and `BIN-ENTRYPOINT-NEEDS-CMD-TWIN`
@@ -149,7 +149,7 @@ enforces that it does (verified at the time of writing: 371 extensionless entrie
 zero missing twins):
 
 ```powershell
-& "$HOME\.coordinator-claude-settings\bin\install-health-run.cmd"
+& "$HOME\.agent-coordinator-settings\bin\install-health-run.cmd"
 ```
 
 Git Bash resolves the bareword form fine; this is a PowerShell/`cmd.exe` issue specifically, and

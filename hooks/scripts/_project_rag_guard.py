@@ -16,7 +16,7 @@ from _ue_repo_kind import is_ue_repo
 
 CODE_QUESTION_AGENTS = frozenset({
     "sizing-scout", "prior-art-checker", "premise-checker", "plan-author", "enricher",
-    "repo-specialist", "research-specialist", "code-reviewer", "staff-eng", "coverage-auditor",
+    "repo-specialist", "research-specialist", "code-reviewer", "staff-eng",
     "research-scout", "research-synthesizer", "structured-synthesizer",
 })
 
@@ -208,21 +208,23 @@ def duty_text(cwd: Any = None) -> str:
     return _RAG_DUTY
 
 
-def push_text(cwd: Any, agent_type: Any = None, payload: Any = None) -> str:
+def push_text(cwd: Any, agent_type: Any = None, payload: Any = None, include_nudge: bool = True) -> str:
     """The SubagentStart code-intelligence push; "" when nothing applies.
 
     project-rag installed: its nudge, led for a code-question agent by an ALL-CAPS MUST and the tier's
     abort rule. Not installed: a code-question agent is pointed at the detected code-intelligence tools,
-    or told nothing.
+    or told nothing. `include_nudge=False` drops the nudge line (the engine's catering delivers it), so
+    a non-code agent on a project-rag repo gets "" and a code agent the MUST line plus the duty.
     """
     code_agent = is_code_question_agent(agent_type)
     if rag_present(cwd):
         if not code_agent:
-            return nudge_text(cwd, payload)
-        return (
+            return nudge_text(cwd, payload) if include_nudge else ""
+        lead = (
             "CODE INTELLIGENCE FIRST: YOU MUST CALL PROJECT-RAG BEFORE ANY GREP, GLOB OR FILE READ FOR A CODE QUESTION. "
-            + duty_text(cwd) + " " + nudge_text(cwd, payload)
+            + duty_text(cwd)
         )
+        return lead + " " + nudge_text(cwd, payload) if include_nudge else lead
     if not code_agent:
         return ""
     tools = installed_code_intel_tools(cwd)

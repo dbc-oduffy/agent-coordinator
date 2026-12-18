@@ -1,7 +1,3 @@
-<!-- canonical source for premise-check-consumption. Inline-only: cited by path, no sentinel
-     block in any consumer and no verify script, per docs/wiki/coordinator-tripwires/README.md
-     § Snippet-sync category 4. -->
-
 ## Reading a premise-check report
 
 A premise check resolves a plan's load-bearing citations against the tree. It names the **class**

@@ -282,6 +282,7 @@ For any plan with declared acceptance criteria, "done" means more than green tes
 - [ ] Technical reviewer has run if scope mode warrants it (production-patch and feature: yes; prototype/spike: optional). The VP-of-Product lens at merge (refactor-vs-patch, shape, dumb questions) is the PM's call — not an auto-dispatched the VP-Product Reviewer gate.
 - [ ] **Known limitations** are documented — what *isn't* covered, what edge cases were deferred.
 - [ ] **Rollback or mitigation** is named — if this turns out wrong in production, what's the recovery move?
+- [ ] **Derived-artifact inputs are durable:** an output whose inputs live on ephemeral storage (scratch, `paths.scratch_root`, `paths.build_root`, the incident box's F:) is not done; `python coordinator/hooks/scripts/check-derived-artifact-inputs.py --range <base>..HEAD` exiting 1 blocks the done claim (`A-COMMITTED-DERIVED-ARTIFACT-DECLARES-ITS-INPUTS-BY-SHA`).
 - [ ] **Ship verdict** is staged for the PM (see `coordinator:merging-to-main`).
 
 This is the bridge between engineering output and PM confidence. "The agent says it's done" is not the gate; this is.

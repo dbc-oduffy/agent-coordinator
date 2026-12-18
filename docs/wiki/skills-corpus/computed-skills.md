@@ -413,67 +413,16 @@ world staying still around it.
 Every `judgment_points` entry in `pickup`'s inventory was classified `terminal` or
 `round_trip`:
 
-- **`terminal`** — the EM decides and acts; nothing *mechanical* downstream
-  re-consumes the specific resolution to compute a *new* shape it couldn't already
-  express. This covers the large majority: the 3.4b/c commit-match-and-drop calls,
-  the M3 `ask`/`proposal` dispositions (each disposition's CLI call and flags are
-  fully known in advance — `accepted`/`declined`/`partial` each map to a fixed
-  `cs_action_memo` template), the `scoped_to` reach-beyond challenge (feeds a return
-  memo, not a recomputed mechanical step), the ceremony-calibration and route-to-baton
-  calls (feed a dispatch choice, not a further assembler-computed field), and the
-  `distill_fate` ratification-escalation call (the CLI args for `ratification` vs.
-  `commitment` vs. `ephemeral` are all enumerable in advance per disposition).
-- **`round_trip`** — none found on the *shape* dimension. Every downstream mechanical
-  directive in `pickup`'s inventory can be fully expressed as one of a small enumerated
-  set of templates keyed by the judgment disposition itself, rather than requiring the
-  assembler to *recompute new disk/git evidence* in light of the EM's choice.
+- **`terminal`** — the EM decides and acts; nothing *mechanical* downstream re-consumes the resolution to compute a *new* shape. This covers the large majority: the 3.4b/c commit-match-and-drop calls, the M3 `ask`/`proposal` dispositions (each maps to a fixed `cs_action_memo` template), the `scoped_to` reach-beyond challenge (feeds a return memo), the ceremony-calibration and route-to-baton calls (feed a dispatch choice), and the `distill_fate` escalation call (CLI args enumerable per disposition).
+- **`round_trip`** — none found on the *shape* dimension: every downstream mechanical directive is one of a small enumerated set of templates keyed by the disposition, with no new disk/git evidence to recompute.
 
-**Outcome, shape dimension (per the decision rule the plan pins, not a resolution this
-document makes unilaterally): the round-trip set is empty on directive shape. The POC
-ships the single-shot brief-with-evidence shape and the two-phase protocol described
-architecturally is not exercised in practice** — `--decisions` remains in the CLI
-surface for crash-resume and audit (§ above), but no `pickup` invocation requires a
-second `brief` call to compute a new directive shape from a judgment resolution.
+**Outcome, shape dimension: the round-trip set is empty on directive shape. The POC ships the single-shot brief-with-evidence shape; the two-phase protocol is not exercised in practice** — `--decisions` remains for crash-resume and audit (§ above), but no `pickup` invocation requires a second `brief` call.
 
-**A second, orthogonal dimension: freshness, not shape.** Shape-round-trip-empty does
-not mean every judgment point's evidence stays valid from brief-compute time through
-dispatch time. The positive-liveness three-signal predicate — surfaced as the "Any peer
-live on this handoff/plan? Stand down?" judgment point, and re-run verbatim at the
-memo-branch's mandatory pre-dispatch reconcile — is evaluated once at brief-compute time
-but its correctness is time-sensitive: a peer can claim-and-push *between* the brief
-call and the EM's dispatch of the resolved directives, and the brief-time verdict goes
-stale without the directive *shape* ever changing. This is a **freshness round-trip**,
-not a data round-trip: the schema does not need a second `brief` call or a new field
-shape, but the EM/consumer MUST recompute the verdict *live* at dispatch time (fresh
-`git fetch` + re-read) rather than trust the value the brief returned. The
-`judgment_points[].revalidate_at_dispatch` field (§ The decision-object JSON schema)
-is the schema's answer to this: `true` on the positive-liveness stand-down judgment
-point (both the Step 3.4h handoff-branch instance — its directives fire immediately
-after the same brief call resolves it, sharing the identical freshness-gap property —
-and the M3 ask-Accept pre-dispatch-reconcile instance, which is the same three-signal
-predicate re-run mandatorily immediately before dispatch), `false` elsewhere.
+**A second, orthogonal dimension: freshness, not shape.** The positive-liveness three-signal predicate (the "Any peer live on this handoff/plan? Stand down?" judgment point, re-run at the memo-branch's mandatory pre-dispatch reconcile) is evaluated at brief-compute time but is time-sensitive: a peer can claim-and-push *between* the brief call and dispatch, and the verdict goes stale without the directive shape changing. This is a **freshness round-trip**: no second `brief` call or new field, but the EM/consumer MUST recompute the verdict *live* at dispatch (fresh `git fetch` + re-read). `judgment_points[].revalidate_at_dispatch` (§ The decision-object JSON schema) is `true` on the positive-liveness stand-down point (both the Step 3.4h instance and the M3 ask-Accept pre-dispatch-reconcile instance), `false` elsewhere.
 
-**Outcome, freshness dimension — AC8 waiver, adjusted.** Because the shape-round-trip
-set is empty, the dogfood corpus does **not** need an artifact forcing ≥2 *sequentially
-dependent judgment points recomputing new directive shape* — the ≥6-artifact
-behavioral-parity corpus (AC8's base requirement) remains sufficient for that dimension.
-But the corpus MUST separately include at least one artifact that exercises a
-`revalidate_at_dispatch: true` judgment point end-to-end (brief-time evidence, then a
-disk-state change before dispatch, then the live re-check catching the staleness) — the
-shape waiver does not extend to the freshness dimension, and skipping it would leave
-the pre-dispatch reconcile contractually unverified.
+**Outcome, freshness dimension — AC8 waiver, adjusted.** The ≥6-artifact behavioral-parity corpus (AC8 base) suffices for the shape dimension, but the corpus MUST also include at least one artifact exercising a `revalidate_at_dispatch: true` point end-to-end (brief-time evidence, disk-state change before dispatch, live re-check catching it); the shape waiver does not extend to freshness.
 
-**A disposition is not reusable across a `revalidate_at_dispatch` recompute — as a
-general rule, not a `claim_grant` special case.** Apply recomputes the brief in-process
-before mutating, and a stale disposition in hand for *any* `revalidate_at_dispatch:
-true` entry — not only the peer-liveness one this contract names by example — must be
-discarded if the recompute's verdict changed, and apply must halt rather than act on
-it. Hand-picking this behaviour for one judgment point and leaving the general rule
-implicit is the shape that misses the next one: an EM dispositions a *different*
-revalidating judgment point against brief-time evidence, then invokes apply; apply
-recomputes and the verdict has moved, but nothing says the stale disposition should be
-discarded unless the rule is stated for every entry carrying the field, not derived
-per-instance.
+**A disposition is not reusable across a `revalidate_at_dispatch` recompute — a general rule, not a `claim_grant` special case.** Apply recomputes the brief in-process before mutating; a stale disposition for *any* `revalidate_at_dispatch: true` entry must be discarded if the recompute's verdict changed, and apply must halt rather than act on it. The rule is stated for every entry carrying the field, not derived per-instance.
 
 ## Exit-code contract — locally scoped to this CLI
 
@@ -671,7 +620,7 @@ Derived from this plan's Problem-section inventory and from `pickup/SKILL.md`'s 
 structure — not a second independent enumeration. Grouped by pipeline stage; each row
 names the branch, its `SKILL.md` locus, and the decision-object field it computes into.
 
-> **The `Locus` column names pre-rewrite pickup step-IDs as stable branch identifiers, not live section anchors.** The assembler computes at this branch granularity — one field per branch — which is finer than the rewritten skill's prose spine (that rebuild collapsed the old `Step 1.1`…`Step 5.5` numbering into three flat handoff steps plus a Memo Branch). A `Locus` value here is therefore the identity of the branch the field computes, not a heading you will find verbatim in the current `pickup/SKILL.md`. This granularity is deliberate and load-bearing: it is the contract `pickup-assemble` was built against, so it is preserved rather than flattened to the coarser new headings.
+> **The `Locus` column names pre-rewrite pickup step-IDs as stable branch identifiers, not live section anchors.** The assembler computes one field per branch, finer than the rewritten skill's three flat handoff steps plus a Memo Branch; a `Locus` value is the branch's identity, not a heading in the current `pickup/SKILL.md`. The granularity is the contract `pickup-assemble` was built against.
 
 **Handoff branch — Steps 1–3, Step 5, Step 5.5:**
 
@@ -692,7 +641,7 @@ names the branch, its `SKILL.md` locus, and the decision-object field it compute
 | Deliverable-scope-paths glob + `ls` + git-log cross-check | Step 3.4b(iii) | `preflight.deliverable_evidence[]` |
 | `handoff-gate-aging` 14d/7d threshold verdict (already a CLI) | Step 3.4d | `gates.aging_verdict` |
 | Premise checks: `ls`/`Read` cited paths, `cat-file -e` + `branch --contains` SHAs, glob scope pathspecs | Step 3.4e | `preflight.premise_checks[]` |
-| `execution_authorized_sha` recompute (`hash-object`) + compare | Step 3.4e | `gates.execution_stamp_match` — **emitted**, on any artifact carrying a `## Plan to Execute` pointer or an `execution_authorized_sha` (directly or on the plan it points at); `verdict` ∈ `match \| stale-bookkeeping \| stale-substantive \| unstampable` (§ Typed field schema). This branch is the contract's worked example of a tier split within one computed field: `stale-bookkeeping` promotes to a tier-1 re-stamp `directives[]` entry, while `stale-substantive` stays a tier-3 `judgment_points[]` entry (`recommendation: null`, `reason: insufficient-evidence`) — the engine reads the diff's shape, the EM reads the diff's meaning, the engine never adjudicates scope. `unstampable` names a stamped hash that reproduces at no revision including its own stamp commit — a mis-computed stamp, not a body edit, distinguishable because the body hash is invariant across the range; it carries a re-stamp `directives[]` entry, never a stale-plan report. |
+| `execution_authorized_sha` recompute (`hash-object`) + compare | Step 3.4e | `gates.execution_stamp_match` — **emitted** on any artifact carrying a `## Plan to Execute` pointer or an `execution_authorized_sha`; `verdict` ∈ `match \| stale-bookkeeping \| stale-substantive \| unstampable` (§ Typed field schema). Worked example of a tier split within one field: `stale-bookkeeping` → tier-1 re-stamp `directives[]`; `stale-substantive` → tier-3 `judgment_points[]` (`recommendation: null`, `reason: insufficient-evidence`) — the engine reads the diff's shape, the EM its meaning. `unstampable` (a stamped hash that reproduces at no revision, body hash invariant) is a mis-computed stamp and carries a re-stamp `directives[]`, never a stale-plan report. |
 | Stealth-skip pattern match on `shipped_in:` value shape | Step 3.4f | `preflight.stealth_skip_flags[]` |
 | Prereq-table command re-run | Step 3.4g | `preflight.prereq_reverify[]` |
 | Positive-liveness three-signal predicate (active handoff / `claim_holder_live` / recent chunk-id commit) — deterministic OR (signal *computation* only) | Step 3.4h | `gates.liveness_signal`; fire → surfaces the "Any peer live…? Stand down?" `judgment_points` entry (§ JUDGMENT checklist) — the resolve-or-stand-down call itself is JUDGMENT, not a mechanical auto-directive (see the note below the table) |
@@ -727,22 +676,9 @@ names the branch, its `SKILL.md` locus, and the decision-object field it compute
 | Routed-plan reconcile: positive-liveness three-signal predicate (same predicate as Step 3.4h — signal *computation* only) | M0/M2.5/M3-Accept | `gates.routed_plan_liveness`; fire → surfaces the same stand-down `judgment_points` entry, not an auto-directive |
 | M4 flip-in-place + release-claim-on-terminal (fixed sequencing) | M4 | `directives[]` (`session-claim-cli release-artifact`) |
 
-That is ~44 rows against the plan's `~45` census figure — within the census's own
-stated approximation; W0's re-verified count against the D1-landed file is the oracle,
-and any material drift there amends this table, not the other way around.
+That is ~44 rows against the plan's `~45` census figure; W0's re-verified count is the oracle, and drift there amends this table.
 
-**One coherent model for positive-liveness, stated once.** The three-signal predicate
-appears at two loci (Step 3.4h and the memo branch's Routed-plan reconcile) because
-`pickup` evaluates it in two contexts, not because it is split across MECHANICAL and
-JUDGMENT. In both loci the split is identical: the engine COMPUTES the signal
-(mechanical evidence — `gates.liveness_signal` / `gates.routed_plan_liveness`), and
-"given a firing signal, proceed or stand down" is a single JUDGMENT entry (the "Any
-peer live on this handoff/plan? Stand down?" row in § JUDGMENT checklist) that the
-downstream claim/consume directives `depends_on`. A firing signal never auto-directs a
-stand-down — it surfaces the judgment point; the EM's PM-confirmed resolution is what
-unblocks (or continues to block) the dependent directives. This predicate is not a
-branch counted twice against the census; it is one JUDGMENT branch computed from two
-mechanical evidence sources.
+**Positive-liveness, stated once.** The three-signal predicate appears at two loci (Step 3.4h and the memo branch's Routed-plan reconcile) because `pickup` evaluates it in two contexts. In both the engine COMPUTES the signal (`gates.liveness_signal` / `gates.routed_plan_liveness`), and "proceed or stand down" is a single JUDGMENT entry ("Any peer live on this handoff/plan? Stand down?" in § JUDGMENT checklist) that the downstream claim/consume directives `depends_on`. A firing signal never auto-directs a stand-down; it is one JUDGMENT branch from two mechanical evidence sources, not a branch counted twice.
 
 **Probe-confirmation is JUDGMENT, not a `gates` boolean — this is a security gate, not
 a bookkeeping one.** `pickup/SKILL.md` Step 3 (Completeness Checklist and Dispatch) is explicit: a `[probe: …]` value is
@@ -774,22 +710,19 @@ substitute for W0's re-count):**
 
 | Branch | Was | Reclassified | Rationale |
 |---|---|---|---|
-| Step 1.5 archive-fallback | MIXED | **MECHANICAL** | Path-exists check → `find` across 3 fixed archive dirs → read a fixed set of terminal frontmatter keys. No semantic step; the "found vs. not found" branch and the terminal-field read are both deterministic. On a multi-hit `find` (same basename swept into more than one archive dir), the assembler must detect-then-fail-loud — `artifact.resolution` surfaces ALL candidate paths rather than silently taking the first — never first-wins. |
-| Step 2.5 While-You-Were-Away | MIXED | **MECHANICAL** | Glob a fixed directory, filter by date comparison, cap at a fixed number. No semantic step. |
-| M-addr addressee guard | MIXED | **MECHANICAL** | A CLI exit-code branch (0/1/3/4) with fixed message templates per code. The comparison itself is path-based (`realpath` of resolved repo roots via the CLI), not a semantic judgment. |
-| `scoped_to` reach-beyond challenge | MIXED | **JUDGMENT** | "Does the ask reach beyond the declared seam" requires understanding intent, not just comparing declared-seam fields to memo-body text. The engine surfaces the declared seam and the body's apparent targets as evidence; whether that constitutes over-reach is semantic. Held explicitly as a JUDGMENT entry — do not force to MECHANICAL. |
+| Step 1.5 archive-fallback | MIXED | **MECHANICAL** | Path-exists check → `find` across 3 fixed archive dirs → fixed terminal frontmatter keys; deterministic. On a multi-hit `find` the assembler detect-then-fails-loud: `artifact.resolution` surfaces ALL candidate paths, never first-wins. |
+| Step 2.5 While-You-Were-Away | MIXED | **MECHANICAL** | Fixed-directory glob, date filter, fixed cap. |
+| M-addr addressee guard | MIXED | **MECHANICAL** | CLI exit-code branch (0/1/3/4) with fixed message templates; the comparison is path-based (`realpath` of repo roots). |
+| `scoped_to` reach-beyond challenge | MIXED | **JUDGMENT** | "Does the ask reach beyond the declared seam" needs intent; the engine surfaces the seam and the body's apparent targets as evidence. Do not force to MECHANICAL. |
 
-**Remaining MIXED-flavored branches audited in this pass** (the census's `~19` figure
-is a count from the fence-state-machine methodology, not a published itemized roster;
-these are the additional branches this read of `pickup/SKILL.md` found carrying the
-MIXED flavor — engine can narrow, final call is semantic):
+**Remaining MIXED-flavored branches audited in this pass** (the census's `~19` is a fence-state-machine count, not an itemized roster; these are the additional branches where the engine can narrow but the final call is semantic):
 
 | Branch | Locus | Reclassified to | Rationale |
 |---|---|---|---|
 | Commit-subject "clearly matches" a pending item | Step 3.4a/b | **JUDGMENT** | Semantic match between a commit subject and a prose-described pending item. Engine narrows to a candidate commit list (`preflight.candidate_closures`); EM decides which, if any, close the item. |
 | "Drop confirmed-closed items" verdict | Step 3.4c | **JUDGMENT** | Weighs the mechanical evidence bundle (closure signals + deliverable evidence + candidate commits) into a keep-or-drop call per pending item. The bundle is fully mechanical; the weighing is not. |
 | Gate-source re-read: "has this gate actually cleared" | Step 3.4d | **JUDGMENT** | The `SKILL.md` text states this explicitly: "Whether the gate has cleared is the EM's judgment call from the Read above — not mechanized." The engine surfaces the gate path's content as evidence; it does not parse gate-clearance semantics. |
-| Execution-authorized-SHA diff: bookkeeping vs. substantive | Step 3.4e | **JUDGMENT** | The plan's own taxonomy (ratification-line-only, `Status:` line, typo/formatting → bookkeeping; new task-spine row, changed target, altered AC → substantive) is mechanically pattern-matchable for the *named* categories, so the engine pre-classifies and attaches the diff plus its best-guess category as evidence — but "anything unclassifiable defaults [to substantive]" is an open-ended catch-all requiring semantic judgment on novel diff shapes. JUDGMENT with strong mechanical narrowing. |
+| Execution-authorized-SHA diff: bookkeeping vs. substantive | Step 3.4e | **JUDGMENT** | The plan's taxonomy (ratification-line-only, `Status:` line, typo/formatting → bookkeeping; new task-spine row, changed target, altered AC → substantive) is pattern-matchable for named categories, so the engine pre-classifies and attaches the diff plus best-guess category; the "unclassifiable defaults to substantive" catch-all needs judgment on novel shapes. |
 | Route-to-baton scope-coverage check | M3 Accept | **JUDGMENT** | "An active baton whose scope covers this ask" needs semantic comparison between the ask's content and a baton's declared scope description, not just pathspec overlap. Engine surfaces candidate open/claimed handoffs as evidence. |
 | Ceremony-calibration: mechanical-direct vs. escalate-to-plan | M3 Accept / `proposal` Adopt | **JUDGMENT** | "Novel decision", "instance #1 of a pattern with downstream occupancy", "vague enough to need shaping" are semantic magnitude calls the `ceremony-calibration.md` decider requires; not reducible to a fixed rule. |
 | `fyi` impact-assessment routing (nil / plan-invalidated / surgical-fix / product-decision / ambiguous) | M3 `fyi` | **JUDGMENT** | Assessing memo content against active plans and in-flight workstreams for material impact is semantic; the engine surfaces the plan/workstream list as evidence. |
@@ -799,14 +732,7 @@ MIXED flavor — engine can narrow, final call is semantic):
 | M3 `proposal` Adopt/Decline/Negotiate | M3 `proposal` | **JUDGMENT** | "Fits this repo's current direction" is the core adjudication the `proposal` disposition exists to make; irreducibly semantic. |
 | Dispatch routing: EM-inline vs. dispatch-executor | Step 6 / M3 Accept "perform the work" | **JUDGMENT** | The `agent-dispatch-economics.md` § When-to-EM-Inline checklist is conjunctive and requires judging whether *all* criteria hold in context, not a fixed boolean the engine can decide standalone. |
 
-That accounts for the full ~19-branch MIXED set this pass identified plus the
-4 named corrections (some branches above appear in both tables where the plan's
-correction and this pass's independent read converged on the same locus — no
-double-counting against the census, since the corrections are a subset of the audit,
-not additive to it). **Zero branches remain "MIXED" in this contract.** No branch in
-this audit resisted forcing to one side or the other — there is no BLOCKED finding to
-surface to the PM from this pass. A1r (the review gate) re-verifies this table against
-`pickup/SKILL.md`'s post-D1 content before A2 builds against it.
+That accounts for the ~19-branch MIXED set plus the 4 named corrections (a subset of the audit, not additive to the census). **Zero branches remain "MIXED" in this contract**, and none resisted forcing to one side, so there is no BLOCKED finding. A1r re-verifies this table against `pickup/SKILL.md`'s post-D1 content before A2 builds against it.
 
 ## JUDGMENT checklist (AC6) — every entry an offer, never a verdict
 
@@ -908,83 +834,17 @@ A future computed-skill conversion (named next: `workstream-complete`, which alr
 carries the ASIC helper-extraction — see § Vocabulary) follows this procedure without
 re-deriving the shape from scratch:
 
-1. **Census every mechanical step, not only every decision branch.** Walk the target
-   skill's prose tree and classify every step MECHANICAL, JUDGMENT, or (provisionally)
-   MIXED, using the same fence-state-machine-or-equivalent methodology this plan's
-   Problem section used. A step with zero branches is still in scope: an ordered pair
-   of mutations the EM merely sequences ("stage these paths, then commit them"), a
-   `[placeholder]` the EM resolves by inference, or a restated invariant ("never
-   `git add -A`") are each pure functions of disk/git/frontmatter and become a
-   `directives[]` entry exactly as a branching step would. The unit of extraction is
-   the mechanical step, not the mechanical branch (see
-   `docs/wiki/coordinator-tripwires/draft-plan-aging.md § SKILL-NARRATES-PROCEDURE`). The census itself
-   is a schema'd artifact, not a hand-rolled table: it validates against
-   `coordinator/schemas/census-document.schema.json` and lives at
-   `.coordinator-local/plan-sidecars/<plan-or-skill-stem>.census-steps.md`, one per conversion.
-2. **No MIXED row may remain unsplit.** This is the MIXED concession's actual term:
-   the engine's row schema persists MIXED as a container of two half-steps, so the
-   invariant is `MIXED ⇒ both mechanical_part and judgment_part present` — exactly its
-   own `allOf` conditional, not a looser "mostly split" reading. A row that resists
-   splitting is a BLOCKED finding surfaced to the PM, not a re-parked middle bucket.
-3. **Sort every step into one of the three tiers** (§ The three-tier model), not just
-   into MECHANICAL/JUDGMENT. A MECHANICAL step is tier 1 (`directives[]`). A JUDGMENT
-   step needing an offer becomes a tier-2 `judgment_points[]` entry carrying
-   `recommendation`; a JUDGMENT step the engine genuinely cannot narrow — including any
-   recommendation-forbidden step, built through the no-recommendation constructor —
-   becomes tier 3. This is a finer sort than a binary MECHANICAL/JUDGMENT pass and is
-   where the schema's `recommendation` field actually gets populated correctly.
-4. **Instantiate the general schema.** Reuse the five-key shape and the top-level
-   `narration`/`next_move` fields verbatim (§ Template-scope partition, candidate-general
-   rows). Populate `gates` and `judgment_points` with the target skill's own content —
-   do not import `pickup`'s specific gate set or judgment inventory. Build the mutating
-   half against the same closed-dispatch-table bound (§ What bounds a mutating apply
-   half) and its own exit-code enumeration (§ Exit-code contract for a mutating half) —
-   do not reuse pickup's specific codes verbatim.
-5. **Classify round-trip vs. terminal per judgment point,** and let that finding
-   determine single-shot vs. genuine two-phase for *that* skill — do not assume
-   `pickup`'s empty-round-trip-set finding transfers; a different skill's judgment
-   points may genuinely gate downstream mechanical recomputation. The general
-   `revalidate_at_dispatch` disposition-reuse rule (§ Round-trip classification)
-   applies to every entry so marked, not only the ones this target skill happens to
-   share with `pickup`.
-6. **Write the consumes manifest** before building — name every existing
-   `coordinator_core` capability and atomic CLI the assembler orchestrates, and hold
-   the build to reimplementing none of them (mirrors AC16). Pair it with a
-   contract↔emission conformance test (§ Arrival legibility, rule 3) parsing this
-   skill's own § Typed field schema against a real emission — a per-field row for
-   every field the skill introduces, never a catch-all `gates.*`/`preflight.*` row,
-   or the test passes blind.
-7. **Rebuild the retained skill prose to evergreen — and push, not pull (realizations #5
-   and #6).** Not merely thinned: the axis-2/axis-3 bar (de-changelog, consolidate)
-   applies to every frontage conversion (per the frontage-rollout remit this plan
-   mirrors). But thinning is not the bar — the bar is that **the skill body branches on
-   nothing the engine resolved.** Grep the rebuilt body for classification/branch-selection
-   vocabulary (`if <classification>`, "if memo", "branch on", "if a peer is live") and
-   expect it empty; deterministic if/else is code in a markdown fence one abstraction up
-   (`invisible-doctrine.md` § "The adventure"). What survives is the irreducible
-   non-branching action core plus genuine universals; the classification-appropriate
-   adventure is *injected at fire time*, keyed on the material, never a section the
-   operator navigates to. Line-count of the skill body is a real success criterion. Name
-   every retained/deleted/relocated block's fate explicitly — an orphaned block forces the
-   next pass. Apply arrival legibility (§ above) to whatever the skill still emits.
-8. **Exercise the delivery seam end-to-end (realization #5) — do not assert it.** "The
-   assembler returns the object" ≠ "the operator receives the adventure." Trace the wire
-   and exercise it under a realistic full payload: confirm (a) the consuming surface no
-   longer duplicates logic the compute layer resolved, and (b) the hook/caller actually
-   reaches and invokes the mutation layer — not a CLI verb that doesn't exist yet (the
-   silent fail-open trap that cost `/pickup` a second pass). The resolved guidance must
-   render in the operator's hands as a protected segment (§ Arrival legibility, the
-   degraded-payload priority list) — never a first-dropped JSON evidence tail. A green
-   unit test on the compute layer and a correct-looking hook are each necessary and
-   NEITHER is sufficient; the check is whether the wire is live, verified by running it.
-9. **Dogfood before declaring stable,** with a corpus sized to the round-trip finding
-   from step 5 (AC8's rule: non-trivial round-trip set → corpus must force ≥2
-   sequential dependent judgment points; empty/trivial set → ordinary behavioral-parity
-   corpus suffices).
+1. **Census every mechanical step, not only every decision branch.** Classify every step of the target skill MECHANICAL, JUDGMENT, or (provisionally) MIXED, using the fence-state-machine-or-equivalent methodology of this plan's Problem section. A zero-branch step (an ordered pair of mutations, a `[placeholder]` resolved by inference, a restated invariant such as "never `git add -A`") is still a pure function of disk/git/frontmatter and becomes a `directives[]` entry; the unit of extraction is the mechanical step, not the branch (see `docs/wiki/coordinator-tripwires/draft-plan-aging.md § SKILL-NARRATES-PROCEDURE`). The census is a schema'd artifact validating against `coordinator/schemas/census-document.schema.json`, at `.coordinator-local/plan-sidecars/<plan-or-skill-stem>.census-steps.md`, one per conversion.
+2. **No MIXED row may remain unsplit.** The row schema persists MIXED as two half-steps: `MIXED ⇒ both mechanical_part and judgment_part present` (its own `allOf` conditional). A row that resists splitting is a BLOCKED finding surfaced to the PM, not a re-parked middle bucket.
+3. **Sort every step into one of the three tiers** (§ The three-tier model). MECHANICAL is tier 1 (`directives[]`); a JUDGMENT step needing an offer is a tier-2 `judgment_points[]` entry carrying `recommendation`; a JUDGMENT step the engine cannot narrow (including any recommendation-forbidden step, via the no-recommendation constructor) is tier 3.
+4. **Instantiate the general schema.** Reuse the five-key shape and the top-level `narration`/`next_move` fields verbatim (§ Template-scope partition). Populate `gates` and `judgment_points` with the target skill's own content, not `pickup`'s. Build the mutating half against the same closed-dispatch-table bound (§ What bounds a mutating apply half) and its own exit-code enumeration (§ Exit-code contract for a mutating half).
+5. **Classify round-trip vs. terminal per judgment point,** and let that decide single-shot vs. two-phase for *that* skill; `pickup`'s empty-round-trip-set finding does not transfer. The `revalidate_at_dispatch` disposition-reuse rule (§ Round-trip classification) applies to every entry so marked.
+6. **Write the consumes manifest** before building — name every existing `coordinator_core` capability and atomic CLI the assembler orchestrates and reimplement none (mirrors AC16). Pair it with a contract↔emission conformance test (§ Arrival legibility, rule 3) parsing the skill's own § Typed field schema against a real emission, with a per-field row for every field introduced, never a catch-all `gates.*`/`preflight.*` row.
+7. **Rebuild the retained skill prose to evergreen — and push, not pull.** The bar is that **the skill body branches on nothing the engine resolved.** Grep the rebuilt body for branch-selection vocabulary (`if <classification>`, "if memo", "branch on", "if a peer is live") and expect it empty (`invisible-doctrine.md` § "The adventure"). What survives is the non-branching action core plus genuine universals; the classification-appropriate adventure is *injected at fire time*. Body line-count is a success criterion. Name every retained/deleted/relocated block's fate. Apply arrival legibility (§ above) to whatever the skill still emits.
+8. **Exercise the delivery seam end-to-end — do not assert it.** Trace the wire under a realistic full payload: (a) the consuming surface no longer duplicates logic the compute layer resolved, and (b) the hook/caller reaches the mutation layer, not a CLI verb that doesn't exist yet (the silent fail-open trap that cost `/pickup` a second pass). Resolved guidance must render as a protected segment (§ Arrival legibility), never a first-dropped JSON evidence tail. A green compute-layer test and a correct-looking hook are each necessary, NEITHER sufficient; verify the wire is live by running it.
+9. **Dogfood before declaring stable,** with a corpus sized to step 5's finding (AC8: non-trivial round-trip set → force ≥2 sequential dependent judgment points; empty/trivial → ordinary behavioral-parity corpus).
 
-Steps 1–2 and 6 are audit work a Sonnet-tier pass can do against the target skill and
-this wiki alone; step 7 needs the same evergreen-rewrite discipline
-(`docs/wiki/claude-md-surfaces/rag-bait-conventions.md`, `no-ruling-dates-in-skill-surfaces`) applied here.
+Steps 1–2 and 6 are audit work a Sonnet-tier pass can do against the target skill and this wiki alone; step 7 needs the evergreen-rewrite discipline (`docs/wiki/claude-md-surfaces/rag-bait-conventions.md`, `no-ruling-dates-in-skill-surfaces`).
 
 ### Legacy census gap — recorded, not migrated
 
@@ -1277,7 +1137,7 @@ cross-repo engine-repo handoff path; both resolved, returning per-owner
 
 ```
 # PowerShell host: & "$env:COORDINATOR_SETTINGS_HOME\bin\session-reachability-cli.exe"
-$ "${COORDINATOR_SETTINGS_HOME:-$HOME/.coordinator-claude-settings}/bin/session-reachability-cli" artifact-owner <plan-or-handoff-path>
+$ "${COORDINATOR_SETTINGS_HOME:-$HOME/.agent-coordinator-settings}/bin/session-reachability-cli" artifact-owner <plan-or-handoff-path>
 {"artifact_path": "...", "owners": [{"session_id": "<session-id>",
  "source_field": "agent_sessions", "outcome": "reachable",
  "address": "coordinator-content-repo-ee [5950ee]", "claim_live": null, "claim_stage": null}],

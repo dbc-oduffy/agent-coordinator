@@ -1,8 +1,9 @@
 ---
 name: doc-link-checker
+mcpServers: []
 omitClaudeMd: true
 executes-rows: false
-description: "Validates doc links and anchors; external URLs opt-in. Status table."
+description: "Doc links, anchors; external URLs opt-in; status table."
 model: haiku
 effort: low
 color: blue

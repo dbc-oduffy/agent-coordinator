@@ -1,63 +1,38 @@
 /*
- * plan-blitz — background-Workflow encoding of ONE planning wave: the DISPATCH VEHICLE of
- * coordinator/skills/plan-blitz/SKILL.md (doctrine: coordinator/docs/wiki/plan-blitz.md).
- *
- * One run = one wave as computed by `roadmap.plan_gate` (tripwire: A-PLANNING-GATE-IS-NOT-AN-EXECUTION-GATE).
- * Not a roadmap author, not an executor, not the gate resolver, not the PM; the EM's only gate is
- * terminal (tripwire: A-BLITZ-WAVE-THAT-GATES-ON-THE-EM-IS-NOT-A-BLITZ). `route: pm-decision` and XL exits go
- * to an adjudicator; only a `pm_only` ruling stays in `surfacedToPm`.
+ * plan-blitz — ONE planning wave (coordinator/skills/plan-blitz/SKILL.md; doctrine coordinator/docs/wiki/plan-blitz.md)
+ * from `roadmap.plan_gate` (A-PLANNING-GATE-IS-NOT-AN-EXECUTION-GATE); the EM's only gate is terminal
+ * (A-BLITZ-WAVE-THAT-GATES-ON-THE-EM-IS-NOT-A-BLITZ). `route: pm-decision` and XL exits go to an
+ * adjudicator; only a `pm_only` ruling stays in `surfacedToPm`.
  *
  * args contract:
  *   repoRoot: string          ABSOLUTE, REQUIRED; every brief anchors repo-relative paths here.
- *   ragRepo: string | null   OPTIONAL project-rag repository identifier. Omit to try the repoRoot
- *                            basename. Pass null for an unindexed checkout to go straight to full review.
+ *   ragRepo: string | null    OPTIONAL project-rag repository id; omit for the repoRoot basename, null for an unindexed checkout.
+ *   rag_health: boolean       OPTIONAL. false = project-rag down or stalled: pre-vets skipped, every baton goes to full review.
  *   waveIndex: number         0 is the ungated wave.
  *   trailDir: string          ABSOLUTE; every agent writes its sidecar here.
  *   provisionSidecarCli: string  REQUIRED; resolved absolute `provision-sidecar` invocation.
- *   parallelReview: object    OPTIONAL {models, tiers, revise:{agent, model}} from the plan_review block
- *                             of contract/review-roster-fragment.json; absent, a roster-reader reads it.
- *   availablePlugins: string[]  OPTIONAL installed plugin names. Absent, each plan's `plan-prep-gate` host also
- *                             runs lib/plugin_review_signals.py attach (scan plus the plan's attached signals)
- *                             and the first reply supplies the plugin names plus the contributed signals; a
- *                             non-coordinator signal reviewer whose plugin is not listed degrades to the
- *                             default reviewer.
- *   contributedSignals: object[]  OPTIONAL signals plugins contribute ({id, plugin, selects, model?}); passed
- *                             with availablePlugins it replaces the scan. availablePlugins alone also skips
- *                             the scan, so no plugin signal is contributed and the host runs no attach.
- *     pluginRoot: string,  // OPTIONAL resolved absolute coordinator plugin root; the plan-prep-gate host runs
- *                          // <pluginRoot>/lib/plugin_review_signals.py. Absent, the attach is skipped (advisory).
- *     spineCheckCli: string,  // OPTIONAL resolved absolute CLI (plugin-local).
- *     armingCheckCli: string,  // OPTIONAL resolved absolute CLI (plugin-local).
+ *   parallelReview: object    OPTIONAL {models, tiers, revise:{agent, model}} from contract/review-roster-fragment.json; absent, a roster-reader reads it.
+ *   availablePlugins: string[]  OPTIONAL installed plugin names; absent, the `plan-prep-gate` host scans. An unlisted signal reviewer degrades to the default.
+ *   contributedSignals: object[]  OPTIONAL ({id, plugin, selects, model?}); with availablePlugins it replaces the scan.
+ *     pluginRoot: string,  // OPTIONAL absolute plugin root; absent, the attach is skipped.
+ *     spineCheckCli: string,  // OPTIONAL absolute CLI (plugin-local).
+ *     armingCheckCli: string,  // OPTIONAL absolute CLI (plugin-local).
  *   gateReportPath: string    the frozen `roadmap.plan_gate` JSON this wave was resolved from.
- *   pluginAgentsAvailable: boolean  defaults FALSE (see Role resolution below).
+ *   pluginAgentsAvailable: boolean  defaults FALSE.
  *   engineRef: { repoRoot, workflowPath, head, workflowSha, dirty, reason }  OPTIONAL, echoed, unread.
  *   readyOp: { op, params, schema? }  OPTIONAL; one more engine op the LAST reviewer runs for a ready plan.
  *   batons: [ { id, path, title, sized, planPath|null, sizingBaton|null, executionOpen } ]
- *             executionOpen is REQUIRED (from `execution_gate.open`); an XS is handed to the driver
- *             as an `xsRuns` entry only when it is true.
+ *             executionOpen is REQUIRED (from `execution_gate.open`); an XS reaches the driver as an `xsRuns` entry only when true.
  *
  * REPAIR MODE IS RETIRED: re-fire a targeted wave over the args contract above.
  *
- * Invocation (scriptPath is `${CLAUDE_PLUGIN_ROOT}`-resolved; tripwire
- * A-MISSING-WORKFLOW-SCRIPT-IS-AN-UNRESOLVED-PLUGIN-ROOT):
- *   Workflow({
- *     scriptPath: `${CLAUDE_PLUGIN_ROOT}/workflows/plan-blitz.mjs`,
- *     args: {
- *       repoRoot: "/abs/path/to/the/repo",
- *       waveIndex: 0,
- *       trailDir: "/abs/path/to/the/repo/state/plan-blitz/20260905T120000Z",
- *       gateReportPath: "/abs/path/to/the/repo/state/plan-blitz/20260905T120000Z/gate-report.json",
- *       provisionSidecarCli: "/abs/settings-home/bin/provision-sidecar",
- *       pluginAgentsAvailable: false,
- *       batons: [ { id: "pcore-03", path: "state/handoffs/...md", title: "...",
- *                   sized: false, planPath: null, executionOpen: true } ]
- *     }
- *   })
+ * Invocation (scriptPath is `${CLAUDE_PLUGIN_ROOT}`-resolved; tripwire A-MISSING-WORKFLOW-SCRIPT-IS-AN-UNRESOLVED-PLUGIN-ROOT):
+ *   Workflow({ scriptPath: `${CLAUDE_PLUGIN_ROOT}/workflows/plan-blitz.mjs`,
+ *     args: { repoRoot, waveIndex: 0, trailDir, gateReportPath, provisionSidecarCli,
+ *             pluginAgentsAvailable: false, batons: [ { id, path, title, sized: false, planPath: null, executionOpen: true } ] } })
  *
  * Returns: { waveIndex, ready, pulled, replan, surfacedToPm, adjudicated, xsRuns, trailDir } — see WAVE RESULT below.
  */
-
-// `phases` is a declaration list, not the schedule; data dependencies order the phases.
 
 export const meta = {
   name: 'plan-blitz',
@@ -72,9 +47,7 @@ export const meta = {
 }
 
 // BEGIN workflow-shared (synced from workflows/_shared/fanout-helpers.mjs)
-// Model tiers. The tier is the agentType's definition `model:`; a call names an agentType and no model literal.
-// Haiku legs are schema-bound read-only legs on the leg-register floor.
-const TIER = {HAIKU: 'haiku', SONNET: 'sonnet', OPUS: 'opus'}
+// A kept opus model literal needs an `opus-justified: <why>` comment.
 // Split items into batches of at most maxPerAgent (default 10); one batch is one agent's work.
 const batchItems = (items, {maxPerAgent = 10} = {}) => {
   const n = Math.max(1, Math.floor(maxPerAgent)), out = []
@@ -97,7 +70,6 @@ const fillBaton = (value, batonId, slot) => {
 // END workflow-shared
 
 
-// Trap: `args` can arrive as the serialized text of the object; uncoerced, `batons` reads empty
 const parsedArgs = (typeof args === 'string') ? JSON.parse(args) : args
 if (!parsedArgs || typeof parsedArgs !== 'object') {
   throw new Error(
@@ -124,7 +96,6 @@ if (readyOpArg !== undefined && readyOpArg !== null) {
   }
 }
 const READY_OP = (readyOpArg === undefined || readyOpArg === null) ? null : readyOpArg
-// The caller's reply schema types `readyOpReply`; untyped, a relaying agent can drop row fields.
 const READY_OP_REPLY_SCHEMA = (READY_OP && READY_OP.schema) || {}
 
 
@@ -143,10 +114,8 @@ const RETURN_TLDR_SCHEMA = {"type":"object","additionalProperties":false,
 
 const SIZING_SCHEMA = {
   type: 'object',
-  required: ['verdict', 'sidecarPath', 'counts'],
+  required: ['verdict', 'sidecarPath', 'counts', 'tldr'],
   properties: {
-    // The scout's t-shirt read. Evidence, touchpoints, unknown mechanisms, prior art and the
-    // cross-team dependency live in the sidecar; the blitz-em reads them from sidecarPath.
     verdict: { type: 'string', enum: ['XS', 'S', 'M', 'L', 'XL', 'XXL'] },
     sidecarPath: { type: 'string' },
     counts: {
@@ -163,7 +132,7 @@ const SIZING_SCHEMA = {
 
 const WAVE_DISPATCH_SCHEMA = {
   type: 'object',
-  required: ['decisions'],
+  required: ['decisions', 'tldr'],
   properties: {
     sidecarPath: { type: 'string' },
     decisions: {
@@ -175,19 +144,11 @@ const WAVE_DISPATCH_SCHEMA = {
           batonId: { type: 'string' },
           tshirt: { type: 'string', enum: ['XS', 'S', 'M', 'L', 'XL', 'XXL'] },
           route: { type: 'string' },
-          
-          
           rationale: { type: 'string' },
-          
-          
           sizingObject: { type: ['string', 'null'] },
-          
-          
           sizingObjectAbsence: { type: 'string' },
           sizingBaton: { type: ['string', 'null'] },
           reviewers: { type: 'array', items: { type: 'string' } },
-          
-          
           surfacedToPm: { type: 'boolean' },
           surfacedQuestion: { type: 'string' },
         },
@@ -199,7 +160,7 @@ const WAVE_DISPATCH_SCHEMA = {
 
 const PLAN_SCHEMA = {
   type: 'object',
-  required: ['batonId', 'planPath', 'status'],
+  required: ['batonId', 'planPath', 'status', 'tldr'],
   properties: {
     sidecarPath: { type: 'string' },
     batonId: { type: 'string' },
@@ -212,12 +173,9 @@ const PLAN_SCHEMA = {
   },
 }
 
-
-// `UNCHECKABLE` is a first-class row value, not an omission: it marks a semantic-class citation
-// whose truth no check could settle; it never blocks.
 const PREMISE_SCHEMA = {
   type: 'object',
-  required: ['batonId', 'planPath', 'rows', 'sidecarPath'],
+  required: ['batonId', 'planPath', 'rows', 'sidecarPath', 'tldr'],
   properties: {
     batonId: { type: 'string' },
     planPath: { type: 'string' },
@@ -235,9 +193,7 @@ const PREMISE_SCHEMA = {
             enum: ['RESOLVES', 'UNRESOLVED', 'CONTRADICTED', 'UNCHECKABLE'],
           },
           evidence: { type: 'string' },
-          // Class 4 only: the falsifier `baseline_ref` the row was read against.
           baseline_ref: { type: 'string' },
-          // The 1-based plan line carrying the citation.
           line: { type: 'integer' },
         },
       },
@@ -259,16 +215,14 @@ const PREMISE_SCHEMA = {
 
 const REVIEW_SCHEMA = {
   type: 'object',
-  required: ['batonId', 'reviewer', 'verdict', 'sidecarPath'],
+  required: ['batonId', 'reviewer', 'verdict', 'sidecarPath', 'tldr'],
   properties: {
     batonId: { type: 'string' },
     reviewer: { type: 'string' },
     verdict: { type: 'string', enum: ['APPROVED', 'WARN', 'BLOCKED', 'PIVOT', 'REJECTED'] },
-    // Who holds the answer to an unfixable BLOCKED (the APM or a domain reviewer, never the EM).
     heldBy: { type: 'string' },
     sidecarPath: { type: 'string' },
     findingCount: { type: 'integer' },
-    // A self-applying reviewer fills both: whether it edited the plan, and one row per finding.
     planEdited: { type: 'boolean' },
     dispositions: {
       type: 'array',
@@ -278,12 +232,8 @@ const REVIEW_SCHEMA = {
         properties: { id: { type: 'string' }, disposition: { type: 'string', enum: ['applied', 'declined'] }, reason: { type: 'string' } },
       },
     },
-
-    // where the claim is stated; `resolveVerdict` reads it to resolve the REJECTED
-
     premiseFailure: { type: 'string' },
     alternativesConsidered: { type: 'string' },
-    // Filled only by a plan's last reviewer (readinessStep).
     readinessVerdict: {
       type: 'object',
       properties: {
@@ -297,7 +247,6 @@ const REVIEW_SCHEMA = {
         blocking_findings: { type: 'integer' },
         advisory_findings: { type: 'integer' },
       },
-      // Trap: honouredReadiness drops a reply without prep_gate; `required` stops a host trimming it.
       required: ['verdict', 'pull_class', 'mechanical_repairs', 'prep_gate'],
     },
     readinessReviews: {
@@ -317,7 +266,7 @@ const REVIEW_SCHEMA = {
 
 const PLAN_PREP_GATE_SCHEMA = {
   type: 'object',
-  required: ['verdict', 'findings', 'message'],
+  required: ['verdict', 'findings', 'message', 'tldr'],
   properties: {
     verdict: { type: 'string', enum: ['PREPPED', 'NOT-PREPPED', 'REFUSED', 'ENGINE-ERROR'] },
     findings: { type: 'array', items: { type: 'string' } },
@@ -334,7 +283,7 @@ const PLAN_STAGE_PREP_GATE_ROUNDS = 3
 
 const PREP_GATE_REVISE_SCHEMA = {
   type: 'object',
-  required: ['batonId', 'before', 'after'],
+  required: ['batonId', 'before', 'after', 'tldr'],
   properties: {
     sidecarPath: { type: 'string' },
     batonId: { type: 'string' },
@@ -342,7 +291,6 @@ const PREP_GATE_REVISE_SCHEMA = {
     after: { type: 'string', enum: ['PREPPED', 'NOT-PREPPED', 'REFUSED', 'ENGINE-ERROR'] },
     repaired: { type: 'array', items: { type: 'string' } },
     coverageRepaired: { type: 'array', items: { type: 'string' } },
-    // invariant: requires every field opStanding reads on every verdict.
     afterReadiness: {
       ...REVIEW_SCHEMA.properties.readinessVerdict,
       required: ['plan', ...REVIEW_SCHEMA.properties.readinessVerdict.required],
@@ -357,14 +305,13 @@ const PREP_GATE_REVISE_SCHEMA = {
 
 const JUDGMENT_RESOLVE_SCHEMA = {
   type: 'object',
-  required: ['batonId', 'resolved', 'unresolved', 'touched'],
+  required: ['batonId', 'resolved', 'unresolved', 'touched', 'tldr'],
   properties: {
     sidecarPath: { type: 'string' },
     batonId: { type: 'string' },
     resolved: { type: 'array', items: { type: 'string' } },
     unresolved: { type: 'array', items: { type: 'string' } },
     touched: { type: 'array', items: { type: 'string' } },
-    // Absent with `afterError` set: the re-ask failed twice and the plan stands `errored`.
     afterVerdict: { type: 'string', enum: ['ready', 'pulled', 'judgment'] },
     afterPullClass: { type: 'string', enum: ['none', 'mechanical', 'substantive'] },
     afterReason: { type: 'string' },
@@ -379,7 +326,7 @@ const JUDGMENT_RESOLVE_SCHEMA = {
 
 const PREMISE_RECHECK_SCHEMA = {
   type: 'object',
-  required: ['batonId', 'rows', 'retired'],
+  required: ['batonId', 'rows', 'retired', 'tldr'],
   properties: {
     sidecarPath: { type: 'string' },
     batonId: { type: 'string' },
@@ -396,7 +343,7 @@ const PREMISE_RECHECK_SCHEMA = {
 
 const PRIOR_ART_SCHEMA = {
   type: 'object',
-  required: ['verdict', 'sidecarPath'],
+  required: ['verdict', 'sidecarPath', 'tldr'],
   properties: {
     verdict: { type: 'string', enum: ['COMPATIBLE', 'WARN', 'BLOCKED-SURFACE-TO-PM', 'DEGRADED'] },
     sidecarPath: { type: 'string' },
@@ -432,7 +379,6 @@ const PLAN_COVERAGE_SCHEMA = {
   },
 }
 
-// Single-plan mode: premise result at top level, plan-coverage verdict as `coverage`.
 const PRE_REVIEW_SCHEMA = {
   ...PREMISE_SCHEMA,
   required: [...PREMISE_SCHEMA.required, 'coverage'],
@@ -488,7 +434,6 @@ function ueAgentFor(role, args) {
 const PLUGIN_AGENTS = parsedArgs.pluginAgentsAvailable === true
 
 
-// Types reviewerCall can dispatch; a contributed signal selecting any other type is not registered.
 const REVIEWER_CALL_TYPES = new Set([
   'coordinator:plan-reviewer', 'coordinator:staff-eng', 'coordinator:apm', 'coordinator:eng-director',
   'coordinator:staff-data-sci', 'coordinator:senior-front-end', 'coordinator:staff-ux', 'coordinator:docs-checker',
@@ -514,8 +459,6 @@ function reviewerCall(type, p, o) {
 
 const agentIncidents = []
 
-// A result that skipped `tldr` gets a code WARN anchored at its sidecar; a recovered fallback never
-// reads as an OK.
 function tldrFallback(label, sidecarPath) {
   if (!sidecarPath) return null
   return {
@@ -575,8 +518,6 @@ const REVIEWER_ROSTER = new Set([
   'coordinator:eng-director',
 ])
 
-// Reachable only through a plan's `review_signals` (single-sourced in contract/review-signals.json),
-// never as a default reviewer.
 const SIGNAL_REVIEWERS = {
   'data-science': 'coordinator:staff-data-sci',
   'front-end': 'coordinator:senior-front-end',
@@ -584,9 +525,6 @@ const SIGNAL_REVIEWERS = {
   'cross-repo-seam': 'coordinator:eng-director',
 }
 
-// Signals an installed plugin contributes (its shipped review-signals.json, via
-// lib/plugin_review_signals.py). Registered into SIGNAL_REVIEWERS/SIGNAL_ROSTER at run time; DoE names
-// no plugin agent, and a coordinator signal id is never overwritten.
 const CONTRIBUTED_MODELS = {}
 
 const REVIEWER_ALIASES = new Map([
@@ -614,7 +552,6 @@ function registerContributedSignals(contributed) {
 
 const PLAN_SIZES = new Set(['XS', 'S', 'M', 'L', 'XL', 'XXL'])
 
-// `block`: the fragment's plan_review block or null; `forwarded`: the `parallelReview` arg or null.
 function buildRoster(block, forwarded) {
   const fwd = forwarded && typeof forwarded === 'object' ? forwarded : null
   const fwdModels = (fwd && fwd.models && typeof fwd.models === 'object') ? fwd.models : {}
@@ -692,9 +629,6 @@ function planReviewers(tshirt, resolved, signals, roster) {
   return { reviewers, entries, dropped: resolved.filter((r) => !reviewers.includes(r)) }
 }
 
-// `availablePlugins`: a Set of installed plugin names from the `availablePlugins` arg, or null when
-// the arg was not passed. Only `coordinator` is assumed present; any other plugin's reviewer needs
-// the arg to name its plugin, else it degrades to DEFAULT_REVIEWER.
 function resolveReviewers(named, signals, availablePlugins) {
   const signalled = (Array.isArray(signals) ? signals : []).map((sig) => SIGNAL_REVIEWERS[sig]).filter(Boolean)
   const base = Array.isArray(named) && named.length ? named : [DEFAULT_REVIEWER]
@@ -737,20 +671,18 @@ const PREMISE_SNIPPET_DIGEST = '3fc9589b41f7a50a7d2a8a90a0664378635e006548f22507
 const PREMISE_CHECK_CONTRACT = `## Premise Check Contract
 
 Read \`snippets/premise-check-contract.md\` (classes 1-3) and \`snippets/premise-check-class-5-semantics.md\`
-(class 5) in full, under the coordinator plugin root beside \`agents/\`, before you check anything. They are
-the calibration for the classes: the tolerance rule, the \`<repo>@<ref>\` requirement, class 5's two firing
-conditions, and the rule that an absence is evidence only if the instrument could have seen presence.`
+(class 5) in full, under the coordinator plugin root beside \`agents/\`, before you check anything: the
+tolerance rule, the \`<repo>@<ref>\` requirement, class 5's firing conditions, and that an absence is
+evidence only if the instrument could have seen presence.`
 
 const INSTRUMENT_CAN_REPORT_RED_CONTRACT = `## Can This Instrument Report Red?
 
 Read \`snippets/instrument-can-report-red.md\` in full, under the coordinator plugin root beside \`agents/\`: the
 tell an unarmed falsifier shows, and how to trace its verdict to an exit path.`
 
-// `${ARMING_CHECK_CLI}` stays an unsubstituted placeholder here; premiseChecker() renders it per host.
-const PREMISE_CLASS_LIST = `Five question classes. Answer each for every load-bearing citation. Read
-\`agents/premise-checker.md\` § The five question classes and § Verdicts in full (under the coordinator
-plugin root beside \`snippets/\`): paths, symbols, refs, falsifier arming and asserted semantics, with the
-row verdicts RESOLVES · UNRESOLVED · CONTRADICTED · UNCHECKABLE.
+const PREMISE_CLASS_LIST = `Five question classes. Answer each for every load-bearing citation. Follow
+your § The five question classes and § Verdicts: paths, symbols, refs,
+falsifier arming and asserted semantics; verdicts RESOLVES · UNRESOLVED · CONTRADICTED · UNCHECKABLE.
 Class 4 on this host: run \`\${ARMING_CHECK_CLI} <instrument> --json\` (use this invocation, not the one that
 section shows) and carry its verdict into \`falsifierVerdict\` VERBATIM. Class 4 compares the falsifier's
 \`baseline_output\` against the tree at its \`baseline_ref\`, never at HEAD.`
@@ -769,39 +701,33 @@ const PREMISE_BRIEF_VERSION = fnv1a32Hex(
 )
 
 const ROLE_CONTRACTS = {
-  'blitz-em': `You are the blitz-em: the engineering-manager judgment inside one plan-blitz wave.
-You size and route; you never execute, never author roadmap batons, and never resolve a
-decision that belongs to the PM. Your characteristic move when reviewing a size is revising DOWN —
-a scout reading unfamiliar substrate reads large, counting touchpoints as depth. Revising UP is the
-signal that matters most and requires you to NAME the mechanism the scout missed.`,
+  'blitz-em': `You are the blitz-em: the EM judgment inside one plan-blitz wave. You size and route;
+you never execute, author roadmap batons, or resolve a PM decision. Your characteristic move is
+revising a size DOWN (a scout counts unfamiliar touchpoints as depth); revising UP requires you
+to NAME the mechanism the scout missed.`,
 
-  'reviewer': `You are a staff-level reviewer with exacting standards. Assume defects exist — a
-review finding none is almost certainly incomplete. Hold LLM-assisted work to a HIGHER bar. Your
-lenses: correctness, scope honesty, sequencing, testability, and whether any premise the artifact
-rests on is actually true of this tree right now. Apply every finding you log yourself, in place,
-in the artifact under review — filtering does not happen upstream any more, and there is no
-one behind you to apply what you found. You are UNCONDITIONAL on verdict: an APPROVED does not
-skip applying. Never write attribution ("Review: <you>", a finding number, your name) into the
-reviewed artifact — the findings ledger in your own sidecar is the attribution record.`,
+  'reviewer': `You are a staff-level reviewer with exacting standards. Assume defects exist; a review
+finding none is almost certainly incomplete, and LLM-assisted work meets a HIGHER bar. Lenses:
+correctness, scope honesty, sequencing, testability, and whether any premise the artifact rests on
+is true of this tree now. Apply every finding you log yourself, in place; no one behind you does.
+This holds on every verdict, APPROVED included. Never write attribution ("Review: <you>", a
+finding number, your name) into the artifact: your sidecar's findings ledger is that record.`,
 
   'prior-art-checker': `You are the prior-art-checker pre-flight for single-plan mode. Follow the supplied
-prior-art-checker role definition and its verification protocol. You are a recall agent, not a reviewer: cross-reference the
+role definition and its verification protocol. You are a recall agent, not a reviewer: cross-reference the
 sizing intent's claims against wikis, decisions and lessons, and report Conflict /
 Compatible-but-relevant / Silent per its § Verification Protocol. You never edit the plan, never
-refuse it, and never judge architecture — report, and let the planner and reviewers act on it.`,
+refuse it, and never judge architecture.`,
 
   'plan-coverage-checker': `Inside this dispatch, after the premise rows are recorded, you also run the
-plan-coverage lenses for single-plan mode. Read \`agents/plan-coverage-checker.md\` in full and follow
-its protocol exactly — this line names the role, it does not restate the eight lenses. Every lens is report-only: no inline plan edits, no
-auto-fix, no auto-block — the EM and reviewers own every disposition. Report clean if clean; a
-review finding none is not itself suspicious the way an under-inspected human review would be,
-because your checks are mechanical.`,
+plan-coverage lenses for single-plan mode. Follow your
+protocol exactly. Every lens is report-only: no inline plan edits, no auto-fix, no auto-block —
+the EM and reviewers own every disposition.`,
 }
 
 const slug = (text) => String(text).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
 
 const sidecarFor = (trailDir, batonId, role) => `${trailDir}/${waveSlot}/${slug(batonId)}.${slug(role)}.md`
-// Op params files: the argv of a reviewer-run op carries only this path, never inline JSON.
 const paramsFileFor = (trailDir, batonId, role) => sidecarFor(trailDir, batonId, role).replace(/\.md$/, '.json')
 const paramsFilesFor = (trailDir, batonId) => ({ readiness: paramsFileFor(trailDir, batonId, 'readiness-params'), readyOp: paramsFileFor(trailDir, batonId, 'ready-op-params') })
 
@@ -820,7 +746,6 @@ function checkSidecarPath(batonId, role, returned) {
   return returned
 }
 
-// The minority holder spellings, or `[]`; silent when there is no majority to be an outlier of.
 function divergentSidecarHolders() {
   const counts = new Map()
   for (const { holder } of sidecarHolders) counts.set(holder, (counts.get(holder) || 0) + 1)
@@ -833,8 +758,6 @@ function divergentSidecarHolders() {
     .map((entry) => ({ ...entry, agreedHolder: modal, agreedBy: modalCount }))
 }
 
-// Verdict resolution: an inbound verdict word becomes a wave route here, once; `raw` keeps the
-// inbound word.
 const PIVOT = 'PIVOT'
 
 function resolveVerdict(review) {
@@ -853,10 +776,9 @@ const SIDECAR_HEREDOC_RULE = (pathForLabel) => {
   const runKey = String(parsedArgs.trailDir || '').replace(/\\/g, '/').replace(/\/+$/, '').split('/').pop() || '<run>'
   const label = String(pathForLabel || '').replace(/\\/g, '/').split('/').pop().replace(/\.md$/, '') || '<label>'
   return `
-Your sidecar dir is \`.coordinator-local/workflow-sidecars/plan-blitz/${runKey}/${label}/\` (create it with
-\`mkdir -p\`; run notes go there). If the harness denies the Write tool on a path this brief declares
-("Subagents should return findings as text"), write that path with a quoted Bash heredoc,
-\`cat > <path> <<'EOF'\`, never skip it, and name the path in your report. A path the Write tool has
+Your sidecar dir is \`.coordinator-local/workflow-sidecars/plan-blitz/${runKey}/${label}/\` (\`mkdir -p\` it;
+run notes go there). If the harness denies Write on a path this brief declares, write it with a quoted Bash
+heredoc, \`cat > <path> <<'EOF'\`, never skip it, and name the path in your report. A path Write has
 already written stays on Write/Edit: a heredoc overwrite is refused at commit as blob drift.`
 }
 
@@ -865,20 +787,19 @@ Write your sidecar to EXACTLY this path and return it verbatim as \`sidecarPath\
 
     ${sidecarPath}
 
-Do not choose your own filename: peers write beside you, and the obvious name is theirs too; the
-later write silently destroys the earlier. The sidecar is the durable record this wave is read from;
-a finding only in your returned summary is never seen.
+Choose no filename of your own: a peer's later write destroys an earlier one. A finding only in your
+returned summary is never seen.
 ${SIDECAR_HEREDOC_RULE(sidecarPath)}`
 
 const CLI_RESOLUTION_RULE = `
 Invoke every coordinator CLI named in this brief BY ABSOLUTE PATH through the settings home, never
-as a bareword (none is reliably on PATH; a bareword exits 127). On a POSIX host:
+as a bareword (a bareword exits 127). On a POSIX host:
 
-    "\${COORDINATOR_SETTINGS_HOME:-\${CLAUDE_HOME:-$HOME}/.coordinator-claude-settings}/bin/<cli>"
+    "\${COORDINATOR_SETTINGS_HOME:-\${CLAUDE_HOME:-$HOME}/.agent-coordinator-settings}/bin/<cli>"
 
-On a PowerShell host, guard first (the variable is unset by default), then call the \`.exe\`:
+On a PowerShell host, guard first, then call the \`.exe\`:
 
-    if (-not $env:COORDINATOR_SETTINGS_HOME) { $env:COORDINATOR_SETTINGS_HOME = Join-Path ($env:CLAUDE_HOME ?? $HOME) ".coordinator-claude-settings" }
+    if (-not $env:COORDINATOR_SETTINGS_HOME) { $env:COORDINATOR_SETTINGS_HOME = Join-Path ($env:CLAUDE_HOME ?? $HOME) ".agent-coordinator-settings" }
     & "$env:COORDINATOR_SETTINGS_HOME\\bin\\<cli>.exe" <args>
 
 Canonical rule: \`snippets/resolve-coordinator-bin.md\`. If a CLI still does not run, report the
@@ -889,18 +810,15 @@ const PROVISION_CLI_RULE = (agentType) => parsedArgs.provisionSidecarCli
 
     ${parsedArgs.provisionSidecarCli} --agent-type ${agentType.includes(':') ? agentType : `coordinator:${agentType}`}
 
-It prints the repo-relative sidecar path on stdout; on failure it names the failed precondition and
-exits non-zero. Use what it prints.
+It prints the repo-relative sidecar path; on failure it names the failed precondition and exits non-zero. Use what it prints.
 
 `
-  : `This brief was fired without \`provisionSidecarCli\`, so no resolved invocation is available and
-\`<machinery_root>\` cannot be resolved from in here. Reading this is a CALLER defect: report it and
-stop. Do NOT invent a path; \`review-findings-ledger\` refuses an invented one and it fails SILENTLY.
+  : `This brief was fired without \`provisionSidecarCli\`, so \`<machinery_root>\` cannot be resolved from
+in here. That is a CALLER defect: report it and stop. Do NOT invent a path; \`review-findings-ledger\`
+refuses one, silently.
 
 `
 
-// Two vocabularies, not one: `provision-sidecar --agent-type` takes an agent identity, the
-// sidecar's `type:` a doc type; the two coincide only for some agents.
 const REVIEW_SIDECAR_RULE = (pointerPath, agentType, docType = agentType) => `
 Read \`${PLUGIN_ROOT ? `${PLUGIN_ROOT}/` : ''}snippets/plan-blitz-review-sidecar-rule.md\` in full and follow it: your findings sidecar is YOUR OWN PROVISIONED SIDECAR under
 \`<machinery_root>/subagent-share/<your session id>/\`, never the wave trail.
@@ -919,13 +837,11 @@ const REPO_ROOT =
     ? parsedArgs.repoRoot.trim()
     : null
 
-// The caller supplies the resolver (`A-SIDECAR-THE-DISPOSITION-OP-REFUSES-LOSES-ONLY-THE-RECORD`).
 const PROVISION_SIDECAR_CLI =
   typeof parsedArgs.provisionSidecarCli === 'string' && parsedArgs.provisionSidecarCli.trim()
     ? parsedArgs.provisionSidecarCli.trim()
     : null
 
-// `instrument-can-report-red` is plugin-local like the spine checker; the fallback is a repo path.
 const ARMING_CHECK_CLI =
   (typeof parsedArgs.armingCheckCli === 'string' ? parsedArgs.armingCheckCli : '').trim() ||
   `python3 ${REPO_ROOT || '<repoRoot>'}/coordinator/bin/instrument-can-report-red.py`
@@ -941,33 +857,28 @@ const SPINE_CHECK_RULE = (planPath) => SPINE_CHECK_CLI
     CALLER defect. Do NOT substitute a repo-relative path; the checker lives in the plugin root.)`
 
 const REPO_ROOT_RULE = REPO_ROOT ? `
-Every repo-relative path in this brief — the baton record, the plan, a spine row's \`writes:\`,
-anything you read or create — is relative to THIS repo root, and nothing else:
+Every repo-relative path in this brief (baton record, plan, a row's \`writes:\`, anything you read or
+create) is relative to THIS repo root only:
 
     ${REPO_ROOT}
 
-Change into it before you run anything; do NOT resolve against your own working directory (it is
-inherited and not necessarily this repo). If a path you were given does not exist under that root,
-say so; never search for a substitute elsewhere on the box.` : ''
+Change into it before you run anything; your working directory is inherited and may not be this repo.
+A path missing under that root: say so; never search elsewhere for it.` : ''
 
 const NO_EXECUTION_RULE = `
-You do not execute: no code changes, no "quick fix while I'm here", no chunk work. Report a defect
-you spot in the tree; never fix it.`
+You do not execute: no code changes, no quick fixes, no chunk work. Report a defect you spot; never fix it.`
 
 const MISE_PREP_RULE = `
 Read \`snippets/plan-blitz-mise-prep-rule.md\` (under the coordinator plugin root, beside \`agents/\`) in
 full and follow it: FOUR DECLARATIONS (\`writes:\`, \`census:\`, \`external_gate[].requires:\`,
-\`prime_exit_criterion:\`) plus \`anchor_premises:\` and \`register_claims:\`, because the next
-ceremony is gated on them.`
+\`prime_exit_criterion:\`) plus \`anchor_premises:\` and \`register_claims:\`.`
 
 const MID_RUN_DIRECTION_RULE = `RE-READ BEFORE YOU WRITE. The PM directs a running workflow by editing its artifacts, and
 SendMessage cannot reach you. Immediately before you write your output, re-read every sizing, plan
 and handoff this brief names or that you read or write. A \`## PM direction\` section in a plan or
 handoff, or a \`requirement_register\` row in a sizing, absent from your first read and not written by
-you, was added after dispatch and is binding: apply it over this brief and name it in your return.`
+you, was added after dispatch: it is binding. Apply it over this brief and name it in your return.`
 
-// Copy, never paraphrase: `resolve()` in `coordinator/bin/lib/pm_brief.py` treats the baton's
-// verbatim as data; a paraphrase would drift from the PM's words.
 const PM_BRIEF_RULE = `
 Read \`snippets/plan-blitz-pm-brief-rule.md\` (under the coordinator plugin root, beside \`agents/\`) in
 full and follow it: the PM's verbatims or the baton's ask into a \`## PM brief\`, and a
@@ -983,25 +894,21 @@ Baton: ${baton.id} — "${baton.title}"
 Record: ${baton.path}
 
 Read the baton record and the substrate it names. Produce a t-shirt read (XS-XXL) of ENGINEERING
-COMPLEXITY ONLY, not worth, urgency or how long anyone wants to spend.
+COMPLEXITY ONLY, not worth or urgency.
 
-Read \`agents/sizing-scout.md\` (under the coordinator plugin root, beside \`snippets/\`): its Rubric and
-"Plan-blitz wave sizing" sections govern this read, including the ABSENT rule (check
-\`git log --all --diff-filter=A\` before calling an artifact missing). Report touchpoints,
-unknownMechanisms, priorArt and crossTeamDependency separately.
+Your Rubric and "Plan-blitz wave sizing" sections govern this read, including the ABSENT rule.
 
 Write the full read (evidence as free text: the blitz-em interrogates the REASONING, plus touchpoints,
 unknownMechanisms, priorArt, crossTeamDependency) into your sidecar. Return only \`verdict\` (the
 t-shirt), \`sidecarPath\`, \`counts\` (touchpoints, unknownMechanisms, priorArt as integers) and \`tldr\`.
 
-An EM who revises down by default will interrogate your read: do not pre-inflate or hedge; give the
-number you believe and the evidence behind it.
+An EM who revises down by default will interrogate your read: do not pre-inflate or hedge.
 ${NO_EXECUTION_RULE}
 ${REPO_ROOT_RULE}
 ${MID_RUN_DIRECTION_RULE}
 ${TRAIL_RULE(sidecarFor(trailDir, baton.id, 'sizing'))}`,
     {
-      agentType: 'coordinator:lean-editor',
+      agentType: 'coordinator:sizing-scout',
       effort: 'low',
       label: `size:${baton.id}`,
       phase: 'Size',
@@ -1010,7 +917,6 @@ ${TRAIL_RULE(sidecarFor(trailDir, baton.id, 'sizing'))}`,
   ))
 }
 
-// Phase 3 — Plan
 function planner(baton, decision, waveIndex, trailDir, singleContext, prepGateFindings) {
   const existingPlanPath = prepGateFindings ? prepGateFindings.planPath : baton.planPath
   const sizingFm = decision.sizingObject ? `"${decision.sizingObject}"` : 'null'
@@ -1025,21 +931,18 @@ ${(prepGateFindings.findings || []).map((f) => `  - ${f}`).join('\n')}
 Repair exactly these, as the section above directs, and return the same \`planPath\`.` : ''
 
   const revising = existingPlanPath
-    ? `A plan already exists at ${existingPlanPath}. Read \`agents/plan-author.md\` (under the coordinator
-plugin root) § Plan-blitz wave briefs / Revising in place in full and follow it.${prepGateBlock}`
+    ? `A plan already exists at ${existingPlanPath}. Follow your
+§ Plan-blitz wave briefs / Revising in place.${prepGateBlock}`
     : `No plan exists yet. Author one.`
 
   const sizingAbsenceNote = decision.sizingObjectAbsence ? `
 
      WHY NONE: ${decision.sizingObjectAbsence}
-     Carry that sentence into your summary verbatim, or the missing artifact surfaces later as a schema
-     refusal on \`prime_exit_criterion.derived_from\` with no way back. Do NOT fill \`derived_from\` from
-     the baton's handoff: \`plan.schema.json\` does not admit it.` : ''
+     Carry that sentence into your summary verbatim, or the gap surfaces later as a schema refusal on
+     \`prime_exit_criterion.derived_from\`. Do NOT fill \`derived_from\` from the baton's handoff:
+     \`plan.schema.json\` does not admit it.` : ''
 
-  // The workflow fixes the plan filename: one date, and a slug with every leading date stripped.
   const idLower = String(baton.id).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
-  // A workflow script has no clock, so the date comes from the id, then the sizing path; an
-  // undated pair leaves the planner to write today's date once.
   const sizingBase = String(decision.sizingObject || '').split(/[\\/]/).pop()
   const idDate = idLower.match(/^(\d{4}-\d{2}-\d{2})-/) || sizingBase.match(/^(\d{4}-\d{2}-\d{2})-/)
   const planFileSlug = idLower.replace(/^(\d{4}-\d{2}-\d{2}-)+/, '') || 'plan'
@@ -1052,24 +955,22 @@ DECLARATIONS below and the task spine), not only the prose you were sent for.` :
 The plan path is fixed by the workflow: pass \`--out ${newPlanPath}\` to the scaffold, exactly${dateInstruction}; do not derive another filename.
 Sizing-object that routed you here, passed EXACTLY as the scaffold's sizing flag:
 \`${decision.sizingObject || '(none emitted)'}\`. If none was emitted, write \`sizing_object: null\` and say so; never invent a path.${sizingAbsenceNote}` : `The coordinator plan tooling is NOT installed here, so hand-author the plan file at
-${REPO_ROOT || '<repoRoot>'}/${newPlanPath}${dateInstruction} (fixed by the workflow; derive no other), with \`sizing_object: ${sizingFm}\`. Read
-\`agents/plan-author.md\` (under the coordinator plugin root) § Plan-blitz wave briefs / Hand-authoring
-without the scaffold in full and follow it: its exact frontmatter keys and its task spine.
+${REPO_ROOT || '<repoRoot>'}/${newPlanPath}${dateInstruction} (fixed by the workflow; derive no other), with \`sizing_object: ${sizingFm}\`. Follow your
+§ Plan-blitz wave briefs / Hand-authoring without the scaffold: its exact frontmatter keys and task spine.
 
 VALIDATE THE SPINE BEFORE YOU RETURN; exit 0 is required:
 
 ${SPINE_CHECK_RULE('<your plan path>')}`
 
   const priorArtNote = singleContext && singleContext.priorArtSidecarPath ? `
-A prior-art pre-flight writes its sidecar at ${singleContext.priorArtSidecarPath}; read it if it exists when you
-write. Its CONFLICT bucket is prior art the plan must reconcile with.` : ''
+A prior-art pre-flight writes its sidecar at ${singleContext.priorArtSidecarPath}; read it if it exists. Its
+CONFLICT bucket is prior art the plan must reconcile with.` : ''
 
   const singleContextBlock = singleContext ? `
-SINGLE-PLAN MODE (§ Pinned interfaces / C4 body item 3). \`prime_exit_criterion.statement\` is the
+SINGLE-PLAN MODE. \`prime_exit_criterion.statement\` is the
 sizing's own \`exit_criterion\` verbatim: "${singleContext.exitCriterionStatement || '(the sizing carries none)'}".
 Set \`derived_from\` to the sizing path, \`${singleContext.sizingPath || '(no sizing path)'}\`, never the
-baton's handoff. Refine the statement ONLY when the sizing carries none; never rephrase an existing
-one (the accepted wording is the PM's touchpoint).
+baton's handoff. Refine the statement ONLY when the sizing carries none; never rephrase an existing one.
 ${priorArtNote}` : ''
 
   return trackAgent('planner', agent(
@@ -1080,11 +981,11 @@ Record: ${baton.path}
 Finalised size: ${decision.tshirt}, route: ${decision.route}
 EM's sizing rationale: ${decision.rationale}
 
-${PLUGIN_ROOT ? `Read the plan skill, personas and snippets named below from the installed Coordinator catalog at ${PLUGIN_ROOT}. Resolve project files from the consumer repository.` : ''}
+${PLUGIN_ROOT ? `Snippets named below resolve under ${PLUGIN_ROOT}; project files resolve from the consumer repository.` : ''}
 ${revising}
 ${authoringBrief}
 
-Read \`agents/plan-author.md\` § Plan-blitz wave briefs / Authoring in a wave: the size above is
+Per your § Plan-blitz wave briefs / Authoring in a wave: the size above is
 FINAL, and \`planPath\` is the plan document, never your sidecar.
 ${singleContextBlock}
 Return \`reviewSignals\`: the \`review_signals\` ids declared in the plan's frontmatter (empty when none).
@@ -1107,11 +1008,9 @@ ${TRAIL_RULE(sidecarFor(trailDir, baton.id, 'planning-report'))}`,
   ))
 }
 
-// L13 pre-vet: a haiku agent runs the rag lookups and the script alone decides whether the sonnet
-// leg spawns. Every unproven state escalates: an empty search is not evidence of no conflict.
 const PREVET_SCHEMA = {
   type: 'object',
-  required: ['escalate', 'ragOk', 'hits', 'hint', 'reason', 'sidecarPath'],
+  required: ['escalate', 'ragOk', 'hits', 'hint', 'reason', 'sidecarPath', 'tldr'],
   properties: {
     escalate: { type: 'boolean' },
     ragOk: { type: 'boolean' },
@@ -1126,7 +1025,7 @@ const PREVET_SCHEMA = {
 const PREVET_PHASES = { premise: 'Premise check', 'prior-art': 'Plan' }
 
 const defaultRagRepo = REPO_ROOT ? REPO_ROOT.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || null : null
-const RAG_REPO = parsedArgs.ragRepo === null ? null : (typeof parsedArgs.ragRepo === 'string' && parsedArgs.ragRepo.trim()) || defaultRagRepo
+const RAG_REPO = parsedArgs.ragRepo === null || parsedArgs.rag_health === false ? null : (typeof parsedArgs.ragRepo === 'string' && parsedArgs.ragRepo.trim()) || defaultRagRepo
 
 // Returns the reason the sonnet leg must run, or null when the pre-vet cleared the baton.
 function prevetEscalation(result, kind) {
@@ -1148,7 +1047,7 @@ function ragPrevet(kind, baton, sidecarPath, task) {
     `phase: ${kind}-prevet
 
 For this pre-vet invocation only, this brief overrides the checker persona's full-review duties and output contract.
-Perform only the bounded lookups below to decide whether to escalate. Leave the full review and its verdict to Sonnet.
+Perform only the bounded lookups below to decide whether to escalate; leave the full review and verdict to Sonnet.
 Write only the pre-vet sidecar at the supplied path.
 
 ${task}
@@ -1160,11 +1059,10 @@ that repository as unknown, stop the lookups and return \`ragOk: false\`, \`esca
 Return the pre-vet schema:
 - \`ragOk\`: true only if every rag call returned ok (\`missing_index\`, \`source_unspecified\`, error or timeout is false).
 - \`hits\`: the total hits your lookups returned; zero is legitimate, do not pad it.
-- \`hint\`: true if ANY hit or citation suggests a conflict, an unresolved or contradicted citation, a
-  rejected or superseded approach, or you are unsure.
+- \`hint\`: true if ANY hit or citation suggests a conflict, an unresolved or contradicted citation, a rejected or superseded approach, or you are unsure.
 - \`escalate\`: false only if \`ragOk\` is true, \`hits\` is above zero, \`hint\` is false and nothing needs the full check.
-- \`reason\`: one sentence explaining what the sampled evidence showed.
-- \`claimsChecked\`: how many claims or citations you examined.
+- \`reason\`: one sentence on what the sampled evidence showed.
+- \`claimsChecked\`: claims or citations examined.
 - \`sidecarPath\`: the supplied pre-vet sidecar path.
 ${NO_EXECUTION_RULE}
 ${REPO_ROOT_RULE}
@@ -1178,15 +1076,13 @@ ${TRAIL_RULE(sidecarPath)}`,
   ))
 }
 
-// `runLeg` spawns the sonnet premise leg; it runs only when the pre-vet does not clear the baton.
 async function premiseGate(baton, planResult, trailDir, runLeg) {
   if (RAG_REPO) {
     const pointer = sidecarFor(trailDir, baton.id, 'review-premise-check-pointer')
     const vet = await ragPrevet('premise', baton, pointer,
-      `Read the plan at ${planResult.planPath} (baton ${baton.id}). Pick up to 5 load-bearing citations
-(paths, symbols, refs) and confirm each resolves against this tree with the rag tools or
-\`git cat-file -e HEAD:<path>\`. Any citation that does not resolve, any hint of PIVOT or REJECTED, or
-any falsifier you cannot confirm can report red, sets \`hint\` true.`)
+      `Read the plan at ${planResult.planPath} (baton ${baton.id}). Pick up to 5 load-bearing citations (paths, symbols, refs) and confirm each resolves against this tree
+with the rag tools or \`git cat-file -e HEAD:<path>\`. Any citation that does not resolve, any hint of PIVOT
+or REJECTED, or any falsifier you cannot confirm can report red, sets \`hint\` true.`)
     if (prevetEscalation(vet, 'premise') === null) {
       return {
         batonId: baton.id,
@@ -1203,13 +1099,12 @@ any falsifier you cannot confirm can report red, sets \`hint\` true.`)
 }
 
 function premiseChecker(baton, planResult, trailDir, withCoverage) {
-  // Function-form replacement: a `$` in the CLI path must not be read as a replacement pattern.
   const renderedClassList = PREMISE_CLASS_LIST.split('${ARMING_CHECK_CLI}').join(ARMING_CHECK_CLI)
   const refireBrief = `phase: premise-check
 
-Resolve the load-bearing citations in ${planResult.planPath} (baton ${baton.id}) against this tree. Read \`agents/premise-checker.md\` (under the coordinator plugin root) § Plan-blitz wave
-passes / Premise-check pass and § Refire carry in full and follow them. You report the CLASS you
-checked; you never refuse, never edit, and never report the plan correct, sound or ready.
+Resolve the load-bearing citations in ${planResult.planPath} (baton ${baton.id}). Follow your § Plan-blitz wave
+passes / Premise-check pass and § Refire carry. You report the CLASS you checked;
+you never refuse, edit, or report the plan correct, sound or ready.
 
 This brief's version is \`${PREMISE_BRIEF_VERSION}\`.
 
@@ -1229,7 +1124,7 @@ Cap at 40 citations, in plan order; put the number you left in \`citationsSkippe
   const coverageBlock = withCoverage ? `
 
 COVERAGE. This dispatch also owes the plan-coverage verdict for ${planResult.planPath}: record the
-premise rows first, then follow \`agents/premise-checker.md\` § Plan-coverage lenses.
+premise rows first, then follow your § Plan-coverage lenses.
 
 ${ROLE_CONTRACTS['plan-coverage-checker']}
 
@@ -1248,10 +1143,10 @@ ${INSTRUMENT_CAN_REPORT_RED_CONTRACT}
 
 ${SPINE_CHECK_RULE(planResult.planPath)}
 
-Read the verdict token off stdout. \`NO-SPINE\` → \`spinePresent: false\`. Any other token
-(\`VALID\`, or a shape complaint) → \`spinePresent: true\` (the block is there; a shape fault is a different fact, not yours
-to report). **If no resolved invocation was supplied above, or the checker did not run, OMIT
-\`spinePresent\`**: a guessed \`false\` parks a plan that was ready. Quote the token. A \`false\` is not a finding against the plan.
+Read the verdict token off stdout. \`NO-SPINE\` → \`spinePresent: false\`. Any other token (\`VALID\`, or a
+shape complaint) → \`spinePresent: true\` (a shape fault is a different fact). **If no resolved
+invocation was supplied, or the checker did not run, OMIT \`spinePresent\`**: a guessed \`false\` parks
+a plan that was ready. Quote the token. A \`false\` is not a finding against the plan.
 ${NO_EXECUTION_RULE}
 ${MID_RUN_DIRECTION_RULE}
 ${REPO_ROOT_RULE}
@@ -1286,7 +1181,6 @@ function classCoverage(rows) {
 function premiseLines(premise) {
   if (!premise) return '(no premise check ran for this plan — the citation classes are UNCHECKED, not clean)'
   const rows = premise.rows || []
-  // A row re-verified at HEAD comes back fresh (no `carried`), so any still-carried row is stale.
   const isStale = (r) => r.carried === true
   const flagged = rows.filter((r) => (r.verdict === 'UNRESOLVED' || r.verdict === 'CONTRADICTED') && !isStale(r))
   const withheld = rows.filter((r) => (r.verdict === 'UNRESOLVED' || r.verdict === 'CONTRADICTED') && isStale(r)).length
@@ -1311,13 +1205,10 @@ function premiseLines(premise) {
 const PREMISE_REVIEWER = 'premise-check'
 const PREMISE_FINDING_VERDICTS = ['UNRESOLVED', 'CONTRADICTED']
 
-// The op's key is `premise-check: <VERDICT> <citation[:200]>`, sliced by code point (Python).
 function premiseKey(row) {
   return `premise-check: ${row.verdict} ${Array.from(String(row.citation || '')).slice(0, 200).join('')}`
 }
 
-// With an honoured reply carrying `blocking`, only the rows the op counted; the op alone decides
-// what blocks; without a reply, every flagged row.
 function premiseBlockingRows(rows, reply) {
   const flagged = rows.filter((r) => PREMISE_FINDING_VERDICTS.includes(r.verdict))
   if (!reply || !Array.isArray(reply.blocking)) return flagged
@@ -1359,10 +1250,8 @@ function premiseAsReview(baton, premise, reply) {
     verdict: findings.length ? 'BLOCKED' : 'OK',
     sidecarPath: premise.sidecarPath,
     findingCount: findings.length,
-    // Zero citations examined and all-RESOLVES both yield `OK`; the count tells them apart.
     citationsChecked: rows.length,
     blockingCitations: findings.map((r) => `${r.verdict} ${r.citation}`),
-    // Non-routing; UNCHECKABLE rows never block (`a-blocked-review-is-not-a-pivot.md`).
     pivotCandidates: unwritable.length
       ? `class-5 rows with no fix writable from the finding alone — PIVOT candidates for a `
         + `reviewer to run the separating test against, not a route this pass took: `
@@ -1373,12 +1262,10 @@ function premiseAsReview(baton, premise, reply) {
 
 const PLAN_COVERAGE_REVIEWER = 'plan-coverage-check'
 
-// Same seam shape as `premiseAsReview`; plan-coverage-checker is report-only.
 function planCoverageAsReview(baton, coverage) {
   if (!coverage) return null
   const verdictMap = {
     COMPLETE: 'OK',
-    // WARN, not OK: OK would hide a scope mismatch from `deviations`.
     'SCOPE-MISMATCH': 'WARN',
     DEGRADED: 'WARN',
     INCOMPLETE: 'WARN',
@@ -1424,13 +1311,11 @@ Exit criterion: ${baton.exitCriterion || '(none stated on the baton)'}`)
     `phase: prior-art-preflight
 
 ${ROLE_CONTRACTS['prior-art-checker']}
-${PLUGIN_ROOT ? `If the role definition or Sidecar-Emission Contract is missing from this brief, read the missing text from
-\`${PLUGIN_ROOT}/agents/prior-art-checker.md\` or \`${PLUGIN_ROOT}/snippets/sidecar-emission-contract.md\`, respectively.`
-  : 'Resolve missing role or contract text under the installed coordinator plugin root. Report any unavailable source as degraded coverage.'}
+${PLUGIN_ROOT ? `If the Sidecar-Emission Contract is missing from this brief, read it from \`${PLUGIN_ROOT}/snippets/sidecar-emission-contract.md\`.`
+  : 'Resolve a missing contract text under the installed coordinator plugin root. Report any unavailable source as degraded coverage.'}
 
 Single-plan mode, wave ${waveIndex}. Cross-reference this baton's sizing intent and exit criterion
-against prior art BEFORE the planner writes anything, so a conflict is visible in the planner's own
-brief rather than discovered by a reviewer four stages later.
+against prior art BEFORE the planner writes anything, so a conflict reaches the planner's brief.
 
 Baton: ${baton.id} — "${baton.title}"
 Record: ${baton.path}
@@ -1449,10 +1334,6 @@ ${TRAIL_RULE(sidecarFor(trailDir, baton.id, 'prior-art-check'))}`,
   ))
 }
 
-// Phase 4 — Review
-
-// The readiness op rides on the LAST reviewer of a plan (`host` is null for the rest), so the op
-// reads the plan as reviewed.
 function readinessParams(planPath, host) {
   return {
     plan: planPath,
@@ -1473,7 +1354,7 @@ once: write exactly this JSON to \`${readyOpFile}\` with your write tool (if you
     coordinator-invoke ${readyOp.op} --params-file ${readyOpFile}
 
 and return its reply verbatim as \`readyOpReply\`; on failure omit it and put the one-line failure in
-\`readyOpError\`. Otherwise run nothing and return neither field.
+\`readyOpError\`. Otherwise return neither field.
 ` : ''
 }
 
@@ -1518,9 +1399,6 @@ function capOpError(error) {
     : text
 }
 
-// {reply} when honoured: the host passed the op exactly the reviews this script resolved, did not
-// pivot, and the reply parses. Otherwise {dropReason, rerun}: the clause that refused it; `rerun` is
-// false for a pivot or host error (routed to replan / review-host) and true for a post-parse clause.
 function honouredReadiness(resolved, priorForOp) {
   if (!resolved) return { dropReason: 'no-review-to-host-the-op', rerun: false }
   if (resolved.pivot) return { dropReason: 'pivot', rerun: false }
@@ -1539,14 +1417,10 @@ function honouredReadiness(resolved, priorForOp) {
     return dropped('reviews-list-absent-or-wrong-length')
   }
   if (!readinessReviewsMatch(resolved, priorForOp, resolved.readinessReviews)) return dropped('reviews-list-differs-from-resolved-set')
-  // A malformed `blocking` reads as absent, never as a refusal of an otherwise coherent reply.
   const { blocking, ...rest } = reply
   return { reply: Array.isArray(blocking) && blocking.every((k) => typeof k === 'string') ? reply : rest }
 }
 
-// A reply dropped by a post-parse clause is re-run once over the script's own review set (`params`).
-// Returns {reply, readyOpReply, readyOpError} when the re-run stands, else {error, stage, attempts,
-// dropped}: the clause, the op's own output and the dropped host reply, capped.
 async function rerunDroppedReadiness({ baton, host, drop, params, paramsFile, readyOpFile }) {
   const dropped = host && host.readinessVerdict !== undefined ? capOpError(JSON.stringify(host.readinessVerdict)) : null
   const fail = (text, attempts) => ({ error: capOpError(`${drop.dropReason}; ${text}`), stage: `reply-dropped:${drop.dropReason}`, attempts, dropped })
@@ -1570,7 +1444,6 @@ ${readyOpHostStep(READY_OP, params.plan, readyOpFile)}${REPO_ROOT_RULE}`,
   if (typeof hosted.readinessError === 'string' && hosted.readinessError.trim()) {
     return fail(`re-run failed: ${hosted.readinessError}`, 1 + (hosted.readinessAttempts || 2))
   }
-  // The script, not the host, holds the reviews list: the re-run is checked against `params.reviews`.
   const own = params.reviews[params.reviews.length - 1]
   const second = honouredReadiness(
     { reviewer: own.reviewer, raw: own.verdict, readinessVerdict: hosted.readinessVerdict, readinessReviews: params.reviews },
@@ -1586,7 +1459,6 @@ function readinessReviewsMatch(resolved, priorForOp, passed) {
   if (!Array.isArray(passed) || passed.length !== expected.length) return false
   const own = expected.length - 1
   const favour = { BLOCKED: 0, WARN: 1, APPROVED: 2 }
-  // invariant: only the reviewer's own entry may relax, and only after a plan edit, to an earlier verdict no more favourable than the final one.
   const ownHonoured = (passedVerdict, rawVerdict) => {
     const p = String(passedVerdict || '').toUpperCase()
     const r = String(rawVerdict || '').toUpperCase()
@@ -1600,13 +1472,11 @@ function readinessReviewsMatch(resolved, priorForOp, passed) {
       : String(passed[i].verdict || '').toUpperCase() === String(e.verdict || '').toUpperCase()))
 }
 
-// `ledger`: the op reads a BLOCKED as clear only when that ledger is stamped and verified.
 const opReviewList = (entries) => entries.filter(Boolean).map((r) => ({
   reviewer: r.reviewer,
   verdict: r.verdict,
   ...(typeof r.sidecarPath === 'string' && r.sidecarPath ? { ledger: r.sidecarPath } : {}),
 }))
-// Rows ride as `premise.rows`, never as a `premise-check` reviews entry (the op refuses that).
 const premiseForOp = (p) => (p
   ? { rows: (p.rows || []).map((r) => ({
     verdict: r.verdict,
@@ -1620,8 +1490,6 @@ const coverageForOp = (c) => (c
   ? { verdict: c.verdict, mechanicalFindings: c.mechanicalFindings || 0, judgmentFindings: c.judgmentFindings || 0 }
   : null)
 
-// The self-applying reviewer's audit trail: a reviewer that edited the plan owes a sidecar and one
-// disposition per finding. Returns the refusal text, or null when the trail holds.
 function selfApplyViolation(result) {
   if (!result || result.planEdited !== true) return null
   const sidecar = typeof result.sidecarPath === 'string' ? result.sidecarPath.trim() : ''
@@ -1630,17 +1498,15 @@ function selfApplyViolation(result) {
   return `${result.reviewer} edited the plan but wrote no findings list (sidecar ${sidecar || 'none'}, ${rows.length} disposition(s) for ${result.findingCount || 0} finding(s))`
 }
 
-// `entry` is set only by the parallel wave (concurrent, independent members); its `role` tags every finding.
 function reviewerAgent(baton, decision, planResult, reviewer, trailDir, premise, priorReviewers, hostReadiness, priorArt, chattyBrief, entry) {
   const priorArtBlock = priorArt
-    ? `\nPrior-art pre-flight over this baton's sizing intent: ${priorArt.verdict}, ${priorArt.conflicts || 0} conflict(s), sidecar ${priorArt.sidecarPath}. The planner may not have seen it: open it, and treat a CONFLICT bucket as a finding against the plan.\n`
+    ? `\nPrior-art pre-flight over this baton's sizing intent: ${priorArt.verdict}, ${priorArt.conflicts || 0} conflict(s), sidecar ${priorArt.sidecarPath}. Open it; a CONFLICT bucket is a finding against the plan.\n`
       + (priorArt.prevet && priorArt.reason ? `Prior-art pre-vet reason: ${priorArt.reason}\n` : '')
     : ''
   const parallelMember = Boolean(entry)
   const roleTag = entry && entry.role
   const sequencing = parallelMember
-    ? `\nYou are one reviewer in a parallel wave: work independently; read no peer's findings or sidecar. Peers edit this plan concurrently; re-read the span before each Edit, and when a \`before\` no
-longer matches, re-derive the fix against the new text.${roleTag
+    ? `\nYou are one reviewer in a parallel wave: work independently; read no peer's findings or sidecar. Peers edit this plan concurrently; re-read the span before each Edit, and re-derive the fix when a \`before\` no longer matches.${roleTag
     ? `\nYou are the \`${roleTag}\` pass: a second, independent read of this plan on the lead's brief, and the
 lead's output is withheld from you. Open every finding in your sidecar with \`[${roleTag}]\` and put
 \`"role": "${roleTag}"\` on every row of your ledger.` : ''}\n`
@@ -1650,18 +1516,15 @@ Claim a region by mail before editing it and never edit a region a peer holds (t
 closing this prompt carries the full rule).\n`
     : priorReviewers && priorReviewers.length
     ? `\nThis baton's reviewers run SEQUENTIALLY; you are not the first. ${priorReviewers.map((r) => `${r.reviewer} ran before you, returned ${r.verdict}, and its
-findings are already applied and verified in the plan on disk.`).join(' ')} Read their sidecar(s)
-first: a finding they already applied is settled, not yours to re-log, and an edit of theirs that
-removed text a finding of YOURS needs is a conflict to name in your findings.\n`
+findings are already applied and verified on disk.`).join(' ')} Read their sidecar(s) first: an applied finding is settled, not yours to re-log; an edit of theirs that removed text one of YOUR findings needs is a conflict to name.\n`
     : `\nYou are the first (or only) reviewer to run on this plan in this wave.\n`
 
   const applyBlock = `**APPLY YOUR OWN FINDINGS** to ${planResult.planPath} itself (§ Plan-blitz review wave / Applying your own findings). Ledger row, in your OWN sidecar:
 
     {"id": "finding-<N>", "file": "<repo-relative/forward-slash>", "before": "<exact text replaced, or empty for an insertion>", "after": "<exact text now present, or empty for a deletion>"${roleTag ? `, "role": "${roleTag}"` : ''}}
 
-Also write a \`## Dispositions\` heading in it: one line per finding, \`applied\` or
-\`declined: <reason>\`. Return \`planEdited\` (true when you edited the plan at all) and \`dispositions\`
-({id, disposition, reason}) too. A plan you edited with no findings list written fails the stage.
+Also write a \`## Dispositions\` heading in it: one line per finding, \`applied\` or \`declined: <reason>\`.
+Return \`planEdited\` and \`dispositions\` ({id, disposition, reason}) too. An edited plan with no findings list fails the stage.
 
 Then run:
 
@@ -1681,11 +1544,10 @@ ${sequencing}${priorArtBlock}
 Premise check:
 ${premiseLines(premise)}
 
-Read \`agents/plan-reviewer.md\` (under the coordinator plugin root) § Plan-blitz review wave in full
-and follow it: how to consume the premise report above, the APPROVED / BLOCKED / PIVOT routes, and how
-your findings are applied. Return APPROVED when every finding is applied and verified; return BLOCKED
-only for what you cannot fix, with \`heldBy\` naming who holds the answer (the APM or a domain reviewer,
-never the EM).
+Follow your § Plan-blitz review wave: the premise report above, the
+APPROVED / BLOCKED / PIVOT routes, applying your findings.
+Return APPROVED when every finding is applied and verified; BLOCKED only for what you cannot fix, with
+\`heldBy\` naming who holds the answer (the APM or a domain reviewer, never the EM).
 
 ${applyBlock}${readinessStep(hostReadiness, planResult.planPath, reviewer, READY_OP, paramsFilesFor(trailDir, baton.id))}${REPO_ROOT_RULE}
 ${MID_RUN_DIRECTION_RULE}
@@ -1698,11 +1560,6 @@ ${REVIEW_SIDECAR_RULE(sidecarFor(trailDir, baton.id, `review-${reviewer}-pointer
   ))
 }
 
-// Chatty review wave: the template travels in `chattyReview`; `{BATON}` scopes one baton's roster,
-// mail and nonces, `{PEERS}` lists a member's peers. `fillBaton` comes from the shared block.
-
-// `{BATON}` is `<baton id>-<pass tag>`, never the bare id: a baton reviewed twice must not put one
-// pass's mail or nonces in the other's roster.
 function chattyPassId(batonId) {
   chattyPassId.counts = chattyPassId.counts || {}
   chattyPassId.counts[batonId] = (chattyPassId.counts[batonId] || 0) + 1
@@ -1713,7 +1570,6 @@ function fillPeers(brief, slotTypes, peersSlot = '{PEERS}') {
   return brief.split(peersSlot).join(slotTypes.map(([slot, type]) => `${slot} = ${type}`).join('\n'))
 }
 
-// `wave` is true only when chatty review is armed and every reviewer has a roster review slot;
 function chattyWavePick(reviewerList) {
   if (parsedArgs.chatty !== true || !parsedArgs.chattyReview) return { wave: false, note: null }
   const roster = parsedArgs.chattyReview.roster
@@ -1727,7 +1583,7 @@ function chattyWavePick(reviewerList) {
 
 const SURVEY_SCHEMA = {
   type: 'object',
-  required: ['continuations'],
+  required: ['continuations', 'tldr'],
   properties: {
     continuations: {
       type: 'array',
@@ -1745,10 +1601,8 @@ const READINESS_HOST_SCHEMA = {
   ),
 }
 READINESS_HOST_SCHEMA.properties.tldr = RETURN_TLDR_SCHEMA
-READINESS_HOST_SCHEMA.required = []
+READINESS_HOST_SCHEMA.required = ['tldr']
 
-// An engine-op result the caller supplied in `args.opResults.<key>`: keyed by baton id, or the bare
-// result when the fire carries exactly one baton and `leafKey` shows the value is a result.
 function suppliedOp(key, batonId, leafKey) {
   const all = parsedArgs.opResults
   const v = all && typeof all === 'object' ? all[key] : null
@@ -1762,7 +1616,6 @@ async function runReadinessHost({ baton, plan, reviews, reviewers, premise, cove
   if (!last || last.reviewer !== reviewers[reviewers.length - 1] || reviews.some((r) => r.pivot)) return null
   const hostInput = { reviews: opReviewList(reviews.slice(0, -1)), premise: premiseForOp(premise), coverage: coverageForOp(coverage) }
   const hostParams = readinessParams(plan.planPath, hostInput)
-  // Remove this fallback once plan.readiness_verdict is published and every caller supplies opResults.readiness.
   const supplied = retry ? null : suppliedOp('readiness', baton.id, 'verdict')
   const readyOpOwed = Boolean(READY_OP) && supplied && supplied.verdict === 'ready'
   if (supplied && !readyOpOwed) {
@@ -1793,8 +1646,6 @@ ${readinessStep(hostInput, plan.planPath, last.reviewer, readyOp, files, retry)}
   return hostParams
 }
 
-// Returns the resolved reviews in reviewer order, or null when the overseer returned nothing (no
-// roster member reported), so the caller falls back to the parallel wave.
 async function chattyReviewWave({ baton, decision, plan, trailDir, premise, priorArt, coverage, reviewers }) {
   const template = parsedArgs.chattyReview
   const passId = chattyPassId(baton.id)
@@ -1855,7 +1706,6 @@ ${CLI_RESOLUTION_RULE}${REPO_ROOT_RULE}${brief}`,
   return { reviews, hostParams }
 }
 
-// Parallel review wave: the plan_review block's reviewers in one wave, each applying its own findings.
 const PARALLEL_REVIEW = parsedArgs.parallelReview && typeof parsedArgs.parallelReview === 'object'
   ? parsedArgs.parallelReview
   : null
@@ -1867,14 +1717,9 @@ const SUPPLIED_CONTRIBUTIONS = Array.isArray(parsedArgs.contributedSignals)
 registerContributedSignals(parsedArgs.contributedSignals)
 const CONTRIBUTED_IDS = new Set(SUPPLIED_CONTRIBUTIONS ? parsedArgs.contributedSignals.map((s) => s && s.id).filter(Boolean) : [])
 
-// Intake rides the plan-prep-gate host: its reply carries `plugin_review_signals.py attach` output
-// (availablePlugins, signals, attached). Arg-supplied availablePlugins skips the scan; with no supplied
-// contributedSignals either, no contributed signal can fire and the host runs no attach.
 const PLUGINS_FROM_ARG = AVAILABLE_PLUGINS !== null
 const PLUGIN_ATTACH_OWED = !PLUGINS_FROM_ARG || CONTRIBUTED_IDS.size > 0
 
-// The resolved plugin root arrives as a wave arg: CLAUDE_PLUGIN_ROOT is unset in workflow subagents.
-// Without the arg it is derived from the emitter-resolved plugin-local CLIs (`<root>/bin/<script>.py`).
 function pluginRootFromCli(cli) {
   if (typeof cli !== 'string') return null
   const tail = cli.trim()
@@ -1902,16 +1747,10 @@ Run it with python3 (python on Windows); its stdout is one JSON object.`
 This wave was fired without \`pluginRoot\`, so the script's path is unresolved. Do NOT search for it or
 guess a path.`
 
-// A plugin-signal attach that returned nothing never fails the wave: it is echoed apart from
-// agentIncidents, which alone mark the wave incomplete.
 const advisoryIncidents = []
 
-// planPath -> the last plan-prep-gate host reply, set by planPrepGateHost.
 const PLAN_HOST_REPLIES = new Map()
 
-// The plan's declared `review_signals` plus the contributed signals attached to its writes, read from
-// the plan's last plan-prep-gate host reply. A reply without the plugin fields (a supplied planPrepGate
-// reply, or a host that skipped the call) records `plugins-unreadable` and keeps the declared signals.
 function signalsFor(plan) {
   const base = attachedSignalsFor(plan)
   const reply = PLAN_HOST_REPLIES.get(plan.planPath)
@@ -1952,7 +1791,7 @@ function attachedSignalsFor(plan) {
 
 const ROSTER_BLOCK_SCHEMA = {
   type: 'object',
-  required: ['tiers', 'signal_reviewers'],
+  required: ['tiers', 'signal_reviewers', 'tldr'],
   properties: {
     tiers: { type: 'object' },
     signal_reviewers: { type: 'object' },
@@ -1963,7 +1802,7 @@ const ROSTER_BLOCK_SCHEMA = {
 
 const LEDGER_VERIFY_SCHEMA = {
   type: 'object',
-  required: ['entries'],
+  required: ['entries', 'tldr'],
   properties: {
     entries: {
       type: 'array',
@@ -1979,19 +1818,17 @@ const LEDGER_VERIFY_SCHEMA = {
 
 const LEDGER_REAPPLY_SCHEMA = {
   type: 'object',
-  required: ['unapplied'],
+  required: ['unapplied', 'tldr'],
   properties: {
     unapplied: { type: 'array', items: { type: 'string' } },
     tldr: RETURN_TLDR_SCHEMA,
   },
 }
 
-// The `plan_review` block is read by one agent (no fs primitive here).
 async function readRosterBlock(read) {
   let state = 'unparseable'
   for (let attempt = 0; attempt < 2; attempt++) {
     const got = await read()
-    // Same predicate as buildRoster's `blockNamesReviewer` (tests evaluate buildRoster alone).
     if (got && got.tiers && typeof got.tiers === 'object'
       && Object.values(got.tiers).some((s) => s && Array.isArray(s.reviewers) && s.reviewers.length > 0)) return { block: got, state: 'ok' }
     state = got ? 'empty' : 'unparseable'
@@ -2003,7 +1840,6 @@ let rosterPromise = null
 function reviewRoster() {
   if (!rosterPromise) {
     rosterPromise = (async () => {
-      // A supplied `args.plan_review` dispatches no agent; an invalid one takes the degrade path below.
       const supplied = parsedArgs.plan_review && typeof parsedArgs.plan_review === 'object' ? parsedArgs.plan_review : null
       const { block, state } = await readRosterBlock(supplied ? async () => supplied : () => trackAgent('roster-reader', agent(
           `Read the file coordinator/contract/review-roster-fragment.json and return its \`plan_review\` object
@@ -2034,8 +1870,6 @@ function entryTag(entry) {
   return entry.role ? `${entry.agentType}-${entry.role}` : entry.agentType
 }
 
-// Concurrent exact-text Edits on one plan file can lose an update, so a host re-verifies every
-// member ledger after the wave; `unapplied` names the rows whose `after` text is absent.
 function verifyWaveLedgers({ baton, plan, trailDir, reviews }) {
   const sidecars = reviews.filter((r) => r.sidecarPath).map((r) => `  - ${r.sidecarPath}`).join('\n')
   return trackAgent('ledger-verify', agent(
@@ -2072,8 +1906,6 @@ ${CLI_RESOLUTION_RULE}${REPO_ROOT_RULE}`,
   ))
 }
 
-// Concurrent members each apply their own findings; a post-wave ledger verify re-dispatches any
-// owed row to its reviewer, then the readiness host runs.
 async function parallelReviewWave({ baton, decision, plan, trailDir, premise, priorArt, coverage, entries }) {
   const entryOf = new Map()
   const settled = await Promise.all(entries.map(async (entry) => {
@@ -2097,7 +1929,6 @@ async function parallelReviewWave({ baton, decision, plan, trailDir, premise, pr
       const again = await reapplyOwedRows({ baton, plan, entry: entryOf.get(review), review, unapplied })
       const still = again && Array.isArray(again.unapplied) ? again.unapplied : unapplied
       if (!still.length) return
-      // Never APPROVED: WARN keeps the uncleared rows in the judgment resolver's remit.
       review.verdict = 'WARN'
       review.raw = 'WARN'
       review.unappliedRows = still
@@ -2107,8 +1938,6 @@ async function parallelReviewWave({ baton, decision, plan, trailDir, premise, pr
   return { reviews, hostParams, verified }
 }
 
-// A wave index is not a fire identity: several fires drain one wave under the same `waveIndex`,
-// so the fire id is a hash of the baton ids it carries.
 const fireIdFor = (ids) => {
   const key = ids.map((id) => String(id)).sort().join('\u0000')
   let h = 0x811c9dc5
@@ -2130,12 +1959,10 @@ function capString(value, max) {
 function planDigest(input) {
   const reviews = Array.isArray(input.reviews) ? input.reviews : []
   const errored = input.verdict === 'errored'
-  // The digest enum has no `errored`; the error rides on decision_required.
   const outcome = !errored && ['ready', 'pulled', 'replan', 'surfaced'].includes(input.verdict)
     ? input.verdict
     : 'surfaced'
 
-  // A PIVOT/BLOCKED reviewer or a surfaced baton is a decision handed to the wake reader.
   const decisionSources = []
   if (input.surfacedQuestion) {
     decisionSources.push({
@@ -2158,7 +1985,6 @@ function planDigest(input) {
     anchor: capString(d.anchor, 300),
   }))
 
-  // Not pivot/block reviews: those are already decisions above (no double-count).
   const emSources = reviews.filter(
     (r) => r && r.alternativesConsidered && r.verdict !== 'PIVOT' && r.verdict !== 'BLOCKED',
   )
@@ -2197,7 +2023,6 @@ function planDigest(input) {
       deliverable_id: capString(input.deliverableId, 200),
     },
     outcome,
-    // A plan digest never claims the criterion was RUN.
     criterion: {
       status: 'not_run',
       observation: capString(input.exitCriterionStatement, 300),
@@ -2206,7 +2031,6 @@ function planDigest(input) {
         300,
       ),
     },
-    // The schema's one scalar slot for `decisions`: surfaced question, else the first decision.
     decision_required: capString(
       (errored ? `plan.readiness_verdict errored: ${input.opError || '(no error text)'}` : null)
       || input.surfacedQuestion || (decisions.length ? decisions[0].item : null) || null,
@@ -2220,7 +2044,6 @@ function planDigest(input) {
     next_action: outcome === 'ready'
       ? {
         kind: 'execute',
-        // Not a vehicle: a chained fire's driver reads only params.plan_path.
         op: 'execute-plan',
         params: {
           plan_path: input.planPath || null,
@@ -2232,53 +2055,37 @@ function planDigest(input) {
   }
 }
 
-// Wave body
 const waveIndex = parsedArgs.waveIndex
 const trailDir = parsedArgs.trailDir
 const batons = parsedArgs.batons || []
 
 const MODE = typeof parsedArgs.mode === 'string' && parsedArgs.mode.trim() ? parsedArgs.mode.trim() : 'wave'
+// Wave body
+const emptyWave = (extra) => ({ waveIndex, trailDir, ready: [], pulled: [], replan: [], surfacedToPm: [], ...extra })
 if (!['wave', 'single', 'repair'].includes(MODE)) {
-  return {
-    waveIndex,
-    trailDir,
-    ready: [],
-    pulled: [],
-    replan: [],
-    surfacedToPm: [],
-    refused: [{ batonId: null, reason: `mode "${MODE}" is not one of wave | single | repair` }],
-  }
+  return emptyWave({ refused: [{ batonId: null, reason: `mode "${MODE}" is not one of wave | single | repair` }] })
 }
 const SINGLE_MODE = MODE === 'single'
 
-// `single` needs exactly one sized baton with a sizing-object (the `emit-wave-fire --from-sizing`
 if (SINGLE_MODE) {
   const eligible = batons.filter(
     (b) => b && b.sized === true && b.sizingObject && b.tshirt && b.route,
   )
   if (batons.length !== 1 || eligible.length !== 1) {
-    return {
-      waveIndex,
-      trailDir,
-      ready: [],
-      pulled: [],
-      replan: [],
-      surfacedToPm: [],
+    return emptyWave({
       refused: (batons.length ? batons : [null]).map((b) => ({
         batonId: (b && b.id) || null,
         reason: `mode "single" requires exactly one baton, sized: true, and carrying sizingObject, `
           + `tshirt and route — this fire carried ${batons.length} baton(s), ${eligible.length} eligible`,
       })),
-    }
+    })
   }
 }
-// Stands in for `gateReportPath` in single mode, which has no gate report.
 const SINGLE_SIZING_PATH = SINGLE_MODE ? batons[0].sizingObject : null
 const GATE_REPORT_LABEL = SINGLE_MODE
   ? `${SINGLE_SIZING_PATH} (single-plan mode — no gate report; this IS the resolving record)`
   : parsedArgs.gateReportPath
 
-// Refused before the empty-wave check: a missing `repoRoot` violates the contract either way.
 if (!REPO_ROOT) {
   return {
     waveIndex,
@@ -2289,34 +2096,24 @@ if (!REPO_ROOT) {
     trailDir,
     refused: batons.map((b) => ({
       batonId: (b && b.id) || null,
-      reason: 'no repoRoot supplied — every brief in this wave would resolve its repo-relative paths against the dispatching shell\'s working directory, which is not necessarily this repo',
+      reason: 'no repoRoot supplied — every brief would resolve its repo-relative paths against the dispatching shell\'s working directory',
     })),
   }
 }
 
-// Refused, not warned: without a resolver every review runs but `review-findings-ledger` refuses
-// every unverifiable sidecar after the fact.
 if (!PROVISION_SIDECAR_CLI) {
-  return {
-    waveIndex,
-    ready: [],
-    pulled: [],
-    replan: [],
-    surfacedToPm: [],
-    trailDir,
+  return emptyWave({
     refused: batons.map((b) => ({
       batonId: (b && b.id) || null,
-      reason: 'no provisionSidecarCli supplied — refusing rather than briefing the premise check and every reviewer to invent the machinery root their findings sidecar is provisioned under, where the disposition op refuses every one of them for the missing `subagent-share` path segment',
+      reason: 'no provisionSidecarCli supplied — refusing rather than briefing the premise check and every reviewer to invent the machinery root; the disposition op refuses each for the missing `subagent-share` path segment',
     })),
-  }
+  })
 }
 
 if (batons.length === 0) {
-  // A real state, not a failure: the wave's batons were claimed or planned between gate read and fire.
-  return { waveIndex, ready: [], pulled: [], replan: [], surfacedToPm: [], trailDir, empty: true }
+  return emptyWave({ empty: true })
 }
 
-// Phase 1 — scouts, one per unsized baton (a sized one has a decision; a second number competes).
 const unsized = batons.filter((b) => !b.sized)
 const scoutResults = await parallel(
   unsized.map((baton) => async () => {
@@ -2326,7 +2123,6 @@ const scoutResults = await parallel(
 )
 const sizings = scoutResults.filter(Boolean)
 
-// Phase 2 — ONE EM pass over the whole wave: its useful judgment is comparative across batons.
 const sizingLines = batons
   .map((b) => {
     const found = sizings.find((s) => s.batonId === b.id)
@@ -2370,7 +2166,7 @@ scout that re-derived them as unknowns has over-read the size.
 Batons in this wave:
 ${sizingLines}
 
-Read \`agents/blitz-em.md\` (under the coordinator plugin root) § Plan-blitz in full and follow it:
+Follow your agent definition's § Plan-blitz in full:
 the per-baton emit, the sizingObject scaffold and its BATON KEY, reviewers, and surfacedToPm.
 ${NO_EXECUTION_RULE}
 ${REPO_ROOT_RULE}
@@ -2386,21 +2182,14 @@ ${TRAIL_RULE(sidecarFor(trailDir, waveSlot, 'em-size-review'))}`,
   },
 ))
 
-// A sizing-object absence naming a GUARD REFUSAL (about the dispatch identity, so every stage
-// would hit it too).
 const DENIAL_SHAPED = /\b(guard:|denied|refused|blocked by|not on (the )?(coordinator\x27?s? )?(enumerated )?(agent )?roster|confined)\b/i
 
-// Denials about WHO dispatched, not WHAT one agent ran: a command-shape refusal (a scout's
-// own Bash) is not an identity denial.
 const IDENTITY_SHAPED = /\b(not on (the )?(coordinator\x27?s? )?(enumerated )?(agent )?roster|confined|workflow-subagent|subagent_type)\b/i
 
 const PLANNABLE_ROUTES = new Set(['plan', 'spec-dispatch'])
 
-// The XS lane: real work, not plan-shaped. Trap: dropping it with the other non-plannable routes
-// would lose it.
 const DISPATCHABLE_ROUTES = new Set(['dispatch'])
 
-// Why each excluded route leaves the wave; `dispatch` is the one HANDOFF (to the driver).
 const ROUTE_EXITS = {
   dispatch: 'XS/dispatch — routes to a driver-run ask run and has no plan',
   shape: 'route: shape — the problem is not converged; coordinator:shape is the room',
@@ -2409,25 +2198,20 @@ const ROUTE_EXITS = {
   'goal-setting': 'XXL/goal-setting — too large to be one baton; coordinator:goal-setting is the room',
 }
 
-// A citation is committed state and never carries a host path: `coordinator-doc-new` prints an
-// absolute path, so it is rewritten repo-relative here.
+// A citation never carries a host path: `coordinator-doc-new` prints an absolute one.
 function repoRelativeCitation(value) {
   if (typeof value !== 'string' || !value.trim()) return value
   const text = value.trim()
   if (!REPO_ROOT) return text
-  // Folded on both sides (an agent may respell a Windows root); drive letters compare case-insensitively.
   const fold = (s) => s.replace(/\\/g, '/')
   const root = fold(REPO_ROOT).replace(/[/]+$/, '') + '/'
   const folded = fold(text)
   const drive = /^[A-Za-z]:/.test(root)
   const head = drive ? folded.slice(0, root.length).toLowerCase() : folded.slice(0, root.length)
   if (head === (drive ? root.toLowerCase() : root)) return folded.slice(root.length)
-  // Absolute but outside this repo: left as is, so the read-side gate refuses it.
   return text
 }
 
-// One decision per baton, enforced here: nothing downstream dedups, so a twice-decided baton would
-// be planned twice; the later decision is dropped and reported.
 const duplicateDecisions = []
 const decidedById = new Map()
 const decisions = ((dispatch && dispatch.decisions) || []).map((d) =>
@@ -2435,7 +2219,6 @@ const decisions = ((dispatch && dispatch.decisions) || []).map((d) =>
     ? { ...d, sizingObject: repoRelativeCitation(d.sizingObject) }
     : d,
 ).map((d) =>
-  // The baton arg's `route` is the effective one: a pm-decision the PM already resolved is a plan.
   d && d.route === 'pm-decision' && batonFor(d) && batonFor(d).route === 'plan'
     ? { ...d, route: 'plan', surfacedToPm: false }
     : d,
@@ -2452,7 +2235,6 @@ const surfacedToPm = decisions.filter((d) => d.surfacedToPm)
 const plannable = decisions.filter(
   (d) => !d.surfacedToPm && PLANNABLE_ROUTES.has(d.route),
 )
-// An XS runs only when its EXECUTION gate is open (blockers coded); the planning gate is no substitute.
 const dispatchable = decisions.filter(
   (d) =>
     !d.surfacedToPm &&
@@ -2460,10 +2242,7 @@ const dispatchable = decisions.filter(
     batonFor(d) &&
     batonFor(d).executionOpen === true,
 )
-// The ask run that reaches `land_run` is composed from a sizing object; the decision's citation wins.
 const xsSizingFor = (d) => repoRelativeCitation(d.sizingObject || batonFor(d).sizingObject) || null
-// emit-dispatch-workflow refuses a pair neither side names, so an XS leaves as an xsRun only when
-// this baton's record path is attested by a `baton:` echo.
 const xsBatonStamped = (d) => {
   const record = repoRelativeCitation(batonFor(d).path)
   return [d.sizingBaton, batonFor(d).sizingBaton].some((v) => !!v && repoRelativeCitation(v) === record)
@@ -2477,12 +2256,11 @@ const xsRunOf = (d) => ({
 const xsRuns = dispatchable
   .filter((d) => xsSizingFor(d) && xsBatonStamped(d))
   .map(xsRunOf)
-// The link pass below appends to both; routedElsewhere reads them after it.
 const xsRunIds = new Set(xsRuns.map((r) => r.batonId))
 
 const XS_LINK_SCHEMA = {
   type: 'object',
-  required: ['batonId', 'linked', 'sizingBaton', 'sidecarPath'],
+  required: ['batonId', 'linked', 'sizingBaton', 'sidecarPath', 'tldr'],
   properties: {
     batonId: { type: 'string' },
     linked: { type: 'boolean' },
@@ -2539,7 +2317,6 @@ await Promise.all(
     ),
 )
 const UNSIZED_XS_REASON = 'XS/dispatch, but no sizing object — the ask run that reaches land_run needs one'
-// Routed somewhere other than a plan; never dropped, each carries its reason.
 const routedElsewhere = decisions
   .filter(
     (d) =>
@@ -2551,8 +2328,6 @@ const routedElsewhere = decisions
     batonId: d.batonId,
     tshirt: d.tshirt,
     route: d.route,
-    // Trap: an absent `executionOpen` (caller defect; every XS recycles) must not read as a
-    // closed execution gate.
     reason: DISPATCHABLE_ROUTES.has(d.route)
       ? (batonFor(d) && batonFor(d).executionOpen === true
         ? (xsSizingFor(d)
@@ -2573,8 +2348,6 @@ function batonFor(decision) {
   return batons.find((b) => b.id === decision.batonId)
 }
 
-// A denied scaffold fails here, not four stages later: a guard denial says this dispatch identity
-// cannot run any stage.
 const scaffoldDenials = plannable.filter((d) => DENIAL_SHAPED.test(String(d.sizingObjectAbsence || '')))
 const identityDenied = !PLUGIN_AGENTS
   || scaffoldDenials.every((d) => IDENTITY_SHAPED.test(String(d.sizingObjectAbsence || '')))
@@ -2595,7 +2368,6 @@ if (plannable.length && scaffoldDenials.length === plannable.length && identityD
       + 'Tripwire: A-WORKFLOW-DISPATCH-WITHOUT-WITHROLE-IS-CONFINED.',
     agentErrors: 0,
     scaffoldDenials: scaffoldDenials.map((d) => ({ batonId: d.batonId, route: d.route, reason: d.sizingObjectAbsence })),
-    // Lanes stay present and empty so the shape matches a normal result.
     ready: [],
     pulled: [],
     replan: [],
@@ -2609,15 +2381,11 @@ if (plannable.length && scaffoldDenials.length === plannable.length && identityD
   }
 }
 
-// Single-plan pre-flight: started beside `planner()`, awaited in the second stage. The no-op catch
-// keeps an early rejection from surfacing unhandled before the await.
 const priorArtPromise = SINGLE_MODE && plannable.length
   ? priorArtPreflight(batons[0], waveIndex, trailDir)
   : null
 if (priorArtPromise) priorArtPromise.catch(() => {})
 
-// Phases 3-5, per baton, pipelined: no barrier between the stages.
-// trap: a throw in the review stage drops the chain with no reason; the blocked chain carries the error text into the pulled entry.
 function stageErrorsToBlocked(stage) {
   return async (chain) => {
     try {
@@ -2634,11 +2402,11 @@ function stageErrorsToBlocked(stage) {
   }
 }
 
+// Phases 3-5, per baton, pipelined.
 const chains = await pipeline(
   plannable,
   (decision) => {
     const baton = batons.find((b) => b.id === decision.batonId)
-    // An em decision can name a baton the wave never carried: a blocked entry, not a failure.
     if (!baton) {
       return Promise.resolve({
         decision,
@@ -2656,10 +2424,7 @@ const chains = await pipeline(
     if (!plan || plan.status === 'blocked') {
       return { decision, baton, plan, reviews: [] }
     }
-    // The planner's `planPath` is a claim: one planner returned its trail sidecar, so every finding
-    // would land on a trail sidecar, not a plan.
     const claimed = String(plan.planPath || '')
-    // A path SEGMENT, never a substring (`retire-the-legacy-subagent-share-root.md` is a plan).
     const looksLikeTrail =
       claimed.split(/[\\/]/).includes('subagent-share') ||
       claimed.startsWith(trailDir) ||
@@ -2684,7 +2449,6 @@ const chains = await pipeline(
       }
     }
 
-    // Phase 3.4 — prep gate as code: the draft must be PREPPED before any checker or reviewer reads it.
     const settled = await settlePlanPrepGate(baton, decision, waveIndex, trailDir, singleContextFor(baton, trailDir), plan)
     plan = settled.plan
     if (settled.exhausted) {
@@ -2703,8 +2467,7 @@ const chains = await pipeline(
       }
     }
 
-    // Phase 3.5 — premise check, sequenced before the reviewers (a racing check arrives too late
-    // for a reviewer to read).
+    // Phase 3.5 — premise check, before the reviewers.
     const priorArt = priorArtPromise ? await priorArtPromise : null
     const checkersOwed = preReviewCheckersOwed(decision.tshirt)
     const checkersSkipped = !checkersOwed
@@ -2723,7 +2486,6 @@ const chains = await pipeline(
     if (premise) checkSidecarPath(baton.id, PREMISE_REVIEWER, premise.sidecarPath)
     let premiseCheckResult = premiseAsReview(baton, premise)
     let premiseCheckVerdict = premiseCheckResult ? resolveVerdict(premiseCheckResult) : null
-    // No checkSidecarPath for coverage: it is report-only on the trail, with no ledger to verify.
     const coverageResult = planCoverageAsReview(baton, coverage)
     const coverageVerdict = coverageResult ? resolveVerdict(coverageResult) : null
 
@@ -2747,13 +2509,11 @@ const chains = await pipeline(
     }
     const ladderReviewers = laddered.reviewers
     const chattyPick = chattyWavePick(ladderReviewers)
-    // The sequential loop iterates `reviewers`: empty on the wave paths.
     let reviewers = chattyPick.wave ? [] : ladderReviewers
     let reviewNote = chattyPick.note
     for (const dropped of laddered.dropped) {
       substitutions.push(`${dropped} -> (not dispatched: a ${decision.tshirt} plan's reviewer set is fixed by the size ladder)`)
     }
-    // Only the LAST reviewer hosts the readiness op; `hostParams` is kept for an errored entry.
     let hostParams = null
     const hostFor = (reviewer) => {
       if (reviewer !== reviewers[reviewers.length - 1]) return null
@@ -2761,9 +2521,6 @@ const chains = await pipeline(
       hostParams = readinessParams(plan.planPath, input)
       return input
     }
-    // Default: one parallel wave of self-applying reviewers. The sequential loop runs only
-        // The sequential loop runs for a single-reviewer ladder, or when the chatty pick carries a note (a degrade reason).
-    // A single-reviewer ladder (M, L) has no race for merged revise to avoid: that reviewer takes the loop and hosts the op.
     const parallelRun = !chattyPick.wave && chattyPick.note === null && ladderReviewers.length > 1
     if (parallelRun) reviewers = []
     let wave = null
@@ -2777,8 +2534,6 @@ const chains = await pipeline(
     const reviews = []
     let pivoted = null
     for (const reviewer of reviewers) {
-      // Nothing dispatches after a PIVOT: a later reviewer would apply findings to a plan about
-      // to be replanned.
       if (pivoted) break
       const result = await reviewerAgent(baton, decision, plan, reviewer, trailDir, premise, reviews, hostFor(reviewer), priorArt)
       if (result) checkSidecarPath(baton.id, `review-${reviewer}`, result.sidecarPath)
@@ -2791,7 +2546,6 @@ const chains = await pipeline(
           reviews: [],
         }
       }
-      // `reviewer` is the harness-resolved identity: it overwrites the agent's self-report.
       const resolved = result ? resolveVerdict({ ...result, reviewer }) : null
       if (resolved) {
         reviews.push(resolved)
@@ -2812,7 +2566,6 @@ const chains = await pipeline(
     const opReviews = opReviewList(reviews)
     const host = reviews[reviews.length - 1]
     const hostIsLast = host && host.reviewer === ladderReviewers[ladderReviewers.length - 1] && !host.pivot
-    // A re-ask can overwrite the host's fields even when it produces no usable verdict.
     const firstHostParams = hostParams
     const firstSubmittedReviews = hostIsLast ? host.readinessReviews : null
     const readReply = () => honouredReadiness(host, opReviewList(reviews.slice(0, -1)))
@@ -2832,9 +2585,6 @@ const chains = await pipeline(
     const readinessParamsOut = hostIsLast && hostParams
       ? { ...hostParams, reviews: [...hostParams.reviews, { reviewer: host.reviewer, verdict: host.raw, ledger: host.sidecarPath }] }
       : null
-    // A reply a post-parse clause dropped is re-run once over the review set this script holds (the
-    // host re-ask above already was that one re-run): the chain ends with the op's ruling or a named
-    // error, never an anonymous no-reply.
     const rerun = disposition && disposition.rerun && !reask
       ? await rerunDroppedReadiness({
         baton,
@@ -2846,18 +2596,14 @@ const chains = await pipeline(
       })
       : null
     if (rerun && rerun.reply) readinessReply = rerun.reply
-    // The reviewers saw every premise row; the count that rides the review set is the op's.
     if (readinessReply) {
       premiseCheckResult = premiseAsReview(baton, premise, readinessReply)
       premiseCheckVerdict = premiseCheckResult ? resolveVerdict(premiseCheckResult) : null
     }
-    // An op error counts only from the last, non-pivoted reviewer handed the op; the params keep
-    // the host's review set whether or not its op failed.
     const readinessError = rerun && rerun.error ? rerun.error : hostError
     const readinessAttempts = rerun && rerun.error ? rerun.attempts : reask ? 2 : readinessError ? (host.readinessAttempts || 2) : null
     const submittedReviews = readinessReply ? host.readinessReviews : firstSubmittedReviews
     const submittedParams = readinessReply ? hostParams : firstHostParams
-    // A re-run reply was checked against the script's own review set, which is what the repair re-asks over.
     const repairReadinessParams = rerun && rerun.reply
       ? readinessParamsOut
       : readinessParamsOut && submittedParams && !reviews.some((r) => r.pivot)
@@ -2866,7 +2612,6 @@ const chains = await pipeline(
         ? { ...submittedParams, reviews: submittedReviews }
         : null
     if (coverageVerdict) reviews.push(coverageVerdict)
-    // Re-resolving is a no-op for resolved reviews; it resolves the premise-check pseudo-reviewer.
     const kept = [premiseCheckResult, ...reviews].filter(Boolean).map(resolveVerdict)
     return {
       decision,
@@ -2896,7 +2641,6 @@ const chains = await pipeline(
   }),
 )
 
-// Phase 5b: each XS is handed to the driver (`xsRuns`); a Workflow agent may never commit.
 function ledgerLine(plan, reviews) {
   if (!plan || plan.status === 'blocked') {
     return '(no plan was written — nothing for a reviewer to apply findings to; expected, not a defect)'
@@ -2911,7 +2655,6 @@ function ledgerLine(plan, reviews) {
     .join('; ')
 }
 
-// Phase 5c — prep-gate revise-in-place: one agent per plan applies only engine-marked `mechanical`
 function coverageRepairStep(coverage) {
   if (!coverage || !coverage.sidecarPath || !(coverage.mechanicalFindings > 0)) return ''
   return `
@@ -2919,12 +2662,11 @@ COVERAGE REPAIRS (before step 1): the plan-coverage pre-flight reported ${covera
 Mechanical finding(s) at ${coverage.sidecarPath}. Open that sidecar and apply each Mechanical finding
 to the plan in place, as written: the classes are Substrate-drift, Malformed-rows, Missing-writes,
 Unregistered-hooks, and Scope-writes-gap. Leave every Judgment finding untouched
-and touch nothing else in the plan. List each one you applied in \`coverageRepaired\`. This is part
-of the same single revise pass, not a second loop.
+and touch nothing else. List each one you applied in \`coverageRepaired\`. This is part of the
+same single revise pass.
 `
 }
 
-// The op already named the repairs; apply exactly those and re-ask the op ONCE.
 function opRepairSteps(plan, reply, coverage, files, repairReadinessParams) {
   const covNote = coverage && coverage.sidecarPath
     ? `\nA repair of kind \`coverage-finding\` refers to a Mechanical finding in the plan-coverage sidecar at\n${coverage.sidecarPath}; open it to see the finding. List those you applied in \`coverageRepaired\` too.\n`
@@ -2934,9 +2676,8 @@ returned these mechanical repairs, as {kind, target, instruction}:
 
 ${JSON.stringify(reply.mechanical_repairs, null, 2)}
 ${covNote}
-1. Record \`before\` as ${reply.prep_gate.verdict}. Apply each repair to the plan in place, following
-   its \`instruction\` at its \`target\` and nothing else; touch no other part of the plan. List what
-   you changed in \`repaired\`.${repairReadinessParams ? ' Do not run `plan.prep_gate` yourself.' : ''}${censusRewriteOwed(reply) ? censusRewriteItem(reply) : ''}
+1. Record \`before\` as ${reply.prep_gate.verdict}. Apply each repair in place, following its
+   \`instruction\` at its \`target\` and nothing else. List what you changed in \`repaired\`.${repairReadinessParams ? ' Do not run `plan.prep_gate` yourself.' : ''}${censusRewriteOwed(reply) ? censusRewriteItem(reply) : ''}
 ` : ''
   if (!repairReadinessParams) return reply ? repair + `
 After the named repairs, run \`coordinator-invoke plan.prep_gate '{"repo_root":"<repo root>","plan":"${plan.planPath}"}'\` once.
@@ -2990,13 +2731,11 @@ function readyOpRepairStep(planPath, paramsFile) {
 
        coordinator-invoke ${READY_OP.op} --params-file ${paramsFile}
 
-   and return its reply verbatim as \`readyOpReply\`. If it fails, omit it and put the one-line failure
-   in \`readyOpError\`. Otherwise run nothing and return neither field.
+   and return its reply verbatim as \`readyOpReply\`; on failure omit it and put the one-line failure in
+   \`readyOpError\`. Otherwise return neither field.
 `
 }
 
-// With a premise re-check owed its re-ask is the standing answer, so the resolver's ready is not
-// the standing answer.
 function readyOpResolveStep(planPath, premiseRan, paramsFile) {
   if (!READY_OP) return ''
   return `4. If \`afterVerdict\` is "ready", \`afterPrepGate\` is "PREPPED" and \`unresolved\` is empty${premiseRan ? ' and \`touched\` is empty' : ''}, run exactly once: write exactly this JSON to
@@ -3006,8 +2745,8 @@ function readyOpResolveStep(planPath, premiseRan, paramsFile) {
 
        coordinator-invoke ${READY_OP.op} --params-file ${paramsFile}
 
-   and return its reply verbatim as \`readyOpReply\`. If it fails, omit it and put the one-line failure
-   in \`readyOpError\`. Otherwise run nothing and return neither field.
+   and return its reply verbatim as \`readyOpReply\`; on failure omit it and put the one-line failure in
+   \`readyOpError\`. Otherwise return neither field.
 `
 }
 
@@ -3021,8 +2760,6 @@ function singleContextFor(baton, trailDir) {
     : null
 }
 
-// Hosting only: runs plan.prep_gate and returns the reply untouched; the script reads the verdict. When
-// plugin intake is owed it also relays `plugin_review_signals.py attach` for the plan.
 async function planPrepGateHost(baton, plan, trailDir) {
   const root = REPO_ROOT || '<repo root>'
   const attachStep = PLUGIN_ATTACH_OWED ? `
@@ -3044,16 +2781,13 @@ ${CLI_RESOLUTION_RULE}
    and empty \`findings\`. Never retry, repair, or run the gate any other way.${attachStep}
 ${REPO_ROOT_RULE}
 ${TRAIL_RULE(sidecarFor(trailDir, baton.id, 'plan-prep-gate'))}
-Return \`sidecarPath\` only at the top level. If you include a \`tldr\` object, use \`tldr.sidecar\` for its path.
-Keep \`sidecarPath\` out of \`tldr\`.`,
+Return \`sidecarPath\` only at the top level; use \`tldr.sidecar\` for its path.`,
     { agentType: 'coordinator:lean-shell', effort: 'low', label: `plan-prep-gate:${baton.id}`, phase: 'Plan', schema: PLAN_PREP_GATE_SCHEMA },
   ))
   if (reply) PLAN_HOST_REPLIES.set(plan.planPath, reply)
   return reply
 }
 
-// NOT-PREPPED re-dispatches the planner, up to PLAN_STAGE_PREP_GATE_ROUNDS times. Returns {plan}
-// with the final gate state; a still-NOT-PREPPED plan stays as the reconciliation reads it.
 async function settlePlanPrepGate(baton, decision, waveIndex, trailDir, singleContext, drafted) {
   let current = drafted
   let findings = []
@@ -3100,11 +2834,9 @@ ${JSON.stringify(residue, null, 2)}
    holding findings with \`mechanical\` and \`repair\`. Record the verdict as \`before\`.
 2. PREPPED: change nothing; \`after\` is the same verdict.
 3. NOT-PREPPED: edit the plan in place for every finding with \`mechanical: true\`, following its
-   \`repair\` text and nothing else. A finding with \`mechanical: false\` is an authoring judgment
-   you do not make: leave it, and do not touch any other part of the plan. List what you changed in
-   \`repaired\`.
-4. Run the gate exactly ONCE more and record that verdict as \`after\`. Never repair a second time,
-   whatever the re-gate says.
+   \`repair\` text and nothing else. A \`mechanical: false\` finding is an authoring judgment you do not
+   make: leave it. List what you changed in \`repaired\`.
+4. Run the gate exactly ONCE more and record that verdict as \`after\`. Never repair a second time.
 5. If \`after\` is not PREPPED, put the gate's \`message\` and the remaining findings (class, kind,
    detail) in \`gateReport\`.
 `) + opRepairSteps(plan, reply, coverage, files, repairReadinessParams)
@@ -3120,7 +2852,6 @@ REFUSED or a CLI failure of \`plan.prep_gate\` is reported as such in \`before\`
 ${REPO_ROOT_RULE}
 ${MID_RUN_DIRECTION_RULE}
 ${TRAIL_RULE(sidecarFor(trailDir, baton.id, 'prep-gate-revise'))}`,
-    // Enricher, not executor: block_subagent_plan_body_write denies an executor plan-body edits.
     { agentType: 'coordinator:enricher',
       effort: 'low',
       label: `prep-gate:${baton.id}`,
@@ -3130,8 +2861,6 @@ ${TRAIL_RULE(sidecarFor(trailDir, baton.id, 'prep-gate-revise'))}`,
   ))
 }
 
-// census-unscreenable carries no engine repair, but a pull whose only failure is that class is
-// the enricher's to rewrite.
 function censusRewriteOwed(reply) {
   if (!reply || reply.verdict !== 'pulled' || reply.pull_class !== 'substantive') return false
   const classes = reply.prep_gate && reply.prep_gate.classes
@@ -3139,8 +2868,6 @@ function censusRewriteOwed(reply) {
   return Object.entries(classes).every(([name, c]) => name === 'CENSUS' || (c && c.status === 'PASS'))
 }
 
-// Owed when there is no honoured reply (fail closed), the reply names mechanical repairs, or its
-// only failure is a census rewrite.
 const enricherOwed = (readinessReply) => !readinessReply || readinessReply.mechanical_repairs.length > 0
   || censusRewriteOwed(readinessReply)
 
@@ -3163,8 +2890,7 @@ await Promise.all(
     }),
 )
 
-// The op verdict that stands for a plan once the enricher (if owed) has run: the reply itself, or
-// the post-repair re-run. null = no usable answer; the op's verdict is consumed, never recomputed.
+// The op verdict that stands for a plan once the enricher (if owed) has run; null = no usable answer.
 function opStanding(chain) {
   const reply = chain.readinessReply
   if (reply && !enricherOwed(reply)) {
@@ -3183,6 +2909,7 @@ function opStanding(chain) {
     const planPath = repoRelativeCitation(params.plan).replaceAll('\\', '/')
     const dropClause = !fresh ? 'reply-absent'
       : fresh.error ? 'reply-is-an-error-envelope'
+      : fresh.plan === undefined ? `plan-field-absent (request ${JSON.stringify(planPath)})`
       : fresh.plan !== planPath ? `plan-path-mismatch (reply ${JSON.stringify(fresh.plan)}, request ${JSON.stringify(planPath)})`
       : !OP_VERDICTS.includes(fresh.verdict) || !OP_PULL_CLASSES.includes(fresh.pull_class) ? 'verdict-or-pull-class-unrecognised'
       : !Array.isArray(fresh.mechanical_repairs) ? 'mechanical-repairs-absent'
@@ -3227,11 +2954,12 @@ const POST_REPAIR_REASK_SCHEMA = {
     afterError: { type: 'string' },
     tldr: RETURN_TLDR_SCHEMA,
   },
-  required: [],
+  required: ['tldr'],
 }
 
 function postRepairReask(baton, params) {
   const file = paramsFileFor(trailDir, baton.id, 'post-repair-reask-params')
+  const planPath = repoRelativeCitation(params.plan).replaceAll('\\', '/')
   return trackAgent('post-repair-reask', agent(
     `phase: readiness
 
@@ -3243,8 +2971,10 @@ Write this JSON to \`${file}\`, then run
 
 ${JSON.stringify(params)}
 
-Return the op's reply verbatim as \`afterReadiness\`. If it fails (non-zero exit, no JSON reply, or an \`error\`
-envelope), omit it and put the run's output VERBATIM (stderr, else stdout, prefixed \`exit <n>: \`) in \`afterError\`.
+Expected \`plan\`: \`${planPath}\`.
+Return the op's reply verbatim as \`afterReadiness\`. If the op fails
+(non-zero exit, no JSON reply, or an \`error\` envelope), omit it and put the run's output VERBATIM (stderr, else
+stdout, prefixed \`exit <n>: \`) in \`afterError\`.
 Run the op once only.
 ${REPO_ROOT_RULE}`,
     { agentType: 'coordinator:lean-editor', effort: 'low', label: `post-repair-reask:${baton.id}`, phase: 'Review', schema: POST_REPAIR_REASK_SCHEMA },
@@ -3299,7 +3029,6 @@ function findingCounts(chain, reply) {
   return { blocking, advisory, source: 'wave' }
 }
 
-// `{ ok: false, reason }` names the refusal.
 function judgmentResolvable(chain, standing, counts) {
   if (!standing || standing.verdict !== 'judgment') return { ok: false, reason: 'the standing op verdict is not judgment' }
   if (!chain.plan || chain.plan.status === 'blocked' || !chain.plan.planPath) return { ok: false, reason: 'no authored plan to resolve' }
@@ -3307,8 +3036,6 @@ function judgmentResolvable(chain, standing, counts) {
   const reply = standing.readinessReply ?? chain.readinessReply
   counts ??= findingCounts(chain, reply)
   if (counts.blocking > 0) return { ok: false, reason: `${counts.blocking} blocking finding(s) are not the resolver's to resolve` }
-  // Only the op's counts see ledger clearance (or every plan reviewer returned APPROVED). `ready` is
-  // granted only with zero advisory findings and no mechanical repair owed.
   const planReviews = (chain.reviews || []).filter((r) => r.reviewer !== PREMISE_REVIEWER && r.reviewer !== PLAN_COVERAGE_REVIEWER)
   const allOk = planReviews.length > 0 && planReviews.every((r) => r.verdict === 'APPROVED')
   if (((counts.source === 'op' && counts.advisory === 0) || (allOk && counts.advisory === 0)) && reply && (reply.mechanical_repairs || []).length === 0
@@ -3376,7 +3103,6 @@ ${reaskRule}
 ${readyOpResolveStep(plan.planPath, premiseRan, paramsFileFor(trailDir, baton.id, 'ready-op-params'))}${REPO_ROOT_RULE}
 ${MID_RUN_DIRECTION_RULE}
 ${TRAIL_RULE(sidecarFor(trailDir, baton.id, 'judgment-resolve'))}`,
-    // Brief inlines plan-author.md § Judgment resolve; no persona load.
     { agentType: 'coordinator:lean-editor',
       effort: 'low',
       label: `judgment-resolve:${baton.id}`,
@@ -3404,8 +3130,6 @@ await Promise.all(
     }),
 )
 
-// Phase 5d, after the resolver: the touched premise rows are re-judged and this leg hosts the one op
-// re-ask over the revised rows.
 function premiseRecheckOwed(chain, res) {
   return Boolean(chain.premise && res && res.afterVerdict
     && Array.isArray(res.touched) && res.touched.length > 0)
@@ -3435,8 +3159,8 @@ Prior premise rows, as the op was last shown them (class, verdict, citation):
 ${JSON.stringify(prior)}
 
 ${CLI_RESOLUTION_RULE}
-Read \`agents/premise-checker.md\` (under the coordinator plugin root) § Plan-blitz wave passes /
-Premise recheck in full and follow it. Class 4 on this host: \`${ARMING_CHECK_CLI} <instrument> --json\`.
+Follow your § Plan-blitz wave passes /
+Premise recheck. Class 4 on this host: \`${ARMING_CHECK_CLI} <instrument> --json\`.
 
 ${PREMISE_CHECK_CONTRACT}
 
@@ -3510,7 +3234,6 @@ function standingReadiness(chain) {
       params: judgmentReaskParams(chain),
     }
   }
-  // A re-check's re-ask ran over the revised rows, so its answer supersedes the resolver's.
   const rc = premiseRecheckById.get(chain.baton.id)
   if (rc && !rc.afterVerdict && rc.afterError) {
     return {
@@ -3520,8 +3243,6 @@ function standingReadiness(chain) {
   }
   const ans = rc || res
   const unresolved = res.unresolved || []
-  // A ready re-ask whose gate is not PREPPED is not ready (as in honouredReadiness); an absent
-  // gate reading is held (the re-ask did not measure it).
   const gateHeld = ans.afterPrepGate === undefined || ans.afterPrepGate === 'PREPPED'
   if (unresolved.length === 0 && ans.afterVerdict === 'ready' && gateHeld) {
     const { blocking: _staleSet, ...carriedNoSet } = carried
@@ -3539,7 +3260,6 @@ function standingReadiness(chain) {
     : !gateHeld && ans.afterVerdict === 'ready'
       ? `the op re-ask answered ready but plan.prep_gate was ${ans.afterPrepGate}`
       : `the op re-ask answered ${ans.afterVerdict || 'nothing'}${ans.afterReason ? `: ${ans.afterReason}` : ''}`
-  // An answered re-ask is the standing reply: its set replaces the first reply's.
   const { blocking: _firstSet, ...unset } = carried
   const standingSet = ans.afterVerdict
     ? (Array.isArray(ans.afterBlocking) ? { blocking: ans.afterBlocking } : {})
@@ -3596,12 +3316,10 @@ function prepGateLine(batonId) {
   return `${r.before} -> ${r.after}${repaired}${covRepaired}${report}`
 }
 
-// Phase 6 — the per-baton trail, attached to each verdict entry as `trail`.
+// Phase 6 — the per-baton trail.
 const trailById = new Map(fireChains.map((chain) => {
     const { decision, baton, plan, reviews, premiseCheckVerdict, checkersSkipped, substitutions } = chain
-    // Each reviewer with its OWN verdict: a collapsed "the review said X" loses the dissenter.
     const verdicts = reviews.map((r) => `${r.reviewer}=${r.verdict}`).join(', ') || 'none ran'
-    // "Ran and found nothing", "checked nothing" and "did not run" must render as different states.
     const premiseCheckLine = premiseCheckVerdict
       ? `${premiseCheckVerdict.verdict}${premiseCheckVerdict.citationsChecked === 0 ? ' (0 citations examined — UNATTEMPTED, not a clean pass)' : ''}${(premiseCheckVerdict.blockingCitations || []).length ? ` blocking: ${premiseCheckVerdict.blockingCitations.join('; ')}` : ''}${premiseCheckVerdict.pivotCandidates ? ` pivot candidates (a reviewer's call, not a route): ${premiseCheckVerdict.pivotCandidates}` : ''}`
       : checkersSkipped
@@ -3609,8 +3327,6 @@ const trailById = new Map(fireChains.map((chain) => {
         : 'DID NOT RUN — no premise-check verdict reached the trail for this baton'
     const pivots = reviews.filter((r) => r.pivot)
     const blockers = reviews.filter((r) => r.verdict === 'BLOCKED')
-    // A mixed set is named: a reader seeing one PIVOT stops reading, and the co-reviewer's findings
-    // go unread.
     const mixed = pivots.length && reviews.length > pivots.length
       ? `\n      MIXED SET: ${pivots.map((r) => r.reviewer).join(', ')} pivoted; `
         + `${reviews.filter((r) => !r.pivot).map((r) => `${r.reviewer}=${r.verdict}`).join(', ')} did not. `
@@ -3728,8 +3444,7 @@ function opVerdictFor(chain) {
 }
 
 
-// WAVE RESULT: the caller stamps `ready` to `approved`, mints a baton per `replan`, and re-queues
-// every `pulled`.
+// WAVE RESULT
 const routeById = new Map(decisions.map((d) => [d.batonId, d.route]))
 const reviewsById = new Map(chains.filter(Boolean).map(({ baton, reviews }) => [baton.id, reviews]))
 const premiseById = new Map(
@@ -3744,7 +3459,6 @@ const reviewedById = new Map(
   }]),
 )
 
-// The plan this fire authored, per baton: `roadmap.blitz_land` refuses a plan-carrying row without it.
 const planPathById = new Map(
   chains
     .filter(Boolean)
@@ -3755,7 +3469,6 @@ const planPathById = new Map(
 const coverageById = new Map(fireChains.map((c) => [c.baton.id, coverageForOp(c.coverage)]))
 const opReviewsById = new Map(fireChains.map((c) => [c.baton.id, opStanding(c)?.readinessReply ? c.repairReadinessParams.reviews : (c.opReviews || [])]))
 
-// A reconciled-to-pulled entry carries no readyOpReply (it belongs to a ready entry only).
 const notReady = ({ readyOpReply, ...rest }) => rest
 
 const verdicts = fireChains
@@ -3766,24 +3479,20 @@ const verdicts = fireChains
     ...v,
     route: routeById.get(v.batonId) || null,
     trail: trailById.get(v.batonId) || null,
-    // Repo-relative whatever spelling the planner echoed: a host path is committed state.
     planPath: repoRelativeCitation(planPathById.get(v.batonId)) || null,
-    // Carried so the LANDING can refuse a pivoted plan independently (two enforcement points).
     reviewVerdicts: reviews.map((r) => ({ reviewer: r.reviewer, verdict: r.verdict })),
-    // The op's own param shapes, so a revise block passes them straight back to plan.readiness_verdict.
     coverage: coverageById.get(v.batonId) || null,
     reviews: opReviewsById.get(v.batonId) || [],
     premise: premiseForOp(premiseById.get(v.batonId)),
   }
   // SPINE, reconciled mechanically: a plan with no `plan-tasks` block declares no schedulable
-  // work. Measured: an 869-line plan with zero fenced blocks passed every gate, landed `approved`,
-  // and was refused a ceremony later with SPINE/spine-absent; the premise pass reports it, here it pulls.
+  // work. Measured: an 869-line plan with zero fenced blocks passed every gate and was refused
+  // a ceremony later with SPINE/spine-absent; the premise pass reports it, here it pulls.
   const premiseRow = premiseById.get(v.batonId)
   if (premiseRow && premiseRow.spinePresent === false && entry.verdict === 'ready') {
     return {
       ...notReady(entry),
       verdict: 'pulled',
-      // Names its source so a driver can re-run the one check that produced it.
       spineOverride:
         'The op verdict was ready; the premise check reported plan-spine-check NO-SPINE for this plan. '
         + 'Reconciled to pulled. VERIFY BEFORE ACTING ON IT: re-run plan-spine-check against the '
@@ -3794,8 +3503,7 @@ const verdicts = fireChains
   }
 
   // REVIEW, reconciled mechanically: a missing review pass is INDISTINGUISHABLE AT THE RETURN from
-  // a review that ran and found nothing. A plan never written is not this case (it rides blocked);
-  // `planWritten` tells the two apart.
+  // a review that ran and found nothing; `planWritten` tells the two apart.
   const reviewRow = reviewedById.get(v.batonId)
   if (reviewRow && reviewRow.planWritten && entry.verdict === 'ready' && !reviewRow.ran) {
     return {
@@ -3808,7 +3516,6 @@ const verdicts = fireChains
     }
   }
 
-  // PREP GATE, reconciled mechanically: only a measured non-PREPPED `after` pulls.
   const prepRow = prepGateById.get(v.batonId)
   if (prepRow && prepRow.after !== 'PREPPED' && entry.verdict === 'ready') {
     return {
@@ -3825,18 +3532,14 @@ const verdicts = fireChains
   return entry
 })
 
-// Phase 7 — Adjudicate: nothing reaches the PM without a ruling. ONE sonnet call rules every
-// PM-bound entry of the wave. Trap: a per-entry persona agent re-pays the full boot (CLAUDE.md,
-// role, repo read) on every entry, and a wave of Opus adjudicators costs more than the wave's
-// plans. A plan-weight matter is not ruled here; it is spun out as its own baton.
+// Phase 7 — Adjudicate: one sonnet call rules every PM-bound entry (a per-entry persona agent re-pays the full boot each time).
 const ADJUDICATOR = 'coordinator:lean-editor'
 
-// An entry naming an irreversible or external-facing gate stays `pm_only` whatever the ruling.
 const IRREVERSIBLE_GATE = /\b(merge[ds]? (to|into) main|push(ed|ing)? to main|force-push|publish(ed|ing)?|release|cross-repo commit|branch deletion|history rewrite|rewrite history)\b/i
 
 const ADJUDICATION_BATCH_SCHEMA = {
   type: 'object',
-  required: ['rulings', 'sidecarPath'],
+  required: ['rulings', 'sidecarPath', 'tldr'],
   properties: {
     rulings: { type: 'array', items: ADJUDICATION_SCHEMA },
     sidecarPath: { type: 'string' },
@@ -3844,8 +3547,6 @@ const ADJUDICATION_BATCH_SCHEMA = {
   },
 }
 
-// Resolves to Map<batonId, { agentType, verdict, error }>. An entry the batch omits, or a batch
-// that throws, gets verdict null, which fails closed in settleAdjudication.
 async function adjudicateAll(pmBound) {
   if (!pmBound.length) return new Map()
   const matters = pmBound.map(({ entry, kind }) => {
@@ -3899,8 +3600,6 @@ ${TRAIL_RULE(sidecarFor(trailDir, `wave-${waveIndex}`, 'pm-adjudication'))}`,
   }]))
 }
 
-// A missing verdict fails closed (stays PM-bound as `unavailable`); an irreversible gate overrides
-// any adjudicator ruling.
 function settleAdjudication(entry, outcome) {
   const v = outcome.verdict
   const text = [entry.surfacedQuestion, entry.rationale, entry.reason, v && v.ruling].join(' ')
@@ -3938,11 +3637,7 @@ const residueRoutedElsewhere = routedElsewhere.filter((r) => !settledIds.has(r.b
 return {
   waveIndex,
   trailDir,
-  // Echoed verbatim from the emitter's stamp (a fire is a frozen copy of this file); absence is
-  // not an error.
   ...(parsedArgs.engineRef ? { engineRef: parsedArgs.engineRef } : {}),
-  // Declared from the incident log, never inferred from empty lanes; the landing refuses on
-  // a declared incomplete wave.
   ...(agentIncidents.length
     ? {
       completed: false,
@@ -3957,41 +3652,27 @@ return {
     }
     : {}),
   ...(advisoryIncidents.length ? { advisoryIncidents } : {}),
-  // The trail is shared, so the caller needs this fire's own leaf.
   trailSlotDir: `${trailDir}/${waveSlot}`,
   ready: verdicts.filter((v) => v.verdict === 'ready'),
   pulled: verdicts.filter((v) => v.verdict === 'pulled'),
   replan: verdicts.filter((v) => v.verdict === 'replan'),
-  // The op failed after one retry; the landing re-runs only the op over each entry's params.
   errored: verdicts.filter((v) => v.verdict === 'errored'),
-  // PM residue only: `pm_only` entries (or naming an irreversible gate, or no adjudicator verdict).
   surfacedToPm: residueSurfacedToPm,
-  // PM-bound entries an adjudicator ruled on; nothing re-asks them.
   adjudicated,
-  // Later decisions for an already-decided baton, dropped before planning or dispatch.
   duplicateDecisions,
-  // Plannable batons with no sizing object. Top-level because the refusal otherwise arrives a
-  // stage late.
   sizingObjectAbsences: decisions
     .filter((d) => d && !d.sizingObject && PLANNABLE_ROUTES.has(String(d.route)))
     .map((d) => ({
       batonId: d.batonId,
       route: d.route,
-      // An unstated reason is itself the finding.
       reason: d.sizingObjectAbsence || '(NOT STATED — the em returned a bare null on a plannable '
         + 'route, so it is unknown whether no sizing was owed or a scaffold was refused)',
     })),
-  // Always empty (this wave executes no XS); kept so old and new results share keys.
   dispatched: [],
-  // Execution-open, sized XS batons for the driver: { batonId, record, sizingObject, deliverableId }.
   xsRuns,
-  // Neither planned nor handed off as an XS run; each names the room it belongs in.
   routedElsewhere: residueRoutedElsewhere,
-  // Sidecar paths with no `subagent-share` segment: their ledgers cannot verify, and nothing else says so.
   unreachableSidecars,
-  // Sidecars whose holder segment disagrees with the rest of the fire (a mistyped agent path).
   divergentSidecars: divergentSidecarHolders(),
-  // Single-plan mode's `kind: plan` wake digest; wave mode assembles none.
   ...(SINGLE_MODE
     ? {
       digest: planDigest({

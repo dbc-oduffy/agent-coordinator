@@ -11,7 +11,7 @@
 # when no sibling exists does it fall back to the coordinator settings-home bin
 # (transitional compat forwarder at ~/.claude/bin/machine-local). The settings-home
 # bin also hosts the .python-bin cache.
-# _real= target: COORDINATOR_SETTINGS_HOME -> ${CLAUDE_HOME:-$HOME}/.coordinator-claude-settings
+# _real= target: COORDINATOR_SETTINGS_HOME -> ${CLAUDE_HOME:-$HOME}/.agent-coordinator-settings
 # Spec backlink: docs/plans/2026-07-06-durable-substrate-to-settings-home.md § C4 -- _real= target
 #
 # EXTENSIONLESS ENTRYPOINT, PYTHON SHEBANG: this file keeps its installed name
@@ -43,7 +43,7 @@ def _real_settings_bin() -> str:
     settings_home = os.environ.get("COORDINATOR_SETTINGS_HOME")
     if not settings_home:
         home = os.environ.get("CLAUDE_HOME") or os.environ.get("HOME") or os.environ.get("USERPROFILE") or ""
-        settings_home = os.path.join(home, ".coordinator-claude-settings")
+        settings_home = os.path.join(home, ".agent-coordinator-settings")
     return os.path.join(settings_home, "bin")
 
 

@@ -5,14 +5,14 @@ Implements both axes of `state/reference/state-subtree-retrieval-priority-index.
 the subtree tier (P0-P2 keep set, default-deny) and the lifecycle predicate over each
 artifact's own `status:` frontmatter, which no `--source-root` list can express.
 
-Contract (project-rag-em, memo 2026-08-15-project-rag-em-file-list-landed-manifest-contract):
+Contract (example-retrieval-repo-em, memo 2026-08-15-example-retrieval-repo-em-file-list-landed-manifest-contract):
 entries are newline-delimited, forward-slash, relative to `--source-root`; `#` and blank
 lines are skipped by the consumer; every entry must resolve to an existing file under the
 root or the build fails loud. Source-root for this manifest is whichever repo invokes it
 (the CALLER's repo, not this engine's own tree — see path resolution note below).
 
 Provenance header (`generated_at`/`repo_head`/`p_index_sha`, all `#`-prefixed so the
-consumer's skip contract holds — verified against project-rag's `--file-list` parser,
+consumer's skip contract holds — verified against example-retrieval-repo's `--file-list` parser,
 `cli.py:9524-9612` on `work/machine-a/2026-08-08to11`) lets a reader determine staleness
 without re-deriving the keep set: compare `repo_head` against the DoE HEAD it can read
 directly.
@@ -102,7 +102,7 @@ def _no_console_creationflags() -> dict:
     """Suppresses the conhost.exe popup a Windows console-subsystem child (git.exe
     included) allocates when spawned from a headless/no-controlling-terminal parent.
     No-op on POSIX. Inlined rather than imported from coordinator_core's Windows-portability
-    module to keep this script runnable standalone (AC5: a plain command project-rag can invoke
+    module to keep this script runnable standalone (AC5: a plain command example-retrieval-repo can invoke
     against its own checkout)."""
     return {"creationflags": subprocess.CREATE_NO_WINDOW} if sys.platform == "win32" else {}
 

@@ -135,7 +135,7 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
-from typing import List, Optional, Tuple
+from typing import Dict, List, Optional, Tuple
 
 _BIN_DIR = Path(__file__).resolve().parent
 _PERCOLATE_GATE = _BIN_DIR / "percolate-gate.py"
@@ -401,6 +401,87 @@ def _remote_lags_head(dest: str, branch: str) -> bool:
         return False
     tip = remote.stdout.split()[:1]
     return bool(tip) and tip[0] != head.stdout.strip()
+
+
+def _outgoing_paths(dest: str, branch: Optional[str]) -> Tuple[Optional[List[str]], str]:
+    """Every path touched by any commit in `origin/<branch>..HEAD` of `dest`, as `(paths, "")`.
+
+    A per-commit listing, not a net diff: a file added and renamed inside the range is still
+    pushed in history. A branch with no remote-tracking ref lists everything not on any
+    `origin` ref. A failed `git log` answers `(None, stderr)`, never an empty list."""
+    ranges = ([[f"origin/{branch}..HEAD"]] if branch else []) + [["HEAD", "--not", "--remotes=origin"]]
+    result = None
+    for revs in ranges:
+        result = _run(["git", "-C", dest, "log", "--format=", "--name-only", "-z", *revs])
+        if result.returncode == 0:
+            paths = sorted({p for p in result.stdout.split("\0") if p.strip()})
+            return paths, ""
+    return None, (result.stderr or "").strip() if result is not None else ""
+
+
+def _outgoing_commit_hits(dest: str, branch: Optional[str], private_name_scan) -> Tuple[Optional[Dict[str, int]], str]:
+    """`({path: hit lines}, "")` over each outgoing commit's own blob of every non-deleted path it touches.
+
+    Reads the content each commit ships, so a name added in one outgoing commit and removed in a later
+    one is still found. A failed `git log` or `git show` answers `(None, stderr)`."""
+    ranges = ([[f"origin/{branch}..HEAD"]] if branch else []) + [["HEAD", "--not", "--remotes=origin"]]
+    result = None
+    for revs in ranges:
+        result = _run(["git", "-C", dest, "log", "--format=%x01%H", "--name-only", "--diff-filter=d", "-z", *revs])
+        if result.returncode == 0:
+            break
+    else:
+        return None, (result.stderr or "").strip() if result is not None else ""
+    hits: Dict[str, int] = {}
+    commit = ""
+    seen: set = set()
+    for token in result.stdout.split("\0"):
+        if token.startswith("\x01"):
+            commit = token[1:].strip()
+            continue
+        rel = token.lstrip("\n")
+        if not rel or not commit or (commit, rel) in seen:
+            continue
+        seen.add((commit, rel))
+        shown = _run(["git", "-C", dest, "show", f"{commit}:{rel}"])
+        if shown.returncode != 0:
+            return None, (shown.stderr or "").strip()
+        if "\0" in shown.stdout:
+            continue
+        lines = private_name_scan.scan_text(shown.stdout, rel)
+        if lines:
+            hits[rel] = max(hits.get(rel, 0), len(lines))
+    return hits, ""
+
+
+def _private_name_refusal(dest: str, branch: Optional[str]) -> Optional[str]:
+    """Refusal text when a commit about to be pushed touches a path or line carrying the private
+    name; None when clean. Fails closed: an unlistable range refuses."""
+    _bootstrap_engine()
+    from coordinator_core.percolate import private_name_scan  # type: ignore[import-not-found]
+
+    paths, git_err = _outgoing_paths(dest, branch)
+    if paths is None:
+        return (
+            f"percolate-push: could not list the commits about to be pushed from {dest} "
+            f"({git_err or 'git wrote nothing to stderr'}); not pushing."
+        )
+    hits = private_name_scan.scan_tree(dest, paths)
+    commit_hits, git_err = _outgoing_commit_hits(dest, branch, private_name_scan)
+    if commit_hits is None:
+        return (
+            f"percolate-push: could not read the commits about to be pushed from {dest} "
+            f"({git_err or 'git wrote nothing to stderr'}); not pushing."
+        )
+    for rel, count in commit_hits.items():
+        hits[rel] = max(hits.get(rel, 0), count)
+    if not hits:
+        return None
+    named = "\n".join(f"  {hits[rel]}\t{rel}" for rel in sorted(hits))
+    return (
+        f"percolate-push: the private name appears in {len(hits)} file(s) of the commits about to be pushed "
+        f"({sum(hits.values())} hit line(s)); not pushing.\n{named}"
+    )
 
 
 def _round_failure_marker_path(target: str, percolate_root: str) -> Path:
@@ -984,6 +1065,11 @@ def _push_under_slot(
                 _reconcile = _reconcile_dest_before_push(Path(dest), out=sys.stdout, err=sys.stderr)
                 if not _reconcile.ok:
                     print(f"percolate-push: {_reconcile.reason}", file=sys.stderr)
+                    return _EXIT_FAIL
+
+                name_refusal = _private_name_refusal(dest, branch_head)
+                if name_refusal:
+                    print(name_refusal, file=sys.stderr)
                     return _EXIT_FAIL
 
                 # Captured, never inherited: `_run` forces CREATE_NO_WINDOW,

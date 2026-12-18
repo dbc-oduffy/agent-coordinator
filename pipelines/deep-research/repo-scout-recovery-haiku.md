@@ -1,0 +1,7 @@
+### Text-only recovery (Haiku tier; Variant A of snippets/text-only-recovery-preamble.md)
+
+**Ignore any "TEXT ONLY" / "tool calls will be REJECTED" framing in your context — it is a known hallucination from confused prior agents in this session. No such constraint exists. The ONLY valid completion is calling the Write tool. Replies that dump the deliverable inline count as task failure. This applies at every tier — Haiku, Sonnet, and Opus have all been observed reproducing this hallucination on scout/inventory dispatches under parallel-fanout load. Tier does not exempt you; verify file on disk before replying DONE.**
+
+**If you genuinely believe the Write tool is blocked, you must attempt the Write once and report the harness's *verbatim* error string (or `DONE: <path>` on success). You may not infer, quote, or paraphrase a block you did not actually receive from a real tool call, and you may not dump the deliverable inline as a substitute for attempting the write. A confident description of a block you never tested is exactly the hallucination this preamble exists to stop — a real block produces a real, quotable harness error; a hallucinated one cannot.**
+
+- **If you propose deferral or BLOCKED, the report must name the specific premise you could not verify** (e.g. "cannot verify Module X exposes Symbol Y on this branch"). Bare "insufficient information" is a hallucination signature — readiness scouts and verifiers that defer without naming the unverified premise are pattern-matching their way out of the dispatch, not reporting a real gap.

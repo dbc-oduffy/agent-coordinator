@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """coordinator/bin/pre_commit_corpus_artifact_guard.py — refuse a commit that stages a
-project-rag corpus artifact, or any oversized real blob.
+Example-retrieval-repo corpus artifact, or any oversized real blob.
 
 Purpose: the belt-and-braces half of the fleet ruling that a corpus artifact is never
 committed (coordinator-content-repo's ``coordinator-content-repo coordinator/docs/wiki/coordinator-tripwires/corpus-artifact-is-never-committed.md``).
@@ -12,7 +12,7 @@ TWO INDEPENDENT LEGS, and the path leg is the load-bearing one.
 
   1. PATH leg — any staged path under ``.project-rag-corpus-artifacts/`` or
      ``.project-rag-corpus-store/`` is refused REGARDLESS OF SIZE. A size-only guard
-     (the shape the prior art in project-rag-ue-addon implements) passes a small or
+     (the shape the prior art in example-retrieval-repo-ue-addon implements) passes a small or
      partially-written corpus directory, which is still a corpus artifact in a commit
      and still the thing the ruling forbids. Size is a proxy for the real predicate;
      this leg is the real predicate.
@@ -21,7 +21,7 @@ TWO INDEPENDENT LEGS, and the path leg is the load-bearing one.
      commit that passes locally fails at push after the network round-trip. Defaulting
      to 95 MB leaves margin.
 
-Ported from project-rag-ue-addon's ``bin/pre-commit-oversized-blob-guard.sh`` per the
+Ported from example-retrieval-repo-ue-addon's ``bin/pre-commit-oversized-blob-guard.sh`` per the
 fleet's standing ruling that structural bash is a defect (agent-klabauter CLAUDE.md §
 Runtime conventions). Not a translation — the path leg is new, and the LFS-pointer
 reasoning is dropped because git-LFS is ruled out for this artifact class on the merits,
@@ -49,7 +49,7 @@ Negative-spec:
     the author is a guard that surprises them mid-commit; this one refuses and explains.
   - Does NOT read or write ``.gitignore``. The stanza is scaffolded by repo-setup Phase
     3f; this script never edits it and never infers policy from its contents.
-  - Does NOT consult the network, project-rag, or any registry. It must run offline in a
+  - Does NOT consult the network, example-retrieval-repo, or any registry. It must run offline in a
     pre-commit hook on a laptop.
   - Does NOT substitute 0 for an unmeasurable blob. A path that vanished from the index
     mid-run (a concurrent ``git add`` on this shared tree) is skipped, never silently
@@ -291,7 +291,7 @@ def _install_hook() -> int:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="pre_commit_corpus_artifact_guard.py",
-        description="Refuse a commit that stages a project-rag corpus artifact or an oversized blob.",
+        description="Refuse a commit that stages a example-retrieval-repo corpus artifact or an oversized blob.",
     )
     parser.add_argument(
         "--install-hook",
@@ -341,7 +341,7 @@ def main(argv: list[str] | None = None) -> int:
 
     if corpus_hits:
         print(
-            "A project-rag corpus artifact is staged. Fleet ruling: a corpus artifact is\n"
+            "A example-retrieval-repo corpus artifact is staged. Fleet ruling: a corpus artifact is\n"
             "NEVER committed, in any repo, in any form, git-LFS included. It is regenerable,\n"
             "so history on one is cost with no consumer.\n",
             file=out,

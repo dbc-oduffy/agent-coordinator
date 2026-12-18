@@ -832,7 +832,7 @@ def main(argv=None) -> int:
     # The landing's own record, in the trail, BEFORE anything is printed. Without it the only
     # account of what a wave landed is stdout — which the next session does not have — and the
     # driver that must subtract pulled and surfaced batons from a fresh gate read has to
-    # reconstruct them from prose across several trail dirs. Measured on project-rag: four trails
+    # reconstruct them from prose across several trail dirs. Measured on example-retrieval-repo: four trails
     # carrying no landing result at all. Written per wave, so several fires landed in one call
     # produce one file, and a second landing of the same wave supersedes it by design.
     summary = {

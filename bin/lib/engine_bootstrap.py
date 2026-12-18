@@ -606,7 +606,7 @@ def _resolve_engine_root(caller_file: str | None = None) -> str:
     # bash subprocess on the per-invoke resolution hot path (fleet-wide
     # hook-latency fix). Plain file read only — never spawns a subprocess.
     # Writer follows reader: the install surface is expected to write
-    # <settings-home>/machine-local/.agent-klabauter-root; absence here is a normal
+    # <settings-home>/machine-local/.agent-klabauter-live-root; absence here is a normal
     # fallback state, not an error — falls through to the bash resolver below.
     #
     # Settings-home precedence mirrors _machine_local.py::_settings_home()

@@ -82,7 +82,7 @@ Subcommands:
       no stdout. Unlike the other subcommands, this one takes NO
       `--percolate-root` flag -- resolving that root is its entire job.
 
-  list-targets --percolate-root <path> [--target <name>]
+  list-targets --percolate-root <path> [--target <name[,name...]>] [--source-dirs]
       Step 1 / Step 5. Resolves the registered target set via
       percolate.targets.load_targets (the same library publish.py itself
       calls). With no --target: prints every resolved target's name, one per
@@ -343,21 +343,22 @@ def _portable_at_ref(setup_dir: Path, ref: Optional[str]) -> Iterator[Optional[P
     if not ref:
         yield None
         return
-    import subprocess  # noqa: PLC0415
     import tempfile  # noqa: PLC0415
 
-    result = subprocess.run(
-        ["git", "--no-optional-locks", "show", f"{ref}:./publish-targets.portable"],
+    _bootstrap_engine()
+    from coordinator_core.git.run import run_git  # noqa: PLC0415
+
+    result = run_git(
+        ["--no-optional-locks", "show", f"{ref}:./publish-targets.portable"],
         cwd=str(setup_dir),
-        capture_output=True,
-        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        binary=True,
     )
     if result.returncode != 0:
         yield None
         return
     with tempfile.TemporaryDirectory(prefix="percolate-gate-ref-") as tmp:
         portable = Path(tmp) / "publish-targets.portable"
-        portable.write_bytes(result.stdout)
+        portable.write_bytes(result.stdout_bytes)
         yield portable
 
 
@@ -1333,6 +1334,17 @@ def _cmd_list_targets(args: argparse.Namespace) -> int:
         print(exc.message, file=sys.stderr)
         return 1
 
+    if args.source_dirs:
+        wanted = [n.strip() for n in (args.target or "").split(",") if n.strip()]
+        by_name = {row.split("|", 1)[0]: row.split("|") for row in rows}
+        missing = [n for n in wanted if n not in by_name]
+        if missing:
+            print(f"list-targets: no such target row: {', '.join(missing)}", file=sys.stderr)
+            return 1
+        for name in wanted or by_name:
+            print(f"{name}|{by_name[name][2]}")
+        return 0
+
     if args.target:
         match = next(
             (row.split("|") for row in rows if row.split("|", 1)[0] == args.target),
@@ -1802,6 +1814,7 @@ def _build_parser() -> argparse.ArgumentParser:
     p_list.add_argument("--percolate-root", required=True)
     p_list.add_argument("--target", required=False)
     p_list.add_argument("--source-ref", required=False)
+    p_list.add_argument("--source-dirs", action="store_true")
     p_list.set_defaults(func=_cmd_list_targets)
 
     p_coverage = sub.add_parser("coverage-drift")

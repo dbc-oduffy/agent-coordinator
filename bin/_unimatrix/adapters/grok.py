@@ -64,10 +64,20 @@ def _repo_base(cwd) -> str:
     return _clean(base) or "session"
 
 
-def peer_name(session_id, cwd, ordinal=1) -> str:
-    """grok-<repo>, or grok-<repo>-<ordinal> past the first; repo is the enclosing git root's name, else the cwd's."""
+def _box_suffix(box_fn=None) -> str:
+    box = _clean((box_fn or _paths.local_box)())
+    return f".{box}" if box else ""
+
+
+def bare_peer_name(session_id, cwd, ordinal=1) -> str:
+    """grok-<repo>, or grok-<repo>-<ordinal> past the first: the pre-box-suffix name, kept as an alias."""
     base = f"grok-{_repo_base(cwd)}"
     return base if ordinal <= 1 else f"{base}-{ordinal}"
+
+
+def peer_name(session_id, cwd, ordinal=1, box_fn=None) -> str:
+    """grok-<repo>.<box>, or grok-<repo>-<ordinal>.<box> past the first; repo is the enclosing git root's name, else the cwd's."""
+    return bare_peer_name(session_id, cwd, ordinal) + _box_suffix(box_fn)
 
 
 def legacy_peer_name(session_id, cwd, box_fn=None) -> str:
@@ -184,7 +194,7 @@ def discover_peers(home=None, pid_alive=None, taken_names=(), taken_targets=(), 
                    held_names=None) -> list[dict]:
     """Peers for every live row of active_sessions.json: vendor grok, target the session id, cwd the row's.
 
-    Names are grok-<repo> by process birth, then -2, -3; the legacy long name rides in `aliases`."""
+    Names are grok-<repo>.<box> by process birth, then -2, -3; the bare name and the legacy long name ride in `aliases`."""
     try:
         rows = json.loads((Path(home) if home else grok_home()).joinpath("active_sessions.json")
                           .read_text(encoding="utf-8"))
@@ -208,6 +218,7 @@ def discover_peers(home=None, pid_alive=None, taken_names=(), taken_targets=(), 
     for sid, cwd, pid in eligible:
         groups.setdefault(_repo_base(cwd), []).append((_birth_key(pid), sid, cwd))
     named = {}
+    suffix = _box_suffix(box_fn)
     taken = set(taken_names)
     held_names = held_names or {}
     for repo, members in groups.items():
@@ -215,10 +226,14 @@ def discover_peers(home=None, pid_alive=None, taken_names=(), taken_targets=(), 
         base = f"grok-{repo}"
         for _, sid, _ in members:
             held = held_names.get(sid)
-            if isinstance(held, str) and held not in taken and (
-                    held == base or re.fullmatch(re.escape(base) + r"-[0-9]+", held)):
-                named[sid] = held
-                taken.add(held)
+            if not isinstance(held, str):
+                continue
+            stem = held[:-len(suffix)] if suffix and held.endswith(suffix) else held
+            if stem == base or re.fullmatch(re.escape(base) + r"-[0-9]+", stem):
+                held = stem + suffix
+                if held not in taken:
+                    named[sid] = held
+                    taken.add(held)
     for repo, members in groups.items():
         ordinal = 0
         for _, sid, cwd in members:
@@ -226,13 +241,14 @@ def discover_peers(home=None, pid_alive=None, taken_names=(), taken_targets=(), 
                 continue
             while True:
                 ordinal += 1
-                name = peer_name(sid, cwd, ordinal)
+                name = peer_name(sid, cwd, ordinal, box_fn=box_fn)
                 if name not in taken:
                     break
             named[sid] = name
             taken.add(name)
     return [{"name": named[sid], "vendor": "grok", "target": sid, "cwd": cwd, "pid": pid,
-             "aliases": [legacy_peer_name(sid, cwd, box_fn=box_fn)]}
+             "aliases": [named[sid][:-len(suffix)] if suffix else named[sid],
+                         legacy_peer_name(sid, cwd, box_fn=box_fn)]}
             for sid, cwd, pid in eligible]
 
 
@@ -378,8 +394,8 @@ def _default_tty_of(pid):
     return out if out.startswith("/") else "/dev/" + out
 
 
-REFUSE_USER_SUBMIT = "delivery failed: refusing to submit a peer message as the user"
-NOT_LISTENING = "delivery failed: grok session is not listening for agent mail"
+REFUSE_USER_SUBMIT = "not handed off: refusing to submit a peer message as the user"
+NOT_LISTENING = "not handed off: grok session is not listening for agent mail"
 
 
 @functools.lru_cache(maxsize=None)
@@ -510,6 +526,34 @@ def _listener_info(root):
     return {"port": port, "token": token}
 
 
+def _process_session_ids(home, session_id) -> list:
+    """Every other session id the registry holds for `session_id`'s pid, oldest row first."""
+    rows = [r for r in _read_rows(home) if isinstance(r, dict) and isinstance(r.get("session_id"), str)]
+    pid = next((r["pid"] for r in rows if r["session_id"] == session_id and type(r.get("pid")) is int), None)
+    return [r["session_id"] for r in rows if pid is not None and r.get("pid") == pid and r["session_id"] != session_id]
+
+
+def _accepts(info) -> bool:
+    try:
+        socket.create_connection(("127.0.0.1", info["port"]), timeout=0.25).close()
+    except OSError:
+        return False
+    return True
+
+
+def listening_root(home, session_id):
+    """The inbox directory whose live listener takes this session's mail, or None when none accepts.
+
+    trap: a Grok process that opens a second session keeps its one listener under the first id, so a session
+    with no listener of its own is served by the listener of another session of the same pid."""
+    for sid in (session_id, *_process_session_ids(home, session_id)):
+        root = inbox_root(home, sid)
+        info = _listener_info(root) if root is not None else None
+        if info is not None and _accepts(info):
+            return root
+    return None
+
+
 def post_agent_mail(home, session_id, text) -> "dict | str":
     """Hand `text` to the session's listener, or queue it durably when none accepts.
 
@@ -520,10 +564,13 @@ def post_agent_mail(home, session_id, text) -> "dict | str":
     """
     root = inbox_root(home, session_id)
     if root is None:
-        return "delivery failed: session id is not an inbox name"
+        return "not handed off: session id is not an inbox name"
     if not isinstance(text, str) or not text:
-        return "delivery failed: empty peer message"
+        return "not handed off: empty peer message"
     info = _listener_info(root)
+    if info is None:
+        root = listening_root(home, session_id) or root
+        info = _listener_info(root)
     msg_id = uuid.uuid4().hex
     pending = root / "pending"
     pending.mkdir(parents=True, exist_ok=True)
@@ -744,6 +791,42 @@ def take_shown(home, session_id):
         _unlock_shown(fh)
 
 
+def take_shown_for_process(home, session_id):
+    """`take_shown` for `session_id` and every other session id the registry holds for the same pid, oldest first, joined by newlines; None when none had mail or a spool lock failed.
+
+    A resumed Grok process re-keys its session id while the listener keeps spooling under the first one."""
+    ids = _process_session_ids(home, session_id) + [session_id]
+    parts = []
+    for sid in ids:
+        try:
+            text = take_shown(home, sid)
+        except OSError:
+            return None
+        if text:
+            parts.append(text)
+        parts.extend(_take_unheard(home, sid))
+    return "\n".join(parts) or None
+
+
+def _take_unheard(home, session_id) -> list:
+    """Display lines for mail queued under an id that has no listener to drain it; each file is removed as it is taken."""
+    root = inbox_root(home, session_id)
+    if root is None or _listener_info(root) is not None:
+        return []
+    out = []
+    for path in sorted((root / "pending").glob("*.json"), key=lambda p: p.stat().st_mtime_ns):
+        try:
+            record = json.loads(path.read_text(encoding="utf-8"))
+            text = record.get("text") if isinstance(record, dict) else None
+            if not isinstance(text, str) or record.get("role") != "agent":
+                continue
+            path.unlink()
+        except (OSError, ValueError):
+            continue
+        out.append(shown_line(text))
+    return out
+
+
 def serve_inbox(session_id, home=None):
     """Print one line per agent message. Blocks until the process is killed."""
     home = home or grok_home()
@@ -767,8 +850,58 @@ async def deliver(session_id, cwd, text, timeout=None, binary=None, runner=subpr
     """
     del timeout, binary, runner, registry, is_live_grok, submit, tty_of
     if worker_target(home or grok_home(), cwd, session_id):
-        return "delivery failed: Grok subagent must receive through its parent session"
+        return "not handed off: Grok subagent must receive through its parent session"
     return await asyncio.to_thread(post_agent_mail, home if home is not None else grok_home(), session_id, text)
+
+
+def _engine_claim() -> "object | None":
+    """`auto_claim.claim_if_seat_name`, putting the engine on sys.path; None when it cannot load."""
+    try:
+        import lib  # noqa: F401 - puts coordinator/bin/lib on sys.path
+        from cc_invoke import require_dispatch_engine_on_path
+
+        require_dispatch_engine_on_path()
+        from coordinator_core.group_em import auto_claim
+        return auto_claim.claim_if_seat_name
+    except Exception:  # noqa: BLE001 - an unloadable engine is "no claim", never a failed session
+        return None
+
+
+def session_start_claim(payload, home=None, claim=None, box_fn=None) -> dict:
+    """Claim the Group EM seat for the session a Grok SessionStart `payload` names, by its roster peer name.
+
+    The name tried is the live registry peer's bare alias (`grok-group-em`, then its full name); a
+    session not yet in active_sessions.json falls back to the name its cwd derives. Returns
+    `{claimed, reason}`; never raises."""
+    sid = payload.get("session_id") if isinstance(payload, dict) else None
+    cwd = payload.get("cwd") if isinstance(payload, dict) else None
+    if not isinstance(sid, str) or not sid or not isinstance(cwd, str) or not cwd:
+        return {"claimed": False, "reason": "no-session"}
+    try:
+        peer = next((p for p in discover_peers(home, box_fn=box_fn) if p["target"] == sid), None)
+        names = [*peer["aliases"][:1], peer["name"]] if peer else [bare_peer_name(sid, cwd)]
+    except Exception:  # noqa: BLE001
+        names = [bare_peer_name(sid, cwd)]
+    claim = claim or _engine_claim()
+    if claim is None:
+        return {"claimed": False, "reason": "engine-unavailable"}
+    result = {"claimed": False, "reason": "not-seat-name"}
+    for name in names:
+        result = claim(name, sid, cwd)
+        if result.get("claimed") or result.get("reason") != "not-seat-name":
+            break
+    return result
+
+
+def session_start_main(stdin=None, home=None, claim=None) -> int:
+    """Grok SessionStart hook body: read the hook payload from stdin and claim the seat; always 0."""
+    try:
+        text = (stdin if stdin is not None else sys.stdin).read()
+        payload = json.loads(text) if text and text.strip() else {}
+        session_start_claim(payload, home=home, claim=claim)
+    except Exception:  # noqa: BLE001 - a session-start hook never fails the session
+        pass
+    return 0
 
 
 class GrokAdapter:
@@ -786,7 +919,7 @@ class GrokAdapter:
         """Deliver through the inbox with the legacy turn argument order."""
         cwd = peer.get("cwd")
         if not cwd:
-            return "delivery failed: grok peer has no cwd to route the inbox delivery by"
+            return "not handed off: grok peer has no cwd to route the inbox delivery by"
         return await deliver(peer["target"], cwd, text, timeout=timeout, binary=binary, runner=runner,
                              home=home if home is not None else peer.get("grok_home"))
 

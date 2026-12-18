@@ -8,9 +8,11 @@ change with them.
 """
 from __future__ import annotations
 
+import calendar
 import hashlib
 import json
 import os
+import re
 import sys
 import threading
 import time
@@ -23,6 +25,15 @@ OP = 'external_session.handle'
 HOOK = 'coordinator-external-session'
 DEADLINE_SECS = 1.5
 _BUSY_RETRY_SECS = 0.4
+# invariant: mirrors client.ENGINE_TOKEN_SKEW, skew.TOKEN_DERIVATION_* and skew.TOKEN_SKEW_REMEDY (this bridge imports no coordinator_core module).
+ENGINE_TOKEN_SKEW = -32011
+DERIVATION_SOURCE_HEAD = '_engine_source_head'
+DERIVATION_LEGACY_STAMP = '_engine_stamp'
+TOKEN_SKEW_REMEDY = 're-run the door/forwarder install so the bridge and server come from one build'
+
+
+class Classified(Exception):
+    """A degrade whose str() is its own `<class>: <detail>` text: `token-skew`, `token-skew (stale-bridge)`, `service-absent` or `late-response`."""
 
 
 def _user_sid() -> str:
@@ -102,6 +113,55 @@ def _open(endpoint: str) -> BinaryIO:
     return stream
 
 
+_TOKEN_RE = re.compile(r'[0-9a-f]{16}')
+
+
+def _installed_at() -> float:
+    """Epoch seconds this bridge copy was installed: the generation a server record must postdate to be newer than it."""
+    try:
+        return Path(__file__).stat().st_mtime
+    except OSError:
+        return float('inf')
+
+
+def _server_generation(root: Path) -> 'tuple[str, float] | None':
+    """(token, started epoch) the election record (`warm.json`) names as the current server, or None when it names nothing usable. Read only: never connects, never writes."""
+    clone_hash = hashlib.sha1(str(root.resolve()).encode('utf-8')).hexdigest()[:16]
+    base = os.environ.get('COORDINATOR_WARM_RUNTIME_BASE', '').strip() or os.environ.get('LOCALAPPDATA') or str(Path.home() / '.cache')
+    try:
+        record = json.loads((Path(base) / 'coordinator' / 'warm' / clone_hash / 'warm.json').read_text(encoding='utf-8'))
+        name = str(record['pipe']).replace('\\', '/').rsplit('/', 1)[-1]
+        token = name[:-len('.sock')] if name.endswith('.sock') else name.rsplit('.', 1)[-1]
+        started = calendar.timegm(time.strptime(record['started_at'], '%Y-%m-%dT%H:%M:%SZ'))
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return None
+    return (token, float(started)) if _TOKEN_RE.fullmatch(token) else None
+
+
+def _classify_connect_miss(root: Path, token: str, endpoint: str, exc: OSError) -> Classified:
+    """invariant: decided from the election record alone, never by dialing another endpoint or replaying the event. A record naming a different generation that started after this bridge was installed is a stale bridge; anything else is an absent service."""
+    server = _server_generation(root)
+    if server is not None and server[0] != token and server[1] > _installed_at():
+        core = root / 'coordinator_core'
+        try:
+            stamp = (core / '_engine_stamp').read_bytes()
+        except OSError:
+            stamp = b''
+        legacy = hashlib.sha1(b'engine-stamp:' + stamp).hexdigest()[:16]
+        derivation = DERIVATION_LEGACY_STAMP if server[0] == legacy else 'unknown'
+        return Classified(f'token-skew (stale-bridge): bridge {token}({DERIVATION_SOURCE_HEAD}) vs server {server[0]}({derivation}); '
+                          f'remedy: {TOKEN_SKEW_REMEDY}')
+    return Classified(f'service-absent: no warm engine endpoint at {endpoint}: {exc}')
+
+
+def _remote_skew(error: dict, token: str) -> Classified:
+    data = error.get('data') if isinstance(error.get('data'), dict) else {}
+    return Classified(
+        f"token-skew: bridge {data.get('client_token', token)}({data.get('client_derivation', DERIVATION_SOURCE_HEAD)}) "
+        f"vs server {data.get('server_token', '?')}({data.get('server_derivation', '?')}); "
+        f"remedy: {data.get('remedy') or TOKEN_SKEW_REMEDY}")
+
+
 def _round_trip(root: Path, request: dict) -> dict:
     # invariant: mirrors `skew.compute_client_token` -- the token hashes `_engine_source_head`, never `_engine_stamp`.
     core = root / 'coordinator_core'
@@ -113,6 +173,8 @@ def _round_trip(root: Path, request: dict) -> dict:
     try:
         fh = _open(endpoint)
     except OSError as exc:
+        if isinstance(exc, (FileNotFoundError, ConnectionRefusedError)):
+            raise _classify_connect_miss(root, token, endpoint, exc) from exc
         raise ConnectionError(f"cannot open warm engine endpoint {endpoint}: {exc}") from exc
     try:
         fh.write(json.dumps(request).encode('ascii') + b'\n')
@@ -144,6 +206,14 @@ def _dial(root: Path, request: dict) -> 'dict | Exception':
     return box.get('value', TimeoutError(f'no warm response within {DEADLINE_SECS}s'))
 
 
+def _degrade_text(exc: BaseException) -> str:
+    if isinstance(exc, Classified):
+        return str(exc)
+    if isinstance(exc, TimeoutError):
+        return f'late-response: {exc}'
+    return f'{type(exc).__name__}: {exc}'
+
+
 def _engine_root(args: 'list[str]') -> Path:
     bin_dir = str(Path(__file__).resolve().parent)
     if bin_dir not in sys.path:
@@ -153,33 +223,100 @@ def _engine_root(args: 'list[str]') -> Path:
     return effective_engine_root(__file__, explicit)
 
 
+_HELD_DRAIN: list = []
+
+
+def held_response(payload: dict) -> tuple:
+    """Return held context and its final-response receipt writer, if supported.
+
+    invariant: the claim renames each spool row to `.hooked`, so the router records the delivery and never re-sends it."""
+    if payload.get("agent_id") or payload.get("parent_session_id"):
+        return '', None
+    try:
+        if not _HELD_DRAIN:
+            import importlib.util
+            spec = importlib.util.spec_from_file_location(
+                'unimatrix_codex_held_drain', Path(__file__).resolve().parent / 'unimatrix-codex-held-drain.py')
+            module = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(module)
+            _HELD_DRAIN.append(module)
+        module = _HELD_DRAIN[0]
+        if hasattr(module, 'drain_for_response'):
+            return module.drain_for_response(payload)
+        # trap: a settings home installed before codex_held_spool was published carries only held_context().
+        text = module.drain(payload)[0] if hasattr(module, 'drain') else module.held_context(payload)
+        return text, None
+    except Exception:  # noqa: BLE001 -- the drain never breaks the hook
+        return '', None
+
+
+def held_drain(payload: dict) -> str:
+    """Return held context when it is the complete hook response."""
+    text, receipt = held_response(payload)
+    return '' if receipt is not None and receipt(text) is False else text
+
+
+def with_held(output: dict, held: str) -> dict:
+    """`output` with `held` appended to its PostToolUse additionalContext; `output` itself when `held` is empty."""
+    if not held:
+        return output
+    nested = output.get('hookSpecificOutput') if isinstance(output.get('hookSpecificOutput'), dict) else {}
+    prior = nested.get('additionalContext')
+    return {**output, 'hookSpecificOutput': {**nested, 'hookEventName': 'PostToolUse',
+                                             'additionalContext': f'{prior}\n\n{held}' if prior else held}}
+
+
+def settle_held(output: dict, held: str, receipt) -> dict:
+    """Persist the final response correlation before returning additionalContext."""
+    response = with_held(output, held)
+    if receipt is not None and receipt(response['hookSpecificOutput']['additionalContext']) is False:
+        return output
+    return response
+
+
+def handle(root: Path, event: str, payload: dict, env: dict) -> 'tuple[dict, list]':
+    """One warm-engine round trip for one lifecycle event: (hook output, notices). Raises on any miss."""
+    if not isinstance(payload, dict):
+        raise ValueError('hook payload must be an object')
+    request = {'jsonrpc': '2.0', 'id': 1, 'method': OP,
+               'params': {'event': event, 'payload': payload, 'env': env, 'caller_pid': os.getpid()},
+               '_caller': {'cwd': os.getcwd(), 'pid': os.getpid()},
+               '_dispatch_key': f'{os.getpid()}-1-{time.monotonic_ns()}'}
+    response = _dial(root, request)
+    if isinstance(response, Exception):
+        raise response
+    result = response.get('result')
+    error = response.get('error')
+    if isinstance(error, dict) and error.get('code') == ENGINE_TOKEN_SKEW:
+        raise _remote_skew(error, str(request.get('_engine_token', '?')))
+    if 'error' in response or not isinstance(result, dict) or not isinstance(result.get('output'), dict):
+        raise RuntimeError(f'warm engine refused {OP}: {str(response.get("error", response))[:200]}')
+    return result['output'], list(result.get('notices') or ())
+
+
 def main(argv: 'list[str] | None' = None) -> int:
     args = list(sys.argv[1:] if argv is None else argv)
+    held = ''
+    receipt = None
     try:
         event = args[args.index('--event') + 1]
         root = _engine_root(args)
         if event not in EVENTS or not root.is_absolute():
             raise ValueError('absolute engine root and lifecycle event are required')
         payload = json.load(sys.stdin)
-        if not isinstance(payload, dict):
-            raise ValueError('hook payload must be an object')
-        request = {'jsonrpc': '2.0', 'id': 1, 'method': OP,
-                   'params': {'event': event, 'payload': payload, 'env': dict(os.environ), 'caller_pid': os.getpid()},
-                   '_caller': {'cwd': os.getcwd(), 'pid': os.getpid()},
-                   '_dispatch_key': f'{os.getpid()}-1-{time.monotonic_ns()}'}
-        response = _dial(root, request)
-        if isinstance(response, Exception):
-            raise response
-        result = response.get('result')
-        if 'error' in response or not isinstance(result, dict) or not isinstance(result.get('output'), dict):
-            raise RuntimeError(f'warm engine refused {OP}: {str(response.get("error", response))[:200]}')
-        for notice in result.get('notices') or ():
+        if event == 'PostToolUse':
+            held, receipt = held_response(payload)
+        output, notices = handle(root, event, payload, dict(os.environ))
+        output = settle_held(output, held, receipt)
+        held, receipt = '', None
+        for notice in notices:
             sys.stderr.write(f'{notice}\n')
-        sys.stdout.write(json.dumps(result['output']) + '\n')
+        sys.stdout.write(json.dumps(output) + '\n')
         return 0
     except BaseException as exc:  # noqa: BLE001 -- a hook must never break the session
-        sys.stderr.write(f'external session context unavailable: {type(exc).__name__}: {exc}\n')
-        sys.stdout.write(json.dumps({'systemMessage': f'{HOOK}: degraded: {type(exc).__name__}: {exc}'}) + '\n')
+        text = _degrade_text(exc)
+        sys.stderr.write(f'external session context unavailable: degraded: {text}\n')
+        sys.stdout.write(json.dumps(settle_held({'systemMessage': f'{HOOK}: degraded: {text}'}, held, receipt)) + '\n')
         return 0
 
 

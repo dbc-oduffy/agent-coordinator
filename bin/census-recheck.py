@@ -18,7 +18,7 @@ in-process by `census.evaluate_typed`, with no shell and no spawn.
 
 WHAT IT CATCHES THAT THE BAR CANNOT. The bar is pure and spawn-free by design, so a
 census that is complete, well-formed, re-askable and WRONG passes it. Measured on
-project-rag-ue-addon: three plans gated PREPPED while their own census commands, when
+Example-retrieval-repo-ue-addon: three plans gated PREPPED while their own census commands, when
 actually run, reported counts contradicting the plan bodies resting on them — a row
 whose premise was already discharged on disk, thirteen enumerated file:line sites that
 no longer resolved, an exit criterion already satisfied at HEAD. Each would have

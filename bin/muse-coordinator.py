@@ -531,7 +531,14 @@ def _read_correlation(path: Path) -> Optional[dict]:
     return row if isinstance(row, dict) and isinstance(row.get("run_id"), str) and row["run_id"] else None
 
 
+_CONTEXT_CAP_BYTES = 300
+
+
 def _context(text: str, **extra) -> dict:
+    """The PreToolUse envelope; `text` is clipped to the thin-pointer byte cap."""
+    raw = text.encode("utf-8")
+    if len(raw) > _CONTEXT_CAP_BYTES:
+        text = raw[: _CONTEXT_CAP_BYTES - 3].decode("utf-8", "ignore") + "..."
     return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "additionalContext": text, **extra}}
 
 
@@ -586,7 +593,8 @@ def workflow_hook(event: str, payload: dict, *, submit=None, directory: Optional
     })
     run_id = reply.get("run_id") if isinstance(reply, dict) else None
     if not isinstance(run_id, str) or not run_id:
-        return _context(f"coordinator engine run not started: {reply.get('refused', 'no run id') if isinstance(reply, dict) else 'no run id'}")
+        reason = str(reply.get("refused", "no run id")) if isinstance(reply, dict) else "no run id"
+        return _context(f"coordinator engine run not started: {reason[:200]}")
     _write_correlation(path, {"session_id": session_id, "key": key, "run_id": run_id, "alias": alias,
                               "cwd": cwd, "started_at": time.time()})
     _bind_status(session_id, Path(cwd), run_id, store)
@@ -856,10 +864,20 @@ def _spawn_follower(session_id: str) -> None:
     if sys.platform == "win32" and not _has_console():
         return
     host = _host_pid()
-    subprocess.Popen([sys.executable, str(Path(__file__).resolve()), ROW_FOLLOW_FLAG, session_id,
+    bin_dir = str(Path(__file__).resolve().parent)
+    if bin_dir not in sys.path:
+        sys.path.insert(0, bin_dir)
+    from _unimatrix import spawn_admission
+
+    admission = spawn_admission.admit_before_spawn("muse-coordinator-row-follower", 0.25)
+    if not admission.admitted:
+        print(f"muse-coordinator: row follower not admitted: {admission.reason}", file=sys.stderr)
+        return
+    follower = subprocess.Popen([sys.executable, str(Path(__file__).resolve()), ROW_FOLLOW_FLAG, session_id,
                       *([str(host)] if host is not None else [])],
                      stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                      close_fds=True, creationflags=flags)  # popup-intentional-last-resort: win32 follower must share the muse console
+    spawn_admission.register_spawn(admission, follower)
 
 
 def _open_terminal() -> int:

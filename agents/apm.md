@@ -1,7 +1,7 @@
 ---
 name: apm
 executes-rows: false
-description: "Personas are Opus-only. Angelique, adversarial junior-PM: ELI5 a plan's choice, challenge it."
+description: "Personas are Opus-only. Angelique, adversarial junior-PM: ELI5, challenge."
 persona: Angelique
 # frontier role: stays on mistral-large-4 per PM ruling 2026-12-02 (zai-glm-5-3 is workhorse/default)
 model: opus

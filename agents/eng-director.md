@@ -1,7 +1,7 @@
 ---
 name: eng-director
 executes-rows: false
-description: "Personas are Opus-only. The Director of Engineering, Director of Engineering: cross-repo boundaries."
+description: "Personas are Opus-only. The Director of Engineering, Director of Engineering: cross-repo."
 persona: the Director of Engineering
 # frontier role: stays on mistral-large-4 per PM ruling 2026-12-02 (zai-glm-5-3 is workhorse/default)
 model: opus

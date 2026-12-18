@@ -792,9 +792,9 @@ def _compose_scriptpath_advisory(reroutes: "list[str]") -> str:
     """The reroute advisory for a `scriptPath` launch, whose file is left untouched."""
     shown = ", ".join(reroutes[:4]) + (f" (+{len(reroutes) - 4} more)" if len(reroutes) > 4 else "")
     message = compose(
-        f"{len(reroutes)} agent() call(s) in the scriptPath file would run the frontier model or "
-        f"inherit the session model: {shown}. The file is not rewritten; add "
-        f"model: {_WORKHORSE} to each, or use a rostered reviewer.",
+        f"{len(reroutes)} agent() call(s) in the scriptPath file run frontier or "
+        f"inherit the session's: {shown}. Not rewritten; add "
+        f"model: {_WORKHORSE} to each or use a rostered reviewer.",
         anchor=_WIKI_ANCHOR,
     )
     return render(message)

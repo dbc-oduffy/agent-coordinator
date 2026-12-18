@@ -41,7 +41,7 @@ def _settings_home() -> Path:
     override = os.environ.get("COORDINATOR_SETTINGS_HOME")
     if override:
         return Path(override)
-    return Path(os.environ.get("CLAUDE_HOME") or Path.home()) / ".coordinator-claude-settings"
+    return Path(os.environ.get("CLAUDE_HOME") or Path.home()) / ".agent-coordinator-settings"
 
 
 def resolve_settings_key(key: str) -> "str | None":

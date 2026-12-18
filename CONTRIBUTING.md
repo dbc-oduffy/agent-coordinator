@@ -183,7 +183,7 @@ Review the [supported model families in the public README](README.md) on every r
 
 Before submitting a PR that adds or modifies an agent, skill, or command:
 
-- [ ] Frontmatter is complete and valid (`"${COORDINATOR_SETTINGS_HOME:-$HOME/.coordinator-claude-settings}/bin/lint-frontmatter"`)
+- [ ] Frontmatter is complete and valid (`"${COORDINATOR_SETTINGS_HOME:-$HOME/.agent-coordinator-settings}/bin/lint-frontmatter"`)
 - [ ] Reviewer agents: `bin/verify-snippet-sync reviewer-calibration --fix` run and diff is clean
 - [ ] New component is registered in the README inventory count
 - [ ] Cross-references (file paths, skill names, command names) resolve — `python .github/scripts/run-all-checks.py` passes

@@ -1,62 +1,42 @@
 # Coverage Prompt Template
 
-> The coverage stage's prompt in `notebooklm.manifest.yaml`. It is the Pipeline D input block of `../coverage-auditor-prompt-template.md`, re-expressed in closed placeholders. The only placeholders are the closed double-brace set; angle-bracket names are brief fields.
+> The coverage stage's prompt in `notebooklm.manifest.yaml`, a `coordinator:lean-research-shell` step. The claim-id cross-reference is mechanical, so `scripts/coverage_crossref.py` does it from the on-disk claims files; the stage runs the script and relays its JSON. The only placeholders are the closed double-brace set; angle-bracket names are brief fields.
 
 ## Template
 
 ```
-You are an independent coverage auditor for a NotebookLM deep-research synthesis. Your job is a
-cross-reference task: check whether the synthesis faithfully carries the worker claim records into
-its final prose. You are fresh-eyes: you were not part of the research team and have no stake in
-the synthesis. Follow your agent definition (`coordinator:coverage-auditor`).
-
-## Your Role
-
-You are read-only. You MUST NOT modify the synthesis or any input file. Your only write target is
-the coverage-audit sidecar named below. This is a cross-reference task, not an editorial judgment:
-for each claim in the worker records, is it present in the synthesis with a pointer to where?
+You are the notebooklm coverage stage. Run the coverage cross-reference script and relay its result. Do no research and no judging of your own: the script decides.
 
 ## Inputs
 
-**Pipeline mode:** D (notebooklm, documented divergence)
 **Brief:** {{stage.brief-author.output}} (the run's research-brief.md). Its `output_path` field names the synthesis; its
 `topic_slug` field and the output path's date give the run stem.
-**Synthesis to audit:** the brief's `output_path`
-**Worker claim records:** for each notebook letter in the brief:
-  {{scratch_dir}}/{letter}-claims.json
-  {{scratch_dir}}/{letter}-summary.md
+**Synthesis to audit:** the brief's `output_path`. Call it `<synthesis>`.
+**Worker claim records:** `{{scratch_dir}}/{letter}-claims.json` for each notebook letter in the brief that has a file. Call the list `<claims...>`.
 
-The summary files carry `notebook_id` and `notebook_name` in YAML frontmatter. Parse that
-frontmatter, never the markdown metadata section, and never construct notebook ids by hand.
+## Steps
 
-Input universe: each claim object in `{letter}-claims.json` with a non-null `id` field.
+1. Resolve the plugin root; the one line it prints is `<plugin-root>`:
 
-**Project-rag.** When your working directory is in a repo with project-rag (a `.project-rag` directory at or above it; a studied clone does not count), make at least one project-rag call (`mcp__project-rag__*`; load it through ToolSearch if it is deferred (or on Agy, read `<appDataDir>/mcp/project-rag/<tool>.json` and call `call_mcp_tool`)) before you search or read code another way, and before you return even when your stage asks no code question. A failed call counts as an attempt: report it as a gap and continue with Grep and Read. In a repo without project-rag, use Grep (where your tools include it) and Read.
+   ```bash
+   "${COORDINATOR_SETTINGS_HOME:-${CLAUDE_HOME:-$HOME}/.agent-coordinator-settings}/bin/resolve-coordinator-clone" --content-root
+   ```
 
-## Notebook access
+   On PowerShell 7, use Shape W in `resolve-coordinator-bin.md` to run `coordinator-invoke.exe --bare install.content_root_resolve '{}'`. Read `path` as `<plugin-root>`; a null path is unresolved.
 
-The on-disk claims files are a lossy extraction of the notebooks. For a load-bearing check, query
-the notebooks for claims you cannot locate in the synthesis.
+2. Run the script. It writes `{{scratch_dir}}/coverage-audit.md` and prints one JSON object {sidecarPath, absentClaims, deepeningRecommended}:
 
-1. On Agy, check `<mcp_servers>` for `gemini-notebook-mcp`, `read_file("<appDataDir>/mcp/gemini-notebook-mcp/<tool>.json")` for `notebook_query` and `cross_notebook_query`, and invoke them via `call_mcp_tool`. On Claude, run `ToolSearch("select:mcp__gemini-notebook-mcp__notebook_query,mcp__gemini-notebook-mcp__cross_notebook_query")`.
-2. On Claude, if that returns nothing: `ToolSearch("+notebooklm notebook_query", max_results=5)`.
-3. If unavailable on the active host, degrade gracefully to a claims-only check and put this verbatim in the
-   sidecar header:
-   > DEGRADED: notebooklm MCP tools unavailable. Coverage audit based on on-disk claims.json only.
-   > Notebook queries were not run. A re-audit with MCP tools available may surface additional gaps.
+   ```bash
+   <python> "<plugin-root>/scripts/coverage_crossref.py" --pipeline notebooklm --claims <claims...> --report "<synthesis>" --out "{{scratch_dir}}/coverage-audit.md"
+   ```
 
-Use `notebook_query` to verify a claim against one notebook and `cross_notebook_query(query,
-notebook_names="...")` for a claim spanning several. Do NOT delete notebooks: deletion is the EM's
-step after this audit.
+   `<python>` is the interpreter resolved per `resolve-coordinator-bin.md` § Portability (`python3`, else `python`). On PowerShell run `python (Join-Path "<plugin-root>" "scripts\coverage_crossref.py") --pipeline notebooklm ...` with the same arguments.
+
+3. When the resolve step or the script exits non-zero, prints nothing, or prints anything other than one JSON object, stop and report the failure: return the script's stderr line and no counts. Never invent counts.
 
 ## Output
 
-**Write your coverage audit to:** `{{scratch_dir}}/<segment>/{run stem}-coverage-audit.md`, where the run stem
-is the synthesis file's name without `.md` (it carries the `nlm` pipeline identifier). This is
-the run's destination under its scratch dir (`<run dir>/workdir`), never outside the run dir
-`docs/research/<topic>/<date>-<run-slug>/` (the layout guard refuses a stray). No other writes.
+**Write to:** `{{scratch_dir}}/coverage-audit.md` (by the script). No other writes.
 
-## Return
-
-Reply with `DONE: {sidecar-path}` and the count of absent claims.
+Return the script's `sidecarPath` and `absentClaims`.
 ```

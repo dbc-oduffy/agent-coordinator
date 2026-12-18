@@ -26,12 +26,7 @@ def _settings_home() -> Path:
     env = os.environ.get("COORDINATOR_SETTINGS_HOME")
     if env:
         return Path(env)
-    base = Path(os.environ.get("CLAUDE_HOME") or Path.home())
-    new = base / ".agent-coordinator-settings"
-    if new.exists():
-        return new
-    legacy = base / ".coordinator-claude-settings"
-    return legacy if legacy.exists() else new
+    return Path(os.environ.get("CLAUDE_HOME") or Path.home()) / ".agent-coordinator-settings"
 
 
 def ledger_path() -> Path:

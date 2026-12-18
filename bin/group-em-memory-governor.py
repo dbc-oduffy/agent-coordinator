@@ -39,9 +39,9 @@ Critical, per OS: macOS `kern.memorystatus_vm_pressure_level == 4`; Linux PSI
 
 On a critical sample only, it also reads the tail of the box admission channel
 (`admission.jsonl`, the engine's `admission_path()`): a live pid named by a START line is a pause
-candidate whatever HEAVY or MIN_RSS_MB say, and its tree loses the project-rag exemption.
+candidate whatever HEAVY or MIN_RSS_MB say, and its tree loses the example-retrieval-repo exemption.
 
-Never suspended: harness and editor processes (claude, tsserver, language servers), project-rag
+Never suspended: harness and editor processes (claude, tsserver, language servers), example-retrieval-repo
 servers (unless launched and noticed on the admission channel), anything in a deploy (Firebase
 CLI, `deploy-from-snapshot`, `deploy:`, a `scratch/deploy-` snapshot tree), and this process. Suspending a deploy mid-upload could leave prod half-released;
 suspending a language server hangs every LSP call in its session.
@@ -112,7 +112,7 @@ PROTECTED_HARD = re.compile(
     r"|(?:^|[/\\])owner\.ts\b|pglite|(?:^|[/\\\s])postgres(?:\.exe)?\b|\bmysqld\b|\bmongod\b"
     r"|\bredis-server\b|\bsqlite3?(?:\.exe)?\b"
 )
-PROJECT_RAG = re.compile(r"project_rag")
+EXAMPLE_RETRIEVAL_REPO = re.compile(r"project_rag")
 MIN_RSS_MB = 300
 NOTICE_TAIL_BYTES = 65536
 
@@ -130,11 +130,11 @@ class Proc:
 def is_protected(p: Proc, noticed_tree: frozenset = frozenset(),
                  guarded: frozenset = frozenset()) -> bool:
     """Harness, language-server, deploy, self and a tree whose launcher registration is fresh are
-    always protected; project-rag is protected unless the process belongs to a launch noticed on
+    always protected; example-retrieval-repo is protected unless the process belongs to a launch noticed on
     the admission channel."""
     if p.pid in guarded or PROTECTED_HARD.search(p.cmd):
         return True
-    return bool(PROJECT_RAG.search(p.cmd)) and p.pid not in noticed_tree
+    return bool(EXAMPLE_RETRIEVAL_REPO.search(p.cmd)) and p.pid not in noticed_tree
 
 
 def is_candidate(p: Proc, self_pid: int, noticed: frozenset = frozenset(),

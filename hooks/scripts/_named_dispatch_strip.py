@@ -114,7 +114,6 @@ _REPORTING_SUBAGENT_TYPES = (
     "coordinator:blitz-em",
     "coordinator:code-reviewer",
     "coordinator:code-reviewer-weekly",
-    "coordinator:coverage-auditor",
     "coordinator:distill-synth",
     "coordinator:distill-writer",
     "coordinator:lesson-synth",

@@ -2,8 +2,8 @@
 # Native git pre-commit hook, not a hooks.json entrypoint: the commit's own
 # index is only directly readable at pre-commit time.
 """Native git pre-commit hook: warn when a commit grows the skill fleet past
-its resident limit, or a skill past its banded ceiling. The warning is
-advisory and the commit proceeds.
+its resident limit, or a skill past its banded ceiling. The growth warning is
+advisory and the commit proceeds; an unnamed limit raise is refused.
 
 THE MEASURED TREE IS THE COMMIT'S OWN INDEX, never the shared working tree.
 For a pathspec commit git hands the hook a temporary index holding the
@@ -20,11 +20,18 @@ NEVER TAKES `.git/index.lock`: every git call is a read under
 inherits `GIT_INDEX_FILE` deliberately, so the temporary index of a pathspec
 commit is what `ls-files` reads.
 
+A two-parent merge in progress (MERGE_HEAD) is judged against the per-key max
+of both parents (`merge_parent_base`), and a reset commit may descend from
+either, so weight and limits a parent already carries are not charged to the
+merge. An octopus merge takes the HEAD-only path.
+
 Modes: default reads the index; `--tree T --base B` measures two tree-ishes
 (the seam for the engine commit route, which runs no git hook).
 
 A baseline edit that raises any limit or floor against the base revision is
-refused (`limit_raises`); the override hint is not printed for it.
+refused (`limit_raises`) unless it is a named-commit reset of a resident-body
+limit whose commits all resolve and are ancestors of the base; the override
+hint is not printed for a refusal.
 
 Fail-open: a plumbing failure prints a one-line "did not run" note and exits
 0; an over-budget measurement exits 0 with a warning; only a limit raise
@@ -142,16 +149,41 @@ def _resident(sizes: "dict[str, int]") -> "dict[str, int]":
     return {name: row["resident"] for name, row in measured.items()}
 
 
-def _check(proposed_sizes, base_sizes, baseline, base_baseline) -> int:
+def commit_is_ancestor(sha: str, ref: str) -> bool:
+    """True when `sha` names a commit that is an ancestor of `ref`."""
+    try:
+        _git("cat-file", "-e", f"{sha}^{{commit}}")
+        _git("merge-base", "--is-ancestor", sha, ref)
+    except _GitFailure:
+        return False
+    return True
+
+
+def merge_head() -> "str | None":
+    """The single MERGE_HEAD sha of a two-parent merge in progress, else None
+    (no merge, or an octopus, which takes the HEAD-only path)."""
+    try:
+        lines = _git("rev-parse", "-q", "--verify", "MERGE_HEAD").decode().split()
+    except _GitFailure:
+        return None
+    return lines[0] if len(lines) == 1 else None
+
+
+def _check(proposed_sizes, base_sizes, baseline, base_baseline, base_ref) -> int:
+    """`base_ref` is one rev, or a list of revs a reset commit may descend from."""
     from _skill_weight_admission import admission_violations, limit_raises
 
+    refs = [base_ref] if isinstance(base_ref, str) else list(base_ref)
     violations = admission_violations(
         _resident(proposed_sizes), _resident(base_sizes), baseline
     )
-    raises = limit_raises(baseline, base_baseline)
+    raises = limit_raises(
+        baseline, base_baseline, lambda sha: any(commit_is_ancestor(sha, r) for r in refs)
+    )
     if raises:
         print(
-            f"{_TAG} commit refused: a limit is never raised to admit growth; cut skill text",
+            f"{_TAG} commit refused: a limit is raised only by a named-commit `reset:`; "
+            "otherwise cut skill text",
             file=sys.stderr,
         )
         for line in raises + violations:
@@ -189,6 +221,7 @@ def main(argv: "list[str]") -> int:
                 committed_sizes(base),
                 read_baseline(f"{tree}:"),
                 read_base_baseline(base),
+                base,
             )
         staged = staged_paths()
         if not any(
@@ -196,11 +229,23 @@ def main(argv: "list[str]") -> int:
             for p in staged
         ):
             return 0
+        theirs = merge_head()
+        if theirs is not None:
+            from _skill_weight_admission import merge_parent_base
+
+            base_sizes, base_baseline = merge_parent_base(
+                [committed_sizes("HEAD"), committed_sizes(theirs)],
+                [read_base_baseline("HEAD"), read_base_baseline(theirs)],
+            )
+            return _check(
+                index_sizes(), base_sizes, read_baseline(":"), base_baseline, ["HEAD", theirs]
+            )
         return _check(
             index_sizes(),
             committed_sizes("HEAD"),
             read_baseline(":"),
             read_base_baseline("HEAD"),
+            "HEAD",
         )
     except (_GitFailure, ValueError, KeyError, OSError, ImportError) as exc:
         print(f"{_TAG} did not run this commit: {exc}", file=sys.stderr)

@@ -1,29 +1,25 @@
-<!-- Fleet PR template — source: the doctrine repo's coordinator/templates/github-pull-request-template.md.
-Edit the source, never a repo's copy. Replace each guidance comment as you fill its section. -->
-
-**Ship verdict:** <!-- ship | ship-behind-flag | hold | split | spike-only --> — <!-- one-sentence rationale -->
+**Ship verdict:** _ship | ship-behind-flag | hold | split | spike-only. Give one sentence of rationale._
 
 ## Summary
 
-<!-- 1–3 bullets: what changed, and why it was needed. -->
+_Replace with one to three bullets on what changed and why._
 
 ## Release notes
 
-<!-- Group by impact: Added / Changed / Fixed / Deps / Internal. Omit empty groups. -->
+_Group by impact. Omit empty groups._
 
 ## Verification
 
-<!-- What you actually ran and what it returned. Name the tests covering this change's surface,
-and say plainly what you did not run. -->
+_Record the checks you ran, their results, and any checks you skipped._
 
 ## Risk and rollback
 
-<!-- What could break and where, and how to back it out. "Low — docs only" is a real answer. -->
+_Describe what could break and how to roll back._
 
 ## Demo path
 
-<!-- User-visible changes only: the steps a reviewer takes to see it working. Delete otherwise. -->
+_Give reviewer steps for user-visible changes. Remove this section otherwise._
 
 ## Links
 
-<!-- Plan, sizing, handoff, memo, issue. `Closes #N` closes the issue on merge. -->
+_Link the relevant plan, sizing, handoff, memo, or issue. Use `Closes #N` when appropriate._

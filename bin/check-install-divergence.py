@@ -5,7 +5,7 @@ Three-way blob-SHA install-divergence classifier. Shared primitive for
 agentic install integrity — see coordinator-content-repo coordinator/docs/wiki/install-playbook-rationale/agentic-install-integrity.md
 for the doctrine, deferred extensions, and `version.txt` sentinel format.
 
-Lifted verbatim-on-contract 2026-05-28 from the project-rag repo's
+Lifted verbatim-on-contract 2026-05-28 from the example-retrieval-repo repo's
 project_rag_scripts/lib/check_install_divergence.py
 
 PUBLIC CONTRACT (pinned — downstream consumers bind to these surfaces):
@@ -58,7 +58,7 @@ PUBLIC CONTRACT (pinned — downstream consumers bind to these surfaces):
 Named consumers (cross-repo contract commitments):
   - example-game-workbench-repo: bin/check-reverse-drift.sh,
     scripts/example_game_repo_recover.sh --step reverse-drift
-  - project-rag-ue-addon (sentinel-only adopter via separable
+  - example-retrieval-repo-ue-addon (sentinel-only adopter via separable
     install-sentinel-write)
 """
 

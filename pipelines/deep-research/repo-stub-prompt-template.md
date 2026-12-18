@@ -17,7 +17,7 @@ project's domain keywords, if any.
 
 Run this command with Bash to find the chunks that still lack an inventory:
 
-"${COORDINATOR_SETTINGS_HOME:-$HOME/.coordinator-claude-settings}/bin/stub-file-gate" --min-lines 30 {{scratch_dir}}/A-inventory.md {{scratch_dir}}/B-inventory.md {{scratch_dir}}/C-inventory.md {{scratch_dir}}/D-inventory.md
+"${COORDINATOR_SETTINGS_HOME:-$HOME/.agent-coordinator-settings}/bin/stub-file-gate" --min-lines 30 {{scratch_dir}}/A-inventory.md {{scratch_dir}}/B-inventory.md {{scratch_dir}}/C-inventory.md {{scratch_dir}}/D-inventory.md
 
 For each path it reports as missing or short, write `{{scratch_dir}}/<chunk letter>-inventory.md`
 with the Write tool (overwrite a short one). Leave every other inventory untouched.

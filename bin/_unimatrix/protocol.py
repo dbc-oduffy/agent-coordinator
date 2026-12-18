@@ -11,10 +11,11 @@ import time
 import uuid
 from pathlib import Path
 
-from _unimatrix.paths import box_id, is_ip_literal, local_box, safe_alias
+from _unimatrix.addressing import box_slug
+from _unimatrix.paths import box_id, is_ip_literal, local_box, safe_alias, settings_home
 
 VENDORS = ("codex", "agy", "grok", "mistral", "muse")
-NATIVE_ALIAS_VENDORS = ("mistral", "muse")
+NATIVE_ALIAS_VENDORS = ("mistral", "muse", "agy")
 MUSE_ID_PREFIX_LEN = 8
 VENDOR_FIELD = "unimatrixVendor"
 BOX_FIELD = "unimatrixBox"
@@ -108,14 +109,15 @@ def read_codex_address(directory, target, expected_box=None):
     return owned_codex_address(row, target, expected_box)
 
 
-def auto_title_address(row) -> str:
-    """`<folder>-<4 hex of sessionId>` for a Claude row whose harness name is an auto title (a /bg job), else "".
+MINTED_MEMO_FILE = "minted-names.json"
+MINTED_MEMO_MAX_ENTRIES = 2000
 
-    invariant: the harness still owns `name`; this is one more address reaching the same row, never a rename."""
-    if not isinstance(row, dict) or row.get("nameSource") != "auto" or row.get("vendor") not in (None, "claude"):
-        return ""
-    if safe_alias(row.get("name")):
-        return ""
+
+def _is_claude_row(row) -> bool:
+    return isinstance(row, dict) and row.get("vendor") in (None, "claude")
+
+
+def _folder_hex_projection(row) -> str:
     hexes = re.sub(r"[^0-9a-f]", "", str(row.get("sessionId") or "").lower())[:4]
     cwd = str(row.get("cwd") or "").rstrip("\\/")
     folder = re.sub(r"[^a-z0-9]+", "-", re.split(r"[\\/]", cwd)[-1].lower()).strip("-")[:59]
@@ -123,7 +125,95 @@ def auto_title_address(row) -> str:
     return address if safe_alias(address) else ""
 
 
-def mirror_addresses(row):
+def _process_key(row) -> str:
+    """Memo key `proc:<pid>@<cwd>` of the live process a session row belongs to, else "" (a resume keeps both)."""
+    pid, cwd = row.get("pid"), str(row.get("cwd") or "")
+    return f"proc:{pid}@{cwd}" if isinstance(pid, int) and not isinstance(pid, bool) and pid > 0 and cwd else ""
+
+
+def minted_name(row, memo=None) -> str:
+    """The Unimatrix roster name of a session row: a Claude row's minted `<repo>-<id>`, any other row's own name.
+
+    A Claude row with nameSource `derived` or absent keeps `name`. Any other nameSource (auto, user, a title) means
+    `name` is a display title: the answer is `memo[sessionId]` (the derived name seen earlier), else the same name
+    remembered for the row's live process (a resume brings a new sessionId in the same process), else the
+    `<folder>-<4 hex of sessionId>` projection, else `name` when neither is available.
+
+    invariant: the harness owns the registry `name` and this never writes it; the Unimatrix roster name of a
+    non-derived Claude row is this value, and the title is display only."""
+    if not isinstance(row, dict):
+        return ""
+    name = row.get("name")
+    name = name if isinstance(name, str) else ""
+    if not _is_claude_row(row) or row.get("nameSource") in (None, "derived"):
+        return name
+    for key in (str(row.get("sessionId") or ""), _process_key(row)):
+        remembered = memo.get(key) if isinstance(memo, dict) and key else None
+        if isinstance(remembered, str) and safe_alias(remembered):
+            return remembered
+    return _folder_hex_projection(row) or name
+
+
+def auto_title_address(row) -> str:
+    """The `<folder>-<4 hex>` projection for a Claude row whose harness name is an auto title (a /bg job), else "".
+
+    A thin wrapper over the projection `minted_name` falls back to; it never consults the memo."""
+    if not _is_claude_row(row) or row.get("nameSource") != "auto" or safe_alias(row.get("name")):
+        return ""
+    return _folder_hex_projection(row)
+
+
+def router_state_dir() -> Path:
+    """The router state directory (`<settings home>/unimatrix/router`) that holds footer-routes.json and the minted-names memo; never raises."""
+    return settings_home() / "unimatrix" / "router"
+
+
+def read_minted_memo(state_dir) -> dict:
+    """The sessionId -> derived-name map at `<state_dir>/minted-names.json`; any read or shape failure gives {}."""
+    try:
+        data = json.loads((Path(state_dir) / MINTED_MEMO_FILE).read_text(encoding="utf-8"))
+    except (OSError, ValueError, TypeError):
+        return {}
+    if not isinstance(data, dict):
+        return {}
+    return {k: v for k, v in data.items() if isinstance(k, str) and isinstance(v, str)}
+
+
+def record_minted(state_dir, rows) -> dict:
+    """Remember each derived Claude row's name by sessionId so a later retitle maps back; returns the memo.
+
+    A sessionId no live row carries is never dropped (an exited session resumes later under the same sessionId); the
+    memo is bounded by MINTED_MEMO_MAX_ENTRIES, evicting the oldest-recorded first. The write is atomic and skipped
+    when nothing changed; a write failure leaves the prior memo and never raises."""
+    memo = read_minted_memo(state_dir)
+    changed = False
+    for row in rows or ():
+        if not _is_claude_row(row) or row.get("nameSource") not in (None, "derived"):
+            continue
+        sid, name = row.get("sessionId"), row.get("name")
+        if not (isinstance(name, str) and safe_alias(name)):
+            continue
+        for key in (sid if isinstance(sid, str) else "", _process_key(row)):
+            if key and memo.get(key) != name:
+                memo.pop(key, None)
+                memo[key] = name
+                changed = True
+    while len(memo) > MINTED_MEMO_MAX_ENTRIES:
+        del memo[next(iter(memo))]
+        changed = True
+    if changed:
+        path = Path(state_dir) / MINTED_MEMO_FILE
+        tmp = path.with_name(f"{path.name}.{uuid.uuid4().hex}.tmp")
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            tmp.write_text(json.dumps(memo), encoding="utf-8")
+            tmp.replace(path)
+        except OSError:
+            tmp.unlink(missing_ok=True)
+    return memo
+
+
+def mirror_addresses(row) -> list:
     """Addresses carried by a mirror, including a short Machine-a hostname."""
     own = row.get("name")
     far = row.get("unimatrixFarName")
@@ -137,15 +227,39 @@ def mirror_addresses(row):
         addresses.append(own[:-len(".local")] if own.lower().endswith(".local") else own + ".local")
         # A pushed mirror named before the `.local` strip carries `<name>.<box>-local`; that still reaches the session.
         stem, dot, label = own.partition(".")
-        if dot and label.lower().endswith("-local") and len(label) > len("-local"):
-            addresses.append(f"{stem}.{label[:-len('-local')]}")
+        # The same holds for a `-lan` label, the form a peer's from= address drops.
+        for suffix in ("-local", "-lan"):
+            if dot and label.lower().endswith(suffix) and len(label) > len(suffix):
+                addresses.append(f"{stem}.{label[:-len(suffix)]}")
     return addresses
+
+
+def address_matches(wanted, address) -> bool:
+    """True when `wanted` is `address`, or differs from it only in the case of the box label after the first dot.
+
+    The stem never case-folds: two session names differing in case stay two sessions."""
+    if wanted == address:
+        return True
+    if not (isinstance(wanted, str) and isinstance(address, str)):
+        return False
+    stem, dot, box = wanted.partition(".")
+    other_stem, other_dot, other_box = address.partition(".")
+    return bool(dot and other_dot and box) and stem == other_stem and box.casefold() == other_box.casefold()
+
+
+def spell_address(name, listed) -> str:
+    """`name` spelled as the one name in `listed` it matches by `address_matches`; unchanged when `listed` holds it
+    verbatim, matches none, or matches several spellings."""
+    if not isinstance(name, str) or name in listed:
+        return name
+    spellings = {n for n in listed if isinstance(n, str) and address_matches(name, n)}
+    return next(iter(spellings)) if len(spellings) == 1 else name
 
 
 def projected_addresses(row) -> list:
     """Extra pickable addresses only from a validated owned projection, including mirrors.
 
-    Muse and Vibe rows project their safe aliases plus the canonical session UUID target; a bad shape projects nothing."""
+    Muse, Vibe and Agy rows project their safe aliases plus the canonical session UUID target; a bad shape projects nothing."""
     auto = auto_title_address(row)
     if auto:
         return [auto]
@@ -168,8 +282,8 @@ def projected_addresses(row) -> list:
     return [row["target"], f"codex-{row['target']}", *aliases]
 
 
-def load_peers(path, *, unsupported=None):
-    """Read peers.json into [{name, vendor, target}], keeping a valid codexPid/codexProcStart."""
+def load_peers(path, *, unsupported=None) -> list:
+    """Read peers.json into [{name, vendor, target}], keeping a string role and a valid codexPid/codexProcStart."""
     with open(path, encoding="utf-8") as f:
         data = json.load(f)
     rows = data.get("peers") if isinstance(data, dict) else data
@@ -197,6 +311,8 @@ def load_peers(path, *, unsupported=None):
             if not isinstance(aliases, list) or not all(safe_alias(alias) for alias in aliases):
                 raise PeerConfigError(f"{path}: invalid peer aliases")
             peer["aliases"] = list(dict.fromkeys(aliases))
+        if isinstance(row.get("role"), str):
+            peer["role"] = row["role"]
         pid, started = row.get("codexPid"), row.get("codexProcStart")
         if type(pid) is int and pid > 0:
             peer["codexPid"] = pid
@@ -305,15 +421,39 @@ def stamp(frame, peer, vendor, target, router_pid, from_box=None):
     return out
 
 
-def agent_row(entry, local_box_name) -> dict:
-    """Roster row {name, box, vendor, this_box} from one session entry.
+BOX_QUALIFIED_MARK = "-on-"  # a name a box minted for itself (grok's `...-on-<box>`) already carries its box
 
+
+def listed_name(name, box) -> str:
+    """The roster NAME of a Claude row: `<stem>-<box slug>`, the stem being `name` minus a `.<box>` mirror suffix.
+
+    `name` comes back unchanged when `box` has no slug, the stem already ends in it, or the result is no safe alias."""
+    slug = box_slug(box)
+    if not isinstance(name, str) or not name or not slug:
+        return name
+    parts = name.split(".")
+    stem = next((".".join(parts[:cut]) for cut in range(1, len(parts)) if box_slug(".".join(parts[cut:])) == slug), name)
+    if stem.casefold().endswith(f"-{slug}"):
+        return stem
+    return f"{stem}-{slug}" if safe_alias(f"{stem}-{slug}") else name
+
+
+def agent_row(entry, local_box_name, memo=None) -> dict:
+    """Roster row {name, box, vendor, this_box} from one session entry; a Claude row's `name` is
+    `listed_name(minted_name(entry, memo), box)`, local or mirrored (the bare minted name and the mirror's
+    `<name>.<Box>` still resolve as send addresses).
+
+    title: carried only when the harness name differs from the minted name.
     leg_mode: carried only when the entry stamps `pending` (a spool-only agy face).
     leg_served: carried with a pending leg_mode when the entry stamps it true (the leg runs its PreInvocation or PreToolUse hook)."""
     sid = str(entry.get("sessionId") or "")
     vendor = entry.get(VENDOR_FIELD) or entry.get("vendor") or ("peer" if sid.startswith("peer-") else "claude")
     box = entry.get(BOX_FIELD) or entry.get("box") or local_box_name
-    row = {"name": entry.get("name"), "box": box, "vendor": vendor, "this_box": box == local_box_name}
+    minted = minted_name(entry, memo) if vendor == "claude" else ""
+    listed = listed_name(minted, box) if minted and BOX_QUALIFIED_MARK not in minted else minted
+    row = {"name": listed or entry.get("name"), "box": box, "vendor": vendor, "this_box": box == local_box_name}
+    if minted and minted != entry.get("name"):
+        row["title"] = entry.get("name")
     if entry.get("leg_mode") == "pending":
         row["leg_mode"] = "pending"
         if entry.get("leg_served") is True:
@@ -367,8 +507,8 @@ def origin_unverified(entry, now=None) -> bool:
 
 __all__ = [
     "BOX_FIELD", "FAR_LIVE_AT_FIELD", "FAR_LIVE_TTL_S", "ORIGIN_STAMPED_VENDORS", "PROVENANCE_FIELDS", "PeerConfigError", "VENDOR_FIELD", "VENDORS",
-    "agent_row", "box_id", "build_frame", "far_liveness_fresh", "holds_receiver", "inbound_box", "intended_receiver",
-    "is_ip_literal", "label", "load_peers", "local_box", "mirror_addresses", "origin_unverified", "owned_codex_address",
-    "parse_inbound", "projected_addresses", "read_codex_address", "role_of",
-    "safe_alias", "self_row", "split_by_box", "stamp", "wrapper_re",
+    "address_matches", "agent_row", "box_id", "build_frame", "far_liveness_fresh", "holds_receiver", "inbound_box", "intended_receiver",
+    "is_ip_literal", "label", "listed_name", "load_peers", "local_box", "minted_name", "mirror_addresses", "origin_unverified", "owned_codex_address",
+    "parse_inbound", "projected_addresses", "read_codex_address", "read_minted_memo", "record_minted", "role_of", "router_state_dir",
+    "safe_alias", "self_row", "spell_address", "split_by_box", "stamp", "wrapper_re",
 ]

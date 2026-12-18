@@ -359,7 +359,7 @@ def _plans_edited_since(repo_root: Path, report_path: Path, plans: list[str]) ->
     gap BETWEEN waves — which is exactly where a pulled baton is settled, and settling one means
     editing its plan. Re-fire that baton and the next wave's planner re-authors the same plan from
     the BATON, seeing neither the previous trail nor the EM's settlement, and the second author
-    silently overwrites the first. Measured on project-rag: a settled prime exit criterion was
+    silently overwrites the first. Measured on example-retrieval-repo: a settled prime exit criterion was
     rewritten by the next wave's planner, dropping the clause the freshly committed falsifier
     asserts, so the instrument could not go green against its own criterion. Nothing failed loudly.
 

@@ -83,8 +83,9 @@ stages:
     output: "{{scratch_dir}}/synthesis-annotations.md"
   - id: coverage
     phase: Coverage
-    agent_type: coordinator:coverage-auditor
+    agent_type: coordinator:lean-research-shell
     model: sonnet
+    effort: low
     template: structured-coverage-prompt-template.md
     fan_out: none
     web_caller: false

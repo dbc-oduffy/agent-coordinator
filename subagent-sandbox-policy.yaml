@@ -68,7 +68,6 @@ report_sidecar:
   - coordinator:overengineering-reviewer
   - coordinator:apm
   - coordinator:code-reviewer-weekly
-  - coordinator:coverage-auditor
   - coordinator:doc-link-checker
   - coordinator:plan-coverage-checker
   - coordinator:plan-reviewer
@@ -155,7 +154,6 @@ report_type_map:
   coordinator:structured-synthesizer: assessment
   coordinator:notebooklm-research-scout: assessment
   coordinator:docs-checker: assessment
-  coordinator:coverage-auditor: assessment
   coordinator:doc-link-checker: assessment
   
   
@@ -234,7 +232,6 @@ dispatch_tier:
   coordinator:enricher: review-execution
   coordinator:code-reviewer: review-execution
   coordinator:code-reviewer-weekly: review-execution
-  coordinator:coverage-auditor: review-execution
   coordinator:staff-eng: review-execution
   coordinator:staff-data-sci: review-execution
   coordinator:senior-front-end: review-execution
@@ -466,8 +463,6 @@ contract_blocks:
   coordinator:objective-reacher:
     - provisioned-scaffold-precedence
     - run-report-citizenship
-  coordinator:coverage-auditor:
-    - provisioned-scaffold-precedence
   coordinator:doc-link-checker:
     - provisioned-scaffold-precedence
 

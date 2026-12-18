@@ -37,6 +37,7 @@ After reconciliation, apply [Notes](#notes) before dispatching or executing a di
 - **An aged baton can be superseded under another slug**: topic-search every branch and the archive first.
 - **A cited surface already changed on disk may be a crashed peer's landed work**: read its commit history (all branches) before re-implementing.
 - **A dissolved gate is not a cleared one** ([Spinoff handoffs](../../docs/wiki/baton-lifecycle/spinoff-handoffs.md) § Awaiting_gate aging); an anti-scope constraint decays — re-verify its witness (`spinoff-handoffs.md` § Pickup-side premise check).
+- **A baton item with no live owner is mine**, never "waiting on others" (`A-BATON-ITEM-WITHOUT-A-LIVE-OWNER-IS-MINE`).
 - **An absence under `<path>` is evidence only if `<path>` still hosts that artifact class.**
 - **Before handing up**, read `pm_turns` and PM-ruling DRs; a matching order is engineering-class (`A-STANDING-PM-ORDER-IS-ENGINEERING-CLASS-NEVER-HANDED-UP`).
 
@@ -115,7 +116,5 @@ Decide from the `kind`-disposition judgment point. Read the full memo before act
 **Read `sizing_disposition.value` after reconciliation.** Resume a live fire, plan or resolved sizing through the brief. For new `unsized` work, including confident XS, sizing-only or research-only, follow the warp-ask entry and receipt instructions in the loaded peer block under [When the PM addresses you as EM](../../templates/unimatrix/peer-doctrine.md#when-the-pm-addresses-you-as-em). Keep the claim and provenance. A relayed ask stays relayed.
 
 **Execute routed directives** without asking whether to dispatch. For an authorized executor leg, apply the dispatch-economics checklist to EM-inline work.
-
-**Pickup mutates frontmatter in place and commits — it never moves a file.**
 
 No brief and no engine CLI: `pickup-assemble brief <artifact-path>`.

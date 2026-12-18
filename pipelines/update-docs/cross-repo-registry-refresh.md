@@ -9,7 +9,7 @@ Invoked from `/update-docs` Phase 15 when `pwd` is `~/.claude`. EM-only — Sonn
 1. **Decode Claude Code invocation history.** Run:
 
    ```bash
-   "${COORDINATOR_SETTINGS_HOME:-$HOME/.coordinator-claude-settings}/bin/decode-claude-projects-dir"
+   "${COORDINATOR_SETTINGS_HOME:-$HOME/.agent-coordinator-settings}/bin/decode-claude-projects-dir"
    ```
 
    Output is tab-separated `shortname<TAB>candidate-path<TAB>encoded-dir`. The decoder is heuristic; treat output as candidates, not authoritative paths.

@@ -192,13 +192,10 @@ def normalize_peer_roster_row(row: Mapping[str, Any]) -> dict[str, Any]:
 def _settings_home(env: Optional[Mapping[str, str]] = None, home: Optional[str] = None) -> str:
     env = os.environ if env is None else env
     base = home if home is not None else (env.get("CLAUDE_HOME") or os.path.expanduser("~"))
-    new = os.path.join(base, ".agent-coordinator-settings")
-    legacy = os.path.join(base, ".coordinator-claude-settings")
     override = env.get("COORDINATOR_SETTINGS_HOME")
     if override:
-        stale = os.path.exists(new) and os.path.normcase(os.path.normpath(override)) == os.path.normcase(os.path.normpath(legacy))
-        return new if stale else override
-    return legacy if os.path.exists(legacy) and not os.path.exists(new) else new
+        return override
+    return os.path.join(base, ".agent-coordinator-settings")
 
 
 def fetch_peer_roster(

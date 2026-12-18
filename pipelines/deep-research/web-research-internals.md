@@ -106,36 +106,22 @@ Shallow runs (`--shallow`, or gap-report `deepening_recommended: false`) skip th
 
 If the sweep's return reports `RELAY_STALLED` (no specialist left a mailbox line), the relay proceeds with all-non-response annotations. This is not a pipeline failure — the synthesis stands; relay coverage was unconfirmed.
 
-## Coverage-Auditor Lifecycle (web pipeline)
+## Coverage Cross-Reference (web pipeline)
 
-> Agent definition: `agents/coverage-auditor.md`
+> Script: `scripts/coverage_crossref.py`
 
-The coverage auditor is a **plain `Agent` dispatched by the EM** after the synthesis is complete and the Workflow's task notification has arrived. It is dispatched at the driver's completion step — **after** synthesis is written, **before** archive.
+Coverage is the manifest's `coverage` stage, a `coordinator:lean-research-shell` step that runs the script after synthesis is written and before archive; the deepening gate (Step 6.5) follows. The script never shares the synthesizer's context. No agent is dispatched for it.
 
-### Placement in the web command
+### What the script does
 
-After the EM receives the Workflow's task notification, and before archival:
-
-0. **Emit the durable claims pair.** Authoritative sequence and invocation: `web-driver.md` Step 6 item 5 (claims-emit runs before Commit, which runs before auditor dispatch).
-
-1. **Dispatch the auditor** as a plain `Agent(...)` (not as a stage of the research script):
-   - `subagent_type: "coordinator:coverage-auditor"`
-   - Model: sonnet
-   - Tool grant: Read, Grep, Glob (base grant — no write tools on synthesis output path)
-   - Provide: synthesis output path, scratch directory path, pipeline identifier `"A"`
-2. **Wait for the auditor's return (`{sidecar-path}`).**
-3. **Proceed to Step 6.5** (deepening decision gate). The auditor is already done.
-
-### What the auditor does
-
-The auditor reads all `{scratch-dir}/*-claims.json` specialist claim records and the synthesis. It cross-references each claim (binary: `present-with-pointer` / `absent`) and produces a sidecar at `{run-dir}/outputs/{run-stem}-coverage-audit.md` with two structured sections:
+The script reads all `{scratch-dir}/*-claims.json` specialist claim records and the synthesis. It cross-references each claim (binary: `present-with-pointer` / `absent`) and produces a sidecar at `{run-dir}/outputs/{run-stem}-coverage-audit.md` with two structured sections:
 
 - **Coverage Pointers** — claim-by-claim presence table. Input universe is specialist claim records only; `[SWEEP ADDITION]` content is explicitly excluded from the denominator (no upstream claim record exists).
-- **Completeness Map** — topics distilled out of the synthesis, with source pointers so a reader can self-serve the full picture without trawling every source document. Also consolidates any `[UNFILLED GAP]` inline markers from the synthesis.
+- **Completeness Map** — absent claim ids grouped by source claims file, so a reader can self-serve what the synthesis distilled out without trawling every source document.
 
 The web gap-report (`gap-report.md`) answers "did we research enough?" (input coverage, drives the Step 6.5 deepening gate). The coverage-audit sidecar answers "did the synthesis carry the research?" (output coverage, reader-facing completeness). **These are two separate artifacts with two separate questions — do not conflate them.**
 
-The auditor never edits the synthesis. It emits the sidecar only.
+The script never edits the synthesis. It emits the sidecar only.
 
 ### Invariants
 

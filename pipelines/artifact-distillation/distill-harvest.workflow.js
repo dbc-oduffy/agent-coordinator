@@ -3374,7 +3374,7 @@ if (disposalSuppressed || phase3d.status !== 'ran') {
 
 You are a Sonnet citation-probe agent (citation-repoint phase of the /distill harvest Workflow). You edit nothing.
 
-Run \`distill-delete-guard\` (bareword; else \${COORDINATOR_SETTINGS_HOME:-$HOME/.coordinator-claude-settings}/bin/distill-delete-guard) over these artifact paths, at most 5 paths per invocation:
+Run \`distill-delete-guard\` (bareword; else \${COORDINATOR_SETTINGS_HOME:-$HOME/.agent-coordinator-settings}/bin/distill-delete-guard) over these artifact paths, at most 5 paths per invocation:
 ${JSON.stringify(probeRows.map((d) => d.artifact_path), null, 2)}
 
 For each path return artifact_path, and copy \`eligible\` and \`blocked_by\` from the guard's JSON exactly. If the guard's response lacks \`eligible\` or \`blocked_by\` for a path, omit that field — never fill it in. For a path whose blocked_by includes 'active-reference', list as citing_paths every file under docs/, tasks/, archive/ and state/handoffs/ that contains that path's repo-relative path.`, {

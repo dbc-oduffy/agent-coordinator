@@ -32,7 +32,7 @@ Ordering is the script's `await` order. Stage N+1 starts when stage N's `agent()
 The EM never writes the script. Given the brief file, the engine op emits the receipted Workflow from `web.manifest.yaml`:
 
 ```bash
-"${COORDINATOR_SETTINGS_HOME:-$HOME/.coordinator-claude-settings}/bin/emit-dispatch-workflow" --pipeline web --brief <brief path> --list topics=<a,b,...> --scratch-dir <scratch dir> --out <scratch dir>/web.workflow.mjs
+"${COORDINATOR_SETTINGS_HOME:-$HOME/.agent-coordinator-settings}/bin/emit-dispatch-workflow" --pipeline web --brief <brief path> --list topics=<a,b,...> --scratch-dir <scratch dir> --out <scratch dir>/web.workflow.mjs
 ```
 
 Topics are lowercase letters. The manifest carries the stage graph, models and schemas; the templates carry the prompts. The deep tier (`sweep.deepeningRecommended`) runs the relay stage between the sweep and its continuation (see § Fidelity Relay Protocol). Deepening is a second fire (see § Deepening Protocol).
@@ -168,23 +168,21 @@ The rebuttal round answers the challenges. A specialist converges once; the cont
 - Do NOT request additions of content you wish were included.
 - Reply by mailbox line, then return.
 
-## Coverage-Auditor Lifecycle
+## Coverage Cross-Reference
 
-The coverage auditor is a **plain `Agent` dispatch by the EM after the Workflow's task notification** (at the completion step in `pipelines/deep-research/web-driver.md`), before archive. It is a fresh-eyes Sonnet cross-reference pass — not the synthesizer grading its own homework.
+The `coverage` stage of `web.manifest.yaml` is a `coordinator:lean-research-shell` step that runs `scripts/coverage_crossref.py`. The script reads the synthesis and the claims files; it never shares the synthesizer's context.
 
 **What it does:** Cross-references specialist `*-claims.json` records against the synthesis. Emits one sidecar: `{run-dir}/outputs/{run-stem}-coverage-audit.md`. Never writes the synthesis output path.
 
 **Two coverage artifacts, two questions — explicit reader contract:**
 - `gap-report.md` — "Did we research enough?" (input coverage, drives the deepening gate, synthesizer-owned)
-- `-coverage-audit.md` — "Did the synthesis carry the research?" (output coverage, reader-facing completeness, auditor-owned)
+- `-coverage-audit.md` — "Did the synthesis carry the research?" (output coverage, reader-facing completeness, script-owned)
 
-**Auditor lifecycle notes:**
-- Dispatched as a plain `Agent(...)` call, outside the Workflow.
+**Coverage stage notes:**
+- Runs inside the Workflow as a manifest stage; no EM dispatch.
 - Input universe: specialist claim records only (`*-claims.json`). `[SWEEP ADDITION]` content is excluded from the denominator (no upstream claim record; including it causes false-absent noise).
-- Coverage classification is binary: **present-with-pointer** or **absent**. "Under-represented" is a judgment beyond a Sonnet cross-reference pass.
-- `[UNFILLED GAP]` inline markers in the synthesis remain in synthesis prose (reader-facing); the auditor's Completeness Map consolidates and references them — it does not delete them.
-
-See `agents/coverage-auditor.md` for the full agent spec.
+- Coverage classification is binary: **present-with-pointer** or **absent**; the script has no third status.
+- `[UNFILLED GAP]` inline markers in the synthesis remain in synthesis prose (reader-facing); the script never edits them.
 
 ## Deepening Protocol (v3.0)
 

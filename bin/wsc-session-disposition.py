@@ -787,8 +787,8 @@ def _foreign_consumer_guard(repo_root: Path, shipped_by_me: str, sid: str) -> tu
         is absence of evidence, not evidence of THIS session's ownership,
         and must not fall through to acceptance by default).
 
-    Ownership must be POSITIVELY evidenced (tightened 2026-08-10 — project-rag
-    memo `2026-08-10-project-rag-em-wsc-archive-leg-infers-consumption-from-a-
+    Ownership must be POSITIVELY evidenced (tightened 2026-08-10 — example-retrieval-repo
+    memo `2026-08-10-example-retrieval-repo-em-wsc-archive-leg-infers-consumption-from-a-
     touch.md`): at least one of the two reads must NAME this session. Both
     reads coming back empty is the no-evidence case, and it now rejects rather
     than falling through to acceptance, because "no one is on record as owning

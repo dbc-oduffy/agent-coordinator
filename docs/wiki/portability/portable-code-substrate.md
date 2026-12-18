@@ -31,19 +31,19 @@ config = repos.project_rag / "subdir/file.toml"
 import sys, os
 settings_home = os.environ.get(
     "COORDINATOR_SETTINGS_HOME",
-    os.path.join(os.environ.get("CLAUDE_HOME", os.path.expanduser("~")), ".coordinator-claude-settings"),
+    os.path.join(os.environ.get("CLAUDE_HOME", os.path.expanduser("~")), ".agent-coordinator-settings"),
 )
 sys.path.insert(0, os.path.join(settings_home, "bin"))
 from claude_machine_local import repos
 ```
 
-This is the canonical pattern for scripts that cannot assume `<settings-home>/bin` is on `PYTHONPATH`. `<settings-home>` resolves per the ladder `${COORDINATOR_SETTINGS_HOME:-${CLAUDE_HOME:-$HOME}/.coordinator-claude-settings}` — see `machine-local-registry.md § 4e` for the full resolution-order doctrine; this doc doesn't restate it. Document the shim-import pattern in the module docstring AND in any dispatch prompt that instructs an executor to use the helper.
+This is the canonical pattern for scripts that cannot assume `<settings-home>/bin` is on `PYTHONPATH`. `<settings-home>` resolves per the ladder `${COORDINATOR_SETTINGS_HOME:-${CLAUDE_HOME:-$HOME}/.agent-coordinator-settings}` — see `machine-local-registry.md § 4e` for the full resolution-order doctrine; this doc doesn't restate it. Document the shim-import pattern in the module docstring AND in any dispatch prompt that instructs an executor to use the helper.
 
 **Non-negotiable:** `claude_machine_local.py` shells out to `machine-local` via subprocess. It NEVER imports `_machine_local.py` directly — doing so creates the dual-identity failure mode (two module copies with separate state in `sys.modules`). See `docs/wiki/skills-corpus/dual-identity-module-hazard.md` and `machine-local-registry.md §8(a)`.
 
 ### 2. Shell (POSIX hosts) — `claude-machine-local.sh` (`<settings-home>/bin/`)
 
-`<settings-home>` resolves via `COORDINATOR_SETTINGS_HOME`, else `CLAUDE_HOME`-or-`HOME`-rooted `.coordinator-claude-settings` (the same ladder as Helper 1); PowerShell hosts use Helper 3 below instead.
+`<settings-home>` resolves via `COORDINATOR_SETTINGS_HOME`, else `CLAUDE_HOME`-or-`HOME`-rooted `.agent-coordinator-settings` (the same ladder as Helper 1); PowerShell hosts use Helper 3 below instead.
 
 ```bash
 source "<settings-home>/bin/claude-machine-local.sh"
@@ -63,7 +63,7 @@ echo "$REPO_PROJECT_RAG/subdir/file.py"
 ### 3. PowerShell — `claude-machine-local.ps1` (`<settings-home>/bin/`)
 
 ```powershell
-$SettingsHome = if ($env:COORDINATOR_SETTINGS_HOME) { $env:COORDINATOR_SETTINGS_HOME } elseif ($env:CLAUDE_HOME) { Join-Path $env:CLAUDE_HOME ".coordinator-claude-settings" } else { Join-Path $HOME ".coordinator-claude-settings" }
+$SettingsHome = if ($env:COORDINATOR_SETTINGS_HOME) { $env:COORDINATOR_SETTINGS_HOME } elseif ($env:CLAUDE_HOME) { Join-Path $env:CLAUDE_HOME ".agent-coordinator-settings" } else { Join-Path $HOME ".agent-coordinator-settings" }
 . (Join-Path $SettingsHome "bin/claude-machine-local.ps1")
 "$($env:REPO_PROJECT_RAG)/subdir/file.py"
 ```
@@ -98,7 +98,7 @@ Production traffic is unaffected (env var arrives unset from outside); the failu
 - **Absolute-path callers** — health-check probes that call an installer-authored `~/.claude/bin/<tool>` path explicitly are always correct, for whichever plugin still mints a forwarder there. Coordinator mints none (see below): a probe should not reference `~/.claude/bin/machine-local` — no forwarder exists at that path.
 - **Persistence across reinstalls** — the directory is stable user-space; installer-authored files there survive plugin upgrades.
 
-**Coordinator's own `coordinator/bin/` is not a worked example of this pattern — it tracks zero files** (verify: `git ls-files coordinator/bin | wc -l` → `0`). The harness still injects that directory; it is simply empty, so bare-name resolution for coordinator's own scripts, and for the settings-home CLI family (`~/.coordinator-claude-settings/bin/`, 300+ generated forwarders including `machine-local`/`cross-repo-memo`), is broken on POSIX — that directory is not harness-injected and not on PATH on macOS/Linux. A fix generalizing the installer's login-profile PATH block to also cover settings-home/bin has been requested from the engine repo by memo and has not yet landed. Until it lands, invoke the settings-home CLI family per the precedence ladder in `coordinator/snippets/resolve-coordinator-bin.md` — rung 0 / Shape W on a PowerShell host, the explicit `${COORDINATOR_SETTINGS_HOME:-$HOME/.coordinator-claude-settings}/bin/<cli>` path on a POSIX host — this remains correct regardless of the underlying fix's status.
+**Coordinator's own `coordinator/bin/` is not a worked example of this pattern — it tracks zero files** (verify: `git ls-files coordinator/bin | wc -l` → `0`). The harness still injects that directory; it is simply empty, so bare-name resolution for coordinator's own scripts, and for the settings-home CLI family (`~/.agent-coordinator-settings/bin/`, 300+ generated forwarders including `machine-local`/`cross-repo-memo`), is broken on POSIX — that directory is not harness-injected and not on PATH on macOS/Linux. A fix generalizing the installer's login-profile PATH block to also cover settings-home/bin has been requested from the engine repo by memo and has not yet landed. Until it lands, invoke the settings-home CLI family per the precedence ladder in `coordinator/snippets/resolve-coordinator-bin.md` — rung 0 / Shape W on a PowerShell host, the explicit `${COORDINATOR_SETTINGS_HOME:-$HOME/.agent-coordinator-settings}/bin/<cli>` path on a POSIX host — this remains correct regardless of the underlying fix's status.
 
 **Distinct from where the resolver family lives.** The PATH-injection claims above are about *bare-name invocability* on POSIX shells — a separate concern from *where the three helpers are installed*. The `claude_machine_local.py` / `claude-machine-local.sh` / `claude-machine-local.ps1` resolver family's canonical home is `<settings-home>/bin/`, not `~/.claude/bin/`; see `machine-local-registry.md § 4e` for the settings-home ladder. Don't conflate "is this on PATH" with "where does the resolver family live" — a caller with the absolute `<settings-home>/bin/…` path works everywhere regardless of PATH.
 
@@ -201,7 +201,7 @@ durable-location literals resolve *this install's own config/identity/contract h
 **class**, not the instance:
 
 1. **Code** resolves durable locations through ONE seam — a helper, or a cold-safe inline env
-   expression like `${COORDINATOR_SETTINGS_HOME:-${CLAUDE_HOME:-$HOME}/.coordinator-claude-settings}`
+   expression like `${COORDINATOR_SETTINGS_HOME:-${CLAUDE_HOME:-$HOME}/.agent-coordinator-settings}`
    on a POSIX host (rung 0 / Shape W in `coordinator/snippets/resolve-coordinator-bin.md` on a
    PowerShell host) — never a frozen absolute literal duplicated per site.
 2. **Docs / contracts** describe the RESOLUTION RULE, not a frozen path. A contract that mandates

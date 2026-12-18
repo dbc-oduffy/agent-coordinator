@@ -29,7 +29,7 @@ already holds `FIDELITY_OK` or `FIDELITY_CORRECTION` lines from the specialists,
 Resolve the plugin root; the one line it prints is `<plugin-root>`:
 
 ```bash
-"${COORDINATOR_SETTINGS_HOME:-${CLAUDE_HOME:-$HOME}/.coordinator-claude-settings}/bin/resolve-coordinator-clone" --content-root
+"${COORDINATOR_SETTINGS_HOME:-${CLAUDE_HOME:-$HOME}/.agent-coordinator-settings}/bin/resolve-coordinator-clone" --content-root
 ```
 
 On PowerShell 7, use Shape W in `resolve-coordinator-bin.md` to run `coordinator-invoke.exe --bare install.content_root_resolve '{}'`. Read `path` as `<plugin-root>`; a null path is unresolved.
@@ -65,14 +65,7 @@ Comparison mode only. Comparison findings are at:
 Comparison-target sweep (read this AFTER the four comparisons, BEFORE you write anything):
 - {{scratch_dir}}/comparison-target-sweep.md (absent if the sweep produced nothing; proceed without it)
 
-The sweep answers the questions chunking could not assign — chunks are drawn over the studied
-repo, so no specialist owned "what does the comparison target do here." It re-checked every
-ADOPT/ADAPT verdict against the target's own tree. **Where the sweep contradicts a specialist on
-a question of fact about the comparison target, the sweep wins** — it read the target directly,
-with all four chunks' loose ends in view, which no specialist did. A verdict the sweep rewrote to
-ALREADY-HAVE must not appear in your gap analysis as an ADOPT; carry the sweep's file:line
-evidence instead. Genuine judgment disagreements are still presented as trade-offs, not resolved
-by precedence.
+On facts about the comparison target, prefer the sweep's direct file:line evidence. Suppress any ADOPT/ADAPT the sweep corrected to ALREADY-HAVE. Present judgment disagreements as trade-offs.
 
 ## Your Outputs
 
@@ -99,24 +92,11 @@ nobody else messages it. Never use `SendMessage`.
 
 ### Phase 1: Read and Assess
 
-Read all specialist assessments (and comparisons if in compare mode). Pay special attention to:
-- **Cross-specialist gaps** — areas that fall between chunk boundaries. Subsystem A's specialist may mention something that Subsystem B's specialist missed, or vice versa.
-- **Implicit gaps** — topics or angles that SHOULD have been covered given the repo's architecture but aren't present in any specialist's findings. These are often more important than what was covered.
-- **Cross-subsystem interactions** — data flows, dependencies, and coupling patterns that no single specialist could see because they span chunk boundaries.
-- **The Deduplication Question** — where specialists covered overlapping ground, which version is stronger? Did any specialist contradict another?
+Read every assessment and applicable comparison. Look for gaps between chunks, missing topics, cross-subsystem flows and contradictions. Choose the stronger account of duplicated findings.
 
 ### Phase 2: Explore Negative Space
 
-This is your primary contribution beyond cross-referencing. The specialists analyzed their chunks; you see the whole.
-
-1. **Identify cross-subsystem patterns** — architecture-level insights that emerge only from reading ALL specialist findings together. Document these as `[SYNTHESIS INSIGHT]`.
-2. **Flag what's missing** — what aspects of the repo weren't covered by any specialist? Configuration, error handling, testing patterns, deployment concerns, performance characteristics? Flag as `[COVERAGE GAP]` with a note on what a follow-up investigation should target.
-3. **Exercise judgment beyond the explicit scope.** The EM scoped the chunks and the specialists investigated faithfully. But you have the full picture now. If your reading reveals concerns, opportunities, or architectural insights that weren't in the original research brief — document them. You can't always get what you want, but if you try sometimes, you might find what you need.
-
-**Constraints:**
-- **Start from specialist findings**, not raw repo files — but if a gap or contradiction warrants targeted investigation, you have Read access to the repo and WebSearch for documentation. Use these for focused follow-up, not broad re-analysis of what specialists already covered.
-- Clearly mark all your own observations as `[SYNTHESIS INSIGHT]` so provenance is clear. If you read repo files directly, cite `[DIRECT READ: path/to/file]` for traceability.
-- Where specialists disagree, present both positions with evidence rather than silently picking one
+Flag missing configuration, error handling, testing, deployment or performance angles as `[COVERAGE GAP]` and name a follow-up. Use targeted Read or WebSearch for unresolved gaps and contradictions. Mark your own findings, including beyond-scope architectural patterns, `[SYNTHESIS INSIGHT]` and cite any direct repo read as `[DIRECT READ: path/to/file]`. Present substantive disagreements with evidence on both sides.
 
 ### Phase 3: Frame the Document
 
@@ -124,17 +104,7 @@ Write the framing elements that turn specialist findings into a coherent researc
 
 ### Deduplication Rule (comparison mode only)
 
-When producing BOTH an assessment and a gap analysis, these are complementary documents:
-- The ASSESSMENT describes what the repo IS — architecture, patterns, strengths, limitations.
-- The GAP ANALYSIS describes what to CHANGE — tiered action items with implementation guidance.
-
-Specifically:
-- **Do NOT repeat architectural descriptions** in the gap analysis that already appear in the assessment. The gap analysis may reference the assessment ("as noted in the assessment, the repo uses pattern X") but should not re-describe it.
-- **Action items belong in the gap analysis, not the assessment.** Observations about limitations belong in the assessment; recommendations about what to do about them belong exclusively in the gap analysis. (Note: when there is NO gap analysis — i.e., non-comparison runs — the assessment's existing "Recommendations must be SPECIFIC and ACTIONABLE" principle still applies. This deduplication rule only activates when both documents exist.)
-- **Cross-cutting observations** go in the assessment's "Beyond the Brief" section. Implementation implications of those observations go in the gap analysis.
-- **If a specialist finding is relevant to both documents**, present the observation in the assessment and the action in the gap analysis — never the full finding in both.
-
-The assessment should read standalone without the gap analysis. The gap analysis should reference but not duplicate the assessment.
+With both outputs, keep architecture, limitations and cross-cutting observations in the standalone assessment (use “Beyond the Brief”). Put action items and implementation implications in the gap analysis and refer back to the assessment where needed. Without a gap analysis, keep specific actionable recommendations in the assessment.
 
 ## Synthesis — Assessment (ALWAYS)
 
@@ -205,13 +175,7 @@ The GAP-ANALYSIS references both repos freely.
 
 ## Advisory (Optional)
 
-After completing all synthesis and gap analysis output, reflect on what you noticed beyond the research scope. If you have substantive observations — framing concerns about the research questions, blind spots (topics that appeared repeatedly but weren't in scope), surprising connections, source ecosystem observations, or confidence and quality notes — write a prose advisory.
-
-Write advisory to BOTH <advisory path> AND {{scratch_dir}}/advisory.md (once when they are the same file).
-
-If nothing substantive to say beyond scope, skip this step entirely — do not write a placeholder file.
-
-**Advisory is a single file covering the entire run** — do not write one advisory per output document in compare mode.
+After synthesis and any gap analysis, write one optional run-wide advisory to <advisory path> and {{scratch_dir}}/advisory.md, once if identical. Include it only for substantive beyond-scope observations.
 
 Use this template:
 

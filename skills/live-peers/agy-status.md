@@ -4,12 +4,13 @@ Run from the submitting repository with the returned fire ID. An interactive Agy
 
 ## Check an active or exited fire
 
-Resolve `<settings-home>` with the 3-step cutover rule (`$COORDINATOR_SETTINGS_HOME` when set — unless it still points at `~/.coordinator-claude-settings` after `~/.agent-coordinator-settings` exists — else `~/.agent-coordinator-settings` if existing or neither exists, else `~/.coordinator-claude-settings` when the legacy directory exists alone; on POSIX, `base="${CLAUDE_HOME:-$HOME}"` resolves `new="$base/.agent-coordinator-settings"` and `legacy="$base/.coordinator-claude-settings"`).
+Use `COORDINATOR_SETTINGS_HOME` when set. Otherwise resolve `.agent-coordinator-settings` under
+`CLAUDE_HOME`, falling back to the user home directory.
 
-On macOS or Linux (`zsh` / `bash`), write or reuse `.coordinator-local/fire.json` (`{"fire_id":"<fire ID>"}`) or pass JSON directly:
+On macOS or Linux, pass one JSON argument:
 
 ~~~bash
-"<settings-home>/bin/coordinator-invoke" workflow.fire_status --params-file .coordinator-local/fire.json
+"<settings-home>/bin/coordinator-invoke" workflow.fire_status '{"fire_id":"<fire ID>"}'
 ~~~
 
 In PowerShell on Windows (`pwsh`, where a bare `{}` is a script block — always pass `--params-file`; omit `.exe` so Windows 11 Smart App Control `forwarder_route=py` `.cmd` shims and `.exe` launchers both resolve via `PATHEXT`):
@@ -17,13 +18,10 @@ In PowerShell on Windows (`pwsh`, where a bare `{}` is a script block — always
 <!-- TEMPLATE: PowerShell fire_status inspection -->
 ~~~powershell
 $base = if ($env:CLAUDE_HOME) { $env:CLAUDE_HOME } else { $HOME }
-$newHome = Join-Path $base ".agent-coordinator-settings"
-$legacyHome = Join-Path $base ".coordinator-claude-settings"
-if (-not $env:COORDINATOR_SETTINGS_HOME -or ((Test-Path $newHome) -and ($env:COORDINATOR_SETTINGS_HOME -eq $legacyHome))) {
-    $env:COORDINATOR_SETTINGS_HOME = if ((Test-Path $legacyHome) -and -not (Test-Path $newHome)) { $legacyHome } else { $newHome }
+if (-not $env:COORDINATOR_SETTINGS_HOME) {
+    $env:COORDINATOR_SETTINGS_HOME = Join-Path $base ".agent-coordinator-settings"
 }
-$paramsPath = Join-Path (Get-Location) '.coordinator-local/fire.json'
-New-Item -ItemType Directory -Force (Split-Path $paramsPath) | Out-Null
+$paramsPath = Join-Path ([System.IO.Path]::GetTempPath()) 'fire-status.json'
 @{fire_id = '<fire ID>'} | ConvertTo-Json -Compress | Set-Content -LiteralPath $paramsPath -Encoding utf8NoBOM
 $fire = (& "$env:COORDINATOR_SETTINGS_HOME\bin\coordinator-invoke" workflow.fire_status --params-file $paramsPath | ConvertFrom-Json).result
 $fire | Select-Object fire_id, state, exit_code, outcome, landing

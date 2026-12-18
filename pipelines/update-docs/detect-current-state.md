@@ -11,7 +11,7 @@
 ## The `updatedocs.gates` invocation — one authority
 
 Every later phase's "Detect first" step calls the same op:
-`"${COORDINATOR_SETTINGS_HOME:-$HOME/.coordinator-claude-settings}/bin/coordinator-invoke" updatedocs.gates '{}'`
+`"${COORDINATOR_SETTINGS_HOME:-$HOME/.agent-coordinator-settings}/bin/coordinator-invoke" updatedocs.gates '{}'`
 (POSIX shape; on PowerShell use Shape W,
 `& "$env:COORDINATOR_SETTINGS_HOME\bin\coordinator-invoke.exe" updatedocs.gates '{}'` —
 `snippets/resolve-coordinator-bin.md`). It is a detect-only op: no gate it runs

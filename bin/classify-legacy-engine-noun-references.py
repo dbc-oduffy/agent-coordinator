@@ -45,7 +45,7 @@ NOUN = re.compile(r"agent-klabauter", re.IGNORECASE)
 #: highest precedence -- a line matching any of these is never anything else.
 EXTERNALLY_NAMED_PATTERNS = (
     re.compile(r"repos\.agent_klabauter"),
-    re.compile(r"\.agent-klabauter-root"),
+    re.compile(r"\.agent-klabauter-live-root"),
     re.compile(r"agent-klabauter"),
 )
 

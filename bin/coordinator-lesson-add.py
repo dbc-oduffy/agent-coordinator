@@ -487,7 +487,7 @@ def main(argv: "list[str] | None" = None) -> int:
     # `--body` the child had refused by name, and nearly closed a workstream
     # with the lesson silently missing (memo `cross-repo/inbox/2026-09-01-
     # example-game-repo-em-close-ceremony-engine-defects-seven.md` defect 4; mechanism
-    # identified by project-rag-em).
+    # identified by example-retrieval-repo-em).
     #
     # So: passthrough when there IS an fd to pass through, capture when there
     # is not, and re-emit what we captured. Capturing unconditionally would

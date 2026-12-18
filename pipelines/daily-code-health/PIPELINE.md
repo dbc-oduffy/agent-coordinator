@@ -70,7 +70,7 @@ If no findings: skip to Step 6.
 
 For any findings not fixed inline, record each as its own entry in `state/debt-backlog/` (directory of per-entry YAML — one file per finding, no markdown table):
 
-1. Run `"${COORDINATOR_SETTINGS_HOME:-$HOME/.coordinator-claude-settings}/bin/coordinator-queue-append" --schema debt-backlog --surface <system> --severity <P0|P1|P2> --status open --title "<title>" --body "<description>"` for each deferred finding. This creates `state/debt-backlog/<date>-<slug>.yaml`.
+1. Run `"${COORDINATOR_SETTINGS_HOME:-$HOME/.agent-coordinator-settings}/bin/coordinator-queue-append" --schema debt-backlog --surface <system> --severity <P0|P1|P2> --status open --title "<title>" --body "<description>"` for each deferred finding. This creates `state/debt-backlog/<date>-<slug>.yaml`.
 2. Use:
    - ID/filename slug: `DCH-{date}-{N}` (Daily Code Health prefix)
    - Source: `daily-health/{reviewer}/{date}`

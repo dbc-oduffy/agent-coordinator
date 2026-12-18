@@ -23,7 +23,7 @@ The plugin's own hook registrations and install fences do not need `python3.exe`
 that will restore it to fix the `CreateProcess`/`PATHEXT` problem, which is real; the correct
 answer is a real `python3.exe` PE (hardlink/copy of the python.org `python.exe`) placed beside the
 real interpreter, in a directory ahead of `%LOCALAPPDATA%\Microsoft\WindowsApps` on PATH — it
-cannot live in `~/.coordinator-claude-settings/bin/` (a shim directory): the loader searches an
+cannot live in `~/.agent-coordinator-settings/bin/` (a shim directory): the loader searches an
 executable's own folder for its DLLs ahead of PATH, and `getpath` locates the stdlib by searching
 up from the executable's directory for `Lib/os.py`, so a `python3.exe` dropped in a shim dir would
 find neither. This is a PATH-ordering fix at the real interpreter's install location, not a
@@ -177,7 +177,7 @@ The shim is a structural fix for the dominant path (shell callers). Python/Node 
 ## Install path
 
 `coordinator:install` Step 3 copies `machine-local.cmd` from `templates/bin/` to the settings-home
-bin dir (`bin_dst` — POSIX-host form `${COORDINATOR_SETTINGS_HOME:-$HOME/.coordinator-claude-settings}/bin`,
+bin dir (`bin_dst` — POSIX-host form `${COORDINATOR_SETTINGS_HOME:-$HOME/.agent-coordinator-settings}/bin`,
 the same directory rung 0 / Shape W in `coordinator/snippets/resolve-coordinator-bin.md` resolves
 on a PowerShell host), not
 `~/.claude/bin/` — the compat-mirror producer that once wrote a second copy there

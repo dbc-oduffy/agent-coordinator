@@ -107,12 +107,13 @@ stages:
     output: "{{scratch_dir}}/merged-claims.json"
   - id: coverage
     phase: Coverage
-    agent_type: "coordinator:coverage-auditor"
+    agent_type: "coordinator:lean-research-shell"
     model: sonnet
+    effort: low
     template: coverage-prompt-template.md
     web_caller: false
     depends_on: [sweep]
-    output: "{{scratch_dir}}/coverage-audit-ptr.md"
+    output: "{{scratch_dir}}/coverage-audit.md"
     schema:
       type: object
       properties:

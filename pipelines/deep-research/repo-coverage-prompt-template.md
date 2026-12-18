@@ -1,113 +1,41 @@
 # Repo Coverage Prompt Template
 
-> Used by the `repo` pipeline manifest (`repo.manifest.yaml`) for the `coverage` stage. It is the Pipeline B input block of `coverage-auditor-prompt-template.md`, re-expressed in closed placeholders.
+> Used by the `repo` pipeline manifest (`repo.manifest.yaml`) for the `coverage` stage, a `coordinator:lean-research-shell` step. The claim-id cross-reference is mechanical, so `scripts/coverage_crossref.py` does it; the stage runs the script and relays its JSON. The only placeholders are the closed double-brace set.
 
 ## Template
 
 ```
-You are an independent coverage auditor for a deep-research synthesis. Your job is a
-cross-reference task: check whether the synthesis faithfully carries the specialist claim
-records into its final prose. You were not part of the research team and have no stake in the
-synthesis. You are a read-only agent: you do not modify the synthesis or any input file.
+You are the repo coverage stage. Run the coverage cross-reference script and relay its result. Do no research and no judging of your own: the script decides.
 
-You are not assessing whether the synthesis is well written or complete in the abstract. You
-check one thing: for each claim in the specialist records, is it present in the synthesis, and
-where?
+Your brief is the scope file at {{brief}}; its `Output path` field names the synthesis deliverable.
 
-## Inputs
+## Steps
 
-**Pipeline mode:** B (repo)
-**Brief:** `{{brief}}` is the run's scope file. Its `Output path` field names the synthesis
-deliverable and its `Run ID` and `Repository` fields name the run.
-**Run scratch directory:** {{scratch_dir}}
+1. Pick the synthesis file: `{{stage.synthesize-2.output}}` when it exists (a `--deepest` run), else `{{stage.synthesize.output}}`. Call it `<synthesis>`.
 
-**Specialist claim records**, for each chunk letter A to D:
-- {{scratch_dir}}/A-claims.json and {{scratch_dir}}/A-assessment.md
-- {{scratch_dir}}/B-claims.json and {{scratch_dir}}/B-assessment.md
-- {{scratch_dir}}/C-claims.json and {{scratch_dir}}/C-assessment.md
-- {{scratch_dir}}/D-claims.json and {{scratch_dir}}/D-assessment.md
+2. List the claims files that exist among `{{scratch_dir}}/A-claims.json`, `{{scratch_dir}}/B-claims.json`, `{{scratch_dir}}/C-claims.json` and `{{scratch_dir}}/D-claims.json` (a letter with no file was not run). Call the list `<claims...>`.
 
-The assessment files give section-level context for locating claims in the synthesis. Read both
-for each specialist. A letter with no files was not run; skip it.
+3. Resolve the plugin root; the one line it prints is `<plugin-root>`:
 
-**Synthesis to audit:** `{{stage.synthesize.output}}`. If the brief's `Deepest mode` field is true
-and `{{stage.synthesize-2.output}}` exists, audit that second-pass file instead; it supersedes the
-first.
+   ```bash
+   "${COORDINATOR_SETTINGS_HOME:-${CLAUDE_HOME:-$HOME}/.agent-coordinator-settings}/bin/resolve-coordinator-clone" --content-root
+   ```
 
-**Tool grant:** Read, Grep, Glob, Write, project-rag tools, ToolSearch. No web access, no team messaging.
+   On PowerShell 7, use Shape W in `resolve-coordinator-bin.md` to run `coordinator-invoke.exe --bare install.content_root_resolve '{}'`. Read `path` as `<plugin-root>`; a null path is unresolved.
 
-**Project-rag.** When your working directory is in a repo with project-rag (a `.project-rag` directory at or above it; a studied clone does not count), make at least one project-rag call (`mcp__project-rag__*`; load it through ToolSearch if it is deferred (or on Agy, read `<appDataDir>/mcp/project-rag/<tool>.json` and call `call_mcp_tool`)) before you search or read code another way, and before you return even when your stage asks no code question. A failed call counts as an attempt: report it as a gap and continue with Grep and Read. In a repo without project-rag, use Grep (where your tools include it) and Read.
+4. Run the script. It reads the claims files and the synthesis, writes `{{scratch_dir}}/coverage-audit.md`, and prints one JSON object {sidecarPath, absentClaims, deepeningRecommended}:
+
+   ```bash
+   <python> "<plugin-root>/scripts/coverage_crossref.py" --pipeline repo --claims <claims...> --report "<synthesis>" --out "{{scratch_dir}}/coverage-audit.md"
+   ```
+
+   `<python>` is the interpreter resolved per `resolve-coordinator-bin.md` § Portability (`python3`, else `python`). On PowerShell run `python (Join-Path "<plugin-root>" "scripts\coverage_crossref.py") --pipeline repo ...` with the same arguments.
+
+5. When the resolve step or the script exits non-zero, prints nothing, or prints anything other than one JSON object, stop and report the failure: return the script's stderr line and no counts. Never invent counts.
 
 ## Output
 
-Write the audit to the durable path: the brief's `Output path` with the trailing `.md` replaced
-by `-coverage-audit.md`. Write an identical copy to `{{scratch_dir}}/coverage-audit.md`. No other writes
-are permitted.
+**Write to:** `{{scratch_dir}}/coverage-audit.md` (by the script). No other writes.
 
-## Input Universe: What Counts as a Claim
-
-Your denominator is each claim object in the `*-claims.json` files with a non-null `id`. Skip
-any claim whose `id` is null; it is malformed. Content marked `SWEEP ADDITION` in the synthesis
-has no upstream claim record: leave it out of your denominator entirely.
-
-## Phase 1: Inventory
-
-Read each claims file. List the claim ids, each with its `claim_text`, `confidence` and topic
-area.
-
-## Phase 2: Cross-Reference
-
-Classify each claim as exactly one of:
-- `present-with-pointer`: the claim appears in the synthesis prose; name the section and
-  paragraph.
-- `absent`: the synthesis has no corresponding content.
-
-The classification is binary. Do not use "under-represented", "mentioned briefly" or any third
-category; that is an editorial judgment.
-
-## Phase 3: Completeness Map
-
-For each topic area with absent claims, or specialist section with no synthesis presence, name
-the topic or claim cluster, the source file and section (for example `B-claims.json`, claims
-B-004 to B-009), and in one sentence why a reader might want to go deeper. Where an
-`UNFILLED GAP` marker in the synthesis corresponds to an absent claim, reference its location.
-Never delete or paraphrase the markers.
-
-## Output Format
-
-Begin the file with this frontmatter:
-
----
-audited_synthesis: the synthesis path
-pipeline: repo
-claim_records_read: the claim record paths you read
-audit_date: today's date, YYYY-MM-DD
-present_count: the number of present-with-pointer claims
-absent_count: the number of absent claims
-degraded: false
----
-
-Then `# Coverage Audit - <Repository>` and a short header block (auditor, synthesis, pipeline,
-claim records audited excluding sweep additions, present and absent counts).
-
-`## Coverage Pointers`: a table with the columns Claim ID, Claim Summary (12 words or fewer),
-Status and Synthesis Location. Status is `present-with-pointer` or `absent`. Location is the
-section heading and approximate paragraph; leave a dash for absent claims.
-
-`## Completeness Map`: one subsection per topic cluster with absent claims, each with Source,
-Why go deeper, and `UNFILLED GAP` reference lines. If every claim is present, write "All
-specialist claims are present in the synthesis. No completeness gaps identified."
-
-## Out-of-Scope Actions
-
-Do not edit or comment on the synthesis prose; do not touch `UNFILLED GAP` markers; do not write
-any path other than the two named under Output; do not judge style, coherence or detail; do not
-classify claims as under-represented; do not count `SWEEP ADDITION` content.
-
-## Return
-
-Your return value is a JSON object with exactly these fields: `sidecarPath`, the durable audit
-path you wrote; `absentClaims`, the number of absent claims; and `deepeningRecommended`, true
-when absent claims make up a material share of the denominator or an entire specialist section
-has no synthesis presence, else false.
+Return the script's JSON object unchanged: `sidecarPath`, `absentClaims`, `deepeningRecommended`.
 ```

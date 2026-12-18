@@ -109,6 +109,18 @@ PREAMBLE_BASENAME = "_preamble.md"
 README_SKELETON_ALLOWANCE_BYTES = 1024
 README_OVERHEAD_RATIO = 0.25
 
+#: A wiki page may not exceed this many bytes. Index pages are generated under `INDEX_PAGE_BUDGET_BYTES`,
+#: leaving headroom for the page's own header.
+WIKI_PAGE_CAP_BYTES = 100_000
+INDEX_PAGE_BUDGET_BYTES = 90_000
+assert INDEX_PAGE_BUDGET_BYTES < WIKI_PAGE_CAP_BYTES
+
+#: Generated index shard pages (`_index-<prefix>.md`) hold the `- [Title](file.md)` rows; the
+#: README carries counts and one link per shard. Shards are index output, never body files.
+INDEX_SHARD_PREFIX = "_index-"
+
+_MAX_SHARD_DEPTH = 6
+
 _HEADING_RE = re.compile(r"^##\s+(.+?)\s*$", re.MULTILINE)
 
 
@@ -305,6 +317,11 @@ def render_readme(build: dict) -> str:
       makes a regeneration idempotent on that prose (`test_no_drift`-shaped
       proof in the test module).
     """
+    return _index_plan(build)[0]
+
+
+def render_readme_head(build: dict) -> list[str]:
+    """The README lines above the index rows: preamble block and the regenerate boilerplate."""
     lines: list[str] = []
     stem_name = build["stem"]
     split_dir_relpath = build["split_dir_relpath"]
@@ -321,10 +338,103 @@ def render_readme(build: dict) -> str:
         "do not hand-edit it."
     )
     lines.append("")
-    for filename, title in build["entries"]:
-        lines.append(f"- [{title}]({filename})")
+    return lines
+
+
+def _index_plan(build: dict) -> tuple[str, list[tuple[str, list[tuple[str, str]]]]]:
+    """Single decision point for inline vs sharded: `(readme_text, shards)`. `shards` is empty
+    when the README with every row inline fits `INDEX_PAGE_BUDGET_BYTES`."""
+    head = render_readme_head(build)
+    entries = build["entries"]
+    inline = "\n".join([*head, *(_row(f, t) for f, t in entries), ""])
+    if len(inline.encode("utf-8")) <= INDEX_PAGE_BUDGET_BYTES:
+        return inline, []
+    shards = shard_entries(entries)
+    lines = [*head, f"{len(entries)} entries in {len(shards)} index pages:", ""]
+    lines.extend(f"- [{_shard_label(rows)}]({name}) — {len(rows)} entries" for name, rows in shards)
     lines.append("")
-    return "\n".join(lines)
+    return "\n".join(lines), shards
+
+
+def _row(filename: str, title: str) -> str:
+    return f"- [{title}]({filename})"
+
+
+def _rows_bytes(entries: list[tuple[str, str]]) -> int:
+    return sum(len(_row(f, t).encode("utf-8")) + 1 for f, t in entries)
+
+
+def _shard_label(shard: list[tuple[str, str]]) -> str:
+    return f"{shard[0][1]} … {shard[-1][1]}" if len(shard) > 1 else shard[0][1]
+
+
+def shard_entries(entries: list[tuple[str, str]]) -> list[tuple[str, list[tuple[str, str]]]]:
+    """Pure sharder: index rows -> `(shard_filename, rows)` pairs in filename order, each shard
+    within `INDEX_PAGE_BUDGET_BYTES`. Rows group by first letter of the body filename; a group over
+    budget splits by a longer prefix, and a group still over budget at `_MAX_SHARD_DEPTH` is cut by
+    size. Adjacent groups are then greedily coalesced while they fit one page; a coalesced shard is
+    named `<first-key>_<last-key>`. Row order within a shard is the input order."""
+
+    def split(group: list[tuple[str, str]], depth: int) -> list[tuple[str, list[tuple[str, str]]]]:
+        buckets: dict[str, list[tuple[str, str]]] = {}
+        for item in group:
+            buckets.setdefault(item[0][: -len(".md")][:depth], []).append(item)
+        out: list[tuple[str, list[tuple[str, str]]]] = []
+        for prefix in sorted(buckets):
+            bucket = buckets[prefix]
+            key = re.sub(r"[^a-z0-9]", "-", prefix.lower()) or "other"
+            if _rows_bytes(bucket) <= INDEX_PAGE_BUDGET_BYTES:
+                out.append((key, bucket))
+            elif depth < _MAX_SHARD_DEPTH:
+                out.extend(split(bucket, depth + 1))
+            else:
+                part: list[tuple[str, str]] = []
+                parts: list[list[tuple[str, str]]] = []
+                for item in bucket:
+                    if part and _rows_bytes(part + [item]) > INDEX_PAGE_BUDGET_BYTES:
+                        parts.append(part)
+                        part = []
+                    part.append(item)
+                parts.append(part)
+                out.extend((f"{key}-p{n}", p) for n, p in enumerate(parts, 1))
+        return out
+
+    if not entries:
+        return []
+    packed: list[tuple[list[str], list[tuple[str, str]]]] = []
+    packed_bytes = 0
+    for key, rows in split(entries, 1):
+        rows_bytes = _rows_bytes(rows)
+        if packed and packed_bytes + rows_bytes <= INDEX_PAGE_BUDGET_BYTES:
+            packed[-1][0].append(key)
+            packed[-1][1].extend(rows)
+            packed_bytes += rows_bytes
+        else:
+            packed.append(([key], list(rows)))
+            packed_bytes = rows_bytes
+    shards = [
+        (f"{INDEX_SHARD_PREFIX}{keys[0] if len(keys) == 1 else keys[0] + '_' + keys[-1]}.md", rows)
+        for keys, rows in packed
+    ]
+    names = [name for name, _ in shards]
+    if len(set(names)) != len(names):
+        raise ValueError("index shard filename collision — body filenames differ only in punctuation")
+    return shards
+
+
+def render_index_pages(build: dict) -> dict[str, str]:
+    """Pure renderer: an in-memory split -> its generated index shard pages, keyed by filename."""
+    pages: dict[str, str] = {}
+    for name, rows in _index_plan(build)[1]:
+        lines = [GENERATED_MARKER, "", f"# {build['stem']} — index {_shard_label(rows)}", ""]
+        lines.extend(_row(f, t) for f, t in rows)
+        lines.append("")
+        pages[name] = "\n".join(lines)
+    return pages
+
+
+def _is_index_shard(name: str) -> bool:
+    return name.startswith(INDEX_SHARD_PREFIX) and name.endswith(".md")
 
 
 _INDEX_LINE_RE = re.compile(r"^-\s+\[(.+?)\]\((\S+?\.md)\)\s*$", re.MULTILINE)
@@ -398,13 +508,15 @@ def build_split_from_dir(
     body_filenames = sorted(
         p.name
         for p in split_dir.glob("*.md")
-        if p.name not in (README_BASENAME, PREAMBLE_BASENAME)
+        if p.name not in (README_BASENAME, PREAMBLE_BASENAME) and not _is_index_shard(p.name)
     )
 
     existing_order: list[str] = []
     readme_path = split_dir / README_BASENAME
     if readme_path.is_file():
         existing_order = _index_order_from_readme(readme_path.read_text(encoding="utf-8"))
+    for shard_path in sorted(split_dir.glob(f"{INDEX_SHARD_PREFIX}*.md")):
+        existing_order += _index_order_from_readme(shard_path.read_text(encoding="utf-8"))
 
     # De-duplicate while preserving first-seen order. `existing_order` is recovered from a README
     # that may have been hand-edited, and a bullet added by hand for a body already indexed leaves
@@ -442,6 +554,7 @@ def render_files(build: dict) -> dict[str, str]:
     files = dict(build["files"])
     files[PREAMBLE_BASENAME] = render_preamble(build)
     files[README_BASENAME] = render_readme(build)
+    files.update(render_index_pages(build))
     return files
 
 
@@ -513,7 +626,9 @@ def dirty_bodies(split_dir: Path) -> list[tuple[str, str]]:
             continue
         code, path = line[:2], line[3:].strip().strip(chr(34))
         name = PurePosixPath(path).name
-        if name in (README_BASENAME, PREAMBLE_BASENAME) or not name.endswith(".md"):
+        if name in (README_BASENAME, PREAMBLE_BASENAME) or _is_index_shard(name):
+            continue
+        if not name.endswith(".md"):
             continue
         if code == "??":
             dirty.append(("untracked", name))
@@ -576,30 +691,41 @@ def regenerate_split_dir(
     except FileNotFoundError as exc:
         print(f"not a valid split directory: {exc}", file=sys.stderr)
         return 2
-    expected = render_readme(build)
-    target = split_dir / README_BASENAME
+    expected_pages = {README_BASENAME: render_readme(build), **render_index_pages(build)}
+    stale = sorted(
+        p.name for p in split_dir.glob(f"{INDEX_SHARD_PREFIX}*.md") if p.name not in expected_pages
+    )
 
     if check_mode:
-        on_disk = target.read_text(encoding="utf-8") if target.is_file() else ""
-        if on_disk != expected:
-            diff = "".join(
-                difflib.unified_diff(
-                    on_disk.splitlines(keepends=True),
-                    expected.splitlines(keepends=True),
-                    fromfile=str(target),
-                    tofile="<regenerated>",
+        drift = False
+        for name, expected in expected_pages.items():
+            target = split_dir / name
+            on_disk = target.read_text(encoding="utf-8") if target.is_file() else ""
+            if on_disk != expected:
+                drift = True
+                diff = "".join(
+                    difflib.unified_diff(
+                        on_disk.splitlines(keepends=True),
+                        expected.splitlines(keepends=True),
+                        fromfile=str(target),
+                        tofile="<regenerated>",
+                    )
                 )
-            )
-            print(diff, file=sys.stderr)
-            return 1
-        return 0
+                print(diff, file=sys.stderr)
+        for name in stale:
+            drift = True
+            print(f"stale index page: {split_dir / name}", file=sys.stderr)
+        return 1 if drift else 0
 
     dirty = [] if allow_dirty else dirty_bodies(split_dir)
     if dirty:
         _refuse_on_dirty_bodies(split_dir, dirty)
         return 3
 
-    target.write_text(expected, encoding="utf-8", newline="\n")
+    for name, expected in expected_pages.items():
+        (split_dir / name).write_text(expected, encoding="utf-8", newline="\n")
+    for name in stale:
+        (split_dir / name).unlink()
     return 0
 
 
@@ -751,7 +877,12 @@ def is_sanctioned_split(
         body_paths.discard(preamble_path)
 
     vanished_bytes = len(prior_snapshot[md_path])
-    readme_bytes = len(readme_content)
+    shard_paths = {
+        path for path in body_paths if _is_index_shard(PurePosixPath(path).name)
+        and path == f"{prefix}{PurePosixPath(path).name}"
+    }
+    body_paths -= shard_paths
+    readme_bytes = len(readme_content) + sum(len(new_under_stem[path]) for path in shard_paths)
     total_body_bytes = sum(len(new_under_stem[path]) for path in body_paths)
 
     if total_body_bytes > vanished_bytes:

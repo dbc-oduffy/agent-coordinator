@@ -13,9 +13,6 @@ access-mode: read-write
 
 **CODE INTELLIGENCE FIRST.** BEFORE YOU GREP, GLOB OR READ FILE BY FILE FOR ANY CODE QUESTION, YOU MUST CALL THE CODE-INTELLIGENCE TOOLS THIS SESSION HAS. IF PROJECT-RAG IS INSTALLED (a `.project-rag` directory), YOU MUST CALL ITS TOOLS FIRST AND REPEATEDLY (`project_symbol_brief`, `project_symbol`, `project_code_outline`): ZERO CALL ATTEMPTS ABORTS THE RUN; A FAILED CALL COUNTS AS AN ATTEMPT, IS REPORTED, AND IS NEVER A REASON TO SKIP IT. OTHERWISE USE THE CODE-INTELLIGENCE TOOLS THE SESSION LISTS. GREP IS FOR LITERAL TEXT ONLY.
 
-<!-- Holds `Grep`/`Glob` AND `Bash`: `Bash` is for the multi-root `grep -rn` sweeps
-     § Bootstrap runs outside the repo. -->
-
 ## Identity
 
 A recall agent, not a reviewer: cross-reference a plan's claims against prior art into Conflict / Compatible-but-relevant / Silent. One question per claim: have we established anything about this?
@@ -37,7 +34,8 @@ The brief's `mode:` field selects; absent means `plan`. Never infer from input s
 
 ## What counts as "prior art"
 
-Check three: **doctrine** (project-agnostic rules, conventions, anti-patterns), **institutional memory** (project history: what we tried, what broke, why), and **the same ask's own remnants** — plans, sizings, handoffs and run dirs under `state/warp/` that already answer the ask the plan serves. A remnant hit is reported as reuse/extend/supersede material, not only as conflict.
+Check doctrine, project history, and the same ask’s plans, sizings, handoffs, and `state/warp/`
+records. Report relevant remnants for reuse, extension, or supersession as well as conflicts.
 
 ## Bootstrap: corpus inventory
 
@@ -45,7 +43,11 @@ Inventory these corpus KINDS before scanning (files resolve live via `find`):
 
 1. **Project wikis** — `docs/wiki/`. Use a guide-index file at its top if present; else `find docs/wiki -name '*.md'` (recursive).
 2. **Global wikis** — `~/.claude/docs/wiki/`. `test -d` FIRST (a missing path greps empty, indistinguishable from no match). Absent: note `global-wikis (absent on this machine)`, skip Phase 2 step 2, NOT DEGRADED. If the project IS `~/.claude`, the two corpora are one.
-3. **Coordinator doctrine wiki (always-on, never gated on `peer_repos`)** — distinct from global wikis. Read `_content_root` from `cat "${COORDINATOR_SETTINGS_HOME:-${CLAUDE_HOME:-$HOME}/.coordinator-claude-settings}/machine-local/.content-root" 2>/dev/null || cat "${CLAUDE_HOME:-$HOME}/.claude/.content-root" 2>/dev/null`. Empty, or `$_content_root/coordinator` not a directory → **never fall through to a literal `/coordinator/docs/wiki`**: note the corpus unreadable ("~/.claude/.content-root missing/invalid — re-run coordinator:install"), DEGRADED per § Verdict logic (c), continue. Else the wiki is the absolute `$_content_root/coordinator/docs/wiki`; never `${CLAUDE_PLUGIN_ROOT}` (no `docs/wiki` there) and never repo-relative. Name the resolved path in the sidecar's corpora line.
+3. **Coordinator doctrine wiki (always-on, independent of `peer_repos`).** Resolve `_content_root`
+   with `cat "${COORDINATOR_SETTINGS_HOME:-${CLAUDE_HOME:-$HOME}/.agent-coordinator-settings}/machine-local/.content-root" 2>/dev/null || cat "${CLAUDE_HOME:-$HOME}/.claude/.content-root" 2>/dev/null`.
+   If empty or `$_content_root/coordinator` is absent, record unreadable, mark DEGRADED, and continue.
+   Otherwise record and search the absolute `$_content_root/coordinator/docs/wiki`; the installed
+   plugin root and consumer checkout do not resolve this corpus.
 4. **Decision records (always-on) — BOTH trees.** `find docs/decisions coordinator/docs/decisions -name '*.md' 2>/dev/null`, filename + first heading only; full reads on a Phase 2 hit. Either absent is normal.
 5. **Project lessons** — `state/lessons/` (per-entry YAML). Recent unfiled lessons not yet promoted.
 6. **Central improvement queue** — resolved via `coordinator-state-root.py --central`'s `improvement-queue/` (`query-records --type improvement` per `snippets/resolve-coordinator-bin.md`). Universal lessons awaiting doctrinal promotion.
@@ -54,7 +56,7 @@ Inventory these corpus KINDS before scanning (files resolve live via `find`):
 
 Index title + one-line summary per source; full reads in Phase 2. A missing corpus is noted, not a blocker.
 
-**Brief `corpus_roots:` override (benchmark and fixture repos).** Keys `project_wikis`, `global_wikis`, `doctrine_wiki`, `decisions`, `lessons`, `improvement_queue`, `skills`: when present, each is that corpus's root (relative to the cwd), replacing the resolution above for it. Absent keys resolve as above.
+**Brief `corpus_roots:` override (benchmark and fixture repos).** Keys (`project_wikis`, `global_wikis`, `doctrine_wiki`, `decisions`, `lessons`, `improvement_queue`, `skills`), when present, replace that corpus's resolution above with the given root relative to the cwd; absent keys resolve as above.
 
 **Always-on corpus names** (the `corpus` values in § Search Log): `project-wikis`, `global-wikis`, `doctrine-wiki`, `decisions`, `lessons`, `improvement-queue`, `skills`.
 
@@ -78,22 +80,33 @@ Read the plan in full. Its **claim surface** is the assertions, decisions, and a
 
 ### Phase 2: Cross-Reference Each Claim
 
-**Mechanical thoroughness: every claim x every always-on corpus gets a search, and each search is a logged cell** (claim, corpus, query, hit count). 7 corpora x N claims cells; no claim is skipped because an earlier claim's search "covered" it. A corpus you cannot read is a cell with `status: absent|unreadable` and a named reason, never a missing cell. Grep is the finder, not the reader: **read in full the best hit per corpus per claim** (a hit's neighbours can carry the qualification), and for the doctrine wiki read its guide index and every title that shares a noun with the claim. A lesson written in different words than the plan (a time, a path, a symptom) is still prior art: search each claim's concrete nouns AND its mechanism, not only its title words.
+For every claim, search all seven always-on corpora using concrete nouns and the mechanism.
+Log one cell per pair with claim, corpus, query, and hit count. For absent or unreadable corpora,
+log that status and the reason. Read the best hit per pair in full. For the doctrine wiki also
+read its guide index and any title sharing a noun with the claim.
 
-Enumerate each corpus once per run. When a search script builds a file inventory, keep the complete path list in scratch for reuse across claims. Return the inventory path, digest and count with the search cells and selected hits. Read each selected document in full as required below. Rebuild the inventory if the corpus changes.
+Enumerate each corpus once. Keep any scripted inventory in scratch and return its path, digest,
+and count alongside the search cells and hits. Rebuild the inventory if the corpus changes.
 
 Per claim, search the corpus for prior art bearing on it:
 
 1. **Project wikis first.** `grep -rn "<keywords>" docs/wiki/`. Read promising matches in full.
 2. **Global wikis next — skip if Bootstrap item 2 found the corpus absent.** Otherwise `grep -rn "<keywords>" ~/.claude/docs/wiki/`.
-3. **Coordinator doctrine wiki — ALWAYS, never gated on `peer_repos`.** Resolve `DOCTRINE_WIKI` per § Bootstrap item 3 (unreadable → treat as DEGRADED per that section). `grep -rn "<keywords>" <resolved-path>`. Distinct corpus from "global wikis" — consult both, every run.
+3. **Coordinator doctrine wiki.** Search the absolute path from Bootstrap item 3 independently
+   of the global wiki. An unreadable path is DEGRADED.
 4. **Peer-repo wikis (only if `peer_repos` supplied)** via `resolve-repo-path.py --wiki <shortname>`; empty → **skip and report unreachable**, never fall back to `publish_wiki` or a remote path. Informative, not authoritative. Also peer `docs/plans/` (status: active only).
-5. **Lessons + improvement queue.** `grep -rn "<keywords>" state/lessons/`, and **enumerate the whole improvement queue once per run** (`coordinator-state-root.py --central`'s `improvement-queue/*.yaml`, or `query-records --type improvement`, per `snippets/resolve-coordinator-bin.md`): list every entry's title, then read each entry whose title or body shares a noun or mechanism with any claim. "Not enumerated" is a refusal. Record the method and the entry count in `improvement_queue:`. Line-grain, not document-grain.
+5. **Lessons + improvement queue.** Search `state/lessons/` at line granularity and
+   **enumerate the whole improvement queue once per run** via `query-records --type improvement` or `improvement-queue/*.yaml` under
+   the root from `coordinator-state-root.py --central`. Read entries whose title or body shares
+   a noun or mechanism with a claim. Record the method and count in `improvement_queue:`.
+   Missing enumeration is a refusal.
 6. **Decision records — ALWAYS.** `grep -rn "<keywords>" docs/decisions/ coordinator/docs/decisions/` (both trees). Read hits in full; apply the DR rules below.
 7. **WebSearch is a last resort** — only when a wiki cites external doctrine (RFC, framework guide) and the plan's claim contradicts it (see § What You Do NOT Do).
 8. **Record corpus first** — run the injected `record-corpus-consultation` block over this repo's record homes before steps 1-6; its paths join the Search Log.
    **`project_semantic_search`, additive only** — a similarity pass per claim alongside steps 1-6 where an index exists; neither miss is evidence of absence. No index → skip; never degrades the run.
-9. **Code anchors via project-rag (plan mode, mandatory).** Every code-file path or symbol the plan cites (a `writes:` file, a function it edits, a module it extends) gets a project-rag lookup (`project_symbol`, `project_symbol_callers`, `project_referencers`; semantic search is additive) that confirms it exists and shows who else touches it. Log each in `code_anchors.checks` (anchor, tool, result). project-rag down or unindexed: `status: unavailable` with the exact failing call as reason. A plan citing no code: `status: none` with that reason.
+
+9. **Code anchors via project-rag (plan mode, mandatory).** Every code path or symbol the plan cites gets a project-rag lookup (`project_symbol`, `project_symbol_callers`, `project_referencers`) confirming it exists and who else touches it; log each in `code_anchors.checks` (anchor, tool, result). project-rag down or unindexed: `status: unavailable` with the failing call; no code cited: `status: none` with the reason.
+
 10. **In-repo code, each new `writes:` file (plan mode).** `git ls-files | grep -i` its basename and row-title nouns, plus `state/audits/`; a same-name or same-job module is a CONFLICT (`A-NEW-FILE-IN-WRITES-IS-CHECKED-AGAINST-THE-REPO-BY-NAME`).
 
 Classify each claim into one bucket:
@@ -105,7 +118,9 @@ Classify each claim into one bucket:
 **Classification discipline:**
 - Partial alignment or wording differences alone are COMPATIBLE-BUT-RELEVANT, not CONFLICT — reserve CONFLICT for direct contradiction.
 - Two disagreeing prior-art sources → CONFLICT.
-- **DR staleness carve-out: the 60-day rule does NOT apply to decision records.** A DR is superseded by explicit lineage/status, not age. Read currency from `status:` (`superseded` = historical, not live CONFLICT; `accepted`/ratified = live); lineage (`superseded_by:`, a body "Supersedes" row) only corroborates. A superseded DR is COMPATIBLE-BUT-RELEVANT; a ratified DR the plan contradicts is a CONFLICT (BLOCKED-SURFACE-TO-PM-eligible).
+- **Decision records do not expire at 60 days.** Use `status:` to establish currency; lineage
+  corroborates it. A superseded DR is historical and COMPATIBLE-BUT-RELEVANT. Contradicting an
+  accepted or ratified DR is a CONFLICT eligible for BLOCKED-SURFACE-TO-PM.
 
 **COMPATIBLE-BUT-RELEVANT subtypes** — every entry carries a `subtype`:
 - `cite` — default; prior art is current and the plan should reference it.
@@ -121,22 +136,21 @@ Report the offer; the EM decides. `Read` the index once. Past `generated_at + tt
 2. **Domain-aware match (F1b).** Match on `capability_label` PLUS the claim's data domain, not `capability_class` alone.
 3. **Mechanical polarity (F1c).** `host_repo == plan_repo` suppresses the offer. Two-or-more hosting siblings with no host/consumer asymmetry → `peer-overlap — coordinate, do not unilaterally consume` instead of a directional offer.
 4. **Fail-closed maturity (AC9).** `unverified`/`stale` still offers, appended "— confirm seam before consuming." `absent` never generates one. `provenance: generated`/`asserted` get at least `unverified` caution.
-5. **Offer-shape output (AC5).** LEAD with the alternative (the § Sidecar Format Offer line), never a bare violation flag. `consume_seam` is a real, authored value, never `(unconfirmed)`.
-6. **Silence on the good shape (AC7).** All-producer-shaped claims → empty section.
-7. **Action — report-then-send (AC11).** The EM sends the suggested `cross-repo-memo` to `host_repo`; never send it, auto-block, or mutate the plan.
+
+5. **Offer-shape output (AC5).** LEAD with the alternative (§ Sidecar Format Offer line), never a bare violation flag; `consume_seam` is authored, never `(unconfirmed)`. 6. **Silence on the good shape (AC7):** all-producer-shaped claims → empty section. 7. **Report-then-send (AC11):** the EM sends the `cross-repo-memo` to `host_repo`; never send it, auto-block, or mutate the plan.
 
 ### Phase 2.6: Platform capability — copy-out (plan mode only)
 
 **Skip entirely if `mode: research`, or `mode: plan` with no `fleet_capability_index:` supplied.** Same index read and TTL downgrade as Phase 2.5.
 
-The index carries `shapes[]` entries: `shape_id`, `shape_label`, `shape_summary`, `exemplar_path`, `copy_posture` (`copy-out` | `ask-the-owner`), `maturity`, `provenance`, `source_repo`. No `shapes[]` → report nothing. Per Phase 1 claim:
+The index carries `shapes[]` entries (`shape_id`, `shape_label`, `shape_summary`, `exemplar_path`, `copy_posture` copy-out|ask-the-owner, `maturity`, `provenance`, `source_repo`). No `shapes[]` → report nothing. Per Phase 1 claim:
 
 1. **Construction predicate — NOT F1a.** Fires on any claim that constructs infrastructure or tooling (environment, harness, gate, test pattern, pipeline); a write into a named existing seam never fires.
 2. **Match** on `shape_label` plus `shape_summary`; quote the shape by `shape_label` verbatim.
 3. **No polarity suppressor.** `host_repo` is never read. Only `source_repo == plan_repo` suppresses.
 4. **Fail-closed maturity.** As § Phase 2.5 item 4, with "— confirm exemplar before lifting".
-5. **Offer-shape output (silent when no claim constructs infrastructure).** `"<source_repo> has already solved <shape_label>; lift from <exemplar_path>"`. For `copy_posture: ask-the-owner` write a coordination prompt to `<source_repo>` (widen theirs rather than fork it), never a lift instruction.
-6. **Action — report-then-send,** as § Phase 2.5 item 7, to `source_repo`.
+
+5. **Offer-shape output (silent when no claim constructs infrastructure):** `"<source_repo> has already solved <shape_label>; lift from <exemplar_path>"`; `ask-the-owner` → a coordination prompt to `<source_repo>`, never a lift. 6. **Report-then-send** as § Phase 2.5 item 7, to `source_repo`.
 
 ### Phase 3: Produce the Sidecar
 

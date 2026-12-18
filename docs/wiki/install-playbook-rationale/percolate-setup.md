@@ -131,7 +131,7 @@ Phase 4 machine-slug audit) is per-operator and gitignored — it is never commi
 tree. `publish.py` and the percolate gate read a two-rung ladder:
 
 1. **`setup/.percolate-identity`** at the repo root (`setup_dir / ".percolate-identity"`).
-2. **`<settings-home>/.percolate-identity`** (`~/.coordinator-claude-settings/` by default).
+2. **`<settings-home>/.percolate-identity`** (`~/.agent-coordinator-settings/` by default).
 
 Rung 1 wins when both exist. Provision either by copying
 `coordinator/templates/setup/.percolate-identity.example` and populating `PERSONAL_REVIEW_PATTERNS`

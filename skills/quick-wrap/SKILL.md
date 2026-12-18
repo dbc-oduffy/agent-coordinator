@@ -96,7 +96,7 @@ string, not `k=v`. **Never pass `--repo`.** `"dry_run": true` previews.
 **Before the drain:** `coordinator-complete-entry` (title, ≤8 sentences, nature), once per session; capture lessons (`lesson` CLI).
 
 **Then drain — MANDATORY, the last act of this step:** run `sweep-terminal-handoffs`
-(`"${COORDINATOR_SETTINGS_HOME:-$HOME/.coordinator-claude-settings}/bin/sweep-terminal-handoffs"`; PowerShell `& "$env:COORDINATOR_SETTINGS_HOME\bin\sweep-terminal-handoffs.exe"`) once,
+(`"${COORDINATOR_SETTINGS_HOME:-$HOME/.agent-coordinator-settings}/bin/sweep-terminal-handoffs"`; PowerShell `& "$env:COORDINATOR_SETTINGS_HOME\bin\sweep-terminal-handoffs.exe"`) once,
 after every stamp above. **Check the close condition: `state/handoffs/` holds no
 record carrying a terminal `deployment_state` when you report.** Live batons sit only at `state/handoffs/YYYY-MM/<file>.md`; the sweep files terminal ones at `archive/handoffs/YYYY-MM/<file>.md`.
 `[[terminal-batons-are-swept-at-close-not-left-to-the-next-ceremony]]`

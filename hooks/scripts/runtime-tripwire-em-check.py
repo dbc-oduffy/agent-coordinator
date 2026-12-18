@@ -1210,7 +1210,7 @@ def _check_push_failures(git_root: str, session_id: str) -> tuple[str | None, An
 # ZERO-TOOL-USE-DETECT-SURFACE (Stage 2, added 2026-07-25; folded onto this
 # same UserPromptSubmit-gated seam per DEC-6 -- see module docstring). Reads
 # Stage 1's ("subagent-zero-tool-use-detect.py", SubagentStop) durable
-# records via a thin engine op and surfaces this session's unsurfaced ones
+# records straight from the store file (no engine import) and surfaces this session's unsurfaced ones
 # on the EM's next turn. See docs/wiki/coordinator-tripwires/
 # § ZERO-TOOL-USE-DETECT for the two-stage design.
 # ---------------------------------------------------------------------------
@@ -1327,6 +1327,20 @@ def _format_zero_tool_use_records(records: list) -> str:
     )
 
 
+_SURFACE_UNAVAILABLE = object()
+
+
+def _zero_tool_use_surface_result(store_path: str) -> Any:
+    """The session store's records read directly (no engine import), or
+    `_SURFACE_UNAVAILABLE` when the read fails."""
+    try:
+        from _zero_tool_use_store import read_store
+
+        return read_store(store_path)
+    except Exception:
+        return _SURFACE_UNAVAILABLE
+
+
 def _check_zero_tool_use_surface(
     git_root: str, session_id: str, zt_sessions_dir: str, hook_event: str
 ) -> tuple[str | None, Any]:
@@ -1353,34 +1367,9 @@ def _check_zero_tool_use_surface(
     if store_size is None:
         return None, None
 
-    try:
-        root = _resolve_agent_klabauter_root()
-        if not root:
-            return None, None
-        from _engine_root import place_engine_root_on_path as _place_engine_root_on_path
-        _place_engine_root_on_path(root)
-        from coordinator_core.hooks import subagent_zero_tool_use_surface as _op  # noqa: F401
-        from coordinator_core.ipc import dispatch_message
-
-        msg: dict = {
-            "jsonrpc": "2.0",
-            "id": 1,
-            "method": "hooks.subagent_zero_tool_use_surface",
-            "params": {
-                "session_id": session_id,
-                "hook_event_name": hook_event,
-            },
-        }
-        if git_root:
-            msg["_origin_worktree"] = git_root
-
-        import asyncio
-
-        response = asyncio.run(dispatch_message(msg))
-    except Exception:
+    result = _zero_tool_use_surface_result(store_path)
+    if result is _SURFACE_UNAVAILABLE:
         return None, None
-
-    result = response.get("result") if isinstance(response, dict) else None
     all_records = _extract_zero_tool_use_records(result)
     total_seen = len(all_records)
 

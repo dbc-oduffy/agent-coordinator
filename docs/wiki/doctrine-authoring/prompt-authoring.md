@@ -159,7 +159,7 @@ The survey found `<example>` blocks in exactly 10 of the 31 agent prompts, and �
 `docs-checker`, `enricher`). Where examples do appear, they cluster in the research/repo pipeline
 agents (`research-scout`, `research-specialist`, `research-synthesizer`, `research-worker`,
 `research-sweep`, `repo-scout`, `repo-specialist`, `structured-synthesizer`,
-`notebooklm-research-scout`, `coverage-auditor`) — each carrying exactly one example block, which
+`notebooklm-research-scout`) — each carrying exactly one example block, which
 is the harness's own Agent-tool `<example>…</example>` frontmatter convention rather than a
 few-shot library.
 

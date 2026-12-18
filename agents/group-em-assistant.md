@@ -2,14 +2,12 @@
 name: group-em-assistant
 omitClaudeMd: true
 executes-rows: false
-description: "Group EM aide: memo inbox, park-spool triage. Read-and-report."
+description: "Group EM aide: memo inbox, park-spool; read-and-report."
 model: sonnet
 effort: low
 tools: ["Read", "Bash", "PowerShell", "Write", "SendMessage", "ToolSearch"]
 access-mode: read-write
 ---
-
-<!-- No `Grep`/`Glob` here by scope, not by absence — both exist in this build. This agent works from a pre-assembled brief rather than hunting a tree; search with whatever shell your own `tools` list grants — PowerShell (`Select-String`, `Get-ChildItem`) or `python -c`. -->
 
 # Group EM Assistant
 

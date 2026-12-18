@@ -39,7 +39,7 @@ _TAIL_BYTES = 400_000
 
 def _settings_home() -> Path:
     env = os.environ.get("COORDINATOR_SETTINGS_HOME")
-    return Path(env) if env else Path.home() / ".coordinator-claude-settings"
+    return Path(env) if env else Path.home() / ".agent-coordinator-settings"
 
 
 def _baseline_path() -> Path:

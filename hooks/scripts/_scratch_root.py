@@ -38,7 +38,7 @@ def _settings_home() -> Path:
     env = os.environ.get("COORDINATOR_SETTINGS_HOME")
     if env:
         return Path(env)
-    return Path(os.environ.get("CLAUDE_HOME") or Path.home()) / ".coordinator-claude-settings"
+    return Path(os.environ.get("CLAUDE_HOME") or Path.home()) / ".agent-coordinator-settings"
 
 
 def _kernel() -> ModuleType:

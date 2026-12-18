@@ -163,11 +163,9 @@ def _commit_in(repo: Path, ref: str) -> str:
     return proc.stdout.strip() if proc.returncode == 0 else ""
 
 
-def _target_source_dir(own_bin: Path, args: argparse.Namespace) -> Path | None:
-    """The target's own source repo as `percolate-gate branch0-gate` resolves it, or None when
-    there is no target or the gate cannot name one."""
-    if not args.target:
-        return None
+def _target_source_dirs(own_bin: Path, args: argparse.Namespace) -> list[tuple[str, Path]]:
+    """`(row, source_dir)` for every selected row (the comma list in `args.target`, else all rows) as
+    `percolate-gate list-targets --source-dirs` resolves them; empty when the gate cannot name any."""
     gate = own_bin / "percolate-gate.py"
     flags = {"creationflags": getattr(subprocess, "CREATE_NO_WINDOW", 0)}
     root = args.percolate_root
@@ -175,15 +173,19 @@ def _target_source_dir(own_bin: Path, args: argparse.Namespace) -> Path | None:
         done = subprocess.run([sys.executable, str(gate), "resolve-root"], capture_output=True, text=True, **flags)
         root = done.stdout.strip() if done.returncode == 0 else ""
     if not root:
-        return None
-    done = subprocess.run(
-        [sys.executable, str(gate), "branch0-gate", args.target, "--percolate-root", root],
-        capture_output=True, text=True, **flags,
-    )
-    out = done.stdout.strip()
-    if done.returncode != 0 or not out.startswith("CONFIGURED:"):
-        return None
-    return Path(out[len("CONFIGURED:"):])
+        return []
+    cmd = [sys.executable, str(gate), "list-targets", "--percolate-root", root, "--source-dirs"]
+    if args.target:
+        cmd += ["--target", args.target]
+    done = subprocess.run(cmd, capture_output=True, text=True, **flags)
+    if done.returncode != 0:
+        return []
+    rows: list[tuple[str, Path]] = []
+    for line in done.stdout.splitlines():
+        name, sep, source = line.partition("|")
+        if sep and name and source:
+            rows.append((name, Path(source)))
+    return rows
 
 
 def _round_commit_clone_bin(own_bin: Path, argv: list[str]) -> Path | None:
@@ -202,9 +204,12 @@ def _round_commit_clone_bin(own_bin: Path, argv: list[str]) -> Path | None:
         ref = args.commit or args.source_ref or "HEAD"
         sha = _commit_in(own_root, ref)
         if not sha:
-            source_dir = _target_source_dir(own_bin, args)
-            if source_dir is None or source_dir.resolve() == own_root.resolve() or not _commit_in(source_dir, ref):
-                held = "" if source_dir is None else f" nor in target {args.target!r}'s source repo {source_dir}"
+            rows = _target_source_dirs(own_bin, args)
+            held_by_a_row = any(
+                src.resolve() != own_root.resolve() and _commit_in(src, ref) for _name, src in rows
+            )
+            if not held_by_a_row:
+                held = "".join(f"; row {name!r} -> {src}" for name, src in rows)
                 raise RuntimeError(f"{ref!r} does not resolve to a commit in {own_root}{held}")
             sha = _commit_in(own_root, "HEAD")
             if not sha:

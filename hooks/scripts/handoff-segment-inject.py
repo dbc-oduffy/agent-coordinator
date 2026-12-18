@@ -91,27 +91,13 @@ Safety envelope, each clause load-bearing:
       the prompt, defeating the purpose entirely (same reasoning as
       pickup-autofire.py/mise-autofire.py's own `async: false` entries).
   (e) BUDGET DEGRADE IS VISIBLE, NEVER A SILENT OR MID-BODY EDIT.
-      `additionalContext` never exceeds `_CONTEXT_BUDGET_CHARS` (24,000 --
-      see that constant's own comment for the derivation; this is NOT the
-      280-char guard-prose ceiling `coordinator/tests/test_hook_message_
-      budget.py` gates, which governs a different population of hooks
-      entirely and does not apply to `additionalContext` injection).
-      Over budget, whole `class: droppable` segments are dropped from the
-      tail (reverse `order`) before a `class: protected` segment is EVER
-      touched; if every droppable segment is gone and the render still
-      overflows, whole `class: protected` segments are ALSO dropped from
-      the tail, same reverse-order rule -- see `render_additional_context`.
-      EVERY drop leaves a visible marker line naming the omitted
-      `segment_id` and its file path, so an EM who lost a rule can still go
-      get it -- an EM who cannot see a rule was withheld has simply lost
-      it, which is the exact failure this whole residue-split workstream
-      exists to prevent. This hook NEVER slices anything -- not a segment
-      body, not the marker list. The drop loop always leaves at least one
-      segment standing, so a single over-budget segment is emitted WHOLE and
-      the budget is knowingly overrun: a budget overrun is recoverable, and
-      a rule cut mid-sentence -- which reads as a complete rule saying
-      something different -- is not. The marker list is bounded by the
-      segment count, so it cannot overrun anything on its own.
+      `additionalContext` never exceeds `_CONTEXT_BUDGET_CHARS` (1,000).
+      Over budget, whole `class: droppable` segments leave first (tail,
+      reverse `order`), then whole `class: protected` segments, down to
+      none. Every withheld segment is named by ONE compact pointer line
+      listing its file under `coordinator/skills/handoff/residue/`, so an
+      EM who lost a rule can see it and read the file. This hook NEVER
+      slices a segment body; a segment is inlined whole or pointed to.
 
 Brief block: when the decoded brief, a safe session id, the repo root and
 the forwarder are all available, `render_brief_block` prepends one block to
@@ -179,30 +165,16 @@ _HANDOFF_COMMAND_NAMES = frozenset({"handoff"})
 REPO_ROOT = Path(__file__).resolve().parents[3]
 _RESIDUE_DIR = REPO_ROOT / "coordinator" / "skills" / "handoff" / "residue"
 
-# Deliberately NOT the 10_000 that pickup-autofire.py / mise-autofire.py
-# carry, and the divergence is the point. Those two render narration THEY
-# compose -- truncating it costs phrasing. This hook renders peer-authored
-# doctrine lifted verbatim out of the skill body, where truncation costs a
-# RULE, and a rule cut mid-sentence reads as a complete rule that says
-# something else. Derivation: the all-cases-active segment set measures
-# 19,451 chars, so this sits above it with headroom -- a backstop against
-# pathological growth in the residue directory, never a routine ceiling.
-# Baseline for judging that number: the resident body this replaces was
-# 30,895 bytes loaded unconditionally on EVERY invocation. Worst case now
-# is ~12k resident + ~19.5k injected (roughly parity, and only on a
-# predecessor + dirty + carried handoff); the common shared-only case is
-# ~12k + ~9k. Raising this constant is cheaper than losing a rule; if the
-# residue set ever approaches it, segment further rather than truncating.
-_CONTEXT_BUDGET_CHARS = 24_000
+# Emitted context is bounded; segments beyond it are pointed to, never sliced.
+_CONTEXT_BUDGET_CHARS = 1_000
 
-#: Emitted in place of any segment the budget ladder drops. A withheld rule
-#: an EM can SEE was withheld is recoverable -- they open the named file. A
-#: silently dropped one is just gone, which is the exact failure this whole
-#: segmentation exists to remove, re-created by a new mechanism.
-_OMISSION_MARKER = (
-    "_(omitted for context budget: {segment_id} — "
-    "coordinator/skills/handoff/residue/{source})_"
-)
+
+def _clamp_utf8(text: str, limit: int = _CONTEXT_BUDGET_CHARS) -> str:
+    """Cut `text` to at most `limit` UTF-8 bytes without splitting a character."""
+    return text.encode("utf-8")[:limit].decode("utf-8", "ignore")
+
+#: One pointer line for every segment the budget ladder withheld.
+_OMISSION_MARKER = "_(omitted for context budget; read in coordinator/skills/handoff/residue/: {sources})_"
 
 _VALID_CASES = frozenset({"shared", "predecessor", "dirty-tree", "carried-items"})
 _VALID_CLASSES = frozenset({"protected", "droppable"})
@@ -219,14 +191,14 @@ def resolve_settings_home() -> Path:
 
     Precedence: an explicit `COORDINATOR_SETTINGS_HOME` override is used
     AS-IS; otherwise `CLAUDE_HOME` (or `HOME`) joined with the fixed
-    `.coordinator-claude-settings` suffix -- bit-for-bit the same precedence
+    `.agent-coordinator-settings` suffix -- bit-for-bit the same precedence
     as pickup-autofire.py / mise-autofire.py's own `resolve_settings_home`.
     """
     override = os.environ.get("COORDINATOR_SETTINGS_HOME")
     if override:
         return Path(override)
     base = os.environ.get("CLAUDE_HOME") or str(Path.home())
-    return Path(base) / ".coordinator-claude-settings"
+    return Path(base) / ".agent-coordinator-settings"
 
 
 # --- Shared forwarder resolution ---------------------------------------------
@@ -907,38 +879,30 @@ def render_additional_context(
     def _render(kept: "list[dict]", dropped: "list[dict]") -> str:
         parts = [preamble] if preamble else []
         parts.extend(s["body"] for s in kept)
-        parts.extend(
-            _OMISSION_MARKER.format(
-                segment_id=s.get("segment_id", "?"),
-                source=s.get("source", "?"),
+        if dropped:
+            parts.append(
+                _OMISSION_MARKER.format(
+                    sources=", ".join(
+                        str(s.get("source") or s.get("segment_id", "?"))
+                        for s in sorted(dropped, key=lambda s: s["order"])
+                    )
+                )
             )
-            for s in sorted(dropped, key=lambda s: s["order"])
-        )
         return "\n\n".join(parts)
 
     kept = list(selected)
     dropped: "list[dict]" = []
     rendered = _render(kept, dropped)
-    if len(rendered) <= _CONTEXT_BUDGET_CHARS:
-        return rendered
-
-    # Droppables first (tail-to-head), then protected on the same rule. The
-    # last segment standing is never sliced: an over-budget single segment is
-    # emitted whole, because a budget overrun is recoverable and a doctored
-    # rule is not.
     for klass in ("droppable", "protected"):
         while len(rendered) > _CONTEXT_BUDGET_CHARS:
             victim = next(
                 (i for i in range(len(kept) - 1, -1, -1) if kept[i]["class"] == klass),
                 None,
             )
-            if victim is None or len(kept) == 1:
+            if victim is None:
                 break
             dropped.append(kept.pop(victim))
             rendered = _render(kept, dropped)
-        if len(rendered) <= _CONTEXT_BUDGET_CHARS:
-            break
-
     return rendered
 
 
@@ -994,6 +958,11 @@ def compute_context(stdin_text: str) -> "str | None":
         except Exception:
             preamble = ""
         additional_context = render_additional_context(segments, active_cases, preamble)
+        if preamble and len(additional_context) > _CONTEXT_BUDGET_CHARS:
+            pointer = "Handoff entry brief withheld for context budget; run: " + render_apply_command(
+                _baton_assemble_argv(resolve_baton_assemble_bin(settings_home), ["brief", "handoff"]), os.name
+            )
+            additional_context = render_additional_context(segments, active_cases, pointer)
     except Exception:
         # Total-function guard: an unanticipated defect anywhere in the
         # compute-and-render path must never surface as a raised exception
@@ -1001,7 +970,7 @@ def compute_context(stdin_text: str) -> "str | None":
         # docstring, safety-envelope clause (b).
         return None
 
-    return additional_context or None
+    return _clamp_utf8(additional_context) or None
 
 
 def main(stdin_text: "str | None" = None) -> int:

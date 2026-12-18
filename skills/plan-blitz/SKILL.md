@@ -1,5 +1,6 @@
 ---
 name: plan-blitz
+disable-model-invocation: true
 description: "PM-GATED. Every baton lacking approved plan: scout/EM/planner, named batons."
 version: 1.0.0
 allowed-tools: ["Read", "Write", "Edit", "Bash", "Grep", "Glob", "Agent", "Skill", "Workflow", "AskUserQuestion", "TaskCreate", "TaskUpdate", "TaskGet", "TaskList"]

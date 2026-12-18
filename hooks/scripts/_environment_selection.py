@@ -123,7 +123,7 @@ def _resolve_settings_home() -> str:
     `pickup-autofire.py`, `mise-autofire.py`): an explicit
     `COORDINATOR_SETTINGS_HOME` override is used AS-IS; otherwise
     `CLAUDE_HOME` (or `HOME`) joined with the fixed
-    `.coordinator-claude-settings` suffix. Each hook script in this
+    `.agent-coordinator-settings` suffix. Each hook script in this
     directory carries its own copy of this precedence rather than sharing
     one import, matching this directory's own stated single-file-module
     convention -- this module's copy is no exception."""
@@ -136,7 +136,7 @@ def _resolve_settings_home() -> str:
         or os.environ.get("USERPROFILE")
         or os.path.expanduser("~")
     )
-    return os.path.join(base, ".coordinator-claude-settings")
+    return os.path.join(base, ".agent-coordinator-settings")
 
 
 def default_registry_path() -> str:

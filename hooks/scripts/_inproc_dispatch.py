@@ -116,13 +116,20 @@ def workflow_deny(why: str) -> str:
 
 
 def select_handlers(manifest: dict, event: str, stdin_bytes: bytes) -> list[dict]:
-    """Manifest entries for ``event`` whose matcher matches the event payload's subject, in order."""
+    """Manifest entries for ``event`` whose matcher matches the event payload's subject, in order; a ``then_script`` entry yields its door handler, then that script."""
     try:
         payload = json.loads(stdin_bytes.decode("utf-8", "replace") or "null")
     except ValueError:
         payload = None
     subject = _subject(event, payload)
-    return [e for e in manifest.get(event, []) if matcher_matches(e.get("matcher"), subject)]
+    out: list[dict] = []
+    for e in manifest.get(event, []):
+        if not matcher_matches(e.get("matcher"), subject):
+            continue
+        out.append(e)
+        if e.get("then_script"):
+            out.append({k: v for k, v in e.items() if k not in ("door_op", "then_script")} | {"script": e["then_script"]})
+    return out
 
 
 def _text_stream(data: bytes = b"") -> io.TextIOWrapper:
@@ -258,16 +265,21 @@ _DETACHED_WATCHDOG = (
 def spawn_detached(script: Path | str, stdin_bytes: bytes, timeout: float | int | None = None) -> None:
     """Start ``script`` in its own detached interpreter fed ``stdin_bytes``, killed by itself after
     ``timeout`` seconds (none: unbounded); never waited on, never raises."""
-    kwargs: dict = {"creationflags": getattr(subprocess, "CREATE_NO_WINDOW", 0)}
+    if str(SCRIPTS_DIR) not in sys.path:
+        sys.path.insert(0, str(SCRIPTS_DIR))
+    from _win_portability import no_console_spawn_kwargs  # noqa: PLC0415
+
+    spawn_kwargs = no_console_spawn_kwargs()
     if os.name == "nt":
-        kwargs["creationflags"] |= getattr(subprocess, "DETACHED_PROCESS", 0)
+        spawn_kwargs["creationflags"] = spawn_kwargs.get("creationflags", 0) | getattr(subprocess, "DETACHED_PROCESS", 0)
+        extra: dict = {}
     else:
-        kwargs["start_new_session"] = True
+        extra = {"start_new_session": True}
     limit = timeout if isinstance(timeout, (int, float)) and timeout > 0 else 0
     try:
         proc = subprocess.Popen([sys.executable, "-c", _DETACHED_WATCHDOG, str(script), str(limit)],
                                 stdin=subprocess.PIPE,
-                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **kwargs)
+                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **spawn_kwargs, **extra)
         proc.stdin.write(stdin_bytes)
         proc.stdin.close()
     except OSError:

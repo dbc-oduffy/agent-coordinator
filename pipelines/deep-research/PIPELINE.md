@@ -4,54 +4,24 @@
 
 ## Overview
 
-Two pipelines for deep investigation, both run as chatty background Workflows (fire-and-forget):
+- **Internet Research (Pipeline A v2.1):** Multi-source investigation. One Haiku scout and up to five Sonnet specialists produce JSON claims and Markdown summaries, challenge claims through mailboxes and rebuttals, then hand directly to the sweep for coverage, gap filling and framing.
+- **Repo Research (Pipeline B):** Two size-derived scouts (Haiku small, Sonnet large), four Sonnet specialists and one synthesizer. The evergreen assessment stands alone. `--compare` adds a point-in-time comparison, `--deeper` a dependency-weighted repomap and `--deepest` post-synthesis atlas artifacts.
 
-- **Internet Research (Pipeline A v2.1)** — investigate a topic across web sources with multi-agent verification. 1 Haiku scout + up to 5 Sonnet specialists + 1 sweep agent. Specialists research, cross-pollinate, and challenge each other's claims (adversarial peers). Specialists output structured JSON claims + markdown summaries. The sweep reads specialist outputs directly, performs adversarial coverage check, fills negative space, and frames the output. No consolidator — specialists own their fidelity, sweep reads directly.
-- **Repo Research (Pipeline B)** — study a repository, understand it on its own merits, optionally compare against your project. 2 size-derived scouts (Haiku small / Sonnet large) + 4 Sonnet specialists + 1 synthesizer. Optional `--deeper` mode adds a dependency-weighted repomap; `--deepest` adds architecture atlas artifacts via a post-synthesis Wave 2 agent.
+The EM scopes and fires one chatty background Workflow. Only the overseer returns to the EM. Workers use mailbox files. See `coordinator/docs/wiki/dispatching-parallel-agents/chatty-workflows.md` and `${CLAUDE_PLUGIN_ROOT}/pipelines/deep-research/mechanical-vs-judgment.md` for all four pipelines (web, repo, structured, NotebookLM) and their measured cost floor. Use Haiku for mechanics, Sonnet for analysis and Opus for architectural judgment.
 
-**Both pipelines run as a chatty Workflow.** The EM scopes, fires one background `Workflow` whose script runs the stages in order, and is freed. Workers exchange findings through mailbox files, never `SendMessage`, and only the overseer's return value reaches the EM (`coordinator/docs/wiki/dispatching-parallel-agents/chatty-workflows.md`).
-
-Per-leg classification of all four pipelines (web, repo, structured, NotebookLM) as mechanical or judgment, with a measured run-cost floor: `${CLAUDE_PLUGIN_ROOT}/pipelines/deep-research/mechanical-vs-judgment.md`.
-
-**Core principle:** Each model tier does what it's best at. Haiku is fast and cheap for mechanical work (indexing files, filtering URLs). Sonnet is analytical (reading deeply, evaluating architecture, comparing implementations). Opus has the highest judgment (cross-referencing, prioritizing, making architectural calls). Don't waste expensive models on cheap work; don't trust cheap models with judgment calls.
-
-**Key design principle (Pipeline B):** Assessment and comparison are decoupled. The assessment is evergreen — it describes what the repo does and how, independent of your project's state. The comparison is point-in-time and optional — it diffs the assessment against your current implementation. The assessment always stands alone; the comparison is an additional artifact.
-
-**Announce at start:** "I'm running `/deep-research` to run [a repo assessment of X / a repo assessment + comparison of X / internet research on Y]."
+Announce the topic and whether this is repo assessment, assessment with comparison, or internet research.
 
 ## When to Use
 
-**Repo Research:**
-- Studying an open-source repository to understand its architecture, patterns, and design decisions
-- Building a reusable knowledge base about a reference implementation
-- Evaluating a library or framework's internal design quality
-- Auditing implementation fidelity after porting from a reference (use `--compare`)
-- Investigating runtime behavior that doesn't match expectations (use `--compare`)
-
-**Internet Research:**
-- Need verified, multi-source understanding of a technical topic
-- Evaluating competing approaches or libraries with specific trade-offs
-- Researching best practices where training knowledge may be outdated
-- Building a knowledge base on a domain before implementation
-
-**Not for:** Quick lookups (use Context7), single-source documentation reads, or questions answerable from one search.
+Use repo research for architecture, reference implementations and design quality. Use `--compare` for port fidelity or unexpected runtime behavior. Use internet research for verified multi-source evidence, competing approaches, current practice or domain preparation. Use Context7 or a focused read for simple lookups.
 
 ## The One-Line Bug Principle (Comparison Mode)
 
-The highest-value comparison findings are code that **exists but is disconnected**:
-
-1. Code that exists but is never called from the right place
-2. Data that is computed but fed to the wrong downstream consumer
-3. Mechanisms present in isolation but disconnected from the pipeline
-4. Configuration values that agree by coincidence but have no enforcement
-
-Surface-level research ("does our project have X? yes") cannot find these. Only comparison against a reference that implements the connected pipeline exposes the missing link.
+Look for existing code with no caller, computed data routed to the wrong consumer, isolated mechanisms and configuration coincidences without enforcement. Compare end-to-end wiring against the reference.
 
 ## The Fix-Forward Default
 
-**This is research for fixing things, not deferring things.**
-
-With LLM-assisted implementation, the cost of doing the work is lower than the cost of carrying the debt. Every finding that survives cross-reference gets a tier and effort estimate. Nothing goes into a vague "future work" bucket.
+Give each cross-checked finding a tier and effort estimate.
 
 ## Peer lens (opt-in)
 
@@ -129,11 +99,7 @@ Each scout reads every file in its chunks and produces structured inventory:
 - Cross-subsystem connections
 - If `--compare`: comparison file candidate mapping (glob project → match → map)
 
-**Why Haiku:** Mechanical file reading requires no judgment. Haiku is 10x cheaper than Sonnet and the output quality is sufficient for directing specialists.
-
-**Why this matters:** Haiku scouts produce a thoroughness artifact that Sonnets would naturally skip. Code comprehension benefits from exhaustive inventory — Sonnets will skim; Haiku is forced to read everything.
-
-**Timing note:** Pipeline A uses a 3-minute scout ceiling (web searching is fast). Repo scouts use 5 minutes because file reading is heavier. Tighten if dry runs show <3 min consistently.
+Reserve five minutes for exhaustive repo inventory versus the three-minute web scout ceiling. Tighten the repo ceiling only after consistently faster dry runs.
 
 **Output:** `{scratch-dir}/{chunk-letter}-inventory.md` (one per chunk, two per scout)
 
@@ -286,12 +252,7 @@ Produces:
 
 # Code-Comparison Mode (single-agent fan-out, NOT a Workflow pipeline)
 
-> Structured signal-comparison for market-intel's downstream competitive-intel producer. Distinct
-> from Pipeline B's `--compare` (which produces PROSE gap-analysis of a repo against your project).
-> Code-Comparison mode produces STRUCTURED comparison records — one record per
-> `(subject, competitor, axis)` — that a downstream producer projects into an `intelligence[]`
-> emission envelope. This pipeline emits a neutral intermediate; it does not resolve entities or
-> compute merge classification.
+> Market-intel input: one structured record per `(subject, competitor, axis)`. Pipeline B's `--compare` instead produces a prose gap analysis.
 
 ## Architecture
 
@@ -304,21 +265,7 @@ Invoker: supplies subject repo + peer/competitor code target + axis list
                       stage, no synthesizer — the agent does the whole job alone.
 ```
 
-**Why single-agent, not the Pipeline B Workflow:** Pipeline B's scout→specialist→synthesizer
-orchestration exists to produce prose narrative for a human reader across a large surface. Code-
-Comparison mode's output is a small number of structured, schema-conforming records per axis —
-there is no narrative to synthesize and no file-inventory phase to parallelize. Firing a full
-7-agent Workflow for this would be orchestration overhead with no matching output shape.
-
-**How it's invoked:** routed via the repo driver's mode dispatch — see
-`${CLAUDE_PLUGIN_ROOT}/pipelines/deep-research/repo-driver.md` § Mode Dispatch — `--code-compare`,
-the same entry point that documents Pipeline B's `--compare` in its `## Arguments` block — gated on
-a distinct flag so it is never conflated with `--compare`. Name it explicitly at the call site,
-e.g. `--code-compare <peer-target> --axes <axis-list>`, to keep the two modes textually and
-behaviorally separate: `--compare` alone routes to the Pipeline B Workflow (prose gap-analysis);
-`--code-compare` routes to the single-agent Code-Comparison path described here — skipping Steps
-1-7.5 of the Workflow flow entirely. The axis list is an INVOKER-SUPPLIED input — the agent
-never invents or extends the axis set.
+Route `--code-compare <peer-target> --axes <axis-list>` through `repo-driver.md` § Mode Dispatch — `--code-compare`. Skip Workflow Steps 1–7.5. Compare only invoker-supplied axes. `--compare` alone still routes to Pipeline B.
 
 **What the agent does:**
 1. Reads the subject repo and the peer/competitor code target
@@ -337,11 +284,7 @@ not an EM fill-in — see `repo-driver.md` § Mode Dispatch — `--code-compare`
 **Record schema:** `${CLAUDE_PLUGIN_ROOT}/pipelines/deep-research/code-comparison-record-schema.md`
 — shares the `SourceRef` shape with `spec-format.md` (same vocabulary, not forked).
 
-**Downstream consumption:** market-intel's producer resolves `peer_ref` → `competitor_uid` and
-applies the CONFIRMED/UPDATED/NEW/REFUTED merge classification at ingest time — both steps are
-explicitly out of this pipeline's scope. This pipeline's own emit path is bound (see § Prompt
-template above); it writes the neutral handoff records, never into `intelligence[]` or any
-producer envelope directly.
+Market-intel resolves `peer_ref` to `competitor_uid`, applies CONFIRMED/UPDATED/NEW/REFUTED and populates the `intelligence[]` envelope. Emit only the neutral handoff records.
 
 ---
 

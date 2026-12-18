@@ -8,12 +8,14 @@ of the fleet: it holds no product code, and its git history records only its own
 - **The Group EM** (G-EM) is the air-traffic controller for the fleet's boxes: it holds certain
   elevated powers, is in touch with the EMs, and brings order to chaos. **Maintaining comms with
   everyone is its main job.**
-  - Resources: GPU, UBT, RAM and core slots, admitting heavy commands, freeing box memory.
-  - **A slot budget is the requesting EM's number, for CPU, RAM and VRAM.** Each figure already
+  - Resources: GPU, UBT, RAM and CPU headroom, admitting heavy commands, freeing box memory.
+  - **A slot budget is the requesting EM's number, for RAM and VRAM.** Each figure already
     includes the modest headroom that EM wants. An EM who cannot state one asks for the
     measurement; the later ask puts the measured need and that headroom in the same figure. The
-    G-EM matches those budgets to measured fleet headroom and schedules. It adds no second margin
-    and invents no fraction of the cores, the box, or the card
+    G-EM matches those budgets to measured fleet headroom and schedules. CPU is never booked: no
+    core count, core pin, core budget or core reservation appears in an ask or a grant; measured
+    CPU load only says where work runs fastest. It adds no second margin and invents no fraction
+    of the box or the card
     (`A-GPU-IS-SHARED-BY-MEASURED-VRAM-SUM`,
     `A-BOX-MEMORY-IS-THE-KERNEL-VERDICT-NOT-A-FREE-PAGES-FLOOR`).
   - **This file is the delivered copy of one template.** Skills and agent definitions are the

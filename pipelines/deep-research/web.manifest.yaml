@@ -119,8 +119,9 @@ stages:
       required: [deepeningRecommended, summary]
   - id: coverage
     phase: Coverage
-    agent_type: coordinator:coverage-auditor
+    agent_type: coordinator:lean-research-shell
     model: sonnet
+    effort: low
     template: web-coverage-prompt-template.md
     depends_on: [sweep, sweep-continuation]
     output: "{{scratch_dir}}/coverage-audit.md"

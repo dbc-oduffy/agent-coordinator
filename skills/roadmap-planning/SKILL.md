@@ -1,5 +1,6 @@
 ---
 name: roadmap-planning
+disable-model-invocation: true
 description: "PM-GATED. Shape research into ratified roadmap batons."
 version: 2.0.0
 allowed-tools: ["Read", "Write", "Edit", "Bash", "Grep", "Glob", "Agent", "Skill"]

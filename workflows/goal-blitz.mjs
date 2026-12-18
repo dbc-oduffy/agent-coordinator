@@ -1,44 +1,27 @@
 /*
- * goal-blitz — background-Workflow encoding of one batched goal-setting run.
+ * goal-blitz: one batched goal-setting run. Spec: coordinator/skills/goal-blitz/SKILL.md.
+ * NOT a goal store writer, NOT the ratifier, NOT an EM-gated wave (A-BLITZ-WAVE-THAT-GATES-ON-THE-EM-IS-NOT-A-BLITZ).
  *
- * Spec: coordinator/skills/goal-blitz/SKILL.md; fixture: coordinator/skills/goal-blitz/goal-blitz-contract.json.
- *
- * Every seed in `args.seeds`, one fire: the VP-Product Reviewer (`coordinator:vp-product`) drafts the OKR into the
- * trail, the APM (`coordinator:apm`) critiques unconditionally, the VP-Product Reviewer integrates, one blitz-em gates
- * readiness, a terminal Ratify phase returns ready drafts in `awaitingRatification`.
- *
- * NOT a goal store writer (the skill's lander writes after a recorded the VP-Product Reviewer ratification), NOT the
- * ratifier (the driver dispatches the VP-Product Reviewer once over the set and records <trailDir>/ratification.json;
- * the VP-Product Reviewer's version is what lands), NOT an EM-gated wave (A-BLITZ-WAVE-THAT-GATES-ON-THE-EM-IS-NOT-A-BLITZ),
- * NOT plan-blitz.
- *
- * args (bound by workflow.bind_args): repoRoot (ABSOLUTE, REQUIRED; briefs anchor paths here),
- * trailDir (ABSOLUTE, REQUIRED), provisionSidecarCli (ABSOLUTE `coordinator-doc-new`, REQUIRED),
- * interactionMode (hands-on|pm|ceo; ratifierFor derives approver `vp-product`; other values throw),
- * seeds: [{ id, path, kind: 'goal-seed'|'sizing', intent }].
- * ueSignal (boolean) with availablePlugins (string[]) naming `game-dev`: one extra game-dev:staff-game-dev critique per seed.
- * scriptPath resolves through `${CLAUDE_PLUGIN_ROOT}/workflows/goal-blitz.mjs`, never a repo-relative prefix.
- *
+ * args: repoRoot, trailDir, provisionSidecarCli (ABSOLUTE, REQUIRED), interactionMode (hands-on|pm|ceo),
+ * seeds: [{ id, path, kind: 'goal-seed'|'sizing', intent }], ueSignal + availablePlugins naming `game-dev`.
  * Returns: { ready, pulled, rework, awaitingRatification, ratified, approver, incidents, trailDir }
  */
 
-// No apostrophe in a `detail` string: the engine pairs quotes naively and a stray one hides every
-// phase declared after it.
+// No apostrophe in a `detail` string: a stray one hides every phase declared after it.
 export const meta = {
   name: 'goal-blitz',
-  description: 'One batched goal-setting run: the VP-Product Reviewer authors each OKR, the APM critiques every draft, the VP-Product Reviewer integrates, a sonnet agent gates readiness, a terminal Ratify phase hands ready drafts to the VP-Product Reviewer.',
+  description: 'One batched goal-setting run: the VP-Product Reviewer authors each OKR, the APM critiques it, the VP-Product Reviewer integrates, a sonnet agent gates readiness, ready drafts go to the VP-Product Reviewer to ratify.',
   phases: [
-    { title: 'Draft', detail: 'One the VP-Product Reviewer author per seed writes the Objective and Key Results into the trail, never the goal store.' },
-    { title: 'Critique', detail: 'One APM pass per draft, unconditional. Per-element PASS, FLAG or REJECT; set verdict GO, REVISE or REFRAME.' },
-    { title: 'Integrate', detail: 'the VP-Product Reviewer applies the REJECT and FLAG rewrites, or accepts a FLAG with a written rationale.' },
-    { title: 'Readiness gate', detail: 'One sonnet agent over the trail. Per draft: ready, pulled with a reason, or rework.' },
-    { title: 'Ratify', detail: 'Terminal gate. Returns ready drafts in awaitingRatification; ratifies nothing.' },
+    { title: 'Draft', detail: 'One the VP-Product Reviewer author per seed writes the OKR into the trail.' },
+    { title: 'Critique', detail: 'One APM pass per draft: PASS, FLAG or REJECT per element; set verdict GO, REVISE or REFRAME.' },
+    { title: 'Integrate', detail: 'the VP-Product Reviewer applies the REJECT and FLAG rewrites, or accepts a FLAG with a rationale.' },
+    { title: 'Readiness gate', detail: 'One sonnet agent: ready, pulled or rework per draft.' },
+    { title: 'Ratify', detail: 'Terminal gate. Returns ready drafts in awaitingRatification.' },
   ],
 }
 
 // BEGIN workflow-shared (synced from workflows/_shared/fanout-helpers.mjs)
-// Haiku legs are schema-bound read-only legs on the leg-register floor.
-const TIER = {HAIKU: 'haiku', SONNET: 'sonnet', OPUS: 'opus'}
+// A kept opus model literal needs an `opus-justified: <why>` comment.
 // Split items into batches of at most maxPerAgent (default 10); one batch is one agent's work.
 const batchItems = (items, {maxPerAgent = 10} = {}) => {
   const n = Math.max(1, Math.floor(maxPerAgent)), out = []
@@ -60,9 +43,7 @@ const fillBaton = (value, batonId, slot) => {
 }
 // END workflow-shared
 
-// The Workflow tool's `args` declares no type, so a JSON object can arrive as its serialized
-// text. Bound under its own name: a module-scope redeclaration of `args` is a SyntaxError on any
-// host that binds it lexically.
+// `args` can arrive as serialized text; bound under its own name (redeclaring `args` is a SyntaxError).
 const parsedArgs = (typeof args === 'string') ? JSON.parse(args) : args
 
 // BEGIN ue-agent (synced from workflows/_shared/ue-agent.mjs)
@@ -102,34 +83,25 @@ function ueAgentFor(role, args) {
 // END ue-agent
 if (!parsedArgs || typeof parsedArgs !== 'object') {
   throw new Error(
-    'goal-blitz received no args object (got ' + String(parsedArgs) + '). See the args contract ' +
-    'at the top of this file; the caller binds args with emit-goal-fire.py.'
+    'goal-blitz received no args object (got ' + String(parsedArgs) + '). See the args contract at the top of this file.'
   )
 }
 
 const INTERACTION_MODES = ['hands-on', 'pm', 'ceo']
 
-// Every valid mode maps to `vp-product`; an unknown mode throws (a silent default misroutes the goal).
 function ratifierFor(interactionMode) {
   if (!INTERACTION_MODES.includes(interactionMode)) {
-    throw new Error(
-      'goal-blitz: interactionMode ' + JSON.stringify(interactionMode) + ' is not one of ' +
-      INTERACTION_MODES.join(' | ')
-    )
+    throw new Error('goal-blitz: interactionMode ' + JSON.stringify(interactionMode) + ' is not one of ' + INTERACTION_MODES.join(' | '))
   }
   return 'vp-product'
 }
 
 const APPROVER = ratifierFor(parsedArgs.interactionMode)
 
-const REPO_ROOT =
-  typeof parsedArgs.repoRoot === 'string' && parsedArgs.repoRoot.trim() ? parsedArgs.repoRoot.trim() : null
-const TRAIL_DIR =
-  typeof parsedArgs.trailDir === 'string' && parsedArgs.trailDir.trim() ? parsedArgs.trailDir.trim() : null
-const PROVISION_SIDECAR_CLI =
-  typeof parsedArgs.provisionSidecarCli === 'string' && parsedArgs.provisionSidecarCli.trim()
-    ? parsedArgs.provisionSidecarCli.trim()
-    : null
+const trimmedArg = (v) => (typeof v === 'string' && v.trim() ? v.trim() : null)
+const REPO_ROOT = trimmedArg(parsedArgs.repoRoot)
+const TRAIL_DIR = trimmedArg(parsedArgs.trailDir)
+const PROVISION_SIDECAR_CLI = trimmedArg(parsedArgs.provisionSidecarCli)
 const UE_CRITIQUE = ueAgentFor('critique', parsedArgs) === 'game-dev:staff-game-dev'
 const seeds = Array.isArray(parsedArgs.seeds) ? parsedArgs.seeds.filter((s) => s && s.id) : []
 
@@ -145,113 +117,63 @@ const RETURN_TLDR_SCHEMA = {"type":"object","additionalProperties":false,
   "sidecar":{"type":["string","null"],"maxLength":240}}}
 /* END RETURN_TLDR_SCHEMA */
 
-const DRAFT_SCHEMA = {
-  type: 'object',
-  required: ['seedId', 'draftPath', 'status'],
-  properties: {
-    seedId: { type: 'string' },
-    draftPath: { type: 'string' },
-    status: { type: 'string', enum: ['drafted', 'blocked'] },
-    blockedReason: { type: 'string' },
-    tldr: RETURN_TLDR_SCHEMA,
-  },
-}
+const S = { type: 'string' }, I = { type: 'integer' }
+const schemaOf = (required, properties) => ({ type: 'object', required, properties: { ...properties, tldr: RETURN_TLDR_SCHEMA } })
 
-const CRITIQUE_SCHEMA = {
-  type: 'object',
-  required: ['seedId', 'setVerdict', 'critiquePath', 'sidecarPath'],
-  properties: {
-    seedId: { type: 'string' },
-    setVerdict: { type: 'string', enum: ['GO', 'REVISE', 'REFRAME'] },
-    rejectCount: { type: 'integer' },
-    flagCount: { type: 'integer' },
-    critiquePath: { type: 'string' },
-    sidecarPath: { type: 'string' },
-    tldr: RETURN_TLDR_SCHEMA,
-  },
-}
+const DRAFT_SCHEMA = schemaOf(['seedId', 'draftPath', 'status'], {
+  seedId: S, draftPath: S, status: { type: 'string', enum: ['drafted', 'blocked'] }, blockedReason: S,
+})
 
-const INTEGRATE_SCHEMA = {
-  type: 'object',
-  required: ['seedId', 'draftPath', 'unresolvedRejects', 'sidecarPath'],
-  properties: {
-    seedId: { type: 'string' },
-    draftPath: { type: 'string' },
-    unresolvedRejects: { type: 'integer' },
-    sidecarPath: { type: 'string' },
-    tldr: RETURN_TLDR_SCHEMA,
-  },
-}
+const CRITIQUE_SCHEMA = schemaOf(['seedId', 'setVerdict', 'critiquePath', 'sidecarPath'], {
+  seedId: S, setVerdict: { type: 'string', enum: ['GO', 'REVISE', 'REFRAME'] },
+  rejectCount: I, flagCount: I, critiquePath: S, sidecarPath: S,
+})
 
-const READINESS_SCHEMA = {
-  type: 'object',
-  required: ['verdicts'],
-  properties: {
-    verdicts: {
-      type: 'array',
-      items: {
-        type: 'object',
-        required: ['seedId', 'verdict', 'reason'],
-        properties: {
-          seedId: { type: 'string' },
-          verdict: { type: 'string', enum: ['ready', 'pulled', 'rework'] },
-          reason: { type: 'string' },
-        },
-      },
+const INTEGRATE_SCHEMA = schemaOf(['seedId', 'draftPath', 'unresolvedRejects', 'sidecarPath'], {
+  seedId: S, draftPath: S, unresolvedRejects: I, sidecarPath: S,
+})
+
+const READINESS_SCHEMA = schemaOf(['verdicts'], {
+  verdicts: {
+    type: 'array',
+    items: {
+      type: 'object',
+      required: ['seedId', 'verdict', 'reason'],
+      properties: { seedId: S, verdict: { type: 'string', enum: ['ready', 'pulled', 'rework'] }, reason: S },
     },
-    tldr: RETURN_TLDR_SCHEMA,
   },
-}
+})
 
-// Failures ride the result as `incidents`; rejections are re-thrown.
 const agentIncidents = []
+const incident = (role, kind, detail) => agentIncidents.push({ role, kind, detail })
 
-// No tldr: code-built WARN tldr pointing at the sidecar; never flips completion. No sidecar path: null plus an incident.
-function tldrFallback(label, sidecarPath) {
-  if (!sidecarPath) return null
-  return {
+// No tldr: a code-built WARN tldr pointing at the sidecar.
+function tldrFallback(label, path) {
+  return path ? {
     verdict: 'WARN',
-    decisions: [{
-      item: `${label} returned no tldr; read its sidecar`.slice(0, 200),
-      anchor: String(sidecarPath).slice(0, 240),
-    }],
+    decisions: [{ item: `${label} returned no tldr; read its sidecar`.slice(0, 200), anchor: String(path).slice(0, 240) }],
     counts: {},
-    sidecar: sidecarPath,
-  }
+    sidecar: path,
+  } : null
 }
 
 function trackAgent(label, call) {
   return Promise.resolve(call).then(
     async (result) => {
       if (result === null || result === undefined) {
-        agentIncidents.push({
-          role: label,
-          kind: 'null-return',
-          detail: 'the agent returned nothing, its structured-output call exhausted its retries',
-        })
+        incident(label, 'null-return', 'the agent returned nothing; its structured-output retries were exhausted')
         return result
       }
       if (typeof result === 'object' && !result.tldr) {
         const path = typeof result.sidecarPath === 'string' ? result.sidecarPath
           : typeof result.draftPath === 'string' ? result.draftPath : null
-        const fallbackTldr = tldrFallback(label, path)
-        if (fallbackTldr === null) {
-          agentIncidents.push({
-            role: label,
-            kind: 'missing-tldr',
-            detail: 'the agent returned no parsable `tldr` and named no sidecar to point a code tldr at',
-          })
-        }
-        return { ...result, tldr: fallbackTldr, assembled_by: 'code-fallback' }
+        if (!path) incident(label, 'missing-tldr', 'the agent returned no parsable `tldr` and named no sidecar')
+        return { ...result, tldr: tldrFallback(label, path), assembled_by: 'code-fallback' }
       }
       return result
     },
     (err) => {
-      agentIncidents.push({
-        role: label,
-        kind: 'errored',
-        detail: String((err && (err.message || err.error)) || err).slice(0, 500),
-      })
+      incident(label, 'errored', String((err && (err.message || err.error)) || err).slice(0, 500))
       throw err
     },
   )
@@ -259,134 +181,90 @@ function trackAgent(label, call) {
 
 const slug = (text) => String(text).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
 
-// Trail paths are ASSIGNED, never chosen: agents picking the same filename destroy each other's write.
-const draftPathFor = (seedId) => `${TRAIL_DIR}/${slug(seedId)}.goal-draft.yaml`
-const critiquePathFor = (seedId) => `${TRAIL_DIR}/${slug(seedId)}.critique.md`
-const integratePathFor = (seedId) => `${TRAIL_DIR}/${slug(seedId)}.integrate.md`
+// Trail paths are ASSIGNED, never chosen: agents picking one filename destroy each other's write.
+const trailPath = (seedId, ext) => `${TRAIL_DIR}/${slug(seedId)}.${ext}`
+const draftPathFor = (seedId) => trailPath(seedId, 'goal-draft.yaml')
+const critiquePathFor = (seedId) => trailPath(seedId, 'critique.md')
+const integratePathFor = (seedId) => trailPath(seedId, 'integrate.md')
 const readinessPathFor = () => `${TRAIL_DIR}/readiness.md`
 
 const REPO_ROOT_RULE = REPO_ROOT ? `
-Every repo-relative path in this brief is relative to THIS repo root, and nothing else:
+Every repo-relative path in this brief is relative to THIS repo root only:
 
     ${REPO_ROOT}
 
-Resolve them there, and change into it before you run anything. Do NOT resolve against your own
-working directory: you inherited it from the process that dispatched you, it is not necessarily
-this repo. If a path you were given does not exist under that root, say so; never search for a
-plausible substitute elsewhere on the box.` : ''
+Change into it before you run anything; never resolve against your own working directory. A path
+missing under that root: say so; never search elsewhere.` : ''
 
 const NO_GOAL_WRITE_RULE = `
 A draft is not a goal. You never scaffold a goal artifact, never run any goal-emitting CLI, and
-never write anywhere outside the trail directory named in this brief. Ratification happens after
-this run; the lander writes the goal store, not you.`
+never write outside the trail directory named in this brief.`
 
 const TRAIL_RULE = (path) => `
 Write your record to EXACTLY this path and return it verbatim:
 
     ${path}
 
-Do not choose your own filename. The readiness gate reads the trail from disk, and a finding that
-exists only in your returned summary is one it never sees.`
+Do not choose your own filename; the readiness gate reads the trail from disk.`
 
-const MID_RUN_DIRECTION_RULE = `
-RE-READ BEFORE YOU WRITE. The PM delivers direction to a running workflow by editing its
-artifacts, never by stopping it, and SendMessage cannot reach you. Immediately before you write
-your output, re-read every sizing, plan and handoff this brief names or that you read or write.
-A \`## PM direction\` section in a plan or handoff, or a \`requirement_register\` row in a sizing,
-that was absent from your first read and that you did not write yourself was added after your
-dispatch: it is binding. Apply it over
-this brief and over anything you read earlier, and name it in your return.`
+const MID_RUN_DIRECTION_RULE = `RE-READ BEFORE YOU WRITE. The PM directs a running workflow by editing its artifacts, and
+SendMessage cannot reach you. Immediately before you write your output, re-read every sizing, plan
+and handoff this brief names or that you read or write. A \`## PM direction\` section in a plan or
+handoff, or a \`requirement_register\` row in a sizing, absent from your first read and not written by
+you, was added after dispatch: it is binding. Apply it over this brief and name it in your return.`
 
-const PROVISION_CLI_RULE = `Get your findings sidecar path by running this EXACT resolved invocation, and do not
-construct one by hand:
+const PROVISION_CLI_RULE = `Get your findings sidecar path by running this EXACT resolved invocation; never construct one by hand:
 
     ${PROVISION_SIDECAR_CLI} --type review-findings --agent-type apm
 
-It prints the repo-relative sidecar path on stdout. Use what it prints and return it verbatim as
-\`sidecarPath\`. On failure, report the failure verbatim and stop; never invent a path.`
+Return the path it prints verbatim as \`sidecarPath\`. On failure, report it and stop.`
 
 const ROLE_CONTRACTS = {
-  'yk-author': `You are the VP-Product Reviewer (VP of Product, they/them), setting the OKR inside one goal-blitz run. You
-author the Objective and Key Results from one seed's context; the OKR you set is what is scaffolded.
-If the seed already states an objective you may refine it, and your version is what lands. In this
-pass you are the author, not the critic and not the ratifier. A real Objective is qualitative and direction-setting; a Key Result is a measurable
-outcome an agent or the PM can see move this week.`,
+  'yk-author': `You are the VP-Product Reviewer (VP of Product, they/them), setting the OKR inside one goal-blitz run. You author
+the Objective and Key Results from one seed (you may refine an objective it states); your version
+lands. You are the author, not the critic or the ratifier. An Objective is qualitative and
+direction-setting; a Key Result is a measurable outcome visible this week.`,
 
-  'blitz-em': `You are the blitz-em: the engineering-manager judgment inside one goal-blitz run.
-You read the durable trail and gate readiness; you never author a draft, never ratify, and never
-resolve a decision that belongs to the VP-Product Reviewer. Your characteristic move is the stricter reading: a
-draft with an unresolved REJECT, or a REFRAME set verdict, is rework, not ready.`,
+  'blitz-em': `You are the blitz-em, the engineering-manager judgment inside one goal-blitz run. You gate
+readiness from the trail; you never author, ratify, or resolve a decision that belongs to the VP-Product Reviewer.
+Read strictly: an unresolved REJECT, or a REFRAME set verdict, is rework.`,
 }
 
-// Critic brief: goal-setting Step 2 text, adapted: the critic is the APM, reading the VP-Product Reviewer's draft.
-const CRITIC_BRIEF = `You are a worker agent taking the APM (Assistant Product Manager) lens, critiquing an OKR set the VP-Product Reviewer (VP of Product) authored.
-You are reviewing the draft OKR set for strategic rigor.
-Your job is to act as a full OKR critic, not a rubber-stamp.
+// Critic brief: the APM lens over the VP-Product Reviewer's draft.
+const CRITIC_BRIEF = `You are a worker agent taking the APM (Assistant Product Manager) lens, critiquing an OKR set the VP-Product Reviewer (VP of Product) authored, for strategic rigor. Act as a full OKR critic, not a rubber-stamp.
 
-Assess: (1) Is the Objective a real Objective — qualitative, direction-setting, not a metric or
-tactic in disguise? (2) Are the KRs real Key Results — measurable outcomes, not activity/output
-proxies? (3) Is the SET reasonable — ≤5 KRs; more means the Objective is unfocused? (4)
-Weekly-perceptibility per KR — can an agent or PM observe it move this week? If not, flag as a
-later-impact aspiration with a weekly-perceptible rewrite, or note the PM should defer it.
-(5) Exemptions against seeds, in this same pass: every KR clause that exempts, carves out or
-excludes something is cross-checked against the draft's goal_seeds and roadmap_seeds. Flag a seed
-that reintroduces what a KR or the Objective bans, and an exemption no seed honours. List the
-findings per KR, so the set ratifies in one round.
+Assess: (1) Is the Objective qualitative and direction-setting, not a metric in disguise?
+(2) Are the KRs measurable outcomes, not activity proxies? (3) Is the SET at most 5 KRs?
+(4) Weekly-perceptibility per KR: can an agent or PM observe it move this week? If not, give a
+weekly-perceptible rewrite, or note the PM should defer it. (5) Exemptions against seeds: every KR
+clause that exempts, carves out or excludes something is cross-checked against the draft's
+goal_seeds and roadmap_seeds. Flag a seed that reintroduces what a KR or the Objective bans, and
+an exemption no seed honours. List the findings per KR, so the set ratifies in one round.
 
-Return: verdict per element (PASS/FLAG/REJECT), specific rewrite suggestions for
-flagged/rejected elements, a SET-level verdict (GO/REVISE/REFRAME). Give the author the
-material to revise it — do not rewrite the whole OKR yourself.`
+Return: verdict per element (PASS/FLAG/REJECT), rewrites for flagged/rejected elements, a
+SET-level verdict (GO/REVISE/REFRAME); do not rewrite the whole OKR yourself.`
 
-function emptyResult(extra) {
-  return {
-    ready: [],
-    pulled: [],
-    rework: [],
-    awaitingRatification: [],
-    ratified: [],
-    approver: APPROVER,
-    incidents: [],
-    trailDir: TRAIL_DIR,
-    ...extra,
-  }
-}
+const emptyResult = (extra) => ({
+  ready: [], pulled: [], rework: [], awaitingRatification: [], ratified: [],
+  approver: APPROVER, incidents: [], trailDir: TRAIL_DIR, ...extra,
+})
 
-if (!REPO_ROOT) {
-  return emptyResult({
-    refused: [{ reason: 'no repoRoot supplied: every brief would resolve its repo-relative paths against the dispatching shell, which is not necessarily this repo' }],
-  })
-}
-if (!TRAIL_DIR) {
-  return emptyResult({
-    refused: [{ reason: 'no trailDir supplied: drafts, critiques and the readiness record have nowhere durable to land' }],
-  })
-}
-if (!PROVISION_SIDECAR_CLI) {
-  return emptyResult({
-    refused: [{ reason: 'no provisionSidecarCli supplied: refusing rather than letting the critic invent a sidecar root its record is then lost under' }],
-  })
-}
-if (seeds.length === 0) {
-  return emptyResult({ empty: true })
-}
+if (!REPO_ROOT) return emptyResult({ refused: [{ reason: 'no repoRoot supplied: briefs would resolve paths against the dispatching shell' }] })
+if (!TRAIL_DIR) return emptyResult({ refused: [{ reason: 'no trailDir supplied: the trail has nowhere to land' }] })
+if (!PROVISION_SIDECAR_CLI) return emptyResult({ refused: [{ reason: 'no provisionSidecarCli supplied' }] })
+if (seeds.length === 0) return emptyResult({ empty: true })
 
-// Draft, Critique, Integrate: one chain per seed, in parallel; a failed chain is rework for that seed alone.
-
+// One parallel chain per seed; a failed chain is rework for that seed alone.
 async function runSeed(seed) {
   const seedId = seed.id
-  const draftPath = draftPathFor(seedId)
 
   const drafted = await trackAgent(`vp-product:draft:${seedId}`, agent(
     `${ROLE_CONTRACTS['yk-author']}
 
-Set one OKR from this seed's context.
-
-Seed id: ${seedId}
-Seed kind: ${seed.kind}
-Seed record: ${seed.path}
+Set one OKR from this seed. Seed id: ${seedId}; kind: ${seed.kind}; record: ${seed.path}
 Intent: ${seed.intent}
 
-Read the seed record in full; the Intent line may state an objective, which you may refine. Write the draft as a YAML file with exactly these keys:
+Read the seed record in full. Write the draft as YAML with these keys:
 
     objective: <qualitative, ambitious statement>
     key_results: [<at most 5 measurable results, each perceptible within a week>]
@@ -394,33 +272,29 @@ Read the seed record in full; the Intent line may state an objective, which you 
     period_value: <e.g. Q4-2026>
     roadmap_seeds: [<titles of roadmap-seed stubs this goal spawns>]
     goal_seeds: [<titles of deferred vision-slice goal-seed stubs>]
-    parent_goal_id: <the goal or seed id this OKR refines, when it is a sibling or child of one; else omit>
+    parent_goal_id: <the goal or seed id this OKR refines; else omit>
     critique_ref: ${critiquePathFor(seedId)}
     ratification: null
 
-Leave \`ratification\` null; only the recorded ratification fills it, after this run.
+Leave \`ratification\` null; only the recorded ratification fills it.
 ${NO_GOAL_WRITE_RULE}
 ${MID_RUN_DIRECTION_RULE}
 ${REPO_ROOT_RULE}
-${TRAIL_RULE(draftPath)}`,
-    { model: 'opus', effort: 'high', /* opus-justified: the VP-Product Reviewer authors and integrates the OKR; opus-ruling: G-EM-2026-10-27-R3 */ agentType: 'coordinator:vp-product',
+${TRAIL_RULE(draftPathFor(seedId))}`,
+    { model: 'opus', effort: 'high', /* opus-justified: the VP-Product Reviewer sets the OKR; opus-ruling: G-EM-2026-10-27-R3 */ agentType: 'coordinator:vp-product',
       label: `vp-product:draft:${seedId}`,
       phase: 'Draft',
       schema: DRAFT_SCHEMA,
     },
   ))
-  if (!drafted || drafted.status !== 'drafted') {
-    return { seedId, verdict: 'rework', reason: (drafted && drafted.blockedReason) || 'the VP-Product Reviewer returned no draft' }
-  }
+  if (!drafted || drafted.status !== 'drafted') return { seedId, verdict: 'rework', reason: (drafted && drafted.blockedReason) || 'the VP-Product Reviewer returned no draft' }
 
-  // Fires unconditionally: the EM is not asked whether a draft deserves a critic.
   const critique = await trackAgent(`apm:critique:${seedId}`, agent(
     `${CRITIC_BRIEF}
 
-The draft under review is at: ${drafted.draftPath}
+Draft under review: ${drafted.draftPath}
 
-Write your full critique to the trail path below and ALSO your findings sidecar as described.
-Do not edit the draft.
+Write your full critique to the trail path below only; your findings sidecar carries findings, never the critique text. Do not edit the draft.
 ${PROVISION_CLI_RULE}
 ${REPO_ROOT_RULE}
 ${TRAIL_RULE(critiquePathFor(seedId))}`,
@@ -430,17 +304,14 @@ ${TRAIL_RULE(critiquePathFor(seedId))}`,
       schema: CRITIQUE_SCHEMA,
     },
   ))
-  if (!critique) {
-    return { seedId, verdict: 'rework', reason: 'the critic returned nothing; an uncritiqued draft is never ready' }
-  }
+  if (!critique) return { seedId, verdict: 'rework', reason: 'the critic returned nothing; an uncritiqued draft is never ready' }
 
   let ueCritique = null
   if (UE_CRITIQUE) {
     // invariant: the model guard reads agentType only as a quoted literal inside the options object.
     ueCritique = await trackAgent(`staff-game-dev:critique:${seedId}`, agent(
-      `You are the Unreal Engine critic of one goal-blitz draft. Read the draft at ${drafted.draftPath} and judge only its
-engine-facing key results: whether each is feasible, measurable and perceptible within its period on an Unreal project.
-Do not edit the draft; write your critique to the trail path below and return it as the findings sidecar described.
+      `You are the Unreal Engine critic of one goal-blitz draft. Read ${drafted.draftPath}; judge only its engine-facing
+key results: feasible, measurable and perceptible within their period. Do not edit the draft.
 ${PROVISION_CLI_RULE}
 ${REPO_ROOT_RULE}
 ${TRAIL_RULE(critiquePathFor(seedId).replace(/\.md$/, '-ue.md'))}`,
@@ -455,38 +326,33 @@ ${TRAIL_RULE(critiquePathFor(seedId).replace(/\.md$/, '-ue.md'))}`,
   const integrated = await trackAgent(`vp-product:integrate:${seedId}`, agent(
     `${ROLE_CONTRACTS['yk-author']}
 
-Integrate the critic's findings into your draft. This is goal-setting's integration step; the VP-Product Reviewer
-ratifies later, at the terminal Ratify phase.
+Integrate the critic's findings into your draft.
 
 Draft: ${drafted.draftPath}
 Critique: ${critique.critiquePath}${ueCritique ? `\nUnreal Engine critique: ${ueCritique.critiquePath}` : ''}
 
-REJECT items are rewritten or dropped. FLAG items are rewritten, or accepted with a stated
-rationale. Weekly-perceptibility notes are rewritten, or deferred to an entry under
-\`goal_seeds\`. After fixing a flagged exemption, re-read every seed against it. Edit the draft in place and keep its key shape and \`ratification: null\`.
-Record each disposition, with your rationale for every accepted FLAG, in the record below.
-Return \`unresolvedRejects\`: the count of REJECT items you could not resolve.
+REJECT items are rewritten or dropped. FLAG items are rewritten, or accepted with a rationale.
+Weekly-perceptibility notes are rewritten, or deferred to a \`goal_seeds\` entry. After fixing a
+flagged exemption, re-read every seed against it. Edit the draft in place, keeping its key shape
+and \`ratification: null\`. Record each disposition in the record below.
+Return \`unresolvedRejects\`: the count of unresolved REJECT items.
 ${NO_GOAL_WRITE_RULE}
 ${MID_RUN_DIRECTION_RULE}
 ${REPO_ROOT_RULE}
 ${TRAIL_RULE(integratePathFor(seedId))}`,
-    { model: 'opus', effort: 'high', /* opus-justified: the VP-Product Reviewer authors and integrates the OKR; opus-ruling: G-EM-2026-10-27-R3 */ agentType: 'coordinator:vp-product',
+    { model: 'opus', effort: 'high', /* opus-justified: the VP-Product Reviewer sets the OKR; opus-ruling: G-EM-2026-10-27-R3 */ agentType: 'coordinator:vp-product',
       label: `vp-product:integrate:${seedId}`,
       phase: 'Integrate',
       schema: INTEGRATE_SCHEMA,
     },
   ))
-  if (!integrated) {
-    return { seedId, verdict: 'rework', reason: 'the VP-Product Reviewer returned nothing at integration' }
-  }
-
+  if (!integrated) return { seedId, verdict: 'rework', reason: 'the VP-Product Reviewer returned nothing at integration' }
   return { seedId, draftPath: drafted.draftPath, critique, integrated }
 }
 
 const chains = await parallel(
   seeds.map((seed) => () => runSeed(seed).catch((err) => ({
-    seedId: seed.id,
-    verdict: 'rework',
+    seedId: seed.id, verdict: 'rework',
     reason: 'the chain errored: ' + String((err && (err.message || err.error)) || err).slice(0, 300),
   }))),
 )
@@ -496,17 +362,15 @@ const failedChains = settled.filter((c) => c.verdict === 'rework')
 const gated = settled.filter((c) => c.verdict !== 'rework')
 
 // Readiness gate: one Sonnet group-em-assistant over the whole trail.
-
 let verdicts = []
 if (gated.length) {
   const gateResult = await trackAgent('blitz-em:readiness', agent(
     `${ROLE_CONTRACTS['blitz-em']}
 
-Gate readiness over this goal-blitz trail. For each draft below, read the draft, its critique and
-its integration record from disk, then return exactly one verdict:
+Per draft below, read it, its critique and its integration record, then return one verdict:
 
-  ready   the draft integrates the critique and is fit to put in front of the VP-Product Reviewer for ratification
-  pulled  not ready for a reason you state; it waits for a later run
+  ready   integrates the critique; fit for the VP-Product Reviewer to ratify
+  pulled  not ready for a reason you state; waits for a later run
   rework  the set verdict was REFRAME, or a REJECT is unresolved
 
 Drafts:
@@ -515,12 +379,11 @@ ${gated.map((c) => `  - ${c.seedId}
       critique:  ${c.critique.critiquePath} (set verdict ${c.critique.setVerdict})
       integrate: ${integratePathFor(c.seedId)} (unresolved REJECTs ${c.integrated.unresolvedRejects})`).join('\n')}
 
-You gate readiness only. You never ratify: ratification is the VP-Product Reviewer's, after this run. You never edit
-a draft. A draft is never ready while a REJECT is unresolved or its set verdict is REFRAME; that is
-also enforced after you answer, and your disagreement is recorded rather than acted on.
+You gate readiness only; ratification is the VP-Product Reviewer's. You never edit a draft. A draft is never ready while
+a REJECT is unresolved or its set verdict is REFRAME.
 ${REPO_ROOT_RULE}
 ${TRAIL_RULE(readinessPathFor())}`,
-    // Sonnet wearing the blitz-em ROLE_CONTRACT (blitz-em is Opus-only); REJECT/REFRAME readies are overridden after.
+    // Sonnet wearing the blitz-em ROLE_CONTRACT (blitz-em is Opus-only).
     { model: 'sonnet', effort: 'low', agentType: 'coordinator:group-em-assistant',
       label: 'readiness:goal-blitz',
       phase: 'Readiness gate',
@@ -530,7 +393,7 @@ ${TRAIL_RULE(readinessPathFor())}`,
   verdicts = (gateResult && gateResult.verdicts) || []
 }
 
-// Reconciliation only makes a verdict stricter: never promote a REFRAME or unresolved REJECT to ready.
+// Reconciliation only makes a verdict stricter.
 const verdictById = new Map(verdicts.map((v) => [v.seedId, v]))
 const ready = []
 const pulled = []
@@ -547,24 +410,10 @@ for (const c of gated) {
         ? 'the critic set verdict is REFRAME'
         : `${c.integrated.unresolvedRejects} REJECT item(s) unresolved after integration`,
     })
-  } else if (v.verdict === 'ready') {
-    ready.push(c.seedId)
-  } else if (v.verdict === 'rework') {
-    rework.push({ seed_id: c.seedId, reason: v.reason })
-  } else {
-    pulled.push({ seed_id: c.seedId, reason: v.reason })
-  }
+  } else if (v.verdict === 'ready') ready.push(c.seedId)
+  else if (v.verdict === 'rework') rework.push({ seed_id: c.seedId, reason: v.reason })
+  else pulled.push({ seed_id: c.seedId, reason: v.reason })
 }
 
 // Ratify: terminal gate; nothing is ratified here, ready drafts go to the driver.
-
-return {
-  ready,
-  pulled,
-  rework,
-  awaitingRatification: [...ready],
-  ratified: [],
-  approver: APPROVER,
-  incidents: agentIncidents,
-  trailDir: TRAIL_DIR,
-}
+return { ready, pulled, rework, awaitingRatification: [...ready], ratified: [], approver: APPROVER, incidents: agentIncidents, trailDir: TRAIL_DIR }

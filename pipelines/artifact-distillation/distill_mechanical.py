@@ -2162,7 +2162,7 @@ def _resolve_bin(bin_name: str, override: Optional[str]) -> Optional[List[str]]:
     found = shutil.which(bin_name)
     if found:
         return [found]
-    home = os.environ.get("COORDINATOR_SETTINGS_HOME") or str(Path.home() / ".coordinator-claude-settings")
+    home = os.environ.get("COORDINATOR_SETTINGS_HOME") or str(Path.home() / ".agent-coordinator-settings")
     for name in (bin_name, bin_name + ".exe", bin_name + ".cmd"):
         cand = Path(home) / "bin" / name
         if cand.is_file():

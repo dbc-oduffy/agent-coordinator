@@ -11,7 +11,7 @@ if ($env:COORDINATOR_SETTINGS_HOME) {
     $_settingsHome = $env:COORDINATOR_SETTINGS_HOME
 } else {
     $_homeRoot = if ($env:CLAUDE_HOME) { $env:CLAUDE_HOME } else { $HOME }
-    $_settingsHome = Join-Path $_homeRoot ".coordinator-claude-settings"
+    $_settingsHome = Join-Path $_homeRoot ".agent-coordinator-settings"
 }
 $_reader = Join-Path (Join-Path $_settingsHome "bin") "_machine_local.py"
 

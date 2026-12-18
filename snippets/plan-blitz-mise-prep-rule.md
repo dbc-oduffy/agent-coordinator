@@ -1,5 +1,3 @@
-<!-- Read directly by the plan-blitz planner brief; not a synced snippet, no embedding. -->
-
 FOUR DECLARATIONS, because the next ceremony is gated on them. The plan you write is fired by a
 hands-off run with no human in the loop, and its entry gate refuses a plan that leaves any of
 these undeclared. "Nothing to declare" is itself a declaration — an EMPTY value is a claim a

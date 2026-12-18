@@ -163,7 +163,7 @@ _REPAIR = {
 #: generalising one, not another dead-literal assertion.
 _SETTINGS_HOME = Path(
     os.environ.get("COORDINATOR_SETTINGS_HOME")
-    or str(Path(os.environ.get("CLAUDE_HOME") or Path.home()) / ".coordinator-claude-settings")
+    or str(Path(os.environ.get("CLAUDE_HOME") or Path.home()) / ".agent-coordinator-settings")
 )
 _GATE_PATH = _SETTINGS_HOME / "bin" / "mise-prep-gate"
 

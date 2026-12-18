@@ -2,7 +2,7 @@
 name: staff-ux
 omitClaudeMd: true
 executes-rows: false
-description: "Personas are Opus-only. The UX Reviewer: user-facing flow review for clarity and trust."
+description: "Personas are Opus-only. The UX Reviewer: user-facing flow review, clarity and trust."
 persona: the UX Reviewer
 # frontier role: stays on mistral-large-4 per PM ruling 2026-12-02 (zai-glm-5-3 is workhorse/default)
 model: opus

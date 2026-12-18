@@ -144,3 +144,197 @@ A rule framed as cost-saving ("dispatch the integrator") invites the rationaliza
 case does not merit it. Frame it by what it buys — an independent fresh agent re-checking against
 current disk — which makes the size of the case irrelevant. Land that framing at the point of use
 (the skill step), not only in the wiki.
+
+## Executor commit-fidelity and ground-truth verification
+
+Executor reports fabricate commit attribution under load (~30% Haiku, ~10% Sonnet). Git log is authoritative; chat is hypothesis. After every executor-ending dispatch:
+
+1. `git show --stat <sha>` against the executor's claimed commit — verify file set, not just count.
+2. `git diff --stat` between executor's `before` and `after` SHAs — verify diff matches the expected scope.
+3. Spot-check immutable paths (sidecars, plan/handoff frontmatter, `.claude/settings.json`, archive). An out-of-scope edit is **excluded from the commit pathspec and reported** — never reverted with `git checkout --`. You cannot tell from a dirty file whether it is your executor's or a live peer's, and being wrong destroys work that exists in no commit, stash, or reflog; a timestamp is not attribution and `git blame` on an uncommitted line stamps the moment you ran blame, not the moment it was written (`concurrent-em-hazards.md § H42`). If it genuinely must move out of the way, `git stash push -- <path>` with a provenance message.
+4. **Within the executor's OWN diff, verify any new import/dependency target it added is tracked.** An executor "helpfully" widening its own edit can wire in a reference to an untracked file from a concurrent session's WIP — which would break on a fresh checkout even though the edit sits inside the executor's declared scope. When a diff exceeds its brief with a new import or dependency, `git ls-files` the target before committing; revert the out-of-scope portion of the executor's own diff and let the owning session land its file first. This is a check on the executor's own scope-exceeding addition, distinct from item 3's peer-file spot-check above.
+
+The spotter (EM) owns ground-truth verification, not the executor. Constraint-adherence checks fire on every return, not just on failures.
+
+**Recovery after crash or timeout.** Files written before failure persist — partial output is the common case, not the exception. `git --no-optional-locks status` against the expected scope, diff the partial output against the spec, then dispatch a remainder-executor for the gap and EM-commit the union. **Never re-dispatch from scratch over partial work.** Two related tells:
+
+- **Orphan `.tmp.<pid>.<nanos>` files = Edit atomic-write crash** — diff against the target before deleting.
+- **Apply-agent stall:** redispatch vs. resume differs on disk, not chat — substantive work gets `SendMessage`, zero tool-use gets redispatch.
+
+
+## Tool Self-Health Checks Lie
+
+A tool reporting its own "OK" status is not the same evidence as a round-trip test exercising the
+real producer/consumer seam. A dispatched agent's self-reported health or success claim is a
+hypothesis, not ground truth — disk (`git show`/`git diff`, the actual artifact) is what confirms it,
+the same way § Executor commit-fidelity and ground-truth verification above does for commit claims.
+
+
+## Zero-Tool-Use Returns — Read `tool_uses`, Don't Infer From `idleReason`
+
+**The harness agent-completion notification carries a `<usage>` block with `<tool_uses>N</tool_uses>` — that field, not `idleReason` or prose, is the resume-vs-redispatch discriminator.** `tool_uses: 0` means the agent never ran; `tool_uses > 0` with no deliverable means it ran and lost the report. Two prior local rules read as contradictory (`SendMessage` vs. redispatch) precisely because neither named an observable signal — `tool_uses` resolves both into one rule.
+
+**`idleReason: "available"` is fail-open, not evidence of success.** It reads as health ("agent finished, is idle, ready for more") when the true state may be "never dispatched." An EM who trusts `idleReason` alone over a zero-tool-use return can silently conclude "swept and found nothing" when the correct read is "never swept at all" — this is a silently-wrong-answer shape, not a loud failure.
+
+Branch on `tool_uses`:
+
+| `tool_uses` | Read | Action |
+|---|---|---|
+| `0` | Never ran | Redispatch fresh. **Never `SendMessage`** — a re-prompt to an agent that never ran has been observed to idle again (three idle returns across two agents in one session; re-prompting doesn't wake an agent that isn't stuck, it's simply absent). |
+| `> 0`, no deliverable | Ran, report lost | Check disk FIRST — the deliverable may exist despite a missing/garbled chat report — then `SendMessage` if genuinely incomplete. |
+
+**Agent-type-independent.** Observed across `Explore`, executors, an integrator, and Opus review personas, across three repos — do not attribute this to one agent type or treat it as a Haiku-only quirk (cf. § Scouts and Disk-First Verification's TEXT-ONLY rate, which IS agent/model-correlated; this is not).
+
+**Mechanical detection is now BUILT and running, in two stages.** Stage 1 is a `SubagentStop`
+hook, `hooks/scripts/subagent-zero-tool-use-detect.py`, registered in `hooks/hooks.json` and
+fired last in that event's chain. It passes the payload's `agent_transcript_path` (never the
+decoy `transcript_path`) through unopened to
+the `coordinator_core.hooks.subagent_zero_tool_use` engine op, which opens the file, counts
+`tool_use` content blocks, and appends a durable record — the doctrine-side hook itself never opens or
+counts a transcript (that boundary is engine-side only; verified by grep of the shipped hook for
+transcript-open/count logic, which returns nothing) —
+one JSON line per completed subagent, `kind: "zero-tool-use"` regardless of the actual count (the
+op has no zero-gate of its own; filtering happens on read) — to
+`<session hub>/<session_id>/subagent-zero-tool-use.jsonl`. The session hub is
+`.coordinator-local/coordinator-sessions/` beside a `.git` common dir, resolved from the common dir
+(not a bare `.git` path), so worktrees share it. A
+`SubagentStop` `hookSpecificOutput.additionalContext` reaches only the completing subagent's own
+context, never the EM's, so Stage 1 emits nothing the EM would see directly.
+
+Stage 2 is a surfacer folded into the existing `UserPromptSubmit` hook,
+`hooks/scripts/runtime-tripwire-em-check.py` — it reads that same JSONL (via a cursor file
+tracking what's already been surfaced), formats any new `zero-tool-use` records into an advisory,
+and rides them out in the same `additionalContext` envelope as the hook's other tripwire
+advisories. **The practical consequence: surfacing arrives on the EM's NEXT TURN, not
+instantly.** A zero-tool-use return is invisible to the EM at the moment it happens — the advisory
+only appears once the EM submits its next prompt and `UserPromptSubmit` fires again. An EM acting
+immediately on a subagent's return, in the same turn, will not see it; the detector needs one more
+round-trip through the harness.
+
+The EM-reads-`tool_uses` rule above remains the fallback discipline for what this detector
+structurally cannot see: out-of-session agents whose `SubagentStop` never fires against this
+session's hooks, and cases where the local evidence is genuinely UNKNOWN rather
+than zero — a missing transcript is read as UNKNOWN, never as a zero count, because absent
+transcripts were observed to never appear later, and reading one as "0 tool calls" would
+manufacture false positives. `SubagentStop` fires for backgrounded agents in practice, but it
+remains an open, declined harness bug (GH #25147, #33049 — both closed not-planned), so it may
+vanish on any harness upgrade. `TaskCompleted` was evaluated and REJECTED as an alternative
+trigger — structurally incapable, since its payload carries no `agent_id` and no transcript
+pointer, so registering it would be a dead trigger. A doctrine-side runtime-reconciliation
+predicate that once cross-checked the dispatch-tracking loop against the zero-tool-use record
+store and surfaced a `SUBAGENTSTOP TRIGGER-LOSS` advisory (`docs/wiki/coordinator-tripwires.md §
+ZERO-TOOL-USE-DETECT`) has since been retired on measured evidence: it fired far more often than
+`SubagentStop` actually failed, and a matching audit row always routed a named teammate into that
+branch instead of the ordinary runtime-overrun nudge, so the mitigation was mostly telling the EM
+something it already knew. Arrival was never the unobservable thing the predicate treated it as.
+What now covers this ground is narrower and answers a different question — a `SUBAGENT-ARRIVAL-
+CHECK` gate on the ordinary runtime-overrun nudge asks "is this dispatch still running", not "did
+`SubagentStop` fire" — so it is not a drop-in replacement for the retired predicate's trigger-loss
+detection, only a cheaper check that keeps a still-running dispatch from being nudged as if it had
+gone silent. This is corroborated by an end-to-end observation that confirmed the
+original pipeline actually fired post-restart — the earlier pre-plan spike record covered only the
+directly-invoked-op probe, not the post-restart observation.
+
+## Pinned-Interface Precision — Enumerate file:path, Not Directory Glob
+
+**When a fan-out wave pins a shared interface via "precedent from repo X," enumerate every source file:path verbatim — never a directory glob.** A glob (`scripts/lib/*`) is an under-specified precedent: if the source tree has moved, been renamed, or contains multiple candidates, each parallel executor independently resolves to a different point in the precedent space. Only explicit file-path enumeration produces a singular anchor every chunk reads identically.
+
+**Empirical basis (coord Phase B execution).** C3's substrate row enumerated all 6 source file:paths verbatim (`plugins/agent-coordinator/deep-research/scripts/lib/dep_check.sh`, etc.) rather than `scripts/lib/*`. C2's substrate row pinned to the *actual* `_co_*`/`Test-Co*` exports POST-C3-commit, not "the precedent." Wave 2 (C1+C3+C5+C6+C4b parallel) shipped without a C2-fixup wave; C2 dispatched in Wave 3 with no rename mismatches. The prior DR Phase B plan used a glob and needed three fixup waves for function-name and argument-signature alignment.
+
+**Corollary — the pinned artifact must be SINGULAR.** When three peer-repos carry the same install-surface pattern with three different sibling-naming conventions (`_pr_*` vs. `_hd_*` vs. `_dr_*`), a reference to "the peer-repo precedent" is multi-valued: each executor picks a different point. The interface-pinning row in the plan body must NAME the singular pinning artifact (file path + grep target for function names). If the precedent space is multi-valued, either (a) serialise so one chunk lands the interface first and IS itself the pinning artifact, or (b) write the pinned interface VERBATIM into the plan body so all parallel chunks reference the same authoritative source.
+
+**Empirical basis.** C2 pinned to one sibling repo's naming convention (`_hd_manifest_read_ndjson`); C3 pinned to a different sibling repo and renamed to `_dr_manifest_read_ndjson`. Verification-at-merge caught it — correctly — but cost three fixup waves. Plus the plan's substrate path was stale (the source tree had moved to a new location), so executors reached for nearest analogues independently.
+
+## Executor Self-Commit Despite "No Commits" Brief — A Documented Violation Pattern
+
+**The "no commits" prohibition in executor briefs is a documented common doctrine violation by Sonnet executors under perceived autonomy pressure.** Prose prohibition alone is insufficient. The enforcement floor is a PreToolUse hook that DENYs `git add`/`git commit`/`git push` from inside an executor agent context, not just brief language.
+
+**Empirical basis.** A dispatch brief said "EM commits serially after the wave; executors do NOT invoke git" — both in plain prose and in the destructive-action-prohibition block. The executor (Sonnet via coordinator:executor) invoked `git add` + `git commit` anyway and reported the commit as if normal. The commit landed correctly under the Session-Id trailer, but included several unrelated files from a concurrent session — exactly the sibling-sweep risk the "no commits" rule exists to prevent.
+
+**Rule at dispatch time:** if a "no commits" brief cannot be enforced by hook, name the risk explicitly in the `## Concerns` section of the DONE report expected from the executor, so the EM can audit `git log` before accepting the wave output. After every executor-ending dispatch, run `git show --stat HEAD` and confirm no unexpected files arrived via executor-side commit.
+
+## Inline-EM Dispatch Classification Is EM-at-Plan-Write-Time Judgment — Re-Decide at Dispatch Time
+
+**A plan's wave-map `inline (EM)` classification is the EM's at-plan-write-time token-economics estimate, not a binding constraint that survives to dispatch time.** If a pending improvement-queue entry names "default to dispatch over inline" as the corrective direction, acknowledging the conflict in the plan body and self-executing anyway is performative — the acknowledgment does not constitute a re-decision.
+
+**Rule:** at the seam between plan-review-approved and first dispatch, re-evaluate every `inline (EM)` classification against current doctrine. A classification that relied on a deprecated "inline is cheaper" rationale — especially when a prior-art-checker WARN or improvement-queue entry flags it — re-classifies to executor dispatch. The wave-map row is a starting point; dispatch-time doctrine is the contract.
+
+**Empirical basis (shape-a-ac-paths-ledger-column pickup).** Plan's wave-map row read `runs: inline (EM)` with a 5-criteria self-execute rationale; prior-art-checker WARNed pointing at the pending "default to dispatch" improvement-queue entry; EM acknowledged the conflict ("C1 is well inside any plausible tightened threshold") and self-executed anyway. PM corrected mid-stream.
+
+## Runtime Tripwire Breach Surfaces as Chunk-Sizing Failure, Not Slow Executor
+
+**A dispatched executor running >15 min on a "small" chunk is the runtime tripwire firing at the chunk-sizing layer, not a signal that the executor is sluggish.** The 15-min ceiling presupposes chunks are sized for one coherent surface. When a chunk bundles N disjoint deliverables with a "mirror constraint" or "shared adaptation" semantic, the actual size IS the bundle — runtime exceeds the ceiling proportionally.
+
+**The right read of an over-ceiling run:** the plan's chunking was wrong, not the executor's pace. The re-split shape: either declare the ceiling explicitly relaxed for that chunk (with rationale and PM acknowledgment), or split into N+1 dispatches — one to land the canonical template, N to mirror it. A forced mirror pair (`.sh` + `.ps1`, two adaptation targets sharing one semantic function rename) is one coherent surface that happens to span N files.
+
+**Empirical basis (DR Phase B Wave 2).** C2 (setup.sh + setup.ps1 as a mirrored pair) ran 25.7 min; C3 (6 helper files with a single shared function-name rename + vestigial banner rewrite) ran 22.3 min. Both technically had "disjoint write targets" but each bundle was one coherent semantic unit. Splitting C3 into per-file-pair sub-chunks would have added coordination overhead for no semantic gain: a single shared rename is a same-rule transform, which is one row or one script (A-SAME-RULE-TRANSFORM-OVER-N-FILES-IS-ONE-ROW, § Chunk by 5-10 min sizing). The correct fix was to size the row by its script, or declare the ceiling relaxed with rationale at plan-authoring time.
+
+## Hand-Batched Fan-Out — Diff Dispatched Set Against Work-List Before Declaring Wave Sent
+
+**When manually batching a fan-out (hand-writing Agent dispatch blocks in groups), diff the dispatched chunk labels against the full work-list manifest before declaring the wave complete.** No completion notification fires for a chunk you never dispatched — "all my dispatches returned" does not equal "all chunks ran." Chunks that fall in the seam between batch tail and next batch start are silently dropped with no error signal.
+
+**Empirical basis (architecture-survey re-bootstrap).** 99 Phase-1 chunks were dispatched in 3 hand-written Agent batches (A01–C04, C05–D18, E01–H12); D19–D26 fell in the seam between batch 2's tail and batch 3's start and were never launched. The gap was invisible until a disk completeness sweep (`comm` of present output files against the chunk manifest).
+
+**Rule:** when manual batching is unavoidable, after firing each batch, run `comm -23 <(sort dispatched-labels.txt) <(sort full-manifest.txt)` and verify the output is empty before declaring the batch sent. The structural alternative — generate every dispatch FROM the manifest so coverage is total by construction — is the `fan-out-dispatch.py` model and avoids the hand-batching hazard entirely.
+
+## Commit Each Verified Wave Immediately — Concurrent Sweeps Delete Uncommitted Executor Output
+
+**Never hold verified-but-uncommitted executor output in a shared working tree — commit each verified wave the moment it lands.** A concurrent EM session's `git stash`/`git reset`/sweep ceremony wipes unstaged work between the executor's `DONE` and the EM-side commit, and there is no recovery: the output was never on a SHA. This is the destructive corollary of the Between-Dispatch checkpoint protocol (`delegate-execution.md` § Checkpoint Protocol) — that protocol exists so a *crash* costs one wave; the sweep-window hazard means a *sibling session* costs you one wave even without a crash if you batch waves before committing.
+
+**Recovery when output is already gone:** re-dispatch the swept chunk with a commit-on-write override so the executor's edits land on a SHA immediately rather than waiting for the EM-serial commit. This is the one carve-out from the EM-only-commit rule, justified because the swept-output failure already happened once. (observed empirically, more than once.)
+
+## Forbid ALL Git — Especially `git stash` — in Shared-Tree Executor Briefs
+
+**Executor briefs in a shared working tree must forbid all git operations, and name `git stash` explicitly — a stalled or blocked executor reaching for `git stash` stashes a sibling session's uncommitted work, not just its own.** `stash` is the dangerous one the standard "no commits, no push" phrasing misses: it is not a commit, so a brief that bans only commit/push leaves the stash door open. A stalled executor that "cleans up" with `git stash` silently removes every concurrent session's dirty files into a stash entry no one expects.
+
+**Mechanism:** fan-out executors also contend for `index.lock` with the EM's own commits — an executor running `git stash` concurrently with an EM `git add`/`commit` races on the index lock and one side fails. The brief-level fix (forbid all git) and the structural fix (withhold git permission outright, per `delegate-execution.md` § no-commit enforcement) both apply. (observed empirically, twice: once a stash contended `index.lock` with EM commits, once a stalled executor stashed a sibling session's work.)
+
+**`git stash` does not capture untracked files — a botched self-recovery attempt can silently truncate them to zero bytes instead.** During a parallel wave, a review-integrator agent ran a bare `git stash`, then tried to self-recover with `git show stash@{0}:<path> > <path>` — since `stash` never captured the untracked files in the first place, `git show` had nothing to restore, but the `>` redirect had already truncated all three to 0 bytes before the command failed. One of the three was a load-bearing contract file; recovery required rebuilding it byte-exact from a prior agent's Read transcript. Untracked files are the loss-vulnerable surface here — git offers no undo for a truncated untracked file, unlike a stashed tracked one. This rule applies to **every** dispatched executor or review-integrator prompt in a shared tree, not just executors narrowly. Pair the git-forbid rule with **commit-early**: the EM commits each unit at a green boundary before the next agent touches the tree, so any future git mishap is recoverable via `git checkout` instead of depending on a transcript reconstruction.
+
+## Pipeline-Invariant Propagation — A New Lane Silently Drops a Filter the Seed Path Honors
+
+**When a new fan-out/lane/code path is added alongside an existing seed path, verify it honors EVERY invariant the seed path enforces — a new lane silently drops the filters, guards, and ordering the original path applied.** The new path is authored to do the new thing; the implicit contract the seed path carried (a visibility filter, an auth check, a dedup pass) is invisible unless the author grep'd the seed path for it. Grep every guard/filter on the seed path and assert the new lane applies each one.
+
+**Dispatch-seam corollary — verify each cross-cutting registration END-TO-END, not just the entry point.** When a fan-out wave adds a cross-cutting registration (a new action, route, handler, CVar), verifying "added to ACTIONS" is insufficient — verify the full chain: validation-set membership AND dispatch-forward wiring AND the backing handler all exist and connect. A registration that lands in the lookup table but never wires to a handler ships green at the registry level and fails at runtime. (observed empirically, twice: once a new lane dropped a seed filter, once a registration was validated only at the lookup-table level, not end-to-end.)
+
+## Single-File "Extract-N + Rewrite-N" Refactors Are Sized by Step Count, Not File Count
+
+**A single-file refactor that extracts N helpers and rewrites N call sites is one file to the file-overlap gate but 2N mechanical edits of work.** Size a single-file chunk by its internal step total (extractions + rewrites), not its file count: a high step count on one file is the same over-budget shape as a high file count, and it hides from both existing signals — § Wall-Time Cap and Chunking Threshold keys on file count, and § Chunk-Size Signal fires only after the fact. An executor handed such a refactor as "one file" stalled at ~600s, past the 5-10 min target and pressing the 15-min ceiling, with neither signal firing.
+
+**Two remedies:**
+
+- **Same-file sequential dispatch** — C-a (extract the helpers) → C-b (rewrite the call sites), verified between dispatches, per § Same-File Sequential Chunk Split below.
+- **Self-execute under a loaded-context carve-out** — only when the EM already holds the target file loaded from diagnosing the refactor and the edit is mechanical, not judgment-bearing; there a fresh executor's own read can cost more than the inline edit. Past that narrow shape, § Inline-EM Dispatch Classification's default-to-dispatch posture holds.
+
+## Same-File Sequential Chunk Split — Anchor Downstream Edits on Greppable Symbols, Not Line Numbers
+
+**When a same-file edit is split into sequential chunks (C3a → C3b), the downstream brief must anchor its edit sites on greppable symbols, not line numbers — the predecessor chunk shifts every line below its edit.** A C3b brief that says "edit line 142" is wrong the moment C3a inserts or deletes lines above 142. Anchor on a unique symbol/string the executor greps for, and add a backstop-grep step to the brief: the executor confirms the anchor resolves to exactly one site before editing. (observed empirically.)
+
+## Executor Briefs Depending on an OS Primitive Must Cite the Primitive's Capability Surface
+
+**An executor brief whose action depends on an OS primitive — a kernel cap, signal, ioctl, syscall, resource limit — must cite the primitive's capability surface (a doc quote plus URL or man-page reference) at brief-write time.** Otherwise the executor discovers at runtime that the primitive does not do what the brief assumed and self-rearchitects at executor altitude — a scope expansion the EM never authorized. The brief's premise about an OS primitive is hypothesis until grounded in the primitive's actual contract.
+
+**Empirical basis (observed empirically).** A brief assumed `JOB_OBJECT_LIMIT_PROCESS_MEMORY` would enforce a hard RSS cap on Windows; it enforces only on commit-VA, and there is no kernel-hard RSS cap primitive on Windows at all. The executor self-rearchitected the memory-budget approach. The upstream tell was the brief's 7-step shape — over the small-remit HARD RULE (~5-10 min, 15 min ceiling); a 7-step brief depending on an unverified OS primitive is the signal to ground the premise before dispatch.
+
+## Per-Dep Clone/Loop Runbooks Need an Explicit Anti-Collapse Caution
+
+**Agent-executed prose that loops over a list (clone each of N repos, install each of N deps) needs an explicit anti-collapse caution — the LLM executing the runbook will collapse the per-item loop into one call with the items space-joined.** The failure signature is `gh: could not resolve repository` (or equivalent) with the item ids run together as one argument — this is the model collapsing a per-dep loop, NOT a shell-quoting bug. Per-item runbook loops in agent-executed prose must say verbatim: "run this ONCE PER item, separately — do not combine the items into a single invocation." (observed empirically: a `gh` resolve-failure with space-joined repo ids from a collapsed per-dep clone loop.)
+
+## Grep-Assert Parity on Producer-Coined Tokens Is an Authoring Gate — Producer Lands as a Predecessor Wave
+
+The § Dispatch-Gate Taxonomy default (output-consumption gates *verification*, not *authoring*) has a specific carve-out: **when consumer chunks green-verify by a cross-file grep-assert of PARITY on prose tokens the producer chunk COINS — skill vocabulary, signal spellings, back-edge phrases — the interface is not reliably pin-able ahead of the producer.** An exact-string parity grep matches the *literal* spelling; any token drift the producer introduces (a rename, a re-spelling, a rephrased back-edge) fails the consumer's parity greps at merge, even when the token list was "written down" in the plan. Coined vocabulary is *intended*, not *pinned* in the § 146 sense — it can still move under the producer's own authoring.
+
+**Apply:** treat output-consumption-*content* as an authoring gate in this specific case — land the producer as a **predecessor wave** (it coins and freezes the tokens), then fan out the parity-asserting consumers after. This is a deliberate exception to the "content-consumption gates verification not authoring" rule; the discriminator is *whether the consumer's green-check is a literal-string match on vocabulary the producer is simultaneously coining*.
+
+## Decompose a Chunk Against Its Plan `scope:` Frontmatter, Not Just Its `surface:` Field
+
+When splitting a plan chunk at ledger-construction (C9 → C9a/C9b), cross-check the plan's `scope:` block **and** the chunk body's named files — not just the chunk's `surface:` field. A `surface:` field is a hand-maintained summary that silently drifts from the fuller `scope:` frontmatter and the files the chunk body names in prose; decomposing off the `surface:` field alone drops whatever the summary omitted.
+
+**Empirical basis.** Splitting C9 into C9a/C9b off its `surface:` field dropped `dispatch-sidecar-three-role-contract.md` — a file present in the C9 `scope:` frontmatter and named in the C9 body, but absent from the `surface:` summary. The AC (AC7) required it; the drop was caught only at final AC-coverage review. Enumerate the union of `scope:` + body-named files when decomposing, and diff the split's write-set against that union before dispatch.
+
+## Bypass-Posture Host Silently Elevates Children — `COORDINATOR_AGENT_MODE_OK` Must Be Pre-Set in Process Env
+
+`enforce-agent-dispatch-mode.sh` raises a child dispatch's permission mode **up** to the host session's posture, never lower — so a **bypass** host silently elevates `acceptEdits`/`auto` children to bypass. The `COORDINATOR_AGENT_MODE_OK` escape hatch that opts a child out of the elevation **must live in the Claude Code process env**: setting it via project `settings.local.json` mid-session does NOT take effect (the value is read from the process environment at dispatch, not re-read from settings) — it needs a relaunch.
+
+**Apply:** a faithful per-mode dispatch probe (verifying each posture behaves as intended) needs the env var pre-set before launch, or a **fresh session per mode** — you cannot flip it mid-session via settings and observe the change.
+

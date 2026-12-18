@@ -11,7 +11,9 @@ from _unimatrix import protocol, sender_role
 
 STATES = ("live", "ambiguous", "vacant", "unknown")
 EVIDENCE = ("record", "attested", "roster-name")
-_GEM_NAME = re.compile(r"^group-em(?:-[0-9a-z]+)+$", re.IGNORECASE)
+# group-em-<token> is the Claude seat. <vendor>-group-em is the same seat on Grok
+# (grok-group-em). A longer tail such as worker-group-em-1 is not a seat.
+_GEM_NAME = re.compile(r"^(?:group-em(?:-[0-9a-z]+)+|[a-z0-9]+-group-em)$", re.IGNORECASE)
 _TEAMMATE = "group-em-assistant"
 _ENDED = frozenset({"ended", "dead", "exited", "stopped"})
 _RANK = {"record": 0, "attested": 1, "roster-name": 2}
@@ -57,19 +59,38 @@ def _candidate(row, evidence) -> dict:
             "session_id": row.get("sessionId") or "", "evidence": evidence}
 
 
-def _row_evidence(row, now) -> "str | None":
+def _live(row, now) -> bool:
+    """A row that is not ended or opted out and, when a mirror, carries a fresh stamp of the kind it has."""
     if not isinstance(row, dict) or not isinstance(row.get("name"), str):
-        return None
+        return False
     if row.get("status") in _ENDED or row.get(sender_role.ROLE_FIELD) == "none":
+        return False
+    if not _is_mirror(row):
+        return True
+    pushed = bool(row.get("unimatrixMirror")) and not row.get("unimatrixRemote") and protocol.far_liveness_fresh(row, now)
+    return bool(sender_role._fresh(row, now) or pushed)
+
+
+def _seen(row) -> float:
+    """Epoch seconds of the newest liveness stamp on a row; 0 when it carries none."""
+    stamps = []
+    far = row.get(sender_role.FAR_SEEN_FIELD)
+    if isinstance(far, (int, float)) and not isinstance(far, bool) and far == far:
+        stamps.append(far / 1000.0)
+    pushed = row.get(protocol.FAR_LIVE_AT_FIELD)
+    if isinstance(pushed, (int, float)) and not isinstance(pushed, bool) and pushed == pushed:
+        stamps.append(float(pushed))
+    return max(stamps) if stamps else 0.0
+
+
+def _row_evidence(row, now) -> "str | None":
+    if not _live(row, now):
         return None
-    mirror = _is_mirror(row)
-    fresh = sender_role._fresh(row, now) if mirror else True
     if row.get("unimatrixRemote") and not row.get("unimatrixMirror") \
-            and row.get(sender_role.ROLE_FIELD) == "group-em" and fresh:
+            and row.get(sender_role.ROLE_FIELD) == "group-em":
         return "attested"
     stem = _stem(row)
-    pushed = bool(row.get("unimatrixMirror")) and not row.get("unimatrixRemote") and protocol.far_liveness_fresh(row, now)
-    if _GEM_NAME.match(stem) and stem.lower() != _TEAMMATE and (fresh or pushed):
+    if _GEM_NAME.match(stem) and stem.lower() != _TEAMMATE:
         return "roster-name"
     return None
 
@@ -82,7 +103,7 @@ def _roster(rows, now) -> list:
             continue
         sid = row.get("sessionId")
         key = sid if isinstance(sid, str) and sid else ("row", index)
-        if key not in best or _RANK[evidence] < _RANK[best[key][0]]:
+        if key not in best or (_RANK[evidence], -_seen(row)) < (_RANK[best[key][0]], -_seen(best[key][1])):
             best[key] = (evidence, row)
     attested = [item for item in best.values() if item[0] == "attested"]
     chosen = attested or list(best.values())
@@ -90,16 +111,24 @@ def _roster(rows, now) -> list:
     return sorted(found, key=lambda c: (c["box"], c["name"], c["session_id"]))
 
 
-def _from_record(holder, rows) -> "dict | None":
+def _from_record(holder, rows, now) -> "dict | None":
+    """The holder's address from its newest live row; row order never decides."""
     sid = str(holder.get("session_id") or "")
-    row = next((r for r in rows or () if isinstance(r, dict) and sid and r.get("sessionId") == sid), None)
-    remote = bool(holder.get("remote"))
-    if row is None and remote:
+    if not sid:
         return None
-    address = row["name"] if row is not None and isinstance(row.get("name"), str) else (
-        "" if remote else str(holder.get("peer_name") or ""))
-    return {"name": str(holder.get("peer_name") or (_stem(row) if row else "")), "box": str(holder.get("box_id") or ""),
-            "address": address, "session_id": sid, "evidence": "record"}
+    live = [r for r in rows or () if isinstance(r, dict)
+            and sid in (r.get("sessionId"), r.get("session_id"), r.get("target")) and _live(r, now)]
+    if not live:
+        return None
+    row = max(live, key=lambda r: (_seen(r), r["name"]))
+    return {"name": _stem(row), "box": str(holder.get("box_id") or ""),
+            "address": row["name"], "session_id": sid, "evidence": "record"}
+
+
+def _recorded(holder) -> dict:
+    return {"name": str(holder.get("peer_name") or ""), "box": str(holder.get("box_id") or ""),
+            "address": str(holder.get("peer_name") or ""), "session_id": str(holder.get("session_id") or ""),
+            "evidence": "record"}
 
 
 def resolve(rows, *, holder=None, now=None) -> dict:
@@ -113,11 +142,13 @@ def resolve(rows, *, holder=None, now=None) -> dict:
     if holder is None:
         holder, fault = _read_holder()
     if isinstance(holder, dict) and holder.get("live") is True:
-        hit = _from_record(holder, rows)
+        hit = _from_record(holder, rows, now)
         if hit is not None:
             return {"state": "live", "candidates": [hit]}
     found = _roster(rows, now)
     if not found:
+        if isinstance(holder, dict) and holder.get("live") is True and not holder.get("remote"):
+            return {"state": "live", "candidates": [_recorded(holder)]}
         return {"state": "unknown" if fault else "vacant", "candidates": []}
     return {"state": "live" if len(found) == 1 else "ambiguous", "candidates": found}
 

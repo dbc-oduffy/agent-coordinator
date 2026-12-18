@@ -1,5 +1,6 @@
 ---
 name: uhura
+disable-model-invocation: true
 description: "PM-GATED. Hold this repo's PM comms channel: gate what reaches the PM."
 allowed-tools: ["Read", "Bash", "Glob", "Grep", "SendMessage", "ListAgents", "PushNotification", "Agent", "ToolSearch"]
 argument-hint: "[no arguments — invoke to take this repo's comms channel]"
@@ -15,7 +16,7 @@ conventions it borrows.
 
 ## Entry
 
-`"${COORDINATOR_SETTINGS_HOME:-$HOME/.coordinator-claude-settings}/bin/uhura-mode" enter --repo <root> --session-id <this-session> --name <peer-name>` (PowerShell: `& "$env:COORDINATOR_SETTINGS_HOME\bin\uhura-mode.exe"`, same arguments)
+`"${COORDINATOR_SETTINGS_HOME:-$HOME/.agent-coordinator-settings}/bin/uhura-mode" enter --repo <root> --session-id <this-session> --name <peer-name>` (PowerShell: `& "$env:COORDINATOR_SETTINGS_HOME\bin\uhura-mode.exe"`, same arguments)
 
 Resolve per `${CLAUDE_PLUGIN_ROOT}/snippets/resolve-coordinator-bin.md`. Entry never refuses: last writer wins. `who` reports the
 holder; `stand-down` releases it and is **scoped to the caller** — you cannot stand another session

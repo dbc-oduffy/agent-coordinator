@@ -98,7 +98,7 @@ by them, and consumers must not expect their local lessons to ever reach upstrea
 The agent-install contract sanctions `<settings-home>/<repo-id>/` as the home for a consumer's
 **own** durable data — data belonging to the consumer's installed copy, not to upstream or to any
 fleet-private machinery. `<settings-home>` resolves the same way it does everywhere else in the
-install contract (POSIX-host form: `${COORDINATOR_SETTINGS_HOME:-$HOME/.coordinator-claude-settings}`;
+install contract (POSIX-host form: `${COORDINATOR_SETTINGS_HOME:-$HOME/.agent-coordinator-settings}`;
 a PowerShell host resolves the same value via rung 0 / Shape W — see
 `coordinator/snippets/resolve-coordinator-bin.md`); `<repo-id>`
 scopes the directory per-repo so multiple consumer installs on one machine don't collide.

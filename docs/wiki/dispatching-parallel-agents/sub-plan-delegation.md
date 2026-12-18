@@ -91,3 +91,26 @@ Escalation procedure: author a spinoff for the sub-plan that outgrew its bounds 
 - `docs/wiki/baton-lifecycle/spinoff-handoffs.md` — when to fork rather than hold
 - `coordinator/snippets/em-operating-doctrine.md` § How to Plan and Hand Off — plan-skill invocation, dispatch defaults
 - `coordinator/skills/handoff/SKILL.md` § Handoff Lineage — spinoff frontmatter and PM-auth gate
+
+## Reviewer on a Live Shared Branch Needs an Explicit Snapshot Policy
+
+A reviewer handed a live git diff on a shared branch has its findings age mid-review as peers keep
+committing — a finding true when written can be stale, or simply wrong, by the time it is read.
+**A review-dispatch brief on a shared branch must state its snapshot policy explicitly**:
+lock-first-snapshot (review a pinned commit, findings are stable) or track-to-completion (review
+keeps re-reading HEAD, findings may shift) — never leave it implicit.
+
+**A reviewer reading a shared working tree will report a peer's in-flight edits as landed state**,
+and can invert a live race into apparent safety — a file mid-edit by a peer can read as "already
+fixed" when it is actually incomplete. Ask the reviewer for explicit committed-vs-working-tree
+discrimination in its findings, and have the EM re-check any "broken on disk" finding against HEAD
+before acting on it.
+
+## Frame Review Questions as "Is X True Now," Never "Was the Diff Applied Correctly"
+
+Ask a reviewer whether the file is consistent *now*, not whether the diff was applied correctly —
+a diff-scoped review question cannot surface a defect that predates the diff, because "was this
+change applied correctly" has no way to discover something the change never touched. Framing the
+question as "is X true of the file as it now stands" instead surfaces defects a correctness-of-
+the-change framing structurally cannot reach — including a third, unrelated contradiction nobody
+was looking for in one worked case.

@@ -38,7 +38,7 @@ from typing import NamedTuple
 #: from the `{` to find the true close, so a nested `${INNER:-...}` default
 #: value does not prematurely terminate the outer expansion (the shape
 #: `resolve-coordinator-bin.md` itself documents:
-#: `${COORDINATOR_SETTINGS_HOME:-${CLAUDE_HOME:-$HOME}/.coordinator-claude-settings}`).
+#: `${COORDINATOR_SETTINGS_HOME:-${CLAUDE_HOME:-$HOME}/.agent-coordinator-settings}`).
 _EXPANSION_OPEN_RE = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*):-")
 
 #: A forwarder invocation suffix: `/bin/<cli-name>`. Matched in the text
@@ -66,7 +66,7 @@ _TRAILING_WINDOW = 200
 #: so a doc that shows both forms side by side reports its POSIX line as
 #: unaccompanied -- the false positive this predicate exists to avoid.
 #: The path prefix before `\bin\` varies (`$env:COORDINATOR_SETTINGS_HOME`,
-#: `$HOME\.coordinator-claude-settings`, ...) so only the `\bin\<cli>.<ext>`
+#: `$HOME\.agent-coordinator-settings`, ...) so only the `\bin\<cli>.<ext>`
 #: suffix inside the quotes is pinned; `<cli>` is captured so a same-CLI
 #: pairing (see `_has_nearby_shape_w_sibling`) can be checked structurally,
 #: never by matching prose like "PowerShell hosts use Shape W".

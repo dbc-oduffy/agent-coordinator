@@ -281,7 +281,7 @@ These surfaces are NOT subject to the placement law:
 - Decisions: `docs/decisions/`
 - Settings and config: `settings.json`, `.mcp.json`, `CLAUDE.md`, the (now-removed) `the (now-removed) meta-repo local-doctrine file`
 - `docs/README.md` (meta-repo master index — stays; updated to point cross-repo to engine-repo-resident plans)
-- **`.content-root`** — **a disposable, non-authoritative mirror under `~/.claude`.** The durable, authoritative coordinator-root anchor is now the settings-home machine-local registry (`~/.coordinator-claude-settings/machine-local/registry.local.toml`, key `repos.content_root`), mirroring the engine repo's own analogous root-anchor file. `~/.claude/.content-root` remains as a regenerated, untracked cache (never a committed per-machine value); it is downstream of the registry, not the source of truth; the engine repo's `coordinator/bin/coordinator-settings-home` (the settings-home resolution seam).
+- **`.content-root`** — **a disposable, non-authoritative mirror under `~/.claude`.** The durable, authoritative coordinator-root anchor is now the settings-home machine-local registry (`~/.agent-coordinator-settings/machine-local/registry.local.toml`, key `repos.content_root`), mirroring the engine repo's own analogous root-anchor file. `~/.claude/.content-root` remains as a regenerated, untracked cache (never a committed per-machine value); it is downstream of the registry, not the source of truth; the engine repo's `coordinator/bin/coordinator-settings-home` (the settings-home resolution seam).
 - **`~/.claude/setup/`** — coordinator-written, coordinator-read, authoritative, durable, and
   deliberately RETAINED under `~/.claude` (RETAINED-UNDER-CLAUDE): nothing reads `setup/` from settings-home at runtime,
   and migrating it would create two diverging copies the fail-loud divergent-file guard then
@@ -293,23 +293,23 @@ These surfaces are NOT subject to the placement law:
 intentional ones are enumerated above (`setup/` chief among them), each retained on a named
 authority, and this section is what classifies them as such.
 
-**Surfaces that RELOCATED to the coordinator settings home (`~/.coordinator-claude-settings/`):**
+**Surfaces that RELOCATED to the coordinator settings home (`~/.agent-coordinator-settings/`):**
 
 The durable-substrate-to-settings-home plan moved the full coordinator durable substrate out of `~/.claude` to make it clone-mutation-independent. The precise home location:
 
 ```
 COORDINATOR_SETTINGS_HOME env var   (XDG / sandbox override — see machine-local-registry.md §4e)
-  else ${CLAUDE_HOME:-$HOME}/.coordinator-claude-settings
+  else ${CLAUDE_HOME:-$HOME}/.agent-coordinator-settings
 ```
 
 Relocated surfaces:
 
-| Surface | Old `~/.claude/…` location | New `~/.coordinator-claude-settings/…` location | Transitional compat |
+| Surface | Old `~/.claude/…` location | New `~/.agent-coordinator-settings/…` location | Transitional compat |
 |---|---|---|---|
-| `machine-local/` | `~/.claude/machine-local/` | `~/.coordinator-claude-settings/machine-local/` | `~/.claude/machine-local` is a realpath-symlink to the settings home; consumers that read via the old path continue to resolve through it. Removed at phase-2 gated tail (all 5 consumers confirmed). |
-| `.coordinator-venv/` | `~/.claude/.coordinator-venv/` | `~/.coordinator-claude-settings/.coordinator-venv/` | Rebuilt (never copied) by `install-substrate.py` (C10a) via the native venv builder (`coordinator_core.install.ensure_venv`, engine-repo-resident); legacy venv removed only after rebuild + health probe both confirm healthy. |
-| `bin/` resolver family | `~/.claude/bin/machine-local` etc. | `~/.coordinator-claude-settings/bin/` | **Phase-2 gated tail: cleared** (owns-zero retirement, Gate 6) — the compat-mirror producer (`substrate.py`'s Step 3c-compat) is deleted; a fresh install writes forwarders to settings-home ONLY, minting nothing into `~/.claude/bin`. Coordinator does not *write* to that path. Pre-existing installs still have real files under `~/.claude/bin` until an uninstall/reinstall sweeps them (leg #7, individually, never `rm -rf`) — a fresh install resolves through settings-home only, but pre-existing installs may still fall back to `~/.claude/bin` as a last-resort read until swept (Gate 1's `bare_forwarder.py` settings-home-first rung and Gate 3's soft-fallback rungs deliberately retain that fallback by design, AC2/AC4). |
-| `settings-manifest.md` | `~/.claude/settings-manifest.md` | `~/.coordinator-claude-settings/settings-manifest.md` | None needed. |
+| `machine-local/` | `~/.claude/machine-local/` | `~/.agent-coordinator-settings/machine-local/` | `~/.claude/machine-local` is a realpath-symlink to the settings home; consumers that read via the old path continue to resolve through it. Removed at phase-2 gated tail (all 5 consumers confirmed). |
+| `.coordinator-venv/` | `~/.claude/.coordinator-venv/` | `~/.agent-coordinator-settings/.coordinator-venv/` | Rebuilt (never copied) by `install-substrate.py` (C10a) via the native venv builder (`coordinator_core.install.ensure_venv`, engine-repo-resident); legacy venv removed only after rebuild + health probe both confirm healthy. |
+| `bin/` resolver family | `~/.claude/bin/machine-local` etc. | `~/.agent-coordinator-settings/bin/` | **Phase-2 gated tail: cleared** (owns-zero retirement, Gate 6) — the compat-mirror producer (`substrate.py`'s Step 3c-compat) is deleted; a fresh install writes forwarders to settings-home ONLY, minting nothing into `~/.claude/bin`. Coordinator does not *write* to that path. Pre-existing installs still have real files under `~/.claude/bin` until an uninstall/reinstall sweeps them (leg #7, individually, never `rm -rf`) — a fresh install resolves through settings-home only, but pre-existing installs may still fall back to `~/.claude/bin` as a last-resort read until swept (Gate 1's `bare_forwarder.py` settings-home-first rung and Gate 3's soft-fallback rungs deliberately retain that fallback by design, AC2/AC4). |
+| `settings-manifest.md` | `~/.claude/settings-manifest.md` | `~/.agent-coordinator-settings/settings-manifest.md` | None needed. |
 
 **`setup/` is NOT in this table — it never relocated.** `setup/` is intentionally excluded from the settings-home migration: nothing reads `setup/` from the settings home at runtime (coordinator continues to read `~/.claude/setup/`), and the percolation step in `install-substrate.py` writes the canonical copy there. Migrating it would create two diverging locations that the fail-loud divergent-file guard then blocks on every re-run.
 

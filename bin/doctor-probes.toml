@@ -66,7 +66,7 @@ fix = "none"
 symptom_keywords = ["mcpServers absent", "enabled plugin missing mcp server", "config missing", "mcpServers entry"]
 triage = false
 severity_if_fail = "degraded"
-remediation = "An enabled MCP-serving plugin (project-rag, example-game-repo-control, or notebooklm) has no entry in ~/.claude.json mcpServers — re-run plugin install to register it. An empty mcpServers map is otherwise healthy (coordinator ships no first-party MCP server; core: none, docs/wiki/mcp-topology.md)."
+remediation = "An enabled MCP-serving plugin (example-retrieval-repo, example-game-repo-control, or notebooklm) has no entry in ~/.claude.json mcpServers — re-run plugin install to register it. An empty mcpServers map is otherwise healthy (coordinator ships no first-party MCP server; core: none, docs/wiki/mcp-topology.md)."
 
 
 [[probe]]

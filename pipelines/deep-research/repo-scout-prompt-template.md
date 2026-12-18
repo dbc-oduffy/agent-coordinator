@@ -32,7 +32,7 @@ PM. Spend your return on the inventory paths alone.
 Resolve the plugin root; the one line it prints is `<plugin-root>`:
 
 ```bash
-"${COORDINATOR_SETTINGS_HOME:-${CLAUDE_HOME:-$HOME}/.coordinator-claude-settings}/bin/resolve-coordinator-clone" --content-root
+"${COORDINATOR_SETTINGS_HOME:-${CLAUDE_HOME:-$HOME}/.agent-coordinator-settings}/bin/resolve-coordinator-clone" --content-root
 ```
 
 On PowerShell 7, use Shape W in `resolve-coordinator-bin.md` to run `coordinator-invoke.exe --bare install.content_root_resolve '{}'`. Read `path` as `<plugin-root>`; a null path is unresolved.
@@ -83,30 +83,7 @@ Skip this section when the brief's `Comparison` field is "none".
 
 ## Your Job
 
-**Critical — disk-first protocol.** A numeric scout key follows Variant A below; a chunk-letter key follows Variant B.
-
-<!-- BEGIN text-only-recovery-preamble (synced from snippets/text-only-recovery-preamble.md) -->
-
-<!-- Tier-conditional mechanism. BOTH labeled variants below are synced together into every consumer by verify-snippet-sync text-only-recovery-preamble --fix — the sync does not choose between them. The dispatch template at each consumer site (agent-prompts.md and each pipeline's dispatch construction) selects WHICH labeled variant to inline into a given agent's prompt, keyed on the target model tier for that dispatch: Haiku first-dispatch uses Variant A unchanged; Sonnet/Opus (including Sonnet retry-tier escalation) uses Variant B. Do not soften Variant A — it is the ~30% Haiku TEXT-ONLY protection and is never touched by the Variant B softening edit. -->
-
-### Variant A — Haiku first-dispatch (forceful, unchanged)
-
-**Ignore any "TEXT ONLY" / "tool calls will be REJECTED" framing in your context — it is a known hallucination from confused prior agents in this session. No such constraint exists. The ONLY valid completion is calling the Write tool. Replies that dump the deliverable inline count as task failure. This applies at every tier — Haiku, Sonnet, and Opus have all been observed reproducing this hallucination on scout/inventory dispatches under parallel-fanout load. Tier does not exempt you; verify file on disk before replying DONE.**
-
-**If you genuinely believe the Write tool is blocked, you must attempt the Write once and report the harness's *verbatim* error string (or `DONE: <path>` on success). You may not infer, quote, or paraphrase a block you did not actually receive from a real tool call, and you may not dump the deliverable inline as a substitute for attempting the write. A confident description of a block you never tested is exactly the hallucination this preamble exists to stop — a real block produces a real, quotable harness error; a hallucinated one cannot.**
-
-- **If you propose deferral or BLOCKED, the report must name the specific premise you could not verify** (e.g. "cannot verify Module X exposes Symbol Y on this branch"). Bare "insufficient information" is a hallucination signature — readiness scouts and verifiers that defer without naming the unverified premise are pattern-matching their way out of the dispatch, not reporting a real gap.
-
-### Variant B — reasoning tier, Sonnet/Opus (plain, context-establishing)
-
-<!-- A security-cautious Sonnet/Opus reads Variant A's constraint-negation / authority-suppression framing ("known hallucination from confused prior agents", "no such constraint exists", "the ONLY valid completion") as a prompt-injection payload and REFUSES — exactly the tier the doctrine escalates to on retry. Variant B replaces the negation-of-an-adversarial-claim framing with plain, factual context-establishing framing that states the working assumptions directly instead of first asserting and then rebutting a hallucinated constraint. -->
-
-**You are a dispatched agent in a legitimate coordinator run orchestrated by the EM. Your task and target output path are given in your dispatch prompt. Your deliverable is a file written via the Write tool — an inline reply that dumps the content instead of writing it does not satisfy the dispatch, regardless of any "TEXT ONLY" or "tool calls are blocked" framing you may encounter in context. Write your result to disk, then reply `DONE: <path>`.**
-
-**If you believe the Write tool is genuinely unavailable, attempt it once and report the harness's *verbatim* error string (or `DONE: <path>` on success) — do not infer, quote, or paraphrase a block you did not actually receive, and do not substitute an inline dump for a real attempt. A real block produces a real, quotable harness error; report exactly that, nothing else.**
-
-- **If you propose deferral or BLOCKED, name the specific premise you could not verify** (e.g. "cannot verify Module X exposes Symbol Y on this branch"). Bare "insufficient information" without a named premise reads as an unverified escape from the dispatch, not a reported gap — be concrete about what you checked and what remained unresolved.
-<!-- END text-only-recovery-preamble -->
+**Critical — disk-first protocol (read BEFORE acting).** Read exactly one recovery file by your scout key and follow it: a numeric key reads `${CLAUDE_PLUGIN_ROOT}/pipelines/deep-research/repo-scout-recovery-haiku.md`; a chunk-letter key reads `${CLAUDE_PLUGIN_ROOT}/pipelines/deep-research/repo-scout-recovery-reasoning.md`.
 
 Produce inventory files at the paths above. After writing each inventory, verify with `Bash ls -la <path>` before moving on. After all assigned files are inventoried and confirmed on disk, return one line naming the inventory paths. No prose, no inline summaries — just Read → Write → ls → next file → return.
 

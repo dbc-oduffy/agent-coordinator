@@ -9,11 +9,10 @@ through the settings-home `hook-run` door, which emits the warp run and answers 
 rewrite to the emitted script. Each stub's deny carries its own tail: retry once, then the
 hand route (engine-ask: do the work by hand; bug-blitz: run the grind by hand), filing the failure to the engine owner. Its rewrite IS the payload every leg below judges, so the receipt legs verify the
 script the call will actually fire; its envelope composes first. Any other call skips the
-stage without a spawn. Denied, final: an engine deny; a submission the engine does not answer
-(no launcher, spawn failure, timeout, no envelope); and any answer, allow or empty, that
-carries no `updatedInput.scriptPath`. The last carries the engine's own
-`additionalContext`/`systemMessage` words, so a refusal reads as the engine's. The stub never
-runs as if it were the run; its own halt covers the hook not firing.
+stage without a spawn. Engine denies and queued receipts pass through as final replies.
+Unanswered submissions (no launcher, spawn failure, timeout, no envelope) and other answers
+without `updatedInput.scriptPath` are denied. The latter carry the engine's own words.
+The stub never runs as if it were the run; its own halt covers the hook not firing.
 
 ARGS-INLINE STAGE (after the submission stage, before REGISTRY; never denies). A Workflow call
 whose `args` is exactly `{argsFile, argsSha256}` is handed to `hooks.preuse_workflow_args_inline`
@@ -354,6 +353,7 @@ _REFUSAL_REMEDY = " Fix the args and retry once; if it still refuses, "
 _REFUSAL_WORDS_CAP = 280 - len(_REFUSAL_LEAD) - len(_REFUSAL_REMEDY) - max(
     len(t) for t in _DENY_TAILS.values()
 )
+_SPOOL_RECEIPT_RE = re.compile(r"(?:coordinator: )?SPOOLED as [0-9a-fA-F]{16}\b")
 
 
 def _refused(env: dict, deny_tail: str) -> dict:
@@ -554,14 +554,21 @@ def _dispatch(raw: str) -> int:
         submitted, crumb = _engine_submission(op, raw, payload)
         if submitted is None:
             submitted = _unreached(crumb, deny_tail)
-        fired = _hso(submitted).get("updatedInput")
+        hso = _hso(submitted)
+        fired = hso.get("updatedInput")
         # A submission refusal is a floor guard: it denies at every guard level, so no
         # protected-act roster gate applies to the engine's deny or this stage's own.
-        if _hso(submitted).get("permissionDecision") == "deny":
+        if hso.get("permissionDecision") == "deny":
             _write_bytes(sys.stdout, json.dumps(submitted) + "\n")
             return 0
         if not (isinstance(fired, dict) and fired.get("scriptPath")):
-            _write_bytes(sys.stdout, json.dumps(_refused(submitted, deny_tail)) + "\n")
+            reason = hso.get("permissionDecisionReason")
+            # The warm door's spooled envelope carries its receipt in systemMessage.
+            if reason is None:
+                reason = submitted.get("systemMessage")
+            if not (isinstance(reason, str) and _SPOOL_RECEIPT_RE.match(reason)):
+                submitted = _refused(submitted, deny_tail)
+            _write_bytes(sys.stdout, json.dumps(submitted) + "\n")
             return 0
         _log_call(raw, f"submitted script={fired['scriptPath']}")
         payload["tool_input"] = fired

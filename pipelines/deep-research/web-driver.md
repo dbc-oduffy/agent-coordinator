@@ -94,7 +94,7 @@ When the Workflow's task notification arrives (its result is the sweep's return 
       than inventing a stamp for a path it cannot stat.
       A timestamp offered in a completion message is an estimate — `claims-emit` validates RFC3339 *shape*, so a confident guess lands in the durable sidecar indistinguishable from a measured value. Take the pipeline token from the completion message; take the clock from the file.
    ```bash
-   "${COORDINATOR_SETTINGS_HOME:-$HOME/.coordinator-claude-settings}/bin/claims-emit" \
+   "${COORDINATOR_SETTINGS_HOME:-$HOME/.agent-coordinator-settings}/bin/claims-emit" \
      --producer web-research \
      --out {run-dir}/outputs/{run-stem} \
      --ran-at "$RAN_AT" \
@@ -105,7 +105,7 @@ When the Workflow's task notification arrives (its result is the sweep's return 
 
 6. Commit:
    ```bash
-   "${COORDINATOR_SETTINGS_HOME:-$HOME/.coordinator-claude-settings}/bin/coordinator-safe-commit" "deep-research: pass 1 complete — {topic-slug}"
+   "${COORDINATOR_SETTINGS_HOME:-$HOME/.agent-coordinator-settings}/bin/coordinator-safe-commit" "deep-research: pass 1 complete — {topic-slug}"
    ```
 7. **Read the coverage audit** (always-on for web — see § Coverage Auditor Dispatch below).
 8. Scratch that persists across runs lives in `{workdir}/`.
@@ -152,13 +152,13 @@ When the pass-2 Workflow's task notification arrives:
 1. Read `{workdir}/deepening-delta.md`; verify substantive content; read pass-2 advisory if present.
 2. **Merge delta into `{output-path}`** per the rules in `pipelines/web-research-internals.md` § Step 6.7 (Resolved Contradictions, Filled Gaps, Updated Claims, Open Questions, strip provenance markers).
 3. Write merged doc back to `{output-path}` and `{workdir}/synthesis-merged.md`.
-4. Commit via the settings-home forwarder: `coordinator-safe-commit "deep-research: pass 2 deepening merged — {topic-slug}"` (resolve as `"${COORDINATOR_SETTINGS_HOME:-$HOME/.coordinator-claude-settings}/bin/coordinator-safe-commit"`, per Step 6's fenced form).
+4. Commit via the settings-home forwarder: `coordinator-safe-commit "deep-research: pass 2 deepening merged — {topic-slug}"` (resolve as `"${COORDINATOR_SETTINGS_HOME:-$HOME/.agent-coordinator-settings}/bin/coordinator-safe-commit"`, per Step 6's fenced form).
 5. Proceed to Step 7.
 
 ## Step 7 — Finalize
 
 1. The work directory stays at `{run-dir}/workdir`; nothing is moved or archived out of the run dir.
-2. Commit via the settings-home forwarder: `coordinator-safe-commit "deep-research: cleanup — {topic-slug}"` (resolve as `"${COORDINATOR_SETTINGS_HOME:-$HOME/.coordinator-claude-settings}/bin/coordinator-safe-commit"`, per Step 6's fenced form).
+2. Commit via the settings-home forwarder: `coordinator-safe-commit "deep-research: cleanup — {topic-slug}"` (resolve as `"${COORDINATOR_SETTINGS_HOME:-$HOME/.agent-coordinator-settings}/bin/coordinator-safe-commit"`, per Step 6's fenced form).
 3. Present executive summary to PM for discussion:
    - If deepening occurred: "Research complete (2 passes). Pass 1 identified {gap_count} gaps ({high_severity_gaps} high-severity); pass 2 filled {N}. See synthesis at `{output-path}`."
    - If no deepening: "Research complete (single pass). Coverage score: {coverage_score}/5. See synthesis at `{output-path}`."

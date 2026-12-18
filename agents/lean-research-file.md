@@ -1,8 +1,9 @@
 ---
 name: lean-research-file
+mcpServers: []
 omitClaudeMd: true
 executes-rows: false
-description: "Local-file research worker: reads sources, writes files."
+description: "Local-file research worker: writes files."
 model: sonnet
 effort: low
 tools: ["Read", "Write", "Grep", "Glob", "Bash", "PowerShell"]

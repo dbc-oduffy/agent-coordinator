@@ -22,18 +22,7 @@ verifier to check the engine dependency and the host checks to verify native beh
 ### The settings home
 
 The **settings home** contains `bin/`, `machine-local/`, the plugin copy and `state/`.
-The cutover-capable engine uses `~/.agent-coordinator-settings` for fresh installs.
-Existing `~/.coordinator-claude-settings` installs use the installed engine's
-`python -m coordinator_core.install.settings_home_cutover check` before migration.
-Run from the published engine root with its enrolled Python. Record the engine revision,
-check output and exit code (0 moved with no owned blockers, 3 unmoved or neither
-directory exists, 1 owned blocker or incomplete scan). Review the holder list even
-when check exits 0.
-Never create the destination manually. Its presence changes peer routing immediately.
-In the Group EM's quiet window, resolve any reported holders and run the same module
-with `apply`. Afterward require check exit 0, ready peer routes, a fresh session launch
-and a warm engine response. Record the `undo --dry-run` output and retain the journal
-for recovery with `undo`.
+The engine uses `~/.agent-coordinator-settings`.
 Every run rebuilds `install-receipt.json` from that run's resolution journal, so its writer
 list names this run's writers. If the rebuild fails, the install prints an `[ADVISORY]` line
 and the receipt on disk may be from an earlier run.
@@ -366,9 +355,7 @@ exists. Both commands are read-only:
 "${COORDINATOR_SETTINGS_HOME:-$HOME/.agent-coordinator-settings}/bin/machine-local" get repos.agent_klabauter
 ```
 
-PowerShell: `& "$(if ($env:COORDINATOR_SETTINGS_HOME) { $env:COORDINATOR_SETTINGS_HOME } else { "$HOME\.agent-coordinator-settings" })\bin\machine-local" get repos.agent_klabauter`.
-(When upgrading an existing legacy box before the § The settings home cutover, probe `.coordinator-claude-settings` instead.)
-A printed engine path means a prior install registered an engine: reuse it, and let `--plan` report
+PowerShell: `& "$(if ($env:COORDINATOR_SETTINGS_HOME) { $env:COORDINATOR_SETTINGS_HOME } else { "$HOME\.agent-coordinator-settings" })\bin\machine-local" get repos.agent_klabauter`.      A printed engine path means a prior install registered an engine: reuse it, and let `--plan` report
 the host's runtime decision (`codex_runtime`, `agy_runtime`, `grok_runtime`, `muse_runtime` or
 `vibe_runtime`, each `enrol` or `skip`). No output, a missing `machine-local` or a nonzero exit
 means a cold box: start at Step 1.
@@ -376,9 +363,9 @@ means a cold box: start at Step 1.
 ### Grok probe
 
 Then `grok plugin list`: a listed `coordinator` plugin means the Grok leg was installed before;
-read its source path with the check under § Verify the plugin Grok discovers. Also check
-`$GROK_HOME/skills` (default `~/.grok/skills`) for `pickup` and `sizing`: present means
-`--hosts grok` seeded them (Step 5); absent means `/pickup` is not available yet.
+read its source path with the check under § Verify the plugin Grok discovers. Plugin enrollment
+exposes `pickup` and `sizing` directly. Their legacy directories under `$GROK_HOME/skills`
+(default `~/.grok/skills`) can be absent after a successful install.
 
 ### Tracks
 
@@ -398,14 +385,13 @@ not an attempt to run a nonexistent script. The installer chooses the track once
 
 ### Verify the plugin Grok discovers
 
-The install track reflects Claude's plugin registry. On update or repair, follow Step 1d
-with the intended Coordinator source. Grok copies local plugins and can keep two copies
-with the same name and version after a checkout moves.
+On update or repair, let the engine manage the existing registration. Grok installs a copy
+and can keep two copies with the same name and version after a checkout moves.
 
 Run `grok plugin list` to see all source paths. From the project and profile where you
-will work, run `grok inspect --json`. In `skills`, find `pickup` with `source.type`
+will work, run `grok inspect --json`. In `skills`, find `pickup` and `sizing` with `source.type`
 equal to `plugin` and `source.plugin_name` equal to `coordinator`. Compare the file at
-`source.path` with `skills/pickup/SKILL.md` in the intended source. A missing entry or
+each `source.path` with that skill's `SKILL.md` in the intended source. A missing entry or
 differing bytes leave the update unverified. Preserve any separately listed user skill.
 
 ### Who runs what
@@ -501,12 +487,17 @@ Installing coordinator is installing a *collaboration contract, not software*: i
 everything and **do not offer a choice.** Cherry-pick is unsupported (downstream repos depend on
 the full infra); if the human asks for a subset unprompted, say so before proceeding.
 
-### 1d. Install the plugin tree (`grok plugin install`)
+### 1d. Grok enrollment and legacy registration recovery
 
-Run it on every track, including `update` / `already current`: `--plan` reads only Claude's plugin
-registry, and no other command puts the plugin into Grok. Install from a **clean source**, never a
-working clone root: that copies `.git`, `scratch/`, `state/` and `.coordinator-local/`. Either
-install from GitHub, which fetches the committed tree:
+Use the engine installer's `grok_runtime` decision when the plan offers it. The engine enrolls
+Grok from a clean plugin source and handles existing registrations during update and repair.
+Close Grok sessions before applying an install that may replace the registration. Uninstall
+deletes the directory a running session bound at startup and disables that session's hooks
+until restart, even after a new copy is installed.
+
+If a legacy registration still points at a copy containing `.git`, close Grok, identify the
+coordinator registration with `grok plugin list`, and remove it with
+`grok plugin uninstall coordinator --confirm`. Install the intended clean release from GitHub:
 
 ```bash
 grok plugin install dbc-oduffy/agent-coordinator --trust
@@ -516,9 +507,9 @@ or export the clone's tracked files into a fresh empty directory (bash; Git Bash
 install from that:
 
 ```bash
-mkdir <plugin-src>
-git -C <coordinator-clone> archive HEAD | tar -x -C <plugin-src>
-grok plugin install <plugin-src> --trust
+mkdir "<plugin-src>"
+git -C "<coordinator-clone>" archive HEAD | tar -x -C "<plugin-src>"
+grok plugin install "<plugin-src>" --trust
 ```
 
 The plugin root is the directory that holds `.claude-plugin/` and `bin/`: the clone root for the
@@ -527,21 +518,16 @@ public repo.
 - **It copies.** The command copies the source tree into `~/.grok/installed-plugins/`; it does not
   link, so edits in the checkout never reach the installed copy. The `local:` path in
   `grok plugin list` is provenance, not a link. Treat the installed copy as a snapshot.
-- **It flattens the component count.** `grok plugin validate` is green but reports one skill
-  dir, one command dir and one agent dir for the whole plugin. Whether Grok executes
-  `hooks/hooks.json` (Claude event names) is unverified. Do not count a Grok install as governed.
+- **Confirm the replacement.** Check `grok plugin list` for one coordinator registration and
+  confirm its installed tree has no `.git`. Start a new session, submit a prompt to observe
+  coordinator hook execution, and verify plugin-owned skills under § Verify the plugin Grok discovers.
 - **Windows: set `GROK_SHELL=bash`.** On Windows Grok runs hook commands under pwsh and ignores
   a hook's `"shell"` field, so the plugin's bash hooks fail (`VAR=value` prefixes are not
   recognized; ParserErrors). Set it once per user, then open a new shell:
   `[Environment]::SetEnvironmentVariable('GROK_SHELL','bash','User')`.
-- **Restart before hooks can fire.** A running Grok session does not pick up the installed
-  plugin's hooks; start a new session.
 - **Inspect by name.** `grok plugin details` takes the plugin name (`coordinator`), not the
   marketplace id that `grok plugin list` prints first; the id returns `Plugin not found`.
-- **It is not the engine install.** The Grok install path never reads the settings home
-  (`COORDINATOR_SETTINGS_HOME`) or runs the engine installer, and there is no
-  `/coordinator:install` in Grok. Handoffs, memos, coverage and guards still need the engine
-  (Step 3) and Claude hooks.
+- Complete engine provisioning in Step 3 for handoffs, memos, coverage and guards.
 
 ### 1e. Clone the engine and register it — a clone, **not** an install
 
@@ -554,7 +540,7 @@ and Step 2 fails on its first command with an unset root otherwise. The order is
 **Look before you clone:**
 
 ```bash
-# 1. Already registered? (Use .coordinator-claude-settings only on an unmigrated legacy box.)
+# 1. Already registered?
 "${COORDINATOR_SETTINGS_HOME:-$HOME/.agent-coordinator-settings}/bin/machine-local" \
     get repos.agent_klabauter 2>/dev/null
 # Set this to the absolute coordinator clone path selected in Step 1a (e.g. "$PWD").
@@ -593,8 +579,7 @@ registry="${COORDINATOR_SETTINGS_HOME:-$HOME/.agent-coordinator-settings}/bin/ma
 "$registry" set repos.agent_klabauter "$engine_clone"
 ```
 
-PowerShell: `& "$settingsHome\bin\machine-local" set repos.agent_klabauter "<absolute path of verified engine clone>"`
-(use `.coordinator-claude-settings` only when upgrading an existing legacy box before cutover).
+PowerShell: `& "$settingsHome\bin\machine-local" set repos.agent_klabauter "<absolute path of verified engine clone>"`.
 
 Read the existing channel with `"$registry" get engine.target` (PowerShell: `& "$settingsHome\bin\machine-local" get engine.target`). Preserve a configured
 channel. On a fresh public installation, set the channel with `"$registry" set engine.target main`.
@@ -607,8 +592,7 @@ falls through to any sibling engine checkout it can find.
 > `<settings-home>/machine-local/registry.local.toml` (`<settings-home>` is
 > `${COORDINATOR_SETTINGS_HOME:-$HOME/.agent-coordinator-settings}` on POSIX or
 > `$(if ($env:COORDINATOR_SETTINGS_HOME) { $env:COORDINATOR_SETTINGS_HOME } else { "$HOME\.agent-coordinator-settings" })`
-> in PowerShell; create `<settings-home>/machine-local` if absent — use `.coordinator-claude-settings`
-> only when upgrading an existing legacy box before cutover, never create `.coordinator-claude-settings` on a fresh box):
+> in PowerShell; create `<settings-home>/machine-local` if absent):
 >
 > ```toml
 > [repos]
@@ -652,8 +636,9 @@ without loading the plugin. POSIX uses
 Then invoke from any directory with absolute roots.
 POSIX: `python3 "<klabauter-clone>/lib/install/coordinator_install.py" --plan`;
 PowerShell: `& "<resolved-python>" "<klabauter-clone>/lib/install/coordinator_install.py" --plan`.
-Show the returned orientation before asking posture and optional choices. Apply the complete
-answers using the same script with `--answers <answers-file>`; never invent decision IDs.
+Show the returned orientation. On `update` or `repair`, reuse a recorded posture and name and
+ask only decisions with no recorded answer. On `fresh`, ask posture and the operator name.
+Apply the complete answers using the same script with `--answers <answers-file>`; never invent decision IDs.
 The installer persists posture into `~/.claude/coordinator-identity.yaml`, custom text as
 `posture_text`; never hand-write em-context.md.
 
@@ -666,13 +651,16 @@ do not replace script results; defer normal project work until the install is re
 ### Ask the human once
 
 Show `orientation` from the current `--plan` output. Then present one questionnaire in one
-message using exactly the entries in `decisions`, in order. Use each entry's `id`, `question`,
-`why`, `options` and `default`. Explain what declining leaves out and let the human choose or
-accept the emitted default. For an operator name already supplied by the human, show the known
-value for confirmation. Ask for any step consent from `answers_shape` in the same message.
-Never answer an optional extra for the human, and never drop one because a non-interactive
-default would skip it. Ask every decision on every guided install; never inherit a posture or
-operator name silently.
+message. When `environment.track` is `update` or `repair`, an installation is already present
+and this machine has one identity. Reuse a recorded answer and do not ask it again. Recorded
+posture is `engagement_posture` and the recorded name is `operator_name` in
+`~/.claude/coordinator-identity.yaml`; pass both in `--answers` when those fields are present.
+Ask a decision only when no recorded answer exists, using that entry's `id`, `question`,
+`why`, `options` and `default`, in `decisions` order. A plan `default` is not a recorded
+answer. On a `fresh` track, ask posture and the operator name; never invent either. Explain
+what declining leaves out and let the human choose or accept the emitted default. Ask for any
+step consent from `answers_shape` in the same message. Never answer an optional extra for the
+human, and never drop one because a non-interactive default would skip it.
 
 If `decisions` includes `launch_handbrake`, explain **Take off the handbrake**. `no` leaves
 the launchers at auto-approve with medium reasoning effort and `yes` selects bypass mode.
@@ -705,8 +693,7 @@ cold run remains required before claiming this sequence runtime-verified.
    ```bash
    "${COORDINATOR_SETTINGS_HOME:-$HOME/.agent-coordinator-settings}/bin/machine-local" get repos.agent_klabauter
    ```
-   PowerShell: `& "$(if ($env:COORDINATOR_SETTINGS_HOME) { $env:COORDINATOR_SETTINGS_HOME } else { "$HOME\.agent-coordinator-settings" })\bin\machine-local" get repos.agent_klabauter`
-   (use `.coordinator-claude-settings` only on an unmigrated legacy box).
+   PowerShell: `& "$(if ($env:COORDINATOR_SETTINGS_HOME) { $env:COORDINATOR_SETTINGS_HOME } else { "$HOME\.agent-coordinator-settings" })\bin\machine-local" get repos.agent_klabauter`.
    Expect the Step 1e path. **Do not use `machine-local keys` as the check** — it prints a fatal
    malformed-registry error yet exits 0. `get` exits 2 correctly.
 2. **Windows:** disable the Python App Execution Alias stubs first and check Smart App Control
@@ -733,7 +720,7 @@ the flags are a pair). The engine has no plugin surface. The human path omits `-
 
 ## Step 4 — Activate in a fresh session
 
-Complete the Grok plugin installation in Step 1d and the host configuration in Step 5.
+Complete Grok runtime enrollment in the engine flow and verify it in Step 5.
 Open a fresh terminal in your project and start Grok.
 
 ```bash
@@ -767,7 +754,6 @@ cwd-pinned headless resume (`--permission-mode dontAsk`). Grok is opt-in: bare `
 it, `unimatrix-install.py --install --hosts grok`. That vendors `_unimatrix/` beside the CLI scripts and seeds these under `$GROK_HOME`
 (default `$HOME/.grok`, `%USERPROFILE%\.grok`):
 
-- the coordinator skills, `pickup` and `sizing` included, one entry each under `skills/`; Grok surfaces them as slash commands, so `/pickup` works;
 - the status line, as `[ui.status_line]` in `config.toml`; it never overwrites a status line you set;
 - the peer-doctrine rules file `rules/unimatrix-peer-doctrine.md` (Grok loads every `*.md` there);
 - a `PreToolUse` host-guard hook, `hooks/coordinator.json` (`--host grok`), over the shell and edit tools.
@@ -780,11 +766,9 @@ ships `templates/unimatrix/peer-doctrine.md`; without it the install exits 1. Pe
 The Grok CLI has no winget or npm package; install it by its vendor's instructions first, then
 open a new terminal.
 
-**Skills exposure for Grok.** `grok plugin install` reports the whole plugin as one skill
-directory, so the per-skill exposure comes from the `--hosts grok` seed above, one entry per
-coordinator skill as on the Codex route (`install/codex.md`, "What lands"), with no Grok-specific
-copy of skill bodies. Verify with a fresh Grok session: `/pickup` resolves, and
-`grok inspect --json` lists `pickup` and `sizing` under `skills`.
+**Skills exposure for Grok.** The enrolled plugin supplies `pickup` and `sizing`. The runtime
+prunes old coordinator seeds under `$GROK_HOME/skills`. In a fresh session, confirm `/pickup`
+resolves and `grok inspect --json` reports both skills from the `coordinator` plugin.
 
 ### Pre-installing before the host CLI lands
 
@@ -793,9 +777,8 @@ grok` prints `grok hook skipped: grok not on PATH and a leftover home does not c
 no status line, peer-doctrine rules file or hook; a leftover `$GROK_HOME` alone is not presence.
 The CLI creates `$GROK_HOME` itself on first run; do not create it by hand.
 
-- **Completing run:** once `grok` is on `PATH`, run `unimatrix-install.py --install --hosts grok`
-  to seed the coordinator skills (`pickup`, `sizing`), the status line, the peer-doctrine rules file and the `PreToolUse` host-guard hook.
-  It is idempotent, so a box where Grok already ran may already carry them.
+- **Completing run:** once `grok` is on `PATH`, use the engine's `grok_runtime` enrollment
+  and verify the plugin skills, status line, peer-doctrine rules and host guard in a fresh session.
 - **The one CLI-free file:** the per-checkout `.grok/config.toml` project-rag entry (see
   "Step 6 — project-rag access"); it lives in the checkout and needs no Grok install.
 
@@ -862,8 +845,8 @@ Keep the user's trust choices when installing or upgrading real repositories.
   the marketplace id that `grok plugin list` prints first.
 - **Edits in the checkout do not show up in Grok.** The install copied the tree; it is not a
   link (Step 1d).
-- **Hooks do not fire.** Start a new Grok session; whether Grok executes `hooks/hooks.json` at
-  all is unverified.
+- **Hooks do not fire after a replacement.** Restart Grok and verify hook execution in
+  the new session (Step 1d).
 
 ### Close with a not-done list
 

@@ -63,23 +63,13 @@ Agents at runtime read from `~/.claude/plugins/<name>/` (the installed copy), NO
 **Propagation model depends on how the live install was created.** Two modes:
 
 - **Separate git checkout (e.g. `project-rag`):** the live install at `~/.claude/plugins/<name>/` is its own git checkout with its own `.venv/`. Source changes require both legs to propagate:
-  1. **Git-state leg:** which HEAD is checked out in the live install. Stale when the live checkout's HEAD lags the source branch.
-  2. **Venv-state leg:** whether the editable install's `direct_url.json` resolves to the live checkout path, the MAPPING dict in `__editable___*_finder.py` reflects the current package layout, and console-script shims exist. Stale when `pyproject.toml` changed or a package directory was renamed without a re-install.
+  1. **Git-state leg:** the HEAD checked out in the live install; stale when it lags the source branch.
+  2. **Venv-state leg:** the editable install's `direct_url.json` resolves to the live checkout, the MAPPING dict in `__editable___*_finder.py` matches the package layout, and console-script shims exist; stale after a `pyproject.toml` change or package rename without a re-install.
 
-  Canonical propagation primitive: `refresh-plugin-live-install.py <plugin>` — executes both legs atomically, with pre-flight (clean working tree check) and post-flight (drift probe). Both legs must close together; advancing git HEAD without re-running `uv pip install -e .` leaves the venv leg stale and can cause silent `ImportError`.
+  Canonical primitive: `refresh-plugin-live-install.py <plugin>` runs both legs atomically with a clean-tree pre-flight and a drift-probe post-flight; advancing HEAD without `uv pip install -e .` leaves the venv stale (silent `ImportError`).
 
 - **Live install IS the canonical source:** there is no source → live propagation step because source and live point at the same directory. These plugins carry `propagation_mode = "source_is_live"` in `~/.claude/machine-local/registry.local.toml::plugin.mirrors`, where both `source_path` and `live_path` resolve to that directory. The drift probe treats them as structural no-ops; the refresh script skips them.
-  **`source_is_live` rename mechanic.** When renaming a file or directory inside a `source_is_live` plugin (i.e. a plugin where `source_path` and `live_path` both point at the same directory — the canonical source), the git index at both the canonical side and the consumer side must be updated together. The correct sequence:
-
-  ```bash
-  # 1. At the canonical (<DoE>/coordinator or equivalent) side:
-  git mv old/path new/path
-
-  # 2. At the consumer (~/.claude) side, mirror the index across the symlink:
-  git add old/path new/path
-  ```
-
-  A plain `git mv` at the canonical side updates only that repo's index. The `~/.claude/` tree (the `source_is_live` consumer) sees the rename as a worktree change but not as a staged rename — a subsequent `git status` will show `deleted: old/path` + `untracked: new/path` unless `git add old/path new/path` is run in the consumer tree to mirror the index. Omitting the consumer `git add` step produces a commit where the delete and add are unrelated to each other (no rename detection), misleading `git log --follow` and diff tools that rely on rename tracking. *Source: central-improvement-queue #99.*
+  **`source_is_live` rename mechanic.** Renaming inside a `source_is_live` plugin updates the git index on both sides: `git mv old/path new/path` at the canonical side, then `git add old/path new/path` in the consumer (`~/.claude`) tree. Without the consumer `git add`, `git status` shows `deleted` + `untracked` and the commit loses rename detection, misleading `git log --follow`.
 
 **Drift detection:** the plugin-drift probe is engine-side, not a script in this tree; it probes both legs (git-state and venv-state) for each registered plugin and its results surface in `/workday-start` Step 1.10 Addon Health daily. The plugin-to-engine version floor is a separate fail-open notice (`ENGINE-FLOOR-NOTICE` in the tripwire registry).
 
@@ -90,9 +80,9 @@ Agents at runtime read from `~/.claude/plugins/<name>/` (the installed copy), NO
 
 <!-- closes: install-surface-completeness.md § Three recurring failure shapes, shape 2 — "Known coordinator-side gap" -->
 
-**When it applies.** An addon (e.g. `project-rag-ue-addon`) whose editable install lives in a *sibling* plugin's venv (e.g. `project-rag`'s `.venv`), while the addon's own git checkout is a separate repo. The addon's `dist-info` is inside the host's venv; the addon's source tree is an independent checkout with its own git history. Neither existing mode covers this: default mode and `source_is_live` both assume `source_path` and `live_path` point at the same plugin; `copy_install` has no venv leg at all.
+**When it applies.** An addon (e.g. `project-rag-ue-addon`) editable-installed in a *sibling* plugin's venv (e.g. `project-rag`'s `.venv`) while its own git checkout is a separate repo. Default and `source_is_live` assume `source_path` and `live_path` name the same plugin; `copy_install` has no venv leg.
 
-**`editable_sibling_venv` is the first mode to decouple `source_path` from `live_path`.** In this mode the two fields point at *two different plugins*, not two locations of the same plugin. Field co-anchoring (source_path and live_path both pointing at the same plugin's install relationship) holds for modes 1–3 (`default` / `source_is_live` / `copy_install`) only. Authoritative field table: `machine-local-registry.md` § `plugin.mirrors` — Three modes.
+**`editable_sibling_venv` is the only mode that decouples `source_path` from `live_path`** — the two fields point at *two different plugins*; modes 1–3 co-anchor them. Authoritative field table: `machine-local-registry.md` § `plugin.mirrors` — Three modes.
 
 **Decoupled-leg semantics.** The two propagation legs diverge:
 
@@ -104,7 +94,7 @@ Agents at runtime read from `~/.claude/plugins/<name>/` (the installed copy), NO
 | Re-install command | `uv pip install -e <source_path> --python <live_path/.venv python>` | Installs the *addon source* into the *host venv* |
 | MCP restart sentinel | `live_path/data/doctor-last-run.json` | Keyed on the host (the running MCP server), not the addon |
 
-**`track_ref` contract divergence — omitting is a footgun.** The default-mode behaviour (`track_ref` absent → parsers default to `"origin/main"`) does NOT apply safely here. `refresh-plugin-live-install.py`'s `_read_registry` calls `entry.get("track_ref", "origin/main")`, so an absent `track_ref` resolves to the literal string `"origin/main"`. In `editable_sibling_venv` mode this would trigger the git-state leg and run `git fetch && checkout origin/main` against the addon's working tree — clobbering in-flight branch work on a dev machine. (`bin/lib/read_mirrors.py` — the naked-Python port of the former `bin/lib/read-mirrors.sh` — preserves the same default for any future direct caller, but as of 2026-07-21 has zero live callers; both parsers this paragraph originally cited have migrated to the engine repo's `coordinator_core.plugin_health.drift` / `coordinator_core.ops.list_reverse_drift_cmds`, neither of which sources this file.)
+**`track_ref` contract divergence — omitting is a footgun.** An absent `track_ref` resolves to `"origin/main"` (`refresh-plugin-live-install.py`'s `_read_registry` uses `entry.get("track_ref", "origin/main")`). Here that triggers the git-state leg and runs `git fetch && checkout origin/main` against the addon's working tree, clobbering in-flight branch work on a dev machine. (`bin/lib/read_mirrors.py` keeps the same default for any future direct caller; it has no live callers, and the parsers moved to the engine repo's `coordinator_core.plugin_health.drift` / `coordinator_core.ops.list_reverse_drift_cmds`.)
 
 - **Dev posture:** `track_ref = "live"` — explicit sentinel meaning "addon source is a live working tree; skip the git leg; run venv-state only."
 - **Consumer posture:** `track_ref = "origin/main"` — full two-leg (git-state advances the addon checkout, venv-state repairs the editable install).
@@ -345,11 +335,11 @@ Two paired tools enforce the boundary:
 
 - **Publish-repo CI gate.** `.github/scripts/check-persona-names.py` runs as a tracked-files scan auto-discovered by `run-all-checks.py`. Hard-fails any commit/PR where canonical-layer files (`*.md`, `*.sh`, `*.py`; excludes `archive/`, `tasks/`, `experiments/`, `evals/`, `docs/{plans,research,decisions,specs}/`) contain bare persona display names. Suppression: `# noqa: persona-names` inline, or `.github/.persona-names-allowlist` file-based (`filepath:line_number` per line).
 
-- **Meta-repo registered hook.** `setup/percolate-hooks/<target>/post-rsync/10-transform.sh` is a thin wrapper around `publish-time-transform-py` (the naked-Python successor to the retired `publish-time-transform.sh`) in the engine repo's `coordinator/bin/`. The depersonalize CLI itself supports `--check` (exit 1 on hits) or `--fix` (in-place rewrite to role labels, with `.bak` backups). The hook receives the destination path as `$1` and the synced-files list via stdin (newline-delimited), then `--fix`es each `*.md`/`*.sh`/`*.py` file. Registered for `agent-coordinator` (the open-source publish target); deliberately NOT registered for `example-game-repo` (keeps persona names natively). Only the hook lives meta-repo-local; the CLI it calls is shipped with the coordinator plugin and percolates with it. The `--fix` mode handles the common "the X" / "The X" article cases including the "the X" double-article it would otherwise produce.
+- **Meta-repo registered hook.** `setup/percolate-hooks/<target>/post-rsync/10-transform.sh` wraps `publish-time-transform-py` in the engine repo's `coordinator/bin/`; the depersonalize CLI supports `--check` (exit 1 on hits) or `--fix` (in-place rewrite to role labels, `.bak` backups, article cases handled). The hook gets the destination as `$1` and the synced-files list on stdin, then `--fix`es each `*.md`/`*.sh`/`*.py`. Registered for `agent-coordinator`; deliberately NOT for `example-game-repo` (keeps persona names). Only the hook is meta-repo-local; the CLI ships with the plugin.
 
 **`publish.py` is the authority for percolation — manual `cp` is wrong.** Percolating to `agent-coordinator` (or any registered publish target) means running `"$_py" "$_mk/coordinator/bin/publish.py" <target>` (the engine repo's `coordinator/bin/publish.py`), not copying files by hand. Manual `cp` bypasses the depersonalize pipeline, the content-leakage scan, and the `.percolate-ignore` filter — the resulting publish repo may contain persona names, local paths, or excluded files the author didn't intend to ship. The publish-targets list at `setup/publish-targets.portable` is the authority; if a target is missing from it, register it there rather than working around it with ad-hoc copies.
 
-> **Double-prefix trap — source layout ≠ target layout; never re-append the plugin subpath.** The recurring failure behind hand-built paths is conflating the *source-side* layout with the *target-side* layout. Source side, the coordinator plugin lives at `~/.claude/plugins/agent-coordinator/coordinator/...`; publish side, it lives at `<drive-letter>:/agent-coordinator/plugins/coordinator/...` — **`plugins/coordinator/`, not `plugins/agent-coordinator/coordinator/`.** A hand-built `cp` that takes the publish-repo root `<drive-letter>:/agent-coordinator` and appends the *source* relative path produces the doubled `<drive-letter>:/agent-coordinator/plugins/agent-coordinator/coordinator/...` (stale entries of exactly this shape were found frozen in `.claude/settings.local.json` and removed). <!-- foreign-path-ok: worked example of the double-prefix bug shape, not an asserted install location --> The same trap bites runtime tooling: the `agent-coordinator` registry mirror's `live_path` (`~/.claude/plugins/agent-coordinator/coordinator`) is **already the full coordinator root** under `propagation_mode = "source_is_live"` — any consumer that treats it as `~/.claude` and re-appends `plugins/agent-coordinator/coordinator` doubles it (symptom: `Get-ChildItem .../coordinator/plugins/agent-coordinator/coordinator` cannot-find-path). Rule: `live_path` is the root, not a base to join onto; and the only correct way to reach a target path is to let `publish.py` map source→target — never hand-construct it.
+> **Double-prefix trap — source layout ≠ target layout; never re-append the plugin subpath.** Source side, the coordinator plugin lives at `~/.claude/plugins/agent-coordinator/coordinator/...`; publish side, at `<drive-letter>:/agent-coordinator/plugins/coordinator/...` — **`plugins/coordinator/`, not `plugins/agent-coordinator/coordinator/`.** A hand-built `cp` appending the *source* relative path to the publish-repo root produces the doubled `.../plugins/agent-coordinator/coordinator/...`. <!-- foreign-path-ok: worked example of the double-prefix bug shape, not an asserted install location --> Runtime tooling hits it too: the registry mirror's `live_path` (`~/.claude/plugins/agent-coordinator/coordinator`) is **already the full coordinator root** under `propagation_mode = "source_is_live"`; a consumer treating it as `~/.claude` and re-appending the subpath doubles it. `live_path` is the root, not a base to join onto; let `publish.py` map source→target, never hand-construct it.
 
 Workflow during percolation:
 
@@ -359,16 +349,14 @@ Workflow during percolation:
 
 To add or modify a hook for a target: place an executable `*.sh` script under `setup/percolate-hooks/<target>/<hook-point>/`. Numeric prefixes (`10-`, `20-`) order execution. Authoring help: see `docs/wiki/install-playbook-rationale/percolate-setup.md` (walked by `/percolate` Branch 0 and `/setup` percolation phase) — it scaffolds the hook directories with `.gitkeep`. Registration is convention-based discovery — no manifest required.
 
-Source-side publish-content policy (`.percolate-ignore`) lives at `$SOURCE_DIR/.percolate-ignore` (gitignore-shaped, simplified subset — `**/` not supported). `publish_sync.py`'s `sync_mirror` honors it in both copy and delete phases. Details below.
+Source-side publish-content policy lives at `$SOURCE_DIR/.percolate-ignore` (details below).
 
 **`.percolate-ignore` policy details:**
 
-- **Location:** source plugin root (e.g. `~/.claude/plugins/agent-coordinator/.percolate-ignore`), one per `SOURCE_DIR` in `publish-targets.portable`, parallel to `.gitignore`. Source-keyed, not target-keyed — authoring agents must see the policy from their cwd; a target-keyed file makes the policy invisible to authoring-time scrutiny.
-- **Format:** gitignore-shaped lines. Simplified-subset semantics — `**/` is NOT supported. Supported: plain `dir/` (prefix-anchored), `*.ext` (basename match), explicit paths. Blank lines and `#`-comments ignored.
-- **Default scaffold body:** `_archived/`, `scratch/`, `*.bak`, `*.tmp`.
-- **Integration:** `sync_mirror` reads once per source plugin at top of sync; `is_ignored()` helper applies in both copy and delete phases. The inline `_archived/` skip (ported from the retired bash `publish.sh`'s equivalent lines) is retained in `publish_sync.py` as defense-in-depth alongside `.percolate-ignore`.
-- **Coverage drift detection:** `/percolate` Step 2 surfaces files newer than `.percolate-ignore` mtime — a signal the policy may not have been reviewed since those files were added.
-- **Surface B coupling:** Surface B (mirror+depersonalize oscillation) may redesign `sync_mirror`; the inline `_archived/` skip must be re-evaluated alongside that work. `cp -p` / `rsync -t` preserve mtime through any staging dance; naive `cp` resets mtime and makes every source file appear "newer than policy" on next dry-run.
+- **Location:** source plugin root (e.g. `~/.claude/plugins/agent-coordinator/.percolate-ignore`), one per `SOURCE_DIR` in `publish-targets.portable`. Source-keyed, not target-keyed, so authors see the policy from their cwd.
+- **Format:** gitignore-shaped, simplified subset: plain `dir/` (prefix-anchored), `*.ext` (basename), explicit paths, `#` comments; `**/` NOT supported. Default scaffold: `_archived/`, `scratch/`, `*.bak`, `*.tmp`.
+- **Integration:** `sync_mirror` reads it once per source plugin; `is_ignored()` applies in both copy and delete phases. The inline `_archived/` skip in `publish_sync.py` stays as defense-in-depth.
+- **Coverage drift detection:** `/percolate` Step 2 surfaces files newer than the `.percolate-ignore` mtime. Preserve mtime through staging (`cp -p` / `rsync -t`); naive `cp` makes every file look newer than the policy. Re-evaluate the `_archived/` skip if Surface B (mirror+depersonalize oscillation) redesigns `sync_mirror`.
 
 See `docs/wiki/install-playbook-rationale/percolate-setup.md` (walked by `/percolate` Branch 0 and `/setup` percolation phase) for the full audit-and-scaffold procedure, including classification taxonomy and grey-zone handling.
 
@@ -384,7 +372,7 @@ The hook registry is conventional-discovery, no manifest required. Key mechanics
 - **Failure semantics:** non-zero hook exit aborts publish (`set -euo pipefail`). Post-rsync abort = destination partially mutated. Recovery: fix the hook and re-run `/percolate` — depersonalize is idempotent.
 - **Out-of-percolation guard:** `setup/percolate-hooks/` lives at meta-repo root, OUTSIDE every `SOURCE_DIR`. Runtime guard MUST assert `$hooks_dir` is not a subpath of `$SOURCE_DIR`.
 - **Hook discovery logging:** even in non-dry-run, emit one line per hook-point: `"  <hook-point> hooks: <comma-sep-names or '(none)'>"`.
-- **Depersonalize hook is a thin wrapper** calling `publish-time-transform-py` (successor to the retired `publish-time-transform.sh`). Registered as `post-rsync/10-transform.sh` for `agent-coordinator`; deliberately absent for `example-game-repo`. Only the hook lives meta-repo-local; the CLI it calls ships with the coordinator plugin and percolates with it.
+- **Depersonalize hook:** `post-rsync/10-transform.sh` for `agent-coordinator` (see § Persona-Name Guard), absent for `example-game-repo`.
 
 ### /percolate Skill — Step Sequence and Gates
 
@@ -433,9 +421,9 @@ The four authoring flows:
 - `setup/*.sh` ← `…/coordinator/dist/publish-repo-setup/` (`agent-coordinator-publish-repo-setup` flat-mirror target)
 - top-level docs (`agent-coordinator` mirror) ← `…/coordinator/dist/publish-repo-toplevel/` (`agent-coordinator-publish-repo-toplevel` flat-mirror target)
 
-**Why this matters.** Direct publish-repo edits drift silently across sessions: they accumulate as orphan branches, rot when the next percolation run overwrites them, and compound without any doctrine trail. The 2026-05-21 audit (cross-repo memo at `archive/cross-repo/`) found three orphan setup scripts and eight orphan top-level docs that had been edited in the publish repo over multiple sessions; the back-percolation work documented in `2026-05-21-back-percolate-publish-repo-orphans.md` under `docs/plans/` is the corrective.
+**Why this matters.** Direct publish-repo edits drift silently: they rot when the next percolation run overwrites them and leave no doctrine trail (the 2026-05-21 audit found three orphan setup scripts and eight orphan top-level docs; corrected by back-percolation).
 
-**Flat-namespace note.** The `dist/publish-repo-*` naming is a flat namespace. Future siblings (e.g. `dist/publish-repo-workflows/` if `.github/workflows/` ever back-percolates) are parallel entries, not nested under any current member. Nesting under an `oss-distribution/` umbrella is intentionally declined: `agent-coordinator` itself carries multiple `dist/publish-repo-*` members, and the explicit publish-repo prefix is clearer than a presumed-singular umbrella.
+**Flat-namespace note.** `dist/publish-repo-*` is a flat namespace; future siblings are parallel entries, not nested under an `oss-distribution/` umbrella.
 
 **Recovery — when a publish-repo edit happens anyway:**
 
@@ -446,30 +434,28 @@ The four authoring flows:
 
 **Per-target `.percolate-ignore`.** Publish-repo-owned infra files (e.g. `.gitignore`, `.python-version`, `version.txt`, `subagent-sandbox-policy.yaml`) are protected via `dist/publish-repo-toplevel/.percolate-ignore`. These files remain owned by the publish repo by design; back-percolating them is a separate, per-file decision, not an automatic consequence of this doctrine.
 
-The publish repo's own root `CLAUDE.md` is **not** on that list (`2026-07-27-doctrine-envelope-allocation.md` § C8 under `docs/plans/`): the mirror copy was a stale third fork of `templates/CLAUDE.md.tmpl`, and the ruling is remove-do-not-regenerate — the percolate engine has no render or placeholder-fill capability, so re-homing it in `dist/` would only trade one hand-maintained copy for another. The flat-mirror Phase-2 sweep deletes it. Do not restore it from mirror history during an incident; that reverses a decision rather than recovering from one.
+The publish repo's own root `CLAUDE.md` is **not** on that list (`2026-07-27-doctrine-envelope-allocation.md` § C8 under `docs/plans/`): the mirror copy was a stale fork of `templates/CLAUDE.md.tmpl` and the ruling is remove-do-not-regenerate (the percolate engine cannot render placeholders). The flat-mirror Phase-2 sweep deletes it; do not restore it from mirror history.
 
-**Mirror-native CI harnesses go in `dist/mirror-native/<target>/`, not in the publish repo.** A `.github/` that exists only in the publish repo cannot be reconstructed if that repo is ever rebuilt, and takes the end-of-run identity gate's own checker with it when it goes — found the hard way. Ship it via an `inject` entry (never a publish row: inject runs *after* the content-transform sweep, so a persona-name checker's deliberately-literal vocabulary is not rewritten into placeholders, which would leave it reporting green over a dirty tree), and put that entry on the row whose `dest_subdir` is empty, or it lands in a subdirectory invisible to GitHub.
+**Mirror-native CI harnesses go in `dist/mirror-native/<target>/`, not in the publish repo** — a publish-repo-only `.github/` cannot be reconstructed on a rebuild and takes the identity gate's checker with it. Ship it via an `inject` entry (never a publish row: inject runs *after* the content-transform sweep, so a persona-name checker's literal vocabulary is not rewritten), on the row whose `dest_subdir` is empty, or it lands in a subdirectory invisible to GitHub.
 
 ## Scan/Substitution Division of Labor
 
 Two tools enforce the publish boundary; they solve different failure modes and are not interchangeable:
 
-- **`publish-time-transform-py --fix`** (substitution): rewrites known persona names, identity tokens, and dev-tree plugin paths that were deliberately used in the meta-repo. Catches static vocabulary the author knew was persona-named or dev-tree-scoped. Table-driven; must be updated when new identity tokens or path patterns are added.
-- **Percolate Step 2c content-leakage scan** (per-publish detection): catches dynamic drift — a path slipping into a wiki body, a peer-repo name embedded in a snippet, a machine name in a code comment. These accumulate through normal authoring between substitution-table updates; no static list can anticipate them.
+- **`publish-time-transform-py --fix`** (substitution, *correction*): rewrites known persona names, identity tokens, and dev-tree plugin paths. Table-driven; extend it when new tokens or path patterns appear.
+- **Percolate Step 2c content-leakage scan** (per-publish *detection*): catches dynamic drift (a path in a wiki body, a peer-repo name in a snippet, a machine name in a comment) that no static list anticipates. A `WARN:` line is a signal to extend the substitute, not noise.
 
-The substitution hook handles the expected case; the per-publish scan handles the unexpected case. Removing either leaves the corresponding failure class uncaught. Per-publish detection earns its keep on every run because authoring drift precedes substitution-table updates; do not treat the scan as redundant once the hook is in place.
+The hook handles the expected case, the scan the unexpected; removing either leaves its failure class uncaught, and the scan is not redundant once the hook exists.
 
-Scan-vs-substitute division of labor: the content scan (regex inventory pass) is for *detection*; the substitute pass is for *correction*. Scan earns its keep on day 1 because it catches new patterns the substitute hasn't been taught — a `WARN:` line in scan output is a signal to extend the substitute, not silenced noise.
-
-When `publish.py` mirrors source-to-dest (via `rsync --delete` semantics reimplemented in `publish_sync.py`), add `--exclude=<pattern>` for files the dest has already shipped that the source intentionally lacks (e.g. dest's own README, CHANGELOG generated by release tooling). Without excludes, delete-mirroring strips the dest's local artifacts.
+When `publish.py` mirrors source-to-dest (`rsync --delete` semantics in `publish_sync.py`), add `--exclude=<pattern>` for files the dest ships that the source lacks (dest's own README, release-generated CHANGELOG), or delete-mirroring strips them.
 
 **Path-rewrite enumeration.** The static floor of five plugins for path rewriting is: `coordinator`, `data-science`, `deep-research`, `game-dev`, `web-dev`. `example-game-repo-control` and `example-game-repo-docs` are NOT in the publish tree. The discovery step enumerates `$TARGET/plugins/*/` to pick up plugins added since the floor was last updated. The self-validation guard: if static path-mapping seed patterns start with `plugins/` and don't contain `agent-coordinator`, the substitution has already run — fail loud with restore-from-source instructions.
 
-**Path-rewrite order within depersonalize.** Path rewrite runs BEFORE persona substitution (structural normalization first, naming second).
+Within depersonalize, path rewrite runs BEFORE persona substitution.
 
-**Post-percolate verification gate.** After `--fix`, `10-transform.sh` greps for residual `plugins/agent-coordinator` in `.md` files under the publish tree (excluding `archive/`, `tasks/`, `docs/plans/`, `docs/research/`, `docs/decisions/`, `docs/specs/`). Any hit → exit non-zero.
+**Post-percolate verification gate.** After `--fix`, `10-transform.sh` exits non-zero on any residual `plugins/agent-coordinator` in publish-tree `.md` files (excluding `archive/`, `tasks/`, `docs/{plans,research,decisions,specs}/`).
 
-**The live CLI is `publish-time-transform-py`** (the engine repo's `coordinator/bin/`), carrying forward the substitution-table contract described below. Hook callers use the `N-transform.sh` naming convention. **Each hook hardcodes the consumer-script name ~10× across fallback resolution paths, error messages, and SYNC-WITH comments — it is not single-seam.** Any future rename of the consumer script requires a full grep-and-substitute per hook, not a one-line edit.
+**The live CLI is `publish-time-transform-py`** (the engine repo's `coordinator/bin/`), carrying forward the substitution-table contract described below. Hook callers use the `N-transform.sh` naming convention. **Each hook hardcodes the consumer-script name ~10× (fallback paths, errors, SYNC-WITH comments) — it is not single-seam;** a rename needs a grep-and-substitute per hook.
 
 ## Path-Rewrite Mechanics at Percolate Time
 
@@ -818,15 +804,12 @@ COORDINATOR_CLONE="$(<settings-home>/bin/resolve-coordinator-clone --clone-root)
 ```
 
 The shim (`templates/bin/resolve-coordinator-clone`, seeded onto every consumer's
-`<settings-home>/bin/` by `lib/install-substrate.py`) is a naked Python script — the bash shim it
-replaced (de-bash campaign) used to locate and `exec bash` against a
-`resolve-coordinator-clone.sh` trampoline; that trampoline is gone, and this shim now locates
-`lib/resolve-coordinator-clone.py` directly and re-execs the current Python interpreter against
+`<settings-home>/bin/` by `lib/install-substrate.py`) is a naked Python script that locates
+`lib/resolve-coordinator-clone.py` directly and re-execs the current interpreter against
 it (`os.execv(sys.executable, [sys.executable, str(lib), *argv])`), passing all args through. It
-is **position-independent**: it does NOT read its own file location to find the resolver (that
-would relocate the consumer's chicken-and-egg). It anchors on the fixed
-`${CLAUDE_HOME:-$HOME}/.claude` home — `CLAUDE_HOME` is a `$HOME` substitute, so the `.claude`
-suffix is appended OUTSIDE the default (the form `${CLAUDE_HOME:-$HOME/.claude}` is wrong: it breaks
+is **position-independent**: it does NOT read its own file location to find the resolver. It
+anchors on the fixed `${CLAUDE_HOME:-$HOME}/.claude` home — `CLAUDE_HOME` is a `$HOME` substitute,
+so `.claude` is appended OUTSIDE the default (`${CLAUDE_HOME:-$HOME/.claude}` is wrong: it breaks
 the `CLAUDE_HOME=/tmp/sb` sandbox/CI redirect, which must resolve `/tmp/sb/.claude/`). It walks a
 minimal find-the-resolver ladder (env `CLAUDE_PLUGIN_ROOT`/`COORDINATOR_ROOT`/`COORDINATOR_CLONE` →
 `.content-root` pointer → flat layout → newest versioned cache → fail-loud), then hands off to the

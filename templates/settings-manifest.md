@@ -150,10 +150,7 @@ plan, not to this manifest.
 
 ## Device-Singular vs. OSS-Canonical Discriminator
 
-<!-- spec-backlink: coordinator/docs/wiki/claude-md-surfaces/depersonalize-doctrine.md §Discriminator -->
-<!-- canonical on-device store; see depersonalize-doctrine.md §Discriminator -->
-
-**`~/.coordinator-claude-settings` is the canonical on-device store** for anything stored on a device in a singular space. Device-singular values are set on-device via the machine-local registry (`registry.local.toml`), never hardcoded in committed source.
+**`~/.agent-coordinator-settings` is the canonical on-device store** for anything stored on a device in a singular space. Device-singular values are set on-device via the machine-local registry (`registry.local.toml`), never hardcoded in committed source.
 
 ### The Discriminator
 

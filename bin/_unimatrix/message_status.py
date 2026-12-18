@@ -1,25 +1,60 @@
 """Spawn-free, read-only outcome lookup of one message id or wire digest over every sender route.
 
-Sources are plain file reads: the Vibe spool and drained journal, deliveries.jsonl (relay and mirror
-legs) and codex-outcomes.jsonl (router Codex edges). The furthest proven state wins.
+Sources are plain file reads: the receiver-written seen.jsonl, the Vibe spool and drained journal,
+deliveries.jsonl (relay and mirror legs), codex-outcomes.jsonl (router Codex edges) and Muse custody
+files. Remote outcomes supersede local router acceptance; `seen` comes only from a
+receiver-written receipt (a seen.jsonl row or a Muse in-model custody file).
 """
 import json
 import os
 from pathlib import Path
 
-from _unimatrix import delivery_reason, journal, paths
+from _unimatrix import delivery_reason, journal, observed_state, paths
 from _unimatrix.adapters import vibe
 
 CODEX_OUTCOMES = "codex-outcomes.jsonl"
 DELIVERIES = "deliveries.jsonl"
+AFTER_ACK_OUTCOMES = "after-ack-outcomes.jsonl"
 NO_NATIVE_RECEIPT = "returned no native receipt"
 SETTINGS_HOME_KEY = "COORDINATOR_SETTINGS_HOME"
 
-RANK = {"consumed": 4, "delivered": 3, "enqueued": 2, "not delivered": 1, "unknown": 0}
+RANK = observed_state.RANK
 CODEX_EVENT_STATE = {
-    "enqueued": "enqueued", "held": "enqueued", "injected": "delivered",
-    "harvested": "consumed", "failed": "not delivered",
+    "enqueued": "queued", "held": "queued", "injected": "queued",
+    "harvested": "replied", "failed": "not_handed", "delivered-hook": "queued",
 }
+
+ROUTER_LOG = "unimatrix-peer-router.log"
+ROUTER_LOG_TAIL_BYTES = 8 * 1024 * 1024  # a --status read looks back this far, never at the whole log
+ROUTER_SENT_EVENT = "SENT"  # `<ts> SENT <peer> -> <to> <msg_id>`: the router posted the frame; the msg id is the last token, not parts[3]
+ROUTER_LOG_EVENT_STATE = {"HANDED-ON-SEND": "handed", "INJECTED": "queued", "HARVESTED": "queued"}
+ROUTER_DELIVERED_EVENTS = ("INJECTED", "HARVESTED")  # router-log events that prove the peer received the text; `describe` reads them delivered, never `not seen`
+
+AGED_PREFIX = "inflight-aged"  # router AGED_OUTCOME: a held row carrying it is pending past the age bound, not a failure
+LATE_PREFIX = "queued-late"  # router LATE_OUTCOME: an echo row carrying it landed after the age bound
+HELD_EXPIRED_RESTART = "held-expired-router-restart"  # router HELD_EXPIRED_RESTART: a `failed` row carrying it closes a message a prior router left held, its text lost
+CODEX_STAGE_WORDS = {  # `{peer}` is filled by describe from the row's peer; only `lost` and `expired` say lost
+    "expired": "held by a router that restarted and its text was lost; reported expired at the leg's next turn, never delivered",
+    "lost": "lost: the router failed to deliver it and it will not arrive",
+    "enqueued": "waiting for {peer}'s next turn, handed to the Codex app-server queue, no echo yet",
+    "held": "waiting for {peer}'s next turn, held at the router behind an earlier Codex item, no echo yet",
+    "aged": "waiting for {peer}'s next turn, pending past the router's age bound, no echo yet; not a failure, a later echo moves it on",
+    "echoed": "echoed into the Codex session at the leg's turn",
+    "late": "echoed into the Codex session at a later turn, after the router's age bound",
+    "drained": "drained by {peer}'s PostToolUse hook into the model's turn, the receiver's own receipt not yet observed",
+    "harvested-not-forwarded": "the peer answered but its reply was not forwarded to you",
+}
+
+CUSTODY_QUEUED = "queued"
+CUSTODY_IN_MODEL = "in-model"
+CUSTODY_STRANDED = "stranded"
+LEGACY_CUSTODY = ("delivered",)  # the name the Muse hook drain still writes for an in-model custody file
+MUSE_CUSTODY_STATES = (CUSTODY_QUEUED, CUSTODY_IN_MODEL, CUSTODY_STRANDED, *LEGACY_CUSTODY)
+
+
+def read_custody_state(name) -> str:
+    """The custody state a directory name denotes: a LEGACY_CUSTODY name reads as CUSTODY_IN_MODEL (alias), any other name is returned unchanged."""
+    return CUSTODY_IN_MODEL if name in LEGACY_CUSTODY else name
 
 
 def delivery_home() -> Path:
@@ -33,27 +68,32 @@ def codex_outcomes_path(settings_home=None) -> Path:
     return paths.state_dir(settings_home if settings_home is not None else delivery_home()) / CODEX_OUTCOMES
 
 
+def after_ack_outcomes_path(settings_home=None) -> Path:
+    """`<settings home>/unimatrix/after-ack-outcomes.jsonl`, the router's journal of native-discovery turns that ran after it acked the sender."""
+    return paths.state_dir(settings_home if settings_home is not None else delivery_home()) / AFTER_ACK_OUTCOMES
+
+
 def deliveries_path(settings_home=None) -> Path:
     """`<settings home>/unimatrix/deliveries.jsonl`, the relay and bridge delivery journal."""
     return paths.state_dir(settings_home if settings_home is not None else delivery_home()) / DELIVERIES
 
 
 def enqueue_state(outcome) -> str:
-    """`enqueued`, `not enqueued` or `unknown` for whether the receiver took the message, from the bridge's row.
+    """`handed`, `not_handed` or `unknown` (an `observed_state.STATES` member) for whether the router or relay took the message, from the bridge's row.
 
     No row, a failed row flagged unconfirmed (the ssh leg broke after the write may have happened), or a
     failed row whose far router found no native receipt in the leg's reply (the leg may have taken it), is
-    `unknown`; any other failed row is a refusal or a pre-write failure, so `not enqueued`."""
+    `unknown`; any other failed row is a refusal or a pre-write failure, so `not_handed`."""
     if outcome is None:
         return "unknown"
     if outcome.get("ok"):
-        return "enqueued"
+        return "handed"
     error = str(outcome.get("error", ""))
     if NO_NATIVE_RECEIPT in error or delivery_reason.delivery_unconfirmed(
         error, marked=bool(outcome.get("unconfirmed")), legacy_relay=True,
     ):
         return "unknown"
-    return "not enqueued"
+    return "not_handed"
 
 
 def _rows(path, needle) -> list:
@@ -78,34 +118,48 @@ def _rows(path, needle) -> list:
 
 
 def _vibe_candidates(key, home) -> list:
+    """trap: a drained journal row is `queued`, not `seen`: `vibe.drain` journals before its caller puts the text in the model's turn."""
     status = vibe.message_status(key, home)
     if status.get("state") == "drained":
         where = vibe.journal_path(status["session"], home)
-        return [("consumed", "vibe", f"{where} (drained)", status)]
+        return [("queued", "vibe", f"{where} (drained)", status)]
     if status.get("state") == "queued":
         where = vibe.spool_path(status["session"], home)
-        return [("enqueued", "vibe", f"{where} (queued)", status)]
+        return [("queued", "vibe", f"{where} (queued)", status)]
     return []
 
 
+def _seen_candidates(key, home) -> list:
+    path = observed_state.seen_path(home)
+    return [("seen", str(row.get("family") or "unknown"), f"{path} (seen)", row)
+            for row in observed_state.seen_rows(key, home)]
+
+
 def _relay_state(row) -> tuple:
+    """invariant: a relay or bridge row is never above `queued`; a `seen` or `replied` in its `observed` key is ignored and the row is inferred from ok/side."""
+    if row.get("ok") is False and row.get("unconfirmed") is True:
+        return "unknown", "failed"
+    observed = row.get("observed")
+    if observed in ("handed", "queued", "not_handed", "unknown"):
+        return observed, "observed"
     if row.get("side") == "mirror-out" and row.get("ok") is not False:
-        return "enqueued", "mirror-out"
+        return "handed", "mirror-out"
     if row.get("ok"):
-        if row.get("injected") and row.get("reached_session"):
-            return "delivered", "injected"
-        return "enqueued", "queued"
-    if enqueue_state(row) == "not enqueued":
-        return "not delivered", "failed"
+        return "handed", "injected" if row.get("injected") and row.get("reached_session") else "queued"
+    if enqueue_state(row) == "not_handed":
+        return "not_handed", "failed"
     return "unknown", "failed"
 
 
 def _relay_candidates(key, home) -> list:
     path = deliveries_path(home)
+    rows = _rows(path, key)
+    exact = [row for row in rows if row.get("msg_id") == key]
+    matches = exact
+    if not exact and len(key) == 64 and all(char in "0123456789abcdef" for char in key):
+        matches = [row for row in rows if row.get("digest") == key]
     found = []
-    for row in _rows(path, key):
-        if row.get("msg_id") != key and row.get("digest") != key:
-            continue
+    for row in matches:
         state, kind = _relay_state(row)
         found.append((state, "relay", f"{path} ({kind})", row))
     return found
@@ -116,31 +170,239 @@ def _codex_candidates(key, home) -> list:
     found = []
     for row in _rows(path, key):
         state = CODEX_EVENT_STATE.get(row.get("event"))
+        if row.get("event") == "harvested" and row.get("forwarded") is False:
+            state = "queued"  # a sender-side harvest whose reply never reached the sender is not a receiver reply
         if row.get("msg_id") == key and state:
             found.append((state, "codex", f"{path} ({row['event']})", row))
     return found
 
 
+def _after_ack_candidates(key, home) -> list:
+    path = after_ack_outcomes_path(home)
+    found = []
+    for row in _rows(path, key):
+        if row.get("msg_id") != key:
+            continue
+        if row.get("event") == "turn-ok":
+            found.append(("handed", "after-ack", f"{path} (turn-ok)", row))
+        elif row.get("event") == "turn-failed":
+            found.append(("not_handed", "after-ack", f"{path} (turn-failed)", row))
+    return found
+
+
+def router_log_path(settings_home=None) -> Path:
+    """`<settings home>/unimatrix/router/unimatrix-peer-router.log`, the router's plain-text event log."""
+    return paths.state_dir(settings_home if settings_home is not None else delivery_home()) / "router" / ROUTER_LOG
+
+
+def _router_log_tail(path) -> bytes:
+    """The last ROUTER_LOG_TAIL_BYTES of the router log, cut to whole lines; b"" when unreadable. Never reads the whole file."""
+    with Path(path).open("rb") as handle:
+        size = handle.seek(0, os.SEEK_END)
+        start = max(0, size - ROUTER_LOG_TAIL_BYTES)
+        handle.seek(start)
+        data = handle.read()
+    if start:
+        data = data.partition(b"\n")[2]  # the first line is cut mid-way
+    return data
+
+
+def _router_log_candidates(key, home) -> list:
+    """Delivery events the router logged for `key` in the log's tail window: HANDED-ON-SEND is `handed`, INJECTED and HARVESTED are `queued`.
+
+    invariant: HARVESTED is `queued`, not `replied`: the log line does not say whether the reply reached the sender; only a codex-outcomes `harvested` row does."""
+    path = router_log_path(home)
+    token = key.encode("utf-8")
+    found = []
+    try:
+        data = _router_log_tail(path)
+    except OSError:
+        return found
+    for line in data.split(b"\n"):
+        if token not in line:
+            continue
+        text = line.decode("utf-8", "replace")
+        tokens = text.split()
+        if len(tokens) == 6 and tokens[1] == ROUTER_SENT_EVENT and tokens[3] == "->" and tokens[5] == key:
+            found.append(("handed", "router-log", f"{path} ({ROUTER_SENT_EVENT})",
+                          {"event": ROUTER_SENT_EVENT, "peer": tokens[2], "to": tokens[4], "msg_id": key, "at": tokens[0]}))
+            continue
+        parts = text.split(None, 4)
+        if len(parts) < 4:
+            continue
+        state = ROUTER_LOG_EVENT_STATE.get(parts[1])
+        if state and key in parts[3].split(","):
+            found.append((state, "router-log", f"{path} ({parts[1]})", {"event": parts[1], "peer": parts[2], "msg_id": key, "at": parts[0]}))
+    return found
+
+
+def muse_custody(msg_id, settings_home=None) -> "dict | None":
+    """`{"state": queued|in-model|stranded, "path": <custody file>}` for a Muse message id on this box, else None.
+
+    Reads `<state dir>/muse-legs/custody/<msg_id>.<state>`; a `delivered` file (the name the Muse hook drain writes) reads as `in-model`.
+    A state outside MUSE_CUSTODY_STATES (`retired`) is not reported. Furthest state wins when two files exist."""
+    if not isinstance(msg_id, str) or not msg_id.strip() or "/" in msg_id or "\\" in msg_id or msg_id.strip() in (".", ".."):
+        return None
+    home = Path(settings_home) if settings_home is not None else delivery_home()
+    base = paths.state_dir(home) / "muse-legs" / "custody"
+    order = (CUSTODY_QUEUED, CUSTODY_STRANDED, CUSTODY_IN_MODEL)
+    best = None
+    for name in MUSE_CUSTODY_STATES:
+        path = base / f"{msg_id.strip()}.{name}"
+        if path.is_file():
+            state = read_custody_state(name)
+            if best is None or order.index(state) > order.index(best["state"]):
+                best = {"state": state, "path": str(path)}
+    return best
+
+
+def _muse_candidates(key, home) -> list:
+    found = muse_custody(key, home)
+    if found is None:
+        return []
+    state = "queued"
+    if found["state"] == CUSTODY_STRANDED:
+        state = "not_handed"
+    elif found["state"] == CUSTODY_IN_MODEL:
+        state = "seen"
+    return [(state, "muse", f"{found['path']} ({found['state']})", found)]
+
+
+def codex_stage(row) -> "str | None":
+    """The `CODEX_STAGE_WORDS` key a router-written `codex-outcomes.jsonl` row denotes (`enqueued`, `held`, `aged`, `echoed`, `late`, `expired`), else None for a row with no Codex event (a seen.jsonl row, a relay row).
+
+    `failed` with outcome HELD_EXPIRED_RESTART is `expired`, any other `failed` is `lost`, both under `not_handed`;
+    `harvested` with `forwarded: false` is `harvested-not-forwarded`, under `queued`.
+
+    invariant: a stage is evidence over an unchanged `observed_state` state; no Codex event is above `queued` except a forwarded or unmarked `harvested` (replied)."""
+    if not isinstance(row, dict):
+        return None
+    event, outcome = row.get("event"), str(row.get("outcome") or "")
+    if event == "harvested":
+        return "harvested-not-forwarded" if row.get("forwarded") is False else None
+    if event == "failed":
+        return "expired" if outcome == HELD_EXPIRED_RESTART else "lost"
+    if event == "delivered-hook":
+        return "drained"
+    if event == "held":
+        return "aged" if outcome.startswith(AGED_PREFIX) else "held"
+    if event == "injected":
+        return "late" if outcome.startswith(LATE_PREFIX) else "echoed"
+    return "enqueued" if event == "enqueued" else None
+
+
+def describe(result) -> str:
+    """The sender-facing words for a `lookup` result: a far-box `handed` reads `handed to <box>, seen not observable from this box`, a local `handed` reads `handed to a session on this box, seen not observable`, any other state its `observed_state.render` words.
+
+    A Codex-route `queued` or `not_handed` result appends its `CODEX_STAGE_WORDS` stage after a colon, so queued, handed, aged, echoed and expired rows read differently."""
+    state = result.get("state", "unknown")
+    detail = result.get("detail") or {}
+    if state == "handed" and result.get("far_box"):
+        return f"handed to {result['far_box']}, seen not observable from this box"
+    if result.get("remote_outcome"):
+        if state == "not_handed":
+            return "undelivered"
+        if state == "unknown":
+            return "delivery unconfirmed"
+    if result.get("route") == "after-ack":
+        who = f"{detail.get('vendor')} {detail.get('target')}"
+        if state == "not_handed":
+            return f"not handed: the turn to {who} failed after the router acked: {detail.get('error')}"
+        if state == "handed":
+            return f"delivered to {who}, seen not observable"
+    if state == "handed" and result.get("route") == "router-log" and detail.get("event") == ROUTER_SENT_EVENT:
+        return f"pending recipient confirmation for {detail.get('to')} after acceptance by the router (SENT)"
+    if state == "handed" and detail.get("side") == "router-sent":
+        return "pending recipient confirmation after local router acceptance"
+    if state == "handed":
+        return "handed to a session on this box, seen not observable"
+    if state == "queued" and result.get("route") == "router-log" and detail.get("event") in ROUTER_DELIVERED_EVENTS:
+        return f"delivered to {detail.get('peer') or 'the target'} by the router ({detail['event']}), seen not observable from this box"
+    base = observed_state.render(state, result.get("route"))
+    stage = codex_stage(result.get("detail")) if state in ("queued", "not_handed") and result.get("route") == "codex" else None
+    client_id = detail.get("client_message_id") if result.get("route") == "codex" else None
+    witness = f" (app-server client message id {client_id})" if client_id else ""
+    if not stage:
+        return f"{base}{witness}"
+    peer = detail.get("peer") or "the target"
+    return f"{base}: {CODEX_STAGE_WORDS[stage].format(peer=peer)}{witness}"
+
+
 def lookup(key, settings_home=None) -> dict:
     """Furthest proven state of the message id or wire digest `key`, read from files only.
 
-    Returns {"state": enqueued|delivered|consumed|not delivered|unknown, "route": vibe|relay|codex|None,
-    "evidence": "<path> (<row kind>)" or None, "detail": {...}}. Rank consumed > delivered > enqueued >
-    not delivered > unknown; within a rank the latest row is cited. Absence is `unknown`, never `not delivered`."""
-    unknown = {"state": "unknown", "route": None, "evidence": None, "detail": {}}
+    Returns {"state": <observed_state.STATES member>, "route": vibe|relay|codex|muse|<seen row family>|None,
+    "evidence": "<path> (<row kind>)" or None, "detail": {...}, "far_box": <box name> or None}. Rank
+    replied > seen > queued > handed > not_handed > unknown; within a rank the latest row is cited.
+    `seen` only from a seen.jsonl row or a Muse in-model custody file; `replied` only from a Codex
+    `harvested` event. A `handed` row a bridge wrote for a far box sets `far_box`. Absence is `unknown`.
+    When present, `far_attempts` lists the latest outcome per recorded attempt in first-seen order.
+    `local_acceptance` cites independent router evidence for the message. An explicit SSH failure
+    can have an unrecorded destination (`box` is None)."""
+    unknown = {"state": "unknown", "route": None, "evidence": None, "detail": {}, "far_box": None}
     if not isinstance(key, str) or not key.strip():
         return unknown
     key = key.strip()
     home = Path(settings_home) if settings_home is not None else delivery_home()
     best = None
-    for source in (_vibe_candidates, _relay_candidates, _codex_candidates):
+    local_acceptance = None
+    far_attempts = {}
+    for source in (_seen_candidates, _vibe_candidates, _relay_candidates, _codex_candidates, _muse_candidates, _after_ack_candidates, _router_log_candidates):
         try:
             candidates = source(key, home)
         except OSError:
             continue
         for state, route, evidence, detail in candidates:
-            if best is None or RANK[state] >= RANK[best[0]]:
+            local_handoff = state == "handed" and (
+                    (route == "router-log" and detail.get("event") == ROUTER_SENT_EVENT)
+                    or (route == "relay" and detail.get("ok") is True
+                        and (detail.get("side") == "router-sent" or detail.get("transport") == "local")))
+            if local_handoff:
+                local_acceptance = evidence
+            box = detail.get("box")
+            known_box = isinstance(box, str) and box not in ("", "unknown")
+            transport = detail.get("transport")
+            # SSH identifies the far leg even when a failure row has no destination.
+            ssh_failure = transport == "ssh" and detail.get("ok") is False
+            mirror = detail.get("side") == "mirror-out"
+            bridge = (detail.get("side") is None and transport in ("ssh", "tunnel", "socket")
+                      and (known_box or ssh_failure)
+                      and (detail.get("observed") in ("handed", "queued", "not_handed", "unknown")
+                           or detail.get("unconfirmed") is True))
+            if (route == "relay" and detail.get("msg_id") == key and (mirror or bridge)
+                    and detail.get("ok") is (state in ("handed", "queued"))):
+                attempt_id = detail.get("attempt_id")
+                attempt_key = attempt_id if isinstance(attempt_id, str) and attempt_id else len(far_attempts)
+                far_attempts[attempt_key] = (
+                    (state, route, evidence, detail),
+                    {"state": state, "box": box if known_box else None, "transport": transport or "mirror-out",
+                     "error": detail.get("error"), "evidence": evidence, "attempt_id": attempt_id},
+                )
+                continue
+            if local_handoff and best and best[0] == "not_handed" and best[1] in ("after-ack", "codex"):
+                continue
+            if best is None or RANK[state] >= RANK[best[0]] or (
+                    route == "after-ack" and state == "not_handed" and RANK[best[0]] <= RANK["handed"]) or (
+                    route == "codex" and codex_stage(detail) == "expired" and RANK[best[0]] <= RANK["queued"]):
                 best = (state, route, evidence, detail)
+    remote_outcome = False
+    if far_attempts:
+        # A refusal on a separate attempt cannot settle an earlier uncertain write.
+        outcome, _ = max(reversed(far_attempts.values()),
+                         key=lambda entry: (entry[0][0] != "not_handed", RANK[entry[0][0]]))
+        # A queue or receipt on another route is stronger than a sender-side transport result.
+        if best is None or (RANK[best[0]] <= RANK["handed"] and best[1] not in ("after-ack", "codex")):
+            best = outcome
+            remote_outcome = True
     if best is None:
         return unknown
-    return {"state": best[0], "route": best[1], "evidence": best[2], "detail": dict(best[3])}
+    detail = dict(best[3])
+    far_box = (detail.get("box") if best[0] == "handed" and best[1] == "relay" and detail.get("side") not in ("relay-in", "router-sent")
+               and detail.get("transport") != "local" else None)
+    result = {"state": best[0], "route": best[1], "evidence": best[2], "detail": detail, "far_box": far_box}
+    if far_attempts:
+        result["far_attempts"] = [attempt for _, attempt in far_attempts.values()]
+        result["remote_outcome"] = remote_outcome
+        if local_acceptance:
+            result["local_acceptance"] = local_acceptance
+    return result

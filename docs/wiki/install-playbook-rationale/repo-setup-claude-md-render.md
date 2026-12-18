@@ -72,8 +72,8 @@ Concatenate block bodies for each selected type (in selection order); blank line
 # render-template.py migrated to agent-klabauter (coordinator bin/lib -> agent-klabauter).
 # POSIX-host form (this is the cc-root-source-guard.md SSOT preamble, not a coordinator-CLI
 # invocation); a PowerShell host resolves the trusted root by its own PowerShell-native path.
-_cc_root="${CLAUDE_PLUGIN_ROOT:-$(cat "${COORDINATOR_SETTINGS_HOME:-${CLAUDE_HOME:-$HOME}/.coordinator-claude-settings}/machine-local/.content-root" 2>/dev/null || cat "${CLAUDE_HOME:-$HOME}/.claude/.content-root" 2>/dev/null)/coordinator}"
-_cc_doe="$(cat "${COORDINATOR_SETTINGS_HOME:-${CLAUDE_HOME:-$HOME}/.coordinator-claude-settings}/machine-local/.content-root" 2>/dev/null || true)"
+_cc_root="${CLAUDE_PLUGIN_ROOT:-$(cat "${COORDINATOR_SETTINGS_HOME:-${CLAUDE_HOME:-$HOME}/.agent-coordinator-settings}/machine-local/.content-root" 2>/dev/null || cat "${CLAUDE_HOME:-$HOME}/.claude/.content-root" 2>/dev/null)/coordinator}"
+_cc_doe="$(cat "${COORDINATOR_SETTINGS_HOME:-${CLAUDE_HOME:-$HOME}/.agent-coordinator-settings}/machine-local/.content-root" 2>/dev/null || true)"
 if [ -z "$_cc_doe" ]; then
   _cc_doe="$(cat "${CLAUDE_HOME:-$HOME}/.claude/.content-root" 2>/dev/null || true)"
 fi
@@ -99,7 +99,7 @@ if [ -z "$_cc_agent_klabauter" ] || [ ! -d "$_cc_agent_klabauter" ]; then
 fi
 
 # PowerShell host: & "$env:COORDINATOR_SETTINGS_HOME\bin\render-template.exe"
-"${COORDINATOR_SETTINGS_HOME:-$HOME/.coordinator-claude-settings}/bin/render-template" \
+"${COORDINATOR_SETTINGS_HOME:-$HOME/.agent-coordinator-settings}/bin/render-template" \
   "$_cc_root/skills/repo-setup/templates/CLAUDE.md.template" \
   -o CLAUDE.md \
   PROJECT_NAME="<derived-name>" \

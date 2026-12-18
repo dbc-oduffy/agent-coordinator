@@ -15,7 +15,7 @@ repo, so everything this needs it clones itself and the same paste works for a s
 Paste alongside it, in the "Environment variables" box (which reaches the SESSION, not this
 script):
 
-    COORDINATOR_SETTINGS_HOME=/root/.coordinator-claude-settings
+    COORDINATOR_SETTINGS_HOME=/root/.agent-coordinator-settings
 
 Never COORDINATOR_ENGINE_ROOT: it is a live-tree override, so a session-wide value pins every
 session to the manual test-and-execute rung instead of the published engine. This script writes the
@@ -183,7 +183,9 @@ def _phase3b_doctrine(root) -> None:
     # plugin clone (which is what makes every OTHER repo work).
     candidates = [Path.cwd() / "global-doctrine", *map(Path, sorted(glob.glob("/workspace/*/global-doctrine"))),
                   root / "agent-coordinator" / "templates" / "global-doctrine"]
-    source = next((c for c in candidates if (c / "CLAUDE.md").is_file()), None)
+    # DOCTRINE_SOURCE's filename is AGENTS.md; CLAUDE.md is accepted for an older checkout or template.
+    doctrine_names = ("AGENTS.md", "CLAUDE.md")
+    source = next((c for c in candidates if any((c / n).is_file() for n in doctrine_names)), None)
     if source is None:
         # Loud rather than silent: a skip here looks identical to a working copy.
         print("doctrine: FAIL (no copy found — session runs doctrine-blind; see README.md § Known gap)")
@@ -191,7 +193,8 @@ def _phase3b_doctrine(root) -> None:
     target = HOME / ".claude"
     try:
         (target / "rules").mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(source / "CLAUDE.md", target / "CLAUDE.md")
+        doctrine_file = next(source / n for n in doctrine_names if (source / n).is_file())
+        shutil.copyfile(doctrine_file, target / "CLAUDE.md")
     except OSError as exc:
         print(f"doctrine: FAIL (copy error: {exc}) -> $HOME/.claude/CLAUDE.md (from {source})")
         return
@@ -213,7 +216,7 @@ def _write_engine_pointer(engine) -> Path:
     # `.agent-klabauter-root`, NOT `-live-root`: the first is the PUBLISHED-build rung, the
     # second a live working tree accepted on isdir alone. We clone the published mirror; the wrong
     # name resolves it AS a live tree, silently taking the manual test-and-execute carve-out.
-    pointer = HOME / ".coordinator-claude-settings" / "machine-local" / ".agent-klabauter-root"
+    pointer = HOME / ".agent-coordinator-settings" / "machine-local" / ".agent-klabauter-root"
     pointer.parent.mkdir(parents=True, exist_ok=True)
     pointer.write_text(f"{engine}\n", encoding="utf-8")
     return pointer
@@ -240,7 +243,7 @@ def _phase4b_install(engine, have_engine) -> None:
     # `--i-am-agent` plus a closed stdin takes every default silently; one offer still fires under
     # --i-am-agent and relies on stdin being closed to decline it.
     env = dict(os.environ, COORDINATOR_ENGINE_ROOT=str(engine),
-               COORDINATOR_SETTINGS_HOME=str(HOME / ".coordinator-claude-settings"))
+               COORDINATOR_SETTINGS_HOME=str(HOME / ".agent-coordinator-settings"))
     rc, out = _run([sys.executable, "scripts/setup.py", "--i-am-agent"], cwd=engine, env=env)
     print(_tail(out, 25))
     named = {
@@ -303,7 +306,7 @@ def _phase5_verify(root, have_plugin, have_engine) -> None:
                 pointer = _write_engine_pointer(engine)
                 print(f"engine pointer: OK ({pointer})")
             except OSError:
-                print(f"engine pointer: FAIL — could not write under {HOME}/.coordinator-claude-settings/machine-local")
+                print(f"engine pointer: FAIL — could not write under {HOME}/.agent-coordinator-settings/machine-local")
         else:
             print("engine pointer: SKIPPED — no _engine_stamp, so this clone is not a published build")
     # This script finishes before Claude Code launches, so hook firing is unobservable from here.

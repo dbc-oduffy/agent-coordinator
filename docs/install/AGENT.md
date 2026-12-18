@@ -105,7 +105,7 @@ dedicated agent-klabauter-transport-failure code) with the four-rung remediation
 
 ## Settings-home provisioning
 
-`~/.coordinator-claude-settings` (`$COORDINATOR_SETTINGS_HOME`) must be populated on install —
+`~/.agent-coordinator-settings` (`$COORDINATOR_SETTINGS_HOME`) must be populated on install —
 `bin/` (the agent-helper forwarders plus the `SETTINGS_HOME_BIN` PATH block), `machine-local/`
 (the registry substrate), and `.coordinator-venv/` (the coordinator venv). This is a required
 post-condition of installing this repo, in **both** delivery shapes — the DoE-maximalist path
@@ -118,7 +118,7 @@ repo — see § Two entries, two roles below) and the plugin-layered OSS path
 bare `python3` this repo's `hooks.json` registers hooks under — and must FAIL with named
 remediation rather than override a PEP-668 guard) makes a designed refusal a CONFORMING outcome on
 a guarded box, not a defect. The install command is expected to refuse there, by design. Read this
-section's requirement as: **either** `~/.coordinator-claude-settings` is provisioned as above,
+section's requirement as: **either** `~/.agent-coordinator-settings` is provisioned as above,
 **or** the installer exits with the reserved designed-refusal code below, naming the supported
 interpreter — never as an unconditional "the directory gets populated."
 

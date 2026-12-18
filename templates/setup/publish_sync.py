@@ -72,7 +72,7 @@ def _locate_machine_local_cli() -> Path | None:
 
     Resolution ladder (first hit wins):
       1. `$COORDINATOR_SETTINGS_HOME/bin/machine-local` if the env var is set,
-         else `~/.coordinator-claude-settings/bin/machine-local`.
+         else `~/.agent-coordinator-settings/bin/machine-local`.
       2. `shutil.which("machine-local")` (on PATH).
       3. `~/.claude/bin/machine-local` (transitional compat forwarder during
          the settings-home migration window).
@@ -82,7 +82,7 @@ def _locate_machine_local_cli() -> Path | None:
     """
     settings_home = os.environ.get("COORDINATOR_SETTINGS_HOME")
     if not settings_home:
-        settings_home = str(Path.home() / ".coordinator-claude-settings")
+        settings_home = str(Path.home() / ".agent-coordinator-settings")
     candidate = Path(settings_home) / "bin" / "machine-local"
     if candidate.is_file():
         return candidate

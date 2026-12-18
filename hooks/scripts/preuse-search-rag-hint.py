@@ -1,13 +1,10 @@
-"""PreToolUse(Grep|Glob) rag-first guard: a symbol-style search in a project-rag-indexed repo.
+"""PreToolUse rag-first guard for symbol Grep by code-question agents in indexed repos.
 
 Contract:
   stdin   -- PreToolUse JSON (tool_name, tool_input, cwd, session_id, agent_id, agent_type, ...)
-  stdout  -- one hookSpecificOutput envelope when tool_name is Grep|Glob, a `.project-rag` dir sits at or
-             above cwd, and the pattern looks like a code symbol; NOTHING otherwise. The envelope is:
-             a `permissionDecision: deny` for a Grep from a CODE_QUESTION_AGENTS agent whose
-             (session_id, agent_id) ledger state is none; an allow carrying `DEGRADED: project-rag is
-             down` (also on stderr) when the state is down; nothing when it is ok; a non-blocking hint
-             for every other caller and for Glob
+  stdout  -- silent outside symbol Grep by code-question agents in an indexed repo. With a session
+             ID, the ledger drives protected-act policy, degraded warnings and periodic nags.
+             Without a session ID, an eligible search receives a non-blocking hint.
   exit 0  -- always; any exception allows, with one stderr line
 
 A glob (`*.py`) and a literal-text pattern are never symbols. Presence gate, texts and the agent set live
@@ -52,25 +49,23 @@ def symbol_in(pattern: object) -> str:
 def main(stdin_text: str | None = None) -> int:
     try:
         payload = json.loads(stdin_text if stdin_text is not None else sys.stdin.read())
-        if not isinstance(payload, dict) or payload.get("tool_name") not in ("Grep", "Glob"):
+        if not isinstance(payload, dict) or payload.get("tool_name") != "Grep":
             return 0
         tool_input = payload.get("tool_input")
         sym = symbol_in(tool_input.get("pattern") if isinstance(tool_input, dict) else None)
         if not sym:
             return 0
         from _project_rag_guard import degraded_text, deny_text, is_code_question_agent
+
+        if not is_code_question_agent(payload.get("agent_type")):
+            return 0
         from _project_rag_nudge import hint_text, rag_present
 
         if not rag_present(payload.get("cwd")):
             return 0
         out: dict = {"hookEventName": "PreToolUse", "additionalContext": hint_text(sym)}
         session_id = payload.get("session_id") or payload.get("conversationId")
-        if (
-            payload.get("tool_name") == "Grep"
-            and is_code_question_agent(payload.get("agent_type"))
-            and isinstance(session_id, str)
-            and session_id
-        ):
+        if isinstance(session_id, str) and session_id:
             import _rag_call_ledger
 
             state = _rag_call_ledger.state_for(session_id, payload.get("agent_id"))

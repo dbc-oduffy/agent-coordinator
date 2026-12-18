@@ -3,7 +3,8 @@
 
 Run `python setup/check_host_integration.py --host muse|mistral|agy [--home DIR]` from the package root
 after `coordinator-install --host <host>`. Each check prints PRESENT or MISSING; exit 1 on any MISSING.
-Checks: skills, hooks, AGENTS.md / GEMINI.md (managed coordinator doctrine block) and status line.
+Checks: skills, hooks, hooks_portable (no registered hook command bakes an absolute settings home),
+AGENTS.md / GEMINI.md (managed coordinator doctrine block) and status line.
 
 --home replaces the user's home as the root of every host path and makes the host env overrides
 (VIBE_HOME, XDG_CONFIG_HOME, ANTIGRAVITY_APP_DATA_DIR, COORDINATOR_SETTINGS_HOME) inert, so a scratch home is checked in isolation.
@@ -45,6 +46,10 @@ AGY_SESSIONSTART = "unimatrix-agy-hook-sessionstart.py"
 AGY_PRETOOL = "unimatrix-agy-hook-pretool.py"
 AGY_STATUS_LAUNCH = "unimatrix-tui-status-launch.py"
 AGY_STATUS_MOD = "coordinator_core.tui_status"
+_SETTINGS_DIRS = r"\.(?:agent-coordinator|" + "coordinator" + "-" + "claude" + r")-settings"
+_LEGACY_DIR = r"\." + "coordinator" + "-" + "claude" + r"-settings"
+BAKED_SETTINGS_HOME = re.compile(
+    r"""(?<![\w$%~}>!)\]])(?:[A-Za-z]:)?[\\/](?:[^\s"'$%`<>]*[\\/])?""" + _SETTINGS_DIRS + "|" + _LEGACY_DIR)
 
 
 class Check(NamedTuple):
@@ -57,11 +62,7 @@ def _settings_home(home: Path, env: Mapping[str, str] = os.environ) -> Path:
     if env.get("COORDINATOR_SETTINGS_HOME"):
         return Path(env["COORDINATOR_SETTINGS_HOME"])
     base = Path(env["CLAUDE_HOME"]) if env.get("CLAUDE_HOME") else home
-    new = base / ".agent-coordinator-settings"
-    if new.exists():
-        return new
-    legacy = base / ".coordinator-claude-settings"
-    return legacy if legacy.exists() else new
+    return base / ".agent-coordinator-settings"
 
 
 def host_layout(host: str, home: Path, env: Mapping[str, str]) -> dict:
@@ -202,6 +203,55 @@ def check_hooks(host: str, layout: dict) -> Check:
     return Check("hooks", True, f"{', '.join(VIBE_ROWS)} in {where}")
 
 
+def _registered_commands(host: str, layout: dict) -> list:
+    """Every command string of the host's registered unimatrix hook handlers."""
+    commands: list = []
+    if host == "muse":
+        try:
+            data = json.loads(layout["hooks_file"].read_text(encoding="utf-8-sig"))
+        except (OSError, ValueError):
+            return commands
+        hooks = data.get("hooks") if isinstance(data, dict) else None
+        for groups in hooks.values() if isinstance(hooks, dict) else ():
+            for group in groups if isinstance(groups, list) else ():
+                for handler in (group.get("hooks") if isinstance(group, dict) else None) or ():
+                    if isinstance(handler, dict) and _references(handler.get("command"), MUSE_DRAIN):
+                        commands.append(handler["command"])
+    elif host == "agy":
+        try:
+            data = json.loads(layout["hooks_file"].read_text(encoding="utf-8-sig"))
+        except (OSError, ValueError):
+            return commands
+        for spec in data.values() if isinstance(data, dict) else ():
+            if not isinstance(spec, dict) or spec.get("enabled") is False:
+                continue
+            for handlers in spec.values():
+                for item in handlers if isinstance(handlers, list) else ():
+                    nested = item.get("hooks") if isinstance(item, dict) else None
+                    for handler in nested if isinstance(nested, list) else [item]:
+                        if isinstance(handler, dict) and any(
+                                _references(handler.get("command"), s) for s in (AGY_SESSIONSTART, AGY_PRETOOL)):
+                            commands.append(handler["command"])
+    else:
+        rows, _ = _vibe_rows(layout)
+        commands = [command for _, command in rows.values()
+                    if _references(command, VIBE_SESSIONSTART) or _references(command, VIBE_DRAIN)]
+    return commands
+
+
+def check_hooks_portable(host: str, layout: dict) -> Check:
+    """PRESENT when the host has registered handlers and none bakes an absolute settings home."""
+    commands = _registered_commands(host, layout)
+    if not commands:
+        return Check("hooks_portable", False, f"no registered unimatrix hook command in {layout['hooks_file']}")
+    baked = [command for command in commands if BAKED_SETTINGS_HOME.search(command)]
+    if baked:
+        return Check("hooks_portable", False,
+                     f"{len(baked)} of {len(commands)} hook commands bake an absolute settings home "
+                     f"(resolve COORDINATOR_SETTINGS_HOME at run time): {baked[0]}")
+    return Check("hooks_portable", True, f"{len(commands)} hook commands resolve the settings home at run time")
+
+
 def check_agents_md(layout: dict) -> Check:
     path = layout["agents_md"]
     try:
@@ -275,7 +325,8 @@ def check_status_line(host: str, layout: dict) -> Check:
 def run_checks(host: str, home: Path, env: Mapping[str, str]) -> list[Check]:
     """Every check for `host` under `home`; reads only."""
     layout = host_layout(host, home, env)
-    return [check_skills(layout), check_hooks(host, layout), check_agents_md(layout),
+    return [check_skills(layout), check_hooks(host, layout), check_hooks_portable(host, layout),
+            check_agents_md(layout),
             check_status_line(host, layout)]
 
 

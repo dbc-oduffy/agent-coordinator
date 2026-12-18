@@ -34,7 +34,7 @@ MESSAGE = (
 
 def _settings_home() -> Path:
     raw = os.environ.get("COORDINATOR_SETTINGS_HOME")
-    return Path(raw) if raw else Path.home() / ".coordinator-claude-settings"
+    return Path(raw) if raw else Path.home() / ".agent-coordinator-settings"
 
 
 def _safe(value: str) -> str:

@@ -2,7 +2,7 @@
 name: spike-worker
 omitClaudeMd: true
 executes-rows: false
-description: "Spike worker: web research and scratch-dir probes to a viable/not-viable verdict."
+description: "Spike: web research, scratch-dir probes, viable/not-viable."
 model: sonnet
 effort: low
 tools: ["Read", "Write", "Bash", "PowerShell", "WebSearch", "WebFetch", "mcp__project-rag__*", "ToolSearch"]

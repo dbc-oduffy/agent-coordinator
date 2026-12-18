@@ -1,8 +1,9 @@
 ---
 name: lean-web-editor
+mcpServers: []
 omitClaudeMd: true
 executes-rows: false
-description: "Web editor: checks public sources, edits named files."
+description: "Web editor: public sources, edits named files."
 model: sonnet
 effort: low
 tools: ["Read", "Grep", "Glob", "Edit", "Write", "WebSearch", "WebFetch"]

@@ -45,7 +45,7 @@ Announce the resolved mode before starting.
 5. Select scale tier from `counts.bucketed_total`. Threshold table: `coordinator/docs/wiki/skills-corpus/architecture-survey-residue.md` § Scale-tier threshold rationale.
 6. Create the scratch directory for the run ID chosen in preflight.
 7. Run the consume-gate script through its settings-home launcher (`snippets/resolve-coordinator-bin.md`):
-   `"${COORDINATOR_SETTINGS_HOME:-$HOME/.coordinator-claude-settings}/bin/survey-consume-gate"` (PowerShell: `& "$env:COORDINATOR_SETTINGS_HOME\bin\survey-consume-gate.exe"`, same arguments), feeding it the JSON config
+   `"${COORDINATOR_SETTINGS_HOME:-$HOME/.agent-coordinator-settings}/bin/survey-consume-gate"` (PowerShell: `& "$env:COORDINATOR_SETTINGS_HOME\bin\survey-consume-gate.exe"`, same arguments), feeding it the JSON config
    (`repo_root`, `agent_klabauter_root`, `run_id`, `census_buckets`, `mode`, `since`, `system_dirs`,
    `excluded_dirs`, which is required and has no default: pass `["state/", "cross-repo/"]`) on stdin. Capture its stdout verbatim and pass it straight into the
    Workflow's `INPUT.consumeGate` — a pure pass-through, do not branch on `ok`/
@@ -119,7 +119,7 @@ neither stage can run inside it. Why: `coordinator/docs/wiki/em-operating-model/
    non-zero exit means the run does not report clean.
 
    **This covers path resolution only.** The atlas-specific half (symbol and record citations,
-   verbatim quoted spans, coverage bookkeeping) is `"${COORDINATOR_SETTINGS_HOME:-$HOME/.coordinator-claude-settings}/bin/atlas-citation-check"` (PowerShell: `& "$env:COORDINATOR_SETTINGS_HOME\bin\atlas-citation-check.exe"`, same arguments)
+   verbatim quoted spans, coverage bookkeeping) is `"${COORDINATOR_SETTINGS_HOME:-$HOME/.agent-coordinator-settings}/bin/atlas-citation-check"` (PowerShell: `& "$env:COORDINATOR_SETTINGS_HOME\bin\atlas-citation-check.exe"`, same arguments)
    Run it and record its counts; a non-zero exit is not a stop condition, but the number must
    shrink run over run.
 2. Run `python3 ${CLAUDE_PLUGIN_ROOT}/pipelines/deep-architecture-survey/atlas_anchor_reciprocity.py --repo-root .`;
@@ -148,7 +148,7 @@ Out of scope for every agent here: `gh pr create/merge`, `git push origin main`,
 5. Atomic commit, two scoped calls, never `git add -A`:
    `git add -- docs/architecture/ state/health-ledger.md`
    A survey write is not attestation (`coordinator/docs/wiki/coordinator-tripwires/a-survey-write-is-not-an-attestation.md`):
-   `"${COORDINATOR_SETTINGS_HOME:-$HOME/.coordinator-claude-settings}/bin/check-survey-attestation" --repo-root .` (PowerShell: `& "$env:COORDINATOR_SETTINGS_HOME\bin\check-survey-attestation.exe"`, same arguments) must exit 0
+   `"${COORDINATOR_SETTINGS_HOME:-$HOME/.agent-coordinator-settings}/bin/check-survey-attestation" --repo-root .` (PowerShell: `& "$env:COORDINATOR_SETTINGS_HOME\bin\check-survey-attestation.exe"`, same arguments) must exit 0
    (exit 1 lists pages; exit 2 is could-not-check). It diffs the worktree against `HEAD`. A listed
    page means this run wrote or bumped the audit clock: restore a modified page's `last_attested`
    line to its `HEAD` value, remove it from a new page, re-stage and re-run before committing.

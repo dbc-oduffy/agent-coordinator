@@ -204,7 +204,7 @@ except Exception:
     _FALLBACK_AGENTS = frozenset({
         "sizing-scout", "prior-art-checker", "premise-checker", "plan-author", "enricher",
         "repo-specialist", "research-specialist", "code-reviewer", "staff-eng",
-        "coverage-auditor", "research-scout", "research-synthesizer", "structured-synthesizer",
+        "research-scout", "research-synthesizer", "structured-synthesizer",
     })
 
     def _is_code_question_agent(agent_type: Any) -> bool:
@@ -217,7 +217,7 @@ except Exception:
 # (a provider-registered tier), even without a `.project-rag` index marker.
 _LAYER_GATED_AGENTS = frozenset({
     "research-specialist", "repo-specialist", "sizing-scout", "prior-art-checker",
-    "research-scout", "research-synthesizer", "structured-synthesizer", "coverage-auditor",
+    "research-scout", "research-synthesizer", "structured-synthesizer",
 })
 
 # Engine halt reason for zero attempted calls; must equal the contract's halted_by value.
@@ -274,60 +274,22 @@ def _rag_abort_reason(payload: dict, agent_type: str, session_id: str, agent_id:
     return ""
 
 
-DEFERRAL_OP = "deferral.challenge"
-
-DEFERRAL_UNKNOWN_OP = "unknown_op"
-DEFERRAL_SKIPPED = "skipped"
-DEFERRAL_HANDED = "handed"
-DEFERRAL_FAILED = "failed"
-
-_UNKNOWN_OP_MARKERS = ("METHOD_NOT_FOUND", "unknown op", "-32601")
-
-
-def _deferral_surface(agent_type: str) -> str:
+def _deferral_challenge_op(payload: dict, agent_type: str, session_id: str, agent_id: str) -> tuple[str, dict] | None:
+    """Build the optional closing-text challenge for the SubagentStop batch."""
+    text = payload.get("last_assistant_message")
+    if not isinstance(text, str) or not text.strip():
+        return None
     base = agent_type.split(":")[-1]
-    if base == "staff-eng" or base.endswith("-reviewer"):
-        return "reviewer_unapplied"
-    return "agent_report"
-
-
-def _is_unknown_op(result: Any) -> bool:
-    if not isinstance(result, BaseException):
-        return False
-    if getattr(result, "code", None) == -32601:
-        return True
-    text = str(result)
-    return any(marker in text for marker in _UNKNOWN_OP_MARKERS)
-
-
-def _challenge_deferral(payload: dict, agent_type: str, session_id: str, agent_id: str,
-                        cwd: str, dispatch: Any) -> str:
-    """Hand the closing text to `deferral.challenge`; returns a DEFERRAL_* status, never raises."""
-    try:
-        text = payload.get("last_assistant_message")
-        if not isinstance(text, str) or not text.strip():
-            return DEFERRAL_SKIPPED
-        ops = [(
-            DEFERRAL_OP,
-            {
-                "surface": _deferral_surface(agent_type),
-                "text": text,
-                "session_id": session_id,
-                "fields": {
-                    "agent_id": agent_id,
-                    "agent_type": agent_type,
-                },
-            },
-        )]
-        results = dispatch(ops, origin_worktree=cwd if cwd else None)
-        first = results[0] if results else None
-        if _is_unknown_op(first):
-            return DEFERRAL_UNKNOWN_OP
-        if isinstance(first, BaseException):
-            return DEFERRAL_FAILED
-        return DEFERRAL_HANDED
-    except Exception:
-        return DEFERRAL_FAILED
+    surface = "reviewer_unapplied" if base == "staff-eng" or base.endswith("-reviewer") else "agent_report"
+    return (
+        "deferral.challenge",
+        {
+            "surface": surface,
+            "text": text,
+            "session_id": session_id,
+            "fields": {"agent_id": agent_id, "agent_type": agent_type},
+        },
+    )
 
 
 def _git_root(start: str) -> str:
@@ -530,18 +492,13 @@ def main() -> int:
         ),
     ]
 
-    # One origin_worktree is stamped onto every op's envelope (a shared kwarg, not a
-    # per-op field) -- correct here because both ops are common_dir scoped, so both key
-    # off the same resolved common dir.
+    challenge = _deferral_challenge_op(payload, agent_type, session_id, agent_id)
+    if challenge is not None:
+        ops.append(challenge)
+
     try:
-        # Per-op errors are RETURNED (HookDispatchError instances), never
-        # raised, so neither op can suppress the other: on any install whose
-        # published engine mirror lags `hooks.subagent_review_mark`, the mark
-        # op resolves to a returned METHOD_NOT_FOUND and the zero-tool-use
-        # detection it rides with keeps landing untouched. That isolation is
-        # the seam's own contract (`coordinator_core.ipc` ::
-        # `dispatch_ops_from_hook`, Returns clause plus negative spec), not a
-        # local try/except.
+        # The dispatcher returns errors per op, so an unknown challenge on an
+        # older engine does not suppress the ordinary stop operations.
         dispatch_ops_from_hook(
             ops,
             origin_worktree=cwd if isinstance(cwd, str) and cwd else None,
@@ -550,8 +507,6 @@ def main() -> int:
         # Widened from `except HookDispatchError`: any other exception from the dispatch
         # call would propagate uncaught and violate this file's own exit-0-always invariant.
         pass
-
-    _challenge_deferral(payload, agent_type, session_id, agent_id, cwd, dispatch_ops_from_hook)
 
     # The op response IS the durable-record write -- no local write happens here on
     # success or failure.

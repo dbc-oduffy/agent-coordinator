@@ -401,7 +401,7 @@ def _settings_home() -> Path:
     v = os.environ.get("COORDINATOR_SETTINGS_HOME")
     if v:
         return Path(v)
-    return _claude_home() / ".coordinator-claude-settings"
+    return _claude_home() / ".agent-coordinator-settings"
 
 
 def _read_cache_head(repo_root: str) -> Optional[str]:

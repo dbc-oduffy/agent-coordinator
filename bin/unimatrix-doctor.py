@@ -5,8 +5,8 @@ Usage:
   unimatrix-doctor.py
   unimatrix-doctor.py confirm <mirror-name>
 
-`confirm` reads the mirror's last delivery (its digest) and asks the far relay, over the box mux, for its
-receipt of that line: prints CONFIRMED (exit 0) or UNCONFIRMED with the reason (exit 1).
+`confirm` reads the mirror's last send (its digest) and asks the far relay, over the box mux, for its
+relay receipt of that line (handed to; never seen): prints CONFIRMED (exit 0) or UNCONFIRMED with the reason (exit 1).
 
 Prints one `problem:` line per fault and exits 1 when there is any, else 0. Never constructs a signer and
 never touches 1Password: the membership snapshot is verified offline against the pinned public key.
@@ -593,6 +593,25 @@ def supervisor_lines(name, remote, ctx):
     return probs, infos
 
 
+def roster_failure_problems(ctx, name, remote, own_probs) -> list:
+    """Problem lines for the roster-failure records of the box `name`/`remote` names, read from the record the
+    roster supervisor writes, so a live supervisor never masks a refused `roster` verb. Silent when `own_probs`
+    (this box's check_target lines) already carry the doctor's own refused `roster` dial: one fault prints once."""
+    roster = ctx["roster"]
+    reader = getattr(roster, "read_roster_failures", None)
+    if reader is None or any(p.startswith(f"{name}: relay key does not answer `roster`") for p in own_probs):
+        return []
+    boxes = {roster.box_key(remote), roster.box_key(name)}
+    probs = []
+    for rec in reader():
+        if rec.get("box") not in boxes:
+            continue
+        rc = rec.get("rc")
+        probs.append(f"{name}: roster sync refused verb {rec.get('verb') or 'roster'} "
+                     f"(rc={'n/a' if rc is None else rc}): {rec.get('reason') or 'no reason recorded'}")
+    return probs
+
+
 def python_pin_problems(ctx):
     """A problem line when the machine-local `unimatrix.python` pin is unset or names a missing file."""
     al, roster = ctx["autolink"], ctx["roster"]
@@ -631,6 +650,66 @@ def router_generation_problems(autolink, installed):
     recorded = observed if isinstance(observed, str) and re.fullmatch(r"[0-9a-f]{64}", observed) else "unavailable"
     return [f"router lease is held; recorded codeDigest {recorded}, installed {expected}; "
             "remedy: run unimatrix-autolink.py restart in a maintenance window"]
+
+
+def _router_list_reply(ctx, home) -> tuple:
+    """`(reply, note)` for the router's `list` op: `ctx["router_list"]()` when injected, else a live read only while a router holds this box's lease; reply is None with the reason in `note` when it cannot be read."""
+    fetch = ctx.get("router_list")
+    if fetch is None:
+        if not ctx["autolink"].router_lock_held(home / "unimatrix"):
+            return None, "no router holds this box's lease; Codex pending queues were not checked"
+        router = _load("unimatrix_doctor_router", "unimatrix-peer-router.py")
+
+        def fetch() -> dict:
+            return router.request_line(router.endpoint_path(router.ROUTER_ENDPOINT_SEED), {"op": "list", "as": "cli"})
+    try:
+        reply = fetch()
+    except (OSError, ValueError, RuntimeError) as ex:
+        return None, f"router list unreadable ({type(ex).__name__}: {ex}); Codex pending queues were not checked"
+    if not isinstance(reply, dict) or not reply.get("ok") or not isinstance(reply.get("codex_pending"), dict):
+        return None, "router list reply carries no codex_pending map; Codex pending queues were not checked; remedy: restart the router"
+    return reply, None
+
+
+def codex_undrained_problems(ctx, home) -> tuple:
+    """`(problems, notes)` naming each Codex leg the router's own `list` reply marks ready whose pending queue is non-empty and older than the router's INFLIGHT_AGE_BOUND_S, or that holds ids the router aged out without an echo.
+
+    invariant: `ready` is the same reply's `ready` field, never inferred; a leg that is not ready is not flagged, and an unreadable router is a note, never a silent pass."""
+    reply, why = _router_list_reply(ctx, home)
+    if reply is None:
+        return [], [why]
+    ready = reply.get("ready")
+    ready = {n for n, ok in ready.items() if ok} if isinstance(ready, dict) else set(ready or ())
+    router = _load("unimatrix_doctor_router", "unimatrix-peer-router.py")
+    bound = ctx.get("inflight_age_bound_s")
+    if bound is None:
+        bound = router.INFLIGHT_AGE_BOUND_S
+    probs = []
+    for name, pending in sorted(reply["codex_pending"].items()):
+        if not isinstance(pending, dict):
+            continue
+        sending = pending.get("aged_while_sending")
+        sent_ids = sending.get("ids") if isinstance(sending, dict) else None
+        if sent_ids:
+            sent_ids = [str(i) for i in sent_ids]
+            since = sending.get("last_send_age_s")
+            when = f"{round(since)}s ago" if isinstance(since, (int, float)) else "age unknown"
+            probs.append(f"{name}: Codex peer aged out {len(sent_ids)} held message(s) ({', '.join(sent_ids)}) while it was sending "
+                         f"(last send {when}); remedy: senders re-send with unimatrix-send.py --resend <id>; "
+                         f"restart the router if the hand-on-send footer is missing")
+            continue
+        if name not in ready:
+            continue
+        count, age = pending.get("pending") or 0, pending.get("oldest_age_s") or 0
+        outcomes = pending.get("outcomes") if isinstance(pending.get("outcomes"), dict) else {}
+        aged = sorted(i for i, o in outcomes.items() if o == router.AGED_OUTCOME)
+        if count > 0 and age > bound:
+            probs.append(f"{name}: ready Codex leg holds {count} pending message(s) undrained, oldest {age}s past the {bound}s bound; "
+                         f"remedy: check that the leg is attached and taking turns, then unimatrix-send.py --status <id>")
+        elif aged:
+            probs.append(f"{name}: ready Codex leg never echoed {len(aged)} aged message(s) ({', '.join(aged)}) released past the {bound}s bound; "
+                         f"remedy: check that the leg is attached and taking turns, then unimatrix-send.py --status <id>")
+    return probs, []
 
 
 def agy_sidecar_problems(ctx) -> list:
@@ -755,7 +834,7 @@ def peer_lists_us(ctx, mine, self_names):
     return check
 
 
-def diagnose(ctx):
+def diagnose(ctx) -> tuple:
     al, roster, mem = ctx["autolink"], ctx["roster"], ctx["membership"]
     home = roster.settings_home()
     probs, notes, signed = [], [], set()
@@ -799,6 +878,9 @@ def diagnose(ctx):
     probs.extend(interpreter_split_problems(ctx))
     probs.extend(python_pin_problems(ctx))
     probs.extend(agy_sidecar_problems(ctx))
+    codex_probs, codex_notes = codex_undrained_problems(ctx, home)
+    probs.extend(codex_probs)
+    notes.extend(codex_notes)
     probs.extend(pwsh_alias_first_problems(ctx.get("environ", os.environ), ctx["platform"]))
 
     mine = {"epoch": epoch}
@@ -810,7 +892,9 @@ def diagnose(ctx):
     for remote, box in sorted(targets.items()):
         seen.add(remote)
         host = remote.rpartition("@")[2]
-        probs.extend(check_target(remote, box, host, relay_key(ctx, box, host), ctx, checker, outbound=ctx.get("self_label")))
+        own = check_target(remote, box, host, relay_key(ctx, box, host), ctx, checker, outbound=ctx.get("self_label"))
+        probs.extend(own)
+        probs.extend(roster_failure_problems(ctx, box, remote, own))
         probs.extend(hostkey_problems(box, ctx))
         sp, si = supervisor_lines(box, remote, ctx)
         probs.extend(sp)
@@ -830,7 +914,9 @@ def diagnose(ctx):
         if mem.is_ip_literal(host) and host not in reserved:
             probs.append(f"{alias}: far_boxes alias is pinned to IP {host}; a DHCP change breaks it; "
                          f"remedy: point the alias at a hostname (HostName <name>.local, AddressFamily inet)")
-        probs.extend(check_target(alias, alias, host, relay_key(ctx, alias), ctx, None))
+        own = check_target(alias, alias, host, relay_key(ctx, alias), ctx, None)
+        probs.extend(own)
+        probs.extend(roster_failure_problems(ctx, alias, alias, own))
         probs.extend(hostkey_problems(alias, ctx))
         sp, si = supervisor_lines(alias, alias, ctx)
         probs.extend(sp)
@@ -859,7 +945,7 @@ def mirror_entry(name, sessions_dir):
 
 
 def last_delivery(name, deliveries):
-    """The newest deliveries.jsonl row for a send to mirror `name`, or None."""
+    """The newest send-log (deliveries.jsonl) row for a send to mirror `name`, or None."""
     try:
         lines = Path(deliveries).read_text(encoding="utf-8").splitlines()
     except OSError:
@@ -876,7 +962,7 @@ def last_delivery(name, deliveries):
 
 
 def confirm(name, ctx, out, sessions_dir=None, deliveries=None, channel=None):
-    """`confirm <mirror-name>`: ask the far relay whether it holds a receipt for the last delivery to the mirror.
+    """`confirm <mirror-name>`: ask the far relay whether it holds a relay receipt for the last send to the mirror.
 
     Prints CONFIRMED or UNCONFIRMED (with the reason); returns 0 only for CONFIRMED, 1 otherwise."""
     home = ctx["roster"].settings_home()
@@ -886,14 +972,14 @@ def confirm(name, ctx, out, sessions_dir=None, deliveries=None, channel=None):
         return 1
     row = last_delivery(name, deliveries or Path(home) / "unimatrix" / "deliveries.jsonl")
     if row is None:
-        print(f"UNCONFIRMED: no delivery to {name} is recorded", file=out)
+        print(f"UNCONFIRMED: no send to {name} is recorded", file=out)
         return 1
     if not row.get("ok"):
-        print(f"UNCONFIRMED: the last delivery to {name} failed ({row.get('error')})", file=out)
+        print(f"UNCONFIRMED: the last send to {name} failed ({row.get('error')})", file=out)
         return 1
     digest = row.get("digest")
     if not digest:
-        print(f"UNCONFIRMED: the last delivery to {name} carries no digest (the bridge predates receipts)", file=out)
+        print(f"UNCONFIRMED: the last send to {name} carries no digest (the bridge predates receipts)", file=out)
         return 1
     mux = _load("unimatrix_box_mux", "lib/unimatrix_box_mux.py")
     remote = entry["unimatrixRemote"]
@@ -918,9 +1004,9 @@ def confirm(name, ctx, out, sessions_dir=None, deliveries=None, channel=None):
         print("UNCONFIRMED: the far relay's receipts reply was unreadable", file=out)
         return 1
     if any(isinstance(x, dict) and x.get("digest") == digest for x in rows):
-        print(f"CONFIRMED: the far box holds a receipt for the last delivery to {name}", file=out)
+        print(f"CONFIRMED: the far box holds a relay receipt for the last send to {name} (handed to; seen not observable from this box)", file=out)
         return 0
-    print(f"UNCONFIRMED: the far box holds no receipt for the last delivery to {name}", file=out)
+    print(f"UNCONFIRMED: the far box holds no receipt for the last send to {name} (relay receipt; handed to, never seen)", file=out)
     return 1
 
 
@@ -928,7 +1014,7 @@ def main(argv=None, run=subprocess.run, resolve=socket.getaddrinfo, connect=sock
          authorized_keys=None, self_names=None, platform=None, out=None, roster=None,
          autolink=None, far_sshd_log=None, launchctl_list=None, relay_ps=None, environ=None, read_key=None,
          known_hosts=None, sessions_dir=None, deliveries=None, channel=None, sshd_config=None, programdata=None,
-         is_admin=None, agy_config_dir=None) -> int:
+         is_admin=None, agy_config_dir=None, router_list=None, inflight_age_bound_s=None) -> int:
     out = out or sys.stdout
     al = autolink or _load("unimatrix_autolink", "unimatrix-autolink.py")
     roster = roster or al._roster()
@@ -955,7 +1041,7 @@ def main(argv=None, run=subprocess.run, resolve=socket.getaddrinfo, connect=sock
            "self_names": self_names, "far_sshd_log": far_sshd_log, "platform": plat,
            "launchctl_list": launchctl_list or run_launchctl_list, "relay_ps": relay_ps,
            "environ": os.environ if environ is None else environ, "read_key": read_key, "known_hosts": known_hosts,
-           "agy_config_dir": agy_config_dir}
+           "agy_config_dir": agy_config_dir, "router_list": router_list, "inflight_age_bound_s": inflight_age_bound_s}
     probs, notes = diagnose(ctx)
     for p in probs:
         print(f"problem: {p}", file=out)

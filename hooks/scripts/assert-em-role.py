@@ -600,6 +600,13 @@ def _write_role_marker(repo_root, session_id) -> None:
 def main(argv: list) -> int:
     del argv  # no flags -- this hook takes no arguments
 
+    try:
+        from _worker_scope import is_worker_scope
+        if is_worker_scope():
+            return 0  # worker scope: the EM role block is not for a worker
+    except ImportError:
+        pass
+
     # Independent `claude -p` workers also receive SessionStart. Preserve the
     # engine audience contract before reading/emitting EM-only doctrine or
     # creating its role marker. Unset remains the ordinary Claude EM default;

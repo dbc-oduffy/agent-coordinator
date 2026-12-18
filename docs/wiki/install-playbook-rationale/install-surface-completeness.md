@@ -60,9 +60,9 @@ Explicit catalogue. Any write to these surfaces triggers the completeness rule:
 - **Doctor surface** — `:doctor` skills are read paths into install state; if your work depends on new install state, the doctor for that surface should detect its absence.
 - **INSTALL.md and onboarding docs** — if a new operator's documented path doesn't lead them to the state your work requires, the documentation is part of the install surface that needs updating.
 
-If you wrote to a file or registry that a fresh `~/.claude/` clone wouldn't have, you're on install surface. Default to "yes, this is install surface" when uncertain.
+A file or registry a fresh `~/.claude/` clone wouldn't have is install surface; default to yes when uncertain.
 
-**Bootstrap gap — machine-local/ creation and seeding.** `coordinator/lib/install-substrate.py:81` (`mkdir -p "$_ml_dst"`) DOES create `~/.claude/machine-local/` on the `coordinator:install` Phase 3 path. The OSS path (`coordinator/dist/publish-repo-setup/install.sh`, ~59.9 KB) uses a "minimal mirror" that calls `install-substrate.py --setup-only` (C7a/C7b), so both populations — `coordinator:install` users AND OSS `setup/install.sh` users — receive the full machine-local layer (dir creation, tracked baselines including `hardware.toml`, registry seed, bin/ resolver shims, hardware audit). The deprecated `publish-targets.sh` fallback silently activates when the registry directory is absent; it remains in place as a bootstrap backstop until all installations have been migrated to the new seeding path. Any work that depends on `machine-local/` keys must verify which install population the operator used and direct them to the appropriate re-run path (see `coordinator-doctor.md` hardware-probe remediation text for the two-population wording).
+**Bootstrap gap — machine-local/ creation and seeding.** `coordinator/lib/install-substrate.py:81` creates `~/.claude/machine-local/` on the `coordinator:install` Phase 3 path; the OSS `coordinator/dist/publish-repo-setup/install.sh` calls `install-substrate.py --setup-only`, so both populations receive the full machine-local layer (tracked baselines incl. `hardware.toml`, registry seed, bin/ resolver shims, hardware audit). The deprecated `publish-targets.sh` fallback silently activates when the registry directory is absent and stays as a bootstrap backstop. Work that depends on `machine-local/` keys must verify which population the operator used (`coordinator-doctor.md` hardware-probe remediation text).
 
 ## The completeness test — three concrete checks
 
@@ -89,13 +89,13 @@ If a new operator clones the repo and follows `INSTALL.md` (or `README.md`'s set
 ## The three recurring failure shapes — "works only by accident of machine state"
 
 
-The § Failure-mode narrative above describes the *pattern*; in practice it recurs in three concrete shapes. Each shares one root: **a step that succeeds only because of incidental author-machine state, and fails silently or late on a clean machine.** When your work touches install surface, audit it against all three explicitly — they are the recurring instances the abstract rule exists to catch.
+The § Failure-mode pattern recurs in three shapes sharing one root: **a step that succeeds only because of incidental author-machine state, and fails silently or late on a clean machine.** Audit install-surface work against all three.
 
-1. **Live-process file-lock during install.** An installer replaces files a long-lived process holds open — a daemon, an editor, a sidecar, an indexer. Breaks *loudly* on Windows (`WinError 5` / "file in use"); may differ *silently* on POSIX (the rename succeeds, the held process keeps the old inode, and the new file is invisible until restart). **Mitigation:** sibling-create + atomic pointer-flip + handle-tolerant cleanup, or a graceful release signal to the holding process — never rename a directory or file a live process holds open.
+1. **Live-process file-lock during install.** An installer replaces files a long-lived process holds open. Breaks *loudly* on Windows (`WinError 5`); *silently* on POSIX (the held process keeps the old inode until restart). **Mitigation:** sibling-create + atomic pointer-flip + handle-tolerant cleanup, or a graceful release signal — never rename what a live process holds open.
 
-2. **Editable-install label drift on repo-update.** An `-e` (editable) install whose `.dist-info` / `.pth` / import-finder isn't re-pinned when the repo advances, so the runtime misreports its own version. The MAPPING is baked at install time (see § Setuptools Editable MAPPING below); a `git pull` or a same-version rename never re-bakes it. **Mitigation:** pair every `pyproject.toml` package/version change with a `pip install -e .` (or `uv pip install -e .` / `refresh-plugin-live-install.py <plugin>` (`coordinator/bin/refresh-plugin-live-install.py`)) step in post-change verification. **Known coordinator-side gap:** `refresh-plugin-live-install.py` returns `NOT_REGISTERED` for the "addon editable-installed into a *sibling's* venv" case — `plugin.mirrors` carries no `propagation_mode` for it. If this pattern recurs across repos, that gap warrants a coordinator-side fix (tracked in the improvement queue, not addon-local).
+2. **Editable-install label drift on repo-update.** An `-e` install whose `.dist-info` / `.pth` / import-finder isn't re-pinned when the repo advances misreports its version (§ Setuptools Editable MAPPING below). **Mitigation:** pair every `pyproject.toml` package/version change with `pip install -e .` (or `refresh-plugin-live-install.py <plugin>`) in post-change verification. **Known gap:** it returns `NOT_REGISTERED` for an addon editable-installed into a *sibling's* venv (`plugin.mirrors` has no `propagation_mode` for it); a coordinator-side fix, tracked in the improvement queue.
 
-3. **Dependency-by-venv-leakage.** An importer relies on a dependency declared *elsewhere*, working only because a sibling package leaked it into a shared venv. The import succeeds on the author's machine and `ImportError`s on a clean install where the sibling isn't present. **Mitigation:** every importer declares its own dependencies in its own `pyproject.toml`, plus a pre-flight that verifies hard deps are importable *before* expensive work begins (fail-loud-early, not fail-deep-late).
+3. **Dependency-by-venv-leakage.** An importer works only because a sibling package leaked its dependency into a shared venv, and `ImportError`s on a clean install. **Mitigation:** every importer declares its own dependencies, plus a pre-flight verifying hard deps import *before* expensive work.
 
 **Audit checklist.** Before declaring install-surface work done, answer each:
 
@@ -103,7 +103,7 @@ The § Failure-mode narrative above describes the *pattern*; in practice it recu
 - [ ] Does any `pyproject.toml` package/name/version change ship without a paired re-install / refresh step? (shape 2)
 - [ ] Does any importer rely on a dep it does not declare itself? (shape 3)
 
-A "yes" to any of these without the named mitigation is incomplete work, not a follow-up.
+A "yes" without the named mitigation is incomplete work.
 
 ## Maintainer-green is not clean-install-green — the install-surface face of the maintainer-signal ruling
 
@@ -111,11 +111,11 @@ A "yes" to any of these without the named mitigation is incomplete work, not a f
 
 **The rule itself lives in its own decision record — read it there.** Registered as `MAINTAINER-SIGNAL-DIAGNOSIS`: a maintainer-only signal (`.content-root`, `COORDINATOR_CONTENT_ROOT`, a machine-local key) may **classify** an install — "dev or OSS?" — but its absence must never be **evidence that an install is unhealthy**. The discriminator is polarity, not vocabulary: `.coordinator-dev-repo` is exactly as maintainer-only and is entirely legitimate, because absence there is a designed fact landing on a fully-supported path. This section carries only what that ruling implies *for install-surface work specifically*, and exists so prior-art-checker surfaces the class on install-touching plans.
 
-**Maintainer-green is not clean-install-green.** This wiki's § Rule says local-green is not clean-install-green; the guard-time sibling is that verifying a fix on the maintainer's own box is the one observation that *cannot distinguish* the two outcomes. This repo is one person's tree; `coordinator` ships to dozens, so the absent-signal branch is the **majority** branch and earns primary-path scrutiny.
+**Maintainer-green is not clean-install-green.** Verifying a fix on the maintainer's own box cannot distinguish the two outcomes; `coordinator` ships to dozens, so the absent-signal branch is the **majority** branch and earns primary-path scrutiny.
 
-**Walk the remedy, not just the detection.** The defect's damage was not the false positive but what it armed. The self-probe falsely armed the hook-generation kill-switch, and `generate()` checks the kill-switch marker *ahead* of its plugin-delivery-live check — so the banner's own stated remedy ("re-run the installer / `/coordinator:setup`") returned `"skipped (disabled by operator marker)"`. The user was told to do the one thing that could not work; recovery meant hand-deleting a marker nobody had named. **Before shipping a guard that arms persistent state, walk its own printed remedy from a clean install with that state already armed, and confirm the remedy is not gated behind the thing it undoes.** This composes with § The doctor is the consumer's self-service substitute below: a self-masking remedy is the doctor-substitute failing in the one state it exists for.
+**Walk the remedy, not just the detection.** The self-probe falsely armed the hook-generation kill-switch, and `generate()` checks that marker *ahead* of its plugin-delivery-live check, so the banner's own remedy ("re-run `/coordinator:setup`") returned `"skipped (disabled by operator marker)"`. **Before shipping a guard that arms persistent state, walk its printed remedy from a clean install with that state already armed.** A self-masking remedy is the doctor-substitute (§ below) failing in the one state it exists for.
 
-**State a guard's *reachable* true positive, not its aspirational one.** A probe registered plugin-side in `coordinator/hooks/hooks.json` cannot run at all on a machine whose only delivery is plugin-side and whose tree is destroyed — the seam wrapper prints "registered hook script unreachable" and exits. Its reachable positive is therefore narrower than a docstring saying "the tree is broken" implies. Write the reachable positive into the module: a carve-out is only assessable against a correctly-stated positive, and an overstated one makes safe carve-outs look risky.
+**State a guard's *reachable* true positive.** A probe registered plugin-side in `coordinator/hooks/hooks.json` cannot run on a machine whose tree is destroyed (the seam wrapper prints "registered hook script unreachable" and exits), so its reachable positive is narrower than "the tree is broken". Write the reachable positive into the module.
 
 **Audit checklist — apply alongside the § three-shapes checklist whenever the work touches a guard:**
 
@@ -138,15 +138,15 @@ A close cousin of install-surface completeness: when a single logical value (a f
 
 Three observed shapes:
 
-- **A delivered file list lives in 3+ install surfaces.** A new file shipped via `install-substrate.py` appears in (1) the delivery loop, (2) the drift-verifier `PAIRS` array, (3) the fresh-install function. Each executor updated its own slice; two files were templated nowhere; the drift verifier reported zero drift because it only knew its own 3 PAIRS. **Lift the list to a single canonical manifest that all call-sites consume, and add a parity test.** The manifest IS the contract.
+- **A delivered file list lives in 3+ install surfaces** (delivery loop, drift-verifier `PAIRS`, fresh-install function in `install-substrate.py`); each executor updated its own slice and the verifier reported zero drift. **Lift the list to one canonical manifest all call-sites consume, plus a parity test.**
 
-- **A closed-enum value lives in the typed source + the JSON schema + the test closed-set mirror.** Expand the Literal / TS-union / Pydantic enum and the JSON-schema `enum` and the test `_VALID_*` constant reject the new value silently — and in *different* test families (`test_release_round_trip` vs `test_provenance_module_stamping`), so a partial sweep passes the first and misses the second. **Grep the VALUE SET (not the variable name — mirrors rename for context) for all locations before commit; add a single cross-mirror parity test if the enum is load-bearing.**
+- **A closed-enum value lives in the typed source + the JSON schema + the test closed-set mirror**, and a partial sweep passes one test family and misses another. **Grep the VALUE SET (not the variable name) before commit; add a cross-mirror parity test if load-bearing.**
 
-- **A schema field has N projections.** Adding a schema field is not the same as widening every projection of it (NDJSON emitters, walkers, dataclasses, doctors, manifest readers). Schema-additive ≠ projection-additive — audit every projection when you touch the schema.
+- **A schema field has N projections** (NDJSON emitters, walkers, dataclasses, doctors, manifest readers). Schema-additive ≠ projection-additive.
 
-**Bilateral bump sequencing (cross-repo schema/contract version).** When two repos read each other's manifest, bump the version *reader-first*: both readers must accept `{old, new}` before either side flips its manifest. Same-machine sibling-dir + on-branch + auto-push does NOT relax this — whichever flips first breaks the other's walk immediately (per the reject-unknown-version contract). Land the receive (schema enum + reader accept-range + test) in commit 1; hold the manifest flip until both readers accept.
+**Bilateral bump sequencing (cross-repo schema/contract version).** Bump *reader-first*: both readers accept `{old, new}` before either side flips its manifest; same-machine sibling-dir + auto-push does not relax this. Land the receive (schema enum + reader accept-range + test) in commit 1.
 
-*Cross-ref: the `game-dev:schema-migration-auditor` worker mechanically enumerates downstream schema readers for UE-flavored schema bumps — dispatch it when a diff bumps a manifest / structural-index version.*
+*Cross-ref: dispatch `game-dev:schema-migration-auditor` when a diff bumps a manifest / structural-index version.*
 
 ## Cross-repo dimension — doctrine seeding vs. code/install-surface change
 
@@ -160,7 +160,7 @@ The cleanup wave was largely the *code/install-surface* failure mode: EMs and ex
 
 ## Known sub-cases — cross-references to existing wikis
 
-**Path declarations that resolve relative to a peer repo must be grepped against the installed-tree shape, not just the upstream source layout.** Installed trees (post-`pip install`, post-wheel-build, post-clone-to-different-path) can differ from upstream source — symlinks, package re-layout, missing dev directories. Grep your path declarations against the actual installed-tree shape on a clean machine. Distinct from citation-drift-over-time (the existing cross-repo path lesson); this is about installed-tree shape diverging from upstream layout structurally. (Source: project-rag-ue-addon L41)
+**Path declarations that resolve relative to a peer repo must be grepped against the installed-tree shape, not just the upstream source layout.** Installed trees (post-`pip install`, wheel-build, clone-to-different-path) differ structurally from upstream source (symlinks, re-layout, missing dev directories); grep against the installed shape on a clean machine. (Source: project-rag-ue-addon L41)
 
 Each of these codifies a specific install surface or specific failure shape. This wiki is the universal rule; they are the worked examples:
 
@@ -190,21 +190,21 @@ For each match the reviewer asks two questions:
 1. **Installer coverage** — does the clean-install path reproduce the state this diff requires? Missing coverage is P1.
 2. **Cross-repo coordination** — does this diff write to a sibling repo's install surface without PM authorization? Missing provenance is P1.
 
-This lens runs as a structural check; the reviewer need not have domain context on the specific surface. Findings surface as `WARN` or `BLOCKED` verdict entries and are applied by the reviewer itself, per `review-integration-doctrine.md`.
+The lens is a structural check needing no domain context; findings surface as `WARN` or `BLOCKED` entries per `review-integration-doctrine.md`.
 
 ## Greppability for prior-art-checker
 
-This wiki is intentionally keyword-dense so prior-art-checker surfaces it on plans touching install surface. Keywords carried: `install surface`, `clean install`, `installer story`, `cross-repo install`, `machine-local`, `doctor surface`, `install completeness`, `live-process file-lock`, `editable-install drift`, `dependency-by-venv-leakage`, `doctor as EM-substitute`, `git-lfs`, `git lfs pull`, `LFS pointer materialization`, `LFS orphan object`, `silent pointer`. Plans that grep for any of these will match this wiki in the prior-art sidecar. Additional keywords from the running-in-Claude-Code section: `running-in-Claude-Code`, `restart-gated`, `configured-but-broken`, `restart-batch`, `validated as working`. Additional keywords from the assumed-away-upstream-dependency section: `assumed-away dependency`, `run the real resolver`, `verify the upstream dependency`, `target platform resolver`, `uv sync --dry-run`, `only X changes` scoping claim.
+Keyword-dense so prior-art-checker surfaces it on install-surface plans: `install surface`, `clean install`, `installer story`, `cross-repo install`, `machine-local`, `doctor surface`, `install completeness`, `live-process file-lock`, `editable-install drift`, `dependency-by-venv-leakage`, `doctor as EM-substitute`, `git-lfs`, `git lfs pull`, `LFS pointer materialization`, `LFS orphan object`, `silent pointer`, `running-in-Claude-Code`, `restart-gated`, `configured-but-broken`, `restart-batch`, `validated as working`, `assumed-away dependency`, `run the real resolver`, `verify the upstream dependency`, `target platform resolver`, `uv sync --dry-run`, `only X changes` scoping claim.
 
 ## Doctor surface gaps and the vacuous-pass anti-pattern
 
-**Existence checks on metadata files are weak substrate guards — check structural filesystem signatures unique to the desired substrate AND negative signatures for wrong variants.** A pre-flight that validates "is this a UE install?" via single-file existence (e.g. `Build.version`) catches deletion but not category mismatch — Epic launcher and from-source GitHub clones both ship that file, yet the launcher install is thinner. A pre-flight that passes against the launcher silently produces reduced extraction coverage downstream. Mitigation: check positive structural signatures unique to the desired substrate (`.git/` directory for clones, `Engine/Source/Runtime/Engine/Private/Engine.cpp` for full source) AND negative signatures for the wrong substrate (path prefix `Program Files/Epic Games/`). Generalizable to any third-party install with "lite" and "full" variants. (Source: project-rag-ue-addon L36)
+**Existence checks on metadata files are weak substrate guards — check structural filesystem signatures unique to the desired substrate AND negative signatures for wrong variants.** Validating "is this a UE install?" via `Build.version` catches deletion but not category mismatch (Epic launcher and source clones both ship it; the launcher is thinner and silently reduces extraction coverage). Check positive signatures (`.git/` for clones, `Engine/Source/Runtime/Engine/Private/Engine.cpp` for full source) AND negative ones (`Program Files/Epic Games/`). Generalizes to any install with "lite" and "full" variants. (Source: project-rag-ue-addon L36)
 
 A `:doctor` skill that passes silently when no sentinel files exist is not a health check — it is a vacuous pass. The canonical example is `scan-addon-health.py --red-only` (used by `/workstream-start`): when no `doctor-last-run.json` sentinels exist on a fresh install, the script exits 0 and emits nothing. A fresh-install operator sees no signal that their install has never been doctor'd.
 
 The three-check completeness test (§ above) includes doctor coverage precisely because of this pattern. When authoring or extending a `:doctor` skill, verify that the skill emits a non-trivial finding on a completely fresh install (no sentinels, no prior doctor runs). Sentinel-absent state must produce an AMBER or RED verdict, not a silent pass.
 
-Complementary: `/workday-start` uses `--red-and-stale` (which catches AMBER verdict inversions) while `/workstream-start` uses `--red-only`. This asymmetry is intentional — daily triage posture vs. workstream-start signal-not-noise — but it means verdict inversions (doctor wrote AMBER at 10:03Z, re-probe at 10:30Z returns RED) surface only at the next workday-start, not at interim workstream starts. This is a known limitation, not a bug to fix urgently.
+Complementary: `/workday-start` uses `--red-and-stale` (catches AMBER verdict inversions) while `/workstream-start` uses `--red-only`; the asymmetry is intentional, so inversions surface only at the next workday-start (known limitation).
 
 ## Singularity gate false-positive on data-only directories — require the plugin manifest, not just runtime output
 
@@ -223,7 +223,7 @@ Fix shape: `_looks_like_coordinator_tree()` gates on the plugin manifest (`.clau
 - **Any LSP it emits boots** — "no project → silent non-attach" is **EXPECTED, not broken**; absent a project-root that activates the LSP, the LSP simply does not attach and no error fires.
 - **Plugins and skills it registers are validated as working** — discovery preconditions met (file parses, `description:` trigger phrases present, plugin enabled in `settings.json`) AND the surface is live, not merely present in `settings.json` or `enabledPlugins`. The validation target is **"validated as working,"** not "appears in the config file."
 
-This is the vacuous-pass at the live-integration altitude — the same anti-pattern as § Doctor surface gaps and the vacuous-pass anti-pattern, applied one layer higher. The canonical example of that anti-pattern (a doctor that passes silently on fresh state) IS the named precedent: `claude mcp list` showing `example-game-repo-native-mcp ✘ Failed to connect` while its setup phase logged `status=ok detail="example-game-repo-native-mcp upserted"`. Config present; server never started; the check said green. That is a vacuous pass at the live-integration altitude.
+This is the vacuous-pass at the live-integration altitude (§ Doctor surface gaps and the vacuous-pass anti-pattern, one layer higher). Precedent: `claude mcp list` showing `example-game-repo-native-mcp ✘ Failed to connect` while its setup phase logged `status=ok detail="example-game-repo-native-mcp upserted"` — config present, server never started, check green.
 
 **Enforcement is advisory/surfacing, not hard-fail.** Per § Post-Consumer Gates Must Be Advisory WARN, Not Hard-Fail — any baton completeness mechanism added after consumers exist starts advisory WARN, not hard-fail.
 
@@ -231,7 +231,6 @@ This is the vacuous-pass at the live-integration altitude — the same anti-patt
 
 The discriminator keys on **whether a load-bearing restart has occurred since config-write**, plus a bounded **settle/retry window** before declaring ✘ — NOT a static property of the surface. Four classes:
 
-<!-- Review: code-reviewer — taxonomy was missing a named success class; a reader implementing probe logic had no "done" outcome to key on -->
 - **live / validated:** ✓ after settle (probe passes) → validated; emit "validated as working". This is the success outcome — the surface is live and confirmed.
 - **pending-settle:** ✘ within the settle window (e.g., a slow-to-start MCP server) → re-probe after the window closes; not yet a verdict.
 - **restart-gated-expected:** ✘ after settle, but no load-bearing restart has occurred since the config write → "restart required, then re-validate." This is **NOT a failure**; Claude Code cannot load newly-written MCP registrations or plugin enablements until it restarts. See § Install-chain heavy installs are deliberately agent-gated — the restart is load-bearing for two independent reasons (the gated heavy install AND the harness re-read of newly-written enablement/registry state). Treat as "restart then re-validate," not a broken install.
@@ -248,9 +247,9 @@ A restart is the most expensive event in an install baton. A session boundary me
 1. **Order restart-needs first.** Restart-requiring work is hoisted to the front of the install sequence so one restart clears the maximum surface — surface all restart-gated items up front rather than discovering them interleaved with live checks mid-chain.
 2. **Emit one consolidated restart-batch.** All restart-gated items are surfaced as ONE restart-batch (*"these N items require one restart — restart now, then re-validate"*), never per-item restarts that chain several session boundaries where one would do.
 
-   **The load-bearing unit is the restart EVENT, not the literal announce line.** "One consolidated restart-batch" means the operator restarts *once* and re-validates everything — it does NOT mandate a single physical NDJSON line / print statement. What the rule forbids is *per-item* restarts that chain session boundaries; it does not forbid more than one announce line that all map to the same single restart event. When two announce lines both say "restart once, then re-validate," the restart-event count is still one and the doctrine is satisfied.
+   **The load-bearing unit is the restart EVENT, not the literal announce line.** The operator restarts *once* and re-validates everything; the rule forbids *per-item* restarts that chain session boundaries, not more than one announce line mapping to the same single restart event.
 
-3. **Two-phase announce carve-out — pre-probe-hoist vs. probe-discovered.** Some restart-gated items are knowable up front (hoistable — read from a manifest / provider_capabilities before any probe runs) and some are discovered only *during* probing (e.g. a host-liveness probe that returns config-correct-but-not-yet-live). The hoist line is emitted at the front of the sequence by construction (item 1), so it structurally **cannot** carry a discovery that does not exist until probes run. In that case, a **second** announce line at the end of the probe sequence — clearly labeled, enumerating the probe-discovered restart-gated items — is the correct shape, NOT a doctrine violation: it is the same single restart event announced in two phases because the two item-classes are discovered at two different times. "Order restart-needs first" (item 1) still governs the hoistable class; it is simply infeasible for the probe-discovered class, which is a structural exception, not an override. A downstream consumer assembles the complete restart set by reading the full stream (hoist-at-front + probe-discovered-at-end). *(Source: example-game-workbench-repo host-mcp-live-restart-batch-fold — project-rag-host validate-live restart-gated discovery cannot be hoisted ahead of the probe that discovers it.)*
+3. **Two-phase announce carve-out — pre-probe-hoist vs. probe-discovered.** Hoistable items (read from a manifest / provider_capabilities) go in the front line; items discovered only *during* probing (e.g. a host-liveness probe returning config-correct-but-not-yet-live) cannot be hoisted, so a clearly labeled **second** announce line at the end of the probe sequence is the correct shape, not a violation — the same single restart event announced in two phases. A consumer assembles the full restart set from the whole stream. *(Source: example-game-workbench-repo host-mcp-live-restart-batch-fold.)*
 
 The restart-batch primitive is the prevention dimension on top of the detection dimension: the discriminator above tells you what class a ✘ is; the restart-batch doctrine tells you how to minimize the restart count before you ever reach a ✘.
 
@@ -269,8 +268,8 @@ Collapsing these two into a single "check the output once" path forces either th
 
 *self (claude-central).* A single portability defect found in an install script is never an isolated typo — it is evidence that the script was authored against the author's shell/OS and not tested across the supported matrix. **Finding one ⇒ audit all install scripts for the same class.** The recurring offenders:
 
-- **bash-3.2 incompatibility** — `declare -A` (associative arrays), `${var^^}` / `${var,,}` (case conversion), and `&>>` appear only in bash 4+; macOS ships bash 3.2. These fail loud (`declare: -A: invalid option`) or, worse, silently mis-parse on the older shell.
-- **BSD-vs-GNU flag drift** — `sed -i` (GNU) vs `sed -i ''` (BSD), `grep -P`, `sort -V`, `readlink -f`, `date -d` all diverge between macOS/BSD and Linux/GNU userlands.
+- **bash-3.2 incompatibility** — `declare -A`, `${var^^}` / `${var,,}`, `&>>` are bash 4+; macOS ships 3.2 and fails loud or silently mis-parses.
+- **BSD-vs-GNU flag drift** — `sed -i` vs `sed -i ''`, `grep -P`, `sort -V`, `readlink -f`, `date -d`.
 - **`python3`-hardcoding** — absent on many Windows hosts (see platform-gotchas § `python3` may not be on PATH); use the PYTHON_BIN resolver.
 
 The fix splits three ways, not one: **(a) fail-loud guard** at script top (assert bash version / required tool present, exit with remediation); **(b) 3.2-safe rewrite** of the offending construct (parallel arrays instead of `declare -A`, `tr` instead of `${var^^}`); **(c) portable-idiom** substitution (host-detect with `uname -s` and dispatch, or pin to the documented-portable subset). Pairs with platform-gotchas § Cross-platform script portability — that rule names the runtime symptom; this rule names the audit-the-whole-surface response when one instance surfaces.
@@ -421,7 +420,7 @@ When a skill (agent-dispatched) and a standalone script cover the same pipeline,
 
 ### Re-publishing a script+manifest pair requires re-publishing BOTH targets
 
-When an install pipeline chains a manifest (e.g. `docs/install/` flat-mirror target) to a script (e.g. `coordinator/scripts/` mirror target), re-publishing only the manifest leaves the published script stale. The chain-walker reads the manifest from one target and invokes the script from the other; a manifest-only re-publish produces a version skew that fails on the first dogfood run.
+A manifest-only re-publish (`docs/install/` flat mirror) leaves the chained script (`coordinator/scripts/` mirror) stale: a version skew that fails on the first dogfood run.
 
 **Rule:** an install-surface change to a script+manifest pair must re-publish BOTH targets that produce them. Dogfood against the PUBLISHED layout, not the dev tree — the dev tree hides layout-relative drift the publish exists to fix.
 
@@ -447,7 +446,7 @@ Fixing a manifest→script resolution for the publish flat layout does NOT autom
 
 **Corollary — `set -u` latent crash:** a variable set only in one code path (e.g. `--check`) but referenced in another (e.g. full-install) is a latent `set -u` crash. Assign-or-guard at every reference site, not just at the primary code path.
 
-Empirical basis (Machine-c coordinator-setup-manifest-path-mismatch memo): the install-seed-phase plan fixed manifest→script resolution in the publish flat layout but left `setup.sh`'s script→manifest resolution assuming `REPO_ROOT/docs/install/` when the flat-mirror publishes the manifest at the repo ROOT one level up. A cold-tree install crashed (`manifest parent directory not found`, then `_MANIFEST_PATH: unbound variable`).
+Empirical basis (Machine-c coordinator-setup-manifest-path-mismatch memo): `setup.sh`'s script→manifest resolution assumed `REPO_ROOT/docs/install/` while the flat mirror publishes the manifest at the repo ROOT; a cold-tree install crashed (`_MANIFEST_PATH: unbound variable`).
 
 ## `settings.json` Is Harness-Managed — Relocate Paths, Not Enable Flags
 
@@ -473,22 +472,22 @@ This instance illustrates the **editable-install label drift** failure shape (§
 
 A plugin that self-registers a hook via its own bundled `hooks.json` must NOT also be hand-vendored into the consumer's `settings.json` — the duplicate drifts and breaks cross-platform.
 
-Example-game-repo's `settings.json` carried a hand-wired `powershell.exe -File .claude/hooks/project-rag-staleness.ps1` SessionStart registration that was a byte-identical, redundant duplicate of what the project-rag plugin already registers via its own `hooks.json` (with `pwsh` + `${CLAUDE_PLUGIN_ROOT}`). The vendored copy added no value, diverged to the wrong interpreter (`powershell.exe`, Windows-only vs the plugin's cross-platform `pwsh`), and errored every SessionStart on macOS.
+Example-game-repo's `settings.json` hand-wired a `powershell.exe -File .claude/hooks/project-rag-staleness.ps1` SessionStart hook duplicating the project-rag plugin's own `hooks.json` registration (`pwsh` + `${CLAUDE_PLUGIN_ROOT}`); it used the Windows-only interpreter and errored every SessionStart on macOS.
 
-**How to apply:** when an enabled plugin owns a hook via its bundled `hooks.json`, the consumer registers nothing — deleting the consumer's duplicate is the fix, not patching it. A consumer-side hook registration is only correct for hooks the consumer itself owns (e.g. a project's `boot-project-services.sh`). Cross-platform hooks use `bash` or `pwsh`, never `powershell.exe`. The hook-install install surface is the plugin's `hooks/hooks.json`; the consumer's `settings.json` is not the install surface for plugin-owned hooks. Composes with § `settings.json` Is Harness-Managed and § Install-surface bugs must be fixed at the emitter.
+**How to apply:** when an enabled plugin owns a hook via its `hooks.json`, the consumer registers nothing — delete the duplicate. Consumer-side registration is only for hooks the consumer owns. Cross-platform hooks use `bash` or `pwsh`, never `powershell.exe`. Composes with § `settings.json` Is Harness-Managed and § Install-surface bugs must be fixed at the emitter.
 
 ### Worked example — this rule held 22 violations on the maintainer's own box, undetected {#duplicate-registration-worked-example}
 
 
-`~/.claude/settings.json` carried 27 hook commands (22 distinct scripts) that the coordinator plugin's own `hooks.json` already registered at the same event. Confirmed three independent ways:  `detect_hook_delivery_duplication()` (`double_fire=True, duplicated=22, settings_only=6`); an independent basename+event enumeration; and **direct runtime observation** — `agent-completion-log.py` is one of the 22, and every agent dispatch wrote two identical rows to `.git/coordinator-sessions/logs/agent-audit.jsonl` (same timestamp, same `agentId`). Onset dating across 218 rows: zero doubled on every prior date, 3-of-3 on the day it was found.
+`~/.claude/settings.json` carried 27 hook commands (22 distinct scripts) that the coordinator plugin's own `hooks.json` already registered at the same event. Confirmed by `detect_hook_delivery_duplication()` (`double_fire=True, duplicated=22, settings_only=6`), an independent basename+event enumeration, and runtime observation (every agent dispatch wrote two identical rows to `.git/coordinator-sessions/logs/agent-audit.jsonl`).
 
-The rule above was already written, already correct, and already precisely on point. **Three things still let 22 violations accumulate silently:**
+The rule was already written and correct; **three things still let 22 violations accumulate silently:**
 
-1. **Nothing enforces it.** There is no gate, test, or commit-time check for consumer-side re-registration of a plugin-owned hook. The only detector is a SessionStart banner — advisory, easily read past, and in this case actively wrong (it rendered *"nothing is firing twice today"*; see the `plugin_resolvable` defect in  `format_hook_delivery_banner`).
-2. **The cost is invisible per-occurrence and severe in aggregate.** One duplicated hook is one extra process spawn. Twenty-two of them, on the platform whose standing P0 is `spawn-count × indirection`, is a doubled hook tax that presents as "the machine feels slow" rather than as a config defect.
-3. **The two surfaces spell the same script differently** — `settings.json` bakes absolute paths, the plugin uses `${CLAUDE_PLUGIN_ROOT}` — so a naive comparison finds no overlap. Any check written for this rule must compare by **resolved script identity + event**, never by command text. A check that compares raw strings will report a confident, permanent green.
+1. **Nothing enforces it.** No gate, test, or commit-time check exists; the only detector is an advisory SessionStart banner, which here rendered *"nothing is firing twice today"* (`plugin_resolvable` defect in `format_hook_delivery_banner`).
+2. **The cost is invisible per-occurrence.** Twenty-two extra process spawns present as "the machine feels slow", not a config defect.
+3. **The two surfaces spell the same script differently** (absolute paths vs `${CLAUDE_PLUGIN_ROOT}`), so any check must compare by **resolved script identity + event**, never command text.
 
-**The durable ask this example makes:** a rule stated in prose with no mechanism is a rule that will be violated by the very install that documents it. This section's own existence did not prevent the incident it now describes. Prefer a commit-time or ceremony-gate check over another paragraph.
+**The durable ask:** a rule stated in prose with no mechanism will be violated by the very install that documents it. Prefer a commit-time or ceremony-gate check over another paragraph.
 
 ## Enumerate a fix's class from the producer, not from the instance in front of you {#enumerate-from-the-producer}
 
@@ -502,21 +501,19 @@ A fix scoped to the instance that surfaced it leaves every sibling instance live
 | 2 | `.content-root` retired as machine-local state in a synced repo; **writer** migrated to `<settings-home>/machine-local/.content-root`. | `is_inline_install` in still **reads** the legacy rung. The canonical dev box now falls through both self-probe carve-outs and kill-switches its own hooks every boot. |
 | 3 | `~/.claude/.gitignore` block forbidding tracked machine-local coordinator state; lists `.content-root`, `.coordinator-hooks-disabled`. | `.coordinator-content-root-last-seen` — written by the **same probe, in the same call, every boot** — was not listed, so one machine's resolution result was tracked into every other checkout. |
 
-In all three the reasoning was sound and recorded; only the **scope of application** was narrower than the scope of the problem. Nobody was careless — the *enumerations* were.
+In all three the reasoning was sound; only the **scope of application** was narrower than the problem.
 
-**How to apply.** Before closing a fix, derive its class from the producer rather than from the reporting instance:
+**How to apply.** Derive the class from the producer, not the reporting instance:
 
-- **A writer moved?** Grep every **reader**, across all repos. A cross-repo seam makes this failure silent by construction: the writer's repo tests pass, the reader's repo tests pass, and only a real install exercises the seam.
-- **A hook/script/registration was retired?** Check **every delivery surface that can declare it** — the plugin `hooks.json`, the consumer `settings.json`, and any generated config. One is not the set.
-- **The rule is expressed as a list of filenames?** Ask what **function produces those files**, and whether it produces others. An enumeration that is complete when written is incomplete the moment a new file joins the class, and nothing signals that.
+- **A writer moved?** Grep every **reader**, across all repos; only a real install exercises a cross-repo seam.
+- **A registration was retired?** Check **every delivery surface** — plugin `hooks.json`, consumer `settings.json`, generated config.
+- **The rule is a list of filenames?** Ask what **function produces those files** and whether it produces others.
 
-Prefer a guard that asks the question — *"is any tracked file under `~/.claude` written per-boot by a coordinator hook?"* — over a list a future author must remember to append to. Composes with § Multi-site value parity and § Install-surface bugs must be fixed at the emitter, not the emitted copy.
+Prefer a guard that asks the question (*"is any tracked file under `~/.claude` written per-boot by a coordinator hook?"*) over a list to append to. Composes with § Multi-site value parity and § Install-surface bugs must be fixed at the emitter, not the emitted copy.
 
 ## How this rule was authored and extended
 
-This wiki is authored by central-EM under PM direction, generalizing the project-rag trio's cleanup-wave pattern, the three recurring failure shapes audit checklist, and the "doctor is the consumer's self-service substitute for an on-machine EM, offer-shaped per defect" framing into universal doctrine.
-
-Sibling EMs in all repos may amend this wiki on receipt — doctrine-seeding under the cross-repo altitude distinction (§ Cross-repo dimension above) is alignment-shaped, not fait-accompli.
+Authored by central-EM under PM direction; sibling EMs may amend on receipt (§ Cross-repo dimension above).
 
 ## Step Zero Preflight and Env-Normalization Shape
 
@@ -544,20 +541,14 @@ The `--preflight` step implements this doctrine for all env-prereq probes except
 - **Consent-gated per mutation** — each proposed mutation is enumerated and requires explicit acceptance; `--yes` accepts all; `--dry-run` previews without writing.
 - **Backup before every write** — every mutation creates a timestamped backup before applying; `--restore` reverts to the pre-run state. The backup/restore discipline covers Windows PATH edits and registry mutations AND the macOS `~/.bash_profile` reconstruction (the one consent-gated macOS mutation — see § macOS/Linux = offers only below).
 - **Blast-radius-last ordering** — higher-impact mutations (e.g. global PATH changes) are offered after lower-impact ones (e.g. enabling a Windows feature flag).
-- **macOS/Linux = offers only, with one named carve-out** — the script emits advisory text on non-Windows platforms and applies no mutations, EXCEPT: macOS performs ONE consent-gated mutation when an operator has a bash login shell (switched via `chsh`) and their `~/.bash_profile` is absent or minimal. In that case the script reconstructs `~/.bash_profile` from a snapshot of the prior shell's PATH (see § Worked example: brew bash on macOS). This carve-out exists because a bash login shell without a proper `~/.bash_profile` orphans PATH additions that lived in the prior shell's rc chain. Coordinator NEVER proactively suggests `chsh`; this mutation is remediation-only for operators already on a bash login shell.
-- **Contract — `scripts/lib/prereq_probe.sh` stays bash-3.2-parseable; `normalize-env` itself does not.** `normalize-env` runs as Python and calls the native `coordinator_core.install.prereq_probe` port in-process — the bash-3.2 floor does not govern `normalize-env`'s own logic. `scripts/lib/prereq_probe.sh` itself is NOT deleted: it stays on disk as the byte-stable vendor SSOT that project-rag-ue-addon and deep-research vendor-and-source, so it must remain bash-3.2-parseable for those consumers. See `coordinator-installer-shape.md` § Step Zero and `cross-platform-shell-portability.md`.
+- **macOS/Linux = offers only, with one named carve-out** — advisory text only, EXCEPT one consent-gated macOS mutation: for an operator on a bash login shell (via `chsh`) with an absent or minimal `~/.bash_profile`, the script reconstructs it from a snapshot of the prior shell's PATH (§ Worked example: brew bash on macOS). Coordinator NEVER proactively suggests `chsh`.
+- **Contract — `scripts/lib/prereq_probe.sh` stays bash-3.2-parseable; `normalize-env` itself does not.** `normalize-env` is Python and calls the native `coordinator_core.install.prereq_probe` port; the shell file stays on disk as the byte-stable vendor SSOT that project-rag-ue-addon and deep-research vendor. See `coordinator-installer-shape.md` § Step Zero and `cross-platform-shell-portability.md`.
 
-The probe lib (`coordinator_core.install.prereq_probe`) and the fixer (`normalize-env`) are separated by design: **probe lib = read-only SSOT, fixer = sole writer, gate (`--preflight`) = reader**. This prevents the probe from mutating state mid-check (vacuous-pass anti-pattern) and keeps the fixer auditable as the only mutation surface.
+**Probe lib = read-only SSOT, fixer (`normalize-env`) = sole writer, gate (`--preflight`) = reader** — the probe never mutates state mid-check (vacuous-pass anti-pattern).
 
 ### Deferred verification — Windows-specific items (open items in the OS/version test matrix)
 
-**Windows PowerShell 5.1 execution — descoped, not deferred.** `scripts/setup.ps1` is not required to run under `powershell.exe`; pwsh 7+ is the only supported host. This is not an open matrix item awaiting a Windows run.
-
-**AC9 — consent-invariant on real mutation.** Whether the `--yes` flag correctly gates consent for every mutation type (including registry edits, PATH changes, and feature flags) under a real Windows environment is macOS-unverifiable. Tested structurally via dry-run on macOS; real mutation behavior is Windows-deferred.
-
-**AC10 — PATH/shim rollback round-trip.** Whether `--restore` correctly reverses PATH and shim mutations applied by `normalize-env` on Windows is macOS-unverifiable. The backup mechanism is structurally sound from code inspection, but the round-trip (apply → restore → verify unchanged state) requires a Windows box to confirm. Both AC9 and AC10 are tracked as Windows-deferred in the version/OS test matrix.
-
-> **Validation arm.** Closing the deferred items above (AC9–AC10 consent/rollback under a real Windows environment) requires a run on the PM's own Windows box with an honest measurement gate. → `cross-platform-ci-discipline.md`
+Windows PowerShell 5.1 is descoped (pwsh 7+ only), not deferred. **AC9** (`--yes` consent gating for registry/PATH/feature-flag mutations) and **AC10** (`--restore` PATH/shim rollback round-trip) are macOS-unverifiable, tested structurally via dry-run, and Windows-deferred; closing them needs a run on the PM's Windows box → `cross-platform-ci-discipline.md`.
 
 ## Post-Consumer Gates Must Be Advisory WARN, Not Hard-Fail
 
@@ -596,25 +587,11 @@ Green helper tests mask integration-layer guards. At least one test must drive t
 
 ### The rule
 
-No entrypoint's invocation depends on the git exec bit. A script runs through an explicit
-interpreter (`python3 <path>`) or a generated launcher, never as a bareword exec of the script
-itself. A shebang line is fine — it documents the interpreter — but nothing may rely on the kernel
-honoring it.
+No entrypoint's invocation depends on the git exec bit. A script runs through an explicit interpreter (`python3 <path>`) or a generated launcher, never as a bareword exec; a shebang documents the interpreter but nothing relies on it.
 
-`100755` in the index is Windows-P0 debt, not a fix: `core.fileMode=false` hides it on Windows,
-so any path that needs it works on the authoring box's peers and fails nowhere the author looks.
-The fleet POSIX-exec ratchet (`check_posix_exec_assumptions`, wired here by
-`coordinator/tests/test_posix_exec_assumptions_baseline.py`) is the sole owner of git-mode
-policy: `mode_100755` is counted against a shrink-only baseline, and a real carve-out is an
-`EXEMPTIONS` entry in that engine module. **Never flip a file to `100755` to satisfy a gate** —
-a gate that demands it is the defect.
+`100755` in the index is Windows-P0 debt: `core.fileMode=false` hides it on Windows. The fleet POSIX-exec ratchet (`check_posix_exec_assumptions`, wired by `coordinator/tests/test_posix_exec_assumptions_baseline.py`) owns git-mode policy: `mode_100755` is counted against a shrink-only baseline and a carve-out is an `EXEMPTIONS` entry in that engine module. **Never flip a file to `100755` to satisfy a gate.** A shebanged `100644` script that breaks on a Unix clone has a bareword caller: fix the caller.
 
-A shebanged script at `100644` that breaks on a Unix clone has a bareword caller. Fix the caller
-to name its interpreter; do not stamp the bit.
-
-The install-time chmod in `coordinator/dist/publish-repo-setup/install.sh` stays: it touches
-only the installed copy, never the index, and covers residual bareword callers while the ratchet
-drains them.
+The install-time chmod in `coordinator/dist/publish-repo-setup/install.sh` stays (installed copy only, never the index).
 
 ### Windows-chmod commit mechanic
 
@@ -687,32 +664,7 @@ See the require-bash4-on-macos decision under `docs/decisions/` for the underlyi
 
 **Worked example: PATH-snapshot reconstruction (snapshot-not-enumerate).** The reconstruction must be portable across operators whose PATH additions vary — language managers, local bin directories, and project-specific entries differ per machine. The correct approach snapshots the prior shell's authoritative PATH rather than enumerating a fixed list of expected entries:
 
-```bash
-# Snapshot the prior shell's PATH by invoking it as a login shell:
-PRIOR_PATH=$(zsh -l -c 'echo "$PATH"' 2>/dev/null)
-
-# Reconstruct ~/.bash_profile — emit brew shellenv first, then add every
-# entry from PRIOR_PATH that is not already present in the resulting PATH,
-# then add a guarded source for interactive settings:
-eval "$(brew shellenv)"
-while IFS=: read -r entry; do
-  case ":$PATH:" in
-    *":$entry:"*) ;;   # already present; skip
-    *) echo "export PATH=\"$entry:\$PATH\"" >> ~/.bash_profile ;;  # PREPEND: entry first
-  esac
-done <<< "$(tr ':' '\n' <<< "$PRIOR_PATH")"
-# guarded source — absent or unreadable ~/.bashrc is silent; use . not source (POSIX)
-echo '[ -f ~/.bashrc ] && [ -r ~/.bashrc ] && . ~/.bashrc' >> ~/.bash_profile
-# Note: example is simplified. The shipped normalize_env.py implementation adds
-# sentinel guards (_NE_START_SENTINEL/_NE_END_SENTINEL) and uses an atomic
-# write (mktemp + mv) instead of appending directly to ~/.bash_profile.
-```
-
-<!-- Review: code-reviewer F7 — fixed three divergences from the real C2 impl:
-     (1) export PATH was APPEND form ($PATH:$entry); changed to PREPEND ($entry:$PATH).
-     (2) used 'source ~/.bashrc'; changed to '. ~/.bashrc' (POSIX; matches shipped code).
-     (3) missing '[ -r ~/.bashrc ]' guard; added to match normalize_env.py's _ne_build_managed_block.
-     Added simplification note so readers know the example omits sentinel/atomic-write. -->
+Shape: `PRIOR_PATH=$(zsh -l -c 'echo "$PATH"')`; emit `eval "$(brew shellenv)"`; PREPEND each `PRIOR_PATH` entry not already in PATH as `export PATH="$entry:$PATH"`; end with the guarded `[ -f ~/.bashrc ] && [ -r ~/.bashrc ] && . ~/.bashrc` (POSIX `.`). The shipped `normalize_env.py` (`_ne_build_managed_block`) adds sentinel guards and an atomic write (mktemp + mv).
 
 **The snapshot-not-enumerate principle.** The anti-pattern is enumerating a fixed list of expected PATH directories. Enumerations diverge per machine, miss operator-specific entries, and may include paths absent on other operators' machines. Snapshotting the prior shell's own PATH resolution is the portable form: the prior shell's `$PATH` is the ground truth, not a guess. The same principle generalises to any PATH reconstruction task where the target state is operator-specific.
 
@@ -722,7 +674,7 @@ Cross-reference: `docs/wiki/portability/cross-platform-shell-portability.md § P
 
 **A de-LFS commit at the branch tip is necessary but not sufficient: the LFS upload cost persists in repo history until `git filter-repo` removes the pointer blobs, `git lfs prune` clears the LFS cache, and the purged history is force-pushed with backup tags created first.**
 
-Removing LFS tracking in a tip commit stops new uploads but leaves all historical LFS pointer objects (and the corresponding LFS server blobs) intact. Every clone that fetches a full history continues paying the LFS download cost; bandwidth bills continue accruing against the LFS storage. The same-workstream obligation:
+A tip commit stops new uploads but leaves historical pointer objects and LFS server blobs intact, so every full clone keeps paying the LFS cost. Same-workstream obligation:
 
 1. Create a backup tag before any history rewrite (`git tag pre-lfs-purge-<YYYYMMDD>`).
 2. Run `git filter-repo --strip-blobs-bigger-than 0 --path-glob '<pattern>'` (or equivalent) to excise the historical LFS pointer blobs from every ancestor commit.
@@ -739,7 +691,7 @@ Defer any of these four steps to a follow-up and the LFS cost persists indefinit
 
 **A repo that LFS-tracks binary assets (`*.png`, `*.uasset`, `*.umap`, `*.fbx`, `*.psd`, …) clones into broken silent-pointer state when git-lfs was never verified/enabled at install — and the failure surfaces late, at first asset *open*, not at clone.** A plain `git clone` with git-lfs absent **succeeds and looks fine**, but every LFS-tracked file is a ~130-byte text pointer, not real content. Nothing errors until something tries to load one (an extension manifest referencing unmaterialized icons; a cooked `.uasset`; an embedded `.pdf`). This is the install-surface-completeness rule (§ Rule) applied to LFS content: the clone path silently fails to reproduce the binary state the work depends on.
 
-**Orphaned-object subcase — permanent, unrecoverable loss.** If a pointer was committed on a machine *before* git-lfs was enabled there, the binary blob was **never uploaded to LFS remote storage** — the pointer exists in history but the object does not. `git lfs pull` cannot recover it; the asset is permanently lost. An orphan must therefore be **surfaced loud, never swallowed** — a green "pull succeeded" over a missing object is the worst outcome (it reads as materialized when the content is gone).
+**Orphaned-object subcase — permanent loss.** A pointer committed *before* git-lfs was enabled on that machine never uploaded its blob; `git lfs pull` cannot recover it. Surface an orphan loud, never swallow it — a green "pull succeeded" over a missing object is the worst outcome.
 
 ### Step-zero materialization shape (for repos that LFS-track content)
 
@@ -752,10 +704,10 @@ The earliest prerequisite block, before any phase that touches LFS-tracked conte
 
 ### Altitude split — operator-setup probe (advisory) vs. content-repo materialization-assert (hard)
 
-These are two *different* responsibilities at two *different* altitudes; do not collapse them. The governing principle: **the coordinator proactively covers the harmless, universal part (install + enable) so LFS-tracking peers are unblocked before they get there — git-lfs is cheap and harmless to install even for operators who never clone an LFS repo, so cover it upstream rather than letting a downstream peer discover broken assets.**
+Two different responsibilities at two altitudes; do not collapse them.
 
-- **Coordinator-install altitude — opt-in per repo, advisory verify.** Neither `scripts/first-run` nor `/coordinator:install` installs or enables git-lfs; the engine's LFS installer is retired. LFS is opt-in per repo: a repo's root `.gitattributes` carries `filter=lfs` on the tracked patterns plus a `# lfs-justification: <reason>` line, and nothing else turns it on. The *verification probe* (`scripts/lib/prereq_probe.sh _co_probe_git_lfs`) checks the operator's git-lfs binary + `filter.lfs.clean` config and emits **advisory WARN**, never a hard exit-code gate — a hard gate would regress LFS-free installs (§ Post-Consumer Gates Must Be Advisory WARN). The meta-repo (`~/.claude`) itself LFS-tracks **nothing** (`git lfs ls-files` empty), so a *materialization*-assert here is vacuous by construction.
-- **Content-repo step-zero altitude — materialization-assert — HARD, repo-specific.** A repo that *does* LFS-track content (project-rag-ue-addon; example-game-repo with `*.uasset`/`*.umap`) owns the **hard, fail-loud** step-zero materialization-assert (steps 3 above: `git lfs pull` + `git lfs ls-files` pointer-scan) in its own install surface — silent broken assets are a clean break for that repo's consumers. This part is inherently repo-specific (it asserts against *that repo's* LFS content) and cannot be done generically upstream, so it stays with the LFS-content repo (§ emitter-not-emitted-copy). Coordinator covers verify+install+enable proactively; the content repo adds the pull+assert that only it can express.
+- **Coordinator-install altitude — opt-in per repo, advisory verify.** Neither `scripts/first-run` nor `/coordinator:install` installs or enables git-lfs. LFS is opt-in per repo: a root `.gitattributes` carries `filter=lfs` plus a `# lfs-justification: <reason>` line. The verification probe (`scripts/lib/prereq_probe.sh _co_probe_git_lfs`) checks the git-lfs binary + `filter.lfs.clean` config and emits **advisory WARN**, never a hard gate (§ Post-Consumer Gates Must Be Advisory WARN). The meta-repo LFS-tracks nothing, so a materialization-assert there is vacuous.
+- **Content-repo step-zero altitude — materialization-assert — HARD, repo-specific.** A repo that LFS-tracks content (project-rag-ue-addon; example-game-repo with `*.uasset`/`*.umap`) owns the fail-loud `git lfs pull` + `git lfs ls-files` pointer-scan (step 3) in its own install surface; it asserts against that repo's content and cannot be done generically upstream (§ emitter-not-emitted-copy).
 
 **Not the engine corpus.** The project-rag-ue-addon engine corpus ships via GitHub Releases (`gh release download`), not LFS — this rule is specifically about git-tracked LFS assets, not release artifacts.
 

@@ -818,7 +818,7 @@ _SOURCE_MAP_ROUTED_TOP_LEVEL = ("bin", "lib")
 _RETIRED_DOCTRINE_PATHS = {
     "CLAUDE.md": (
         "Retired and deleted 2026-07-27 (docs/plans/2026-07-27-claude-md-altitude-triage.md "
-        "C11), content split to global-doctrine/CLAUDE.md + "
+        "C11), content split to global-doctrine/AGENTS.md + "
         "coordinator/snippets/em-operating-doctrine.md. Recorded as retired in "
         "coordinator/docs/wiki/claude-md-surfaces.md, which carries the surface table and "
         "the delivery-mechanism trap the annotations exist to explain."

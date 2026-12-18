@@ -24,7 +24,7 @@ executable content; the engine reads only `percolate-store.yaml`.
 
 1. Register the target (in `publish.targets`, the machine-local registry,
    settings-home-resolved —
-   `${COORDINATOR_SETTINGS_HOME:-${CLAUDE_HOME:-$HOME}/.coordinator-claude-settings}/machine-local/registry.local.toml`,
+   `${COORDINATOR_SETTINGS_HOME:-${CLAUDE_HOME:-$HOME}/.agent-coordinator-settings}/machine-local/registry.local.toml`,
    falling back to the tracked `registry.toml`).
 2. Add a `targets: <your-target>:` entry to `percolate-store.yaml`, naming the
    `hooks:` phases you need and any `inject:`/`guards:` parameters. See the

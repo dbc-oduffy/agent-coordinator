@@ -675,7 +675,7 @@ Sending is transactional — a verb, a ledger row, a delivery commit — and acc
 
 ## When a guard's safe direction is also its silent-failure direction, its pass and its total failure are the same observation
 
-A fail-closed filter, or a stable/null default, can make "correctly filtering" and "always producing nothing" indistinguishable to every test that never exercises the real producer path — the guard's success and its complete dead-on-arrival failure read identically to the suite. Ask of any such guard: if this kept nothing at all, forever, what would go red? If the honest answer is nothing, add a positive assertion that the non-default path actually fires end to end through the real producer, not a hand-built fixture. This matters most at a cross-repo seam, where each side watches a different property — one side's stability invariant can be protected by the very null value that silently kills the other side's feature — and neither side's own guards alone can see the hole between them. On such a seam, a cross-repo ruling that names its condition and asks the requester to go verify which branch actually produced a value, rather than reasoning it out, catches what reasoning alone gets wrong — only the requester can see their own construction sites.
+A test that only checks a fail-closed default cannot distinguish a working filter from one that always returns nothing. Add a positive assertion through the real producer. When two repos own different halves of the seam, have the requester verify which construction path supplied the value.
 
 ## Two repos each escalating to "their PM" can be queuing for the same person
 

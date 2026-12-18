@@ -16,7 +16,7 @@ REPOINTED AND WIDENED (C7a, `docs/plans/2026-07-30-boot-doctrine-cut-and-
 refill-gate.md` § C7a). The gate used to fire on `~/.claude/CLAUDE.md`
 ONLY -- the DERIVED live copy the engine's `hooks.derive_global_doctrine_live_copy` writes
 via `shutil.copyfile`, invisible to every PreToolUse hook. Agents author
-`global-doctrine/CLAUDE.md`, not the derived copy, so a gate pointed only at
+`global-doctrine/AGENTS.md`, not the derived copy, so a gate pointed only at
 the derived copy was structurally unreachable on the surface agents actually
 edit. `GOVERNED_AUTHORING_SURFACES` below now names the TRACKED AUTHORING
 surfaces the gate governs by AUDIENCE (every surface on the every-agent-or-
@@ -26,7 +26,7 @@ that is no longer the only path admission-checked.
 
 Each governed surface resolves to its OWN per-surface classification ledger
 via `resolve_ledger_path` -- by explicit override for a surface whose ledger
-predates this convention (`global-doctrine/CLAUDE.md` ->
+predates this convention (`global-doctrine/AGENTS.md` ->
 `state/audits/2026-07-27-doctrine-envelope-classification.md`), otherwise by
 the `state/audits/<surface-slug>-classification.md` convention, so a newly
 governed surface's ledger resolves without a further code change once the
@@ -362,18 +362,22 @@ def admission_check(
 #: then resolves by convention with no further code change (see
 #: `resolve_ledger_path`).
 GOVERNED_AUTHORING_SURFACES = (
-    "global-doctrine/CLAUDE.md",
+    "global-doctrine/AGENTS.md",
     "AGENTS.md",
     "coordinator/snippets/em-operating-doctrine.md",
     "coordinator/snippets/agent-role-dispatched.md",
 )
+
+#: Read-only legacy name -> renamed governed source. The legacy name is never
+#: a governed authoring surface; it only resolves onto its renamed source.
+LEGACY_SURFACE_ALIASES = {"global-doctrine/CLAUDE.md": "global-doctrine/AGENTS.md"}
 
 #: Explicit ledger-path overrides for a governed surface whose classification
 #: ledger predates the `state/audits/<surface-slug>-classification.md`
 #: convention this module introduces. Every OTHER governed surface resolves
 #: its ledger purely by convention -- see `resolve_ledger_path`.
 _LEDGER_PATH_OVERRIDES = {
-    "global-doctrine/CLAUDE.md": "state/audits/2026-07-27-doctrine-envelope-classification.md",
+    "global-doctrine/AGENTS.md": "state/audits/2026-07-27-doctrine-envelope-classification.md",
 }
 
 #: Offer-shaped fallback demote-target text appended to any refusal message
@@ -390,7 +394,7 @@ _DEFAULT_DEMOTE_TARGET_HINT = (
 
 
 def surface_slug(surface: str) -> str:
-    """`global-doctrine/CLAUDE.md` -> `global-doctrine-claude-md` -- the
+    """`global-doctrine/AGENTS.md` -> `global-doctrine-agents-md` -- the
     conventional ledger-filename fragment for a governed surface with no
     `_LEDGER_PATH_OVERRIDES` entry. Path separators become hyphens, a
     trailing `.md` is dropped, and the whole slug is lower-cased so a
@@ -408,6 +412,7 @@ def resolve_ledger_path(repo_root: Path, surface: str) -> Path:
     `state/audits/<surface-slug>-classification.md` convention -- so a newly
     governed surface's ledger resolves the moment the file is authored at
     that path, with no further code change here."""
+    surface = LEGACY_SURFACE_ALIASES.get(surface, surface)
     override = _LEDGER_PATH_OVERRIDES.get(surface)
     if override:
         return repo_root / Path(override)
@@ -428,7 +433,7 @@ def resolve_governed_surface(
     derived `~/.claude/CLAUDE.md` copy via `shutil.copyfile` with no tool
     call in the path, so no PreToolUse hook ever sees that write on its own
     -- a direct edit to the derived global copy, mapped back onto
-    `global-doctrine/CLAUDE.md`'s governance (same ledger, same predicate).
+    `global-doctrine/AGENTS.md`'s governance (same ledger, same predicate).
     The home mapping applies only when `repo_root` carries the
     `.coordinator-dev-repo` sentinel: a consumer owns their `~/.claude/CLAUDE.md`.
     """
@@ -442,7 +447,7 @@ def resolve_governed_surface(
 
     home_dir = (home or Path.home()).resolve()
     if resolved == (home_dir / ".claude" / "CLAUDE.md").resolve():
-        return "global-doctrine/CLAUDE.md"
+        return "global-doctrine/AGENTS.md"
 
     return None
 

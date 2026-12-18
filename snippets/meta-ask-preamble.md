@@ -6,6 +6,6 @@
 **The substrate is here to help, not to nag.** The registry-correct way to reference a sibling-repo path is shorter than the wrong way:
 
 - Python: `from claude_machine_local import repos`, then `repos.project_rag / "subdir/file.py"` (pathlib `/` operator joins path segments)
-- Shell: `source "${COORDINATOR_SETTINGS_HOME:-${CLAUDE_HOME:-$HOME}/.coordinator-claude-settings}/bin/claude-machine-local.sh"`, then `echo "$REPO_PROJECT_RAG/subdir/file.py"` (never hardcode `~/.claude/bin/...` — that path moved to settings-home)
+- Shell: `source "${COORDINATOR_SETTINGS_HOME:-${CLAUDE_HOME:-$HOME}/.agent-coordinator-settings}/bin/claude-machine-local.sh"`, then `echo "$REPO_PROJECT_RAG/subdir/file.py"` (never hardcode `~/.claude/bin/...` — that path moved to settings-home)
 
 If you find yourself about to type a hardcoded Windows drive path or a hardcoded macOS/Linux home-directory path in code (not in a docstring example or test fixture), reach for the helpers above instead. Same character count after the import; works on every machine the code will run on.

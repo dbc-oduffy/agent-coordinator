@@ -117,7 +117,7 @@ def compose_frontmatter(
                  cross-repo-memo passes _sender_em_id(); coordinator-doc-new
                  passes its own cwd-resolved identity. Never hardcoded here.
         title:   Memo title (will be double-quoted in output).
-        to:      Receiver EM identity (e.g. "project-rag-em").
+        to:      Receiver EM identity (e.g. "example-retrieval-repo-em").
         topic:   Slug used in the filename — NOT emitted in frontmatter.
         body:    Memo body text; used to derive summary when summary=None.
         self_receipt: True when dispatcher is also the receiver.

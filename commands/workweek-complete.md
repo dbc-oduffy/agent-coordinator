@@ -59,17 +59,9 @@ Surface: week span, commit count/range, workstreams, blockers, priorities met. P
 `state/goals/*.yaml` (`period: week`, ISO-week match) canonical, read `status` directly.
 `HEADER.priorities.*.md` fills only gaps, deduped. Neither present → "no priorities were set."
 
-**Three states — achieved / missed / never-assessed,** produced by
-`python3 "${CLAUDE_PLUGIN_ROOT:?coordinator plugin root unset — run this from a plugin command/skill, or substitute an absolute path}/bin/goal-assessment-staleness.py"`: an unread instrument, not a missed goal.
-Own line, never inside the achieved/missed counts. Tripwire:
-`AN-UNSTAMPED-GOAL-IS-NEVER-ASSESSED-NOT-MISSED`. Exit 2 ("could not read the goals
-directory/artifacts") is unknown, not clean.
+Report achieved, missed and never-assessed separately (`AN-UNSTAMPED-GOAL-IS-NEVER-ASSESSED-NOT-MISSED`). Run `goal-assessment-staleness.py` from the resolved plugin's `bin/`. Exit 2 means unknown. For each never-assessed goal report per-KR status and candidates from `goal-kr-evidence.py --json`.
 
-For each never-assessed goal, render per-KR status plus evidence candidates via
-`python3 "${CLAUDE_PLUGIN_ROOT:?coordinator plugin root unset — run this from a plugin command/skill, or substitute an absolute path}/bin/goal-kr-evidence.py" --json`.
-Own line, never folded into the achieved/missed counts — same tripwire above still governs.
-
-Present the computed summary and continue to validation.
+Present the summary and continue to validation.
 
 ---
 
@@ -257,13 +249,7 @@ entries since the week start that are named in no `archive/releases/*.yaml` (the
 `release.write_index` writes; `query_completions` `released_names` lists the named set). Never read
 entry status for released-ness. Zero → empty-week note.
 
-**Main-membership is not "already announced."** An entry already on `origin/main` is the
-catch-up target; what matters is coverage in a *prior* release's notes
-(check `archive/release-notes/`).
-
-**Reconcile backstop is KILLED — no step here.** `workweek-complete-close reconcile-sweep` and
-`reconcile-completion-commits.py` are retired; their launchers exit 127. A missing `commits:` SHA is caught,
-if at all, by the editorial pass below. Restore only when a successor CLI ships.
+Check prior notes in `archive/release-notes/` for whether an entry was announced. Entries already on `origin/main` remain catch-up candidates. The editorial pass checks missing `commits:` SHAs.
 
 **Editorial bucketing:** script first, no agent. Run `python3 coordinator/scripts/week_changelog_bucket.py --since <week-start> --verdict-file <Step 7 verdict>`;
 it writes `state/week-changelog/YYYY-MM-DD-pending-release.md`, bucketing by `nature`+`loe.tshirt`
@@ -276,10 +262,7 @@ with `--override <entry-path-suffix>=<Bucket>` and stated at the PM gate. Verify
 non-trivial before proceeding. Input to those calls: `project_rag_cli.py plans-completed --project-root . --since <HEADER week-start>`
 (the project-rag `plans-completed` door), with `plan-preview <plan_path>@<sha>` opened only for impactful
 rows (`size_class` L or XL), at most ~10k chars per plan; door missing or exit 3: the `no-producer` rule of
-workday-complete Step 6b-7. Never a fan-out over the whole corpus. **Headerless repo (no `HEADER.md`) or missed weeks:** run the Step 12 backfill route once
-(`coordinator-invoke changelog.backfill_gaps '{"from":"<first missed day>","to":"<last missed day>"}'`); it writes
-`archive/week-changelogs/<week-start>/WEEK-SUMMARY.md` for every missed week with commits and none,
-never overwriting an existing one. Never hand-write those summaries. The one agent in this ceremony is Step 7b's strategic observer.
+workday-complete Step 6b-7. Open only impactful previews. Step 7b's strategic observer is the ceremony's only agent.
 
 Read the pending-release file, write `archive/release-notes/YYYY-MM-DD-vX.Y.Z.md` as a thin
 formatting wrapper — do NOT re-author. Version is a placeholder until Step 13.
@@ -294,10 +277,7 @@ reclassifications.
 `coordinator/docs/wiki/install-playbook-rationale/versioning-convention.md`, if present, is authority. Fallback: Major = breaking change
 in any `Decisions:` field; Minor = new feature/command; Patch = fixes/docs/refactors only.
 
-**This step is the weekly bump for the coordinator-plugin-triple anchor** — `plugin.json`
-`.version`, `marketplace.json` `.metadata.version`, and the CHANGELOG's latest `## [X.Y.Z]`
-section. EM proposes the level; the gate below is PM's confirmation. The engine is not an anchor here — it bumps per-publish (`coordinator/docs/wiki/release-and-distribution/release-cadence-and-currency-notification.md`
-§ Engine anchor), never on this weekly clock.
+The weekly coordinator-plugin-triple anchor is plugin version, marketplace metadata version and latest bundle CHANGELOG section. The engine is not an anchor here. It bumps per-publish, never on this weekly clock (see `coordinator/docs/wiki/release-and-distribution/release-cadence-and-currency-notification.md` § Engine anchor).
 
 **PM gate:** propose vX.Y.Z with one-line rationale; update release-notes filename and
 HEADER.md `Prior week released:`.
@@ -347,24 +327,11 @@ date.
 
 ## Step 17: Auto-Memory Drain (blocking gate)
 
-Auto-memory is ephemeral — drains to zero every close.
-
 Shape W (rung 0):
 
     `& "$env:COORDINATOR_SETTINGS_HOME\bin\check-auto-memory-drained.exe" --root .`
 
-Exit 0 → Step 18. Exit 1 → prints every residual path attributed to this closing session. For
-EACH: **PROMOTE** (write to its durable home — doctrine, wiki,
-`state/lessons/` via `/learn-lessons`, orientation cache — note target path) or **DROP** (say so
-explicitly). Silence is not a disposition.
-
-Delete every named file, re-run to confirm exit 0. Record the disposition list in Step 19 under
-**Auto-memory drain**.
-
-**First invocation exits 0 immediately, or `SKIPPED`:** omit the summary line. **If the gate ever
-printed residue this run:** the disposition list is mandatory even though the store is now empty.
-
-Residue is row-granular to this session only — never the whole store, never a peer's rows.
+Exit 1 lists this session's residual paths. For each, record **PROMOTE** with the durable target (doctrine, wiki, lesson via `/learn-lessons`, orientation cache) or **DROP**, delete the named file and rerun to exit 0. Preserve peers' rows. Report every disposition in Step 19 if residue ever appeared. Omit the line on immediate exit 0 or `SKIPPED`.
 
 ---
 
@@ -378,26 +345,11 @@ review-trail JSON to `archive/review-trail/<week-starting>/` (`.gitkeep` and
 pushes. Run `workweek-complete-close archive --version vX.Y.Z --merge-sha <merge-sha>`
 (`--no-push`/`--no-git` exist). **Must run AFTER Step 7 consumes the trail.**
 
-**Headerless repo.** No `HEADER.md`: run the Step 12 backfill route (`changelog.backfill_gaps`,
-one `from`..`to` call) first so each committed week has its `WEEK-SUMMARY.md`; never hand-write one.
+For a headerless repo or catch-up, first run Step 12's `changelog.backfill_gaps` once over the missed date range. Use generated `WEEK-SUMMARY.md` files. An empty week with no HEADER has nothing to archive.
 
-**Multi-week precondition.** Default archive is unbounded by date — destructive if a week was
-skipped. Compare block dates in `state/week-changelog/` against HEADER's `**Week starting:**`;
-mismatch means multi-week — use `archive --week-only`, one run per week (pair with
-`--move-priorities` on the fragment-owning week only; out-of-window blocks stay in place;
-`.weekly-reviewer-scopes-*.json` shards are skipped not deleted and accrue). Under
-`--week-only`, the `HEADER.md` rewrite is conditional on `derive_week_start(HEADER.md) ==
-week_starting` and is silently skipped if HEADER still carries
-the "(not yet set …)" sentinel; known behavior.
+Compare daily block dates to HEADER's `**Week starting:**`. For multiple weeks run `archive --week-only` once per week, with `--move-priorities` only on the owning week. Out-of-window entries and reviewer shards remain. HEADER rewrites only if `derive_week_start(HEADER.md) == week_starting`, so the “not yet set …” sentinel skips the rewrite.
 
-**Headerless or catch-up:** before archiving, run the Step 12 backfill route (`changelog.backfill_gaps`,
-one `from`..`to` call) so each missed week (Step 1's union) ends with a `WEEK-SUMMARY.md`; `archive` does nothing for a week with no
-HEADER.md and no entries.
-
-**Negative spec:** the daily matcher `^\d{4}-\d{2}-\d{2}.*\.md$` also matches
-`YYYY-MM-DD-pending-release.md` (Step 12's live editorial corpus) — an unbounded sweep archives
-it and the next release draft finds nothing. Check the dated-file list for non-daily entries
-first.
+The matcher `^\d{4}-\d{2}-\d{2}.*\.md$` includes `YYYY-MM-DD-pending-release.md`. Inspect the dated-file list before archiving and protect the live editorial corpus.
 
 Tail: opt-in `workweek_complete_post_command:` hook (advisory, non-blocking); cadence emission
 at completion (best-effort).
@@ -407,24 +359,15 @@ nothing runs): each skill id in list order, advisory — a failed or uninstalled
 ceremony summary, never blocks or undoes the archive. This is the single run
 for this ceremony (Step 15's merge skips its own).
 
-**Push checkpoint — `push.outstanding`.** A backstop for anything the per-commit auto-push hook
-missed. Fire the primitive and move on — do not block on it, detach it, or wrap it; branch-gate,
-protected-branch policy, retry ladder and LFS-range predicate belong to the op, never a hand-rolled
-`git push`. An empty reconcile read is not proof the call failed — read again.
+**Push checkpoint:** Fire once and continue. The op owns branch policy, retries and LFS checks. Recheck an empty reconciliation result. `skipped: push:nothing-outstanding` is normal.
 
 `& "$env:COORDINATOR_SETTINGS_HOME\bin\coordinator-invoke.exe" push.outstanding '{}' --repo "<repo-root>"`
 
-Shape W above (PowerShell host); Shape A/B on a POSIX host — `snippets/resolve-coordinator-bin.md`.
-`skipped: push:nothing-outstanding` is the ordinary no-op result, not a failure.
-
-**Maintenance checkpoint — `git.maintenance` weekly tier.** Advisory, non-zero reported, ceremony
-continues:
+**Weekly maintenance:** Advisory. Report nonzero and continue. Pass `repo` in JSON (scope `none`). One call prunes, runs the weekly schedule and sweeps orphan packs.
 
 `& "$env:COORDINATOR_SETTINGS_HOME\bin\coordinator-invoke.exe" git.maintenance '{"tier":"weekly","repo":"<repo-root>"}'`
 
-Shape W above / Shape A/B POSIX — `snippets/resolve-coordinator-bin.md`. `--repo` flag refused
-(`scope='none'`); `repo` goes in the JSON params. One call, one tier — the op prunes,
-runs the weekly schedule, then sweeps orphan packs internally; never sequence them as separate call-site steps.
+Use Shape W as shown or Shape A/B on POSIX (`snippets/resolve-coordinator-bin.md`).
 
 ---
 

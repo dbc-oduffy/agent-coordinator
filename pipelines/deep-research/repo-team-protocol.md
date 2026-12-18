@@ -232,23 +232,21 @@ Scout 2 (chunks C, D) ─┘                                          │
 - Do NOT request additions of content you wish were included — that is out of scope by construction.
 - Append `FIDELITY_CORRECTION: [CHUNK_LETTER]` with the existing synthesis sentence and the misrepresentation, OR `FIDELITY_OK: [CHUNK_LETTER]`, to `mail/synthesizer.jsonl`.
 
-## Coverage-Auditor Lifecycle
+## Coverage Cross-Reference
 
-The coverage auditor is a plain `Agent` dispatched by the EM **after the Workflow completes** (at the "On Completion Notification" step in `pipelines/repo-driver.md`), before the run concludes. It is a fresh-eyes Sonnet cross-reference pass — not the synthesizer grading its own homework.
+The `coverage` stage of `repo.manifest.yaml` is a `coordinator:lean-research-shell` step that runs `scripts/coverage_crossref.py`. The script reads the synthesis and the claims files; it never shares the synthesizer's context.
 
-**What it does:** Cross-references specialist `*-claims.json` and `*-summary.md` records against the synthesis. Emits one sidecar: `{output-path minus .md}-coverage-audit.md`. Never writes the synthesis output path.
+**What it does:** Cross-references specialist `*-claims.json` records against the synthesis. Emits one sidecar: `{scratch-dir}/coverage-audit.md`. Never writes the synthesis output path.
 
 **Two coverage artifacts, two questions — explicit reader contract:**
 - `gap-report.md` (where applicable) — "Did we research enough?" (input coverage, synthesizer-owned)
-- `-coverage-audit.md` — "Did the synthesis carry the research?" (output coverage, reader-facing completeness, auditor-owned)
+- `-coverage-audit.md` — "Did the synthesis carry the research?" (output coverage, reader-facing completeness, script-owned)
 
-**Auditor lifecycle notes:**
-- Dispatched by the EM as a plain `Agent(...)` call after the Workflow's completion notification (precedent: Atlas Refinement in `--deepest` mode is also EM-dispatched after the run).
-- Input universe: specialist claim records only (`*-claims.json`, `*-summary.md`). `[SWEEP ADDITION]` content is excluded from the denominator (no upstream claim record; including it causes false-absent noise).
-- Coverage classification is binary: **present-with-pointer** or **absent**. "Under-represented" is a judgment beyond a Sonnet cross-reference pass.
-- `[UNFILLED GAP]` inline markers in the synthesis remain in synthesis prose (reader-facing); the auditor's Completeness Map consolidates and references them — it does not delete them.
-
-See `agents/coverage-auditor.md` for the full agent spec.
+**Coverage stage notes:**
+- Runs inside the Workflow as a manifest stage; no EM dispatch.
+- Input universe: specialist claim records only (`*-claims.json`). `[SWEEP ADDITION]` content is excluded from the denominator (no upstream claim record; including it causes false-absent noise).
+- Coverage classification is binary: **present-with-pointer** or **absent**; the script has no third status.
+- `[UNFILLED GAP]` inline markers in the synthesis remain in synthesis prose (reader-facing); the script never edits them.
 
 ## Comparison Mode
 

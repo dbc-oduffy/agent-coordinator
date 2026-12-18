@@ -6,6 +6,7 @@ description: "Lean read-only worker: answers from files."
 model: sonnet
 effort: low
 tools: ["Read", "Grep", "Glob"]
+mcpServers: []
 access-mode: read-only
 ---
 

@@ -27,7 +27,7 @@ from the original ask. A mixed ask holds its build sibling `after` the research 
 `research.close`.
 
 `coordinator:engine-ask` is the one front door for research, build and mixed asks: the EM submits
-every ask there and never pre-classifies it (non-Claude EMs submit via `coordinator-invoke engine_ask.submit --params-file .coordinator-local/em-submit.json` and wait on `workflow.fire_wait`; see `coordinator/docs/wiki/non-claude-workers/non-claude-em-path.md`). The sizing's research block picks the research lane;
+every ask there and never pre-classifies it (non-Claude EMs submit via `coordinator-invoke engine_ask.submit --params-file <em-submit.json>` and wait on `workflow.fire_wait`; see `coordinator/docs/wiki/non-claude-workers/non-claude-em-path.md`). The sizing's research block picks the research lane;
 a mixed ask splits into a research sibling run and a build sibling run held `after` it until
 `research.close`. This command is the research lane's executor, entered through the engine's
 `fire` list; the EM enters it directly only to fire a sizing it already wrote or a bare `--ask`.
@@ -55,7 +55,7 @@ means the class is wrong.
 - `--sizing <path>` — a sizing carrying a `research` block (`value_class`, `appetite`, `sources[]`, `depth`, `targets[]`); resolves to scouts, corpus or unblock per the class and appetite
 - `--ask "<question>"` — a bare ask; runs `scouts` with no sizing object. Repeatable: every `--ask` is one question
 - `--target web|repo=PATH|local=PROBE` — repeatable; binds to the `--ask` before it, and several on one question mix them. `web` is the default; `repo` takes a path (absolute for another checkout); `local` takes an allowlisted probe id
-- `--permanence working|permanent` — where the output may go; omission means `working` (never served); engine flag pending. Contract and promote-out: `coordinator/docs/wiki/research-destination.md`
+- `--permanence working|permanent` — where the output may go; omission means `working` (never served); engine flag pending
 - `--split | --combine` — one scout per question (default), or one scout over all questions
 
 Contract (cap, grammar, probe allowlist, close params): `coordinator/contract/scouts-ask-fragment.md`.

@@ -329,7 +329,7 @@ def _usage_line(usage: str) -> int:
     list. Handing ``_usage`` an already-complete usage line produced
     ``usage: archive-stamp-cli ship-handoff <handoff_path> ... <subcommand>
     <args...>`` followed by every other verb — the noise that made the ship
-    path discoverable only by failing into it (project-rag-em memo,
+    path discoverable only by failing into it (example-retrieval-repo-em memo,
     2026-07-28).
     """
     print(f"usage: {usage}", file=sys.stderr)
@@ -400,7 +400,7 @@ def _reject_unknown_flags(subcmd: str, rest: list[str]) -> int | None:
     EMPTY `known` set for them and therefore refused every documented
     disposition flag with exit 2, making the whole memo-disposition surface
     unreachable through this CLI until a caller resorted to invoking
-    `cs_action_memo` directly (project-rag-df, 2026-08-31). This file's own
+    `cs_action_memo` directly (example-retrieval-repo-df, 2026-08-31). This file's own
     `_SUBCOMMAND_HELP_FLAGS` comment already stated the rule -- "forwards its
     tail to the engine verbatim, and a disposition flag or value is free to be
     any string" -- and the guard was written past it.
@@ -567,7 +567,7 @@ def _resolve_prose_pair(
 # `%*`-truncation and quote-mangling exposure `_resolve_prose` exists for, and
 # this file's own header block already names the remedy for every prose-bearing
 # flag: a `--<flag>-file <path>` sibling. These three were the flags that
-# remedy had not reached (project-rag-em, 2026-08-31).
+# remedy had not reached (example-retrieval-repo-em, 2026-08-31).
 #
 # NOT A MULTI-LINE CHANNEL. `memo_transition._validate_disposition` refuses a
 # note containing a newline or a carriage return, and that refusal stays:

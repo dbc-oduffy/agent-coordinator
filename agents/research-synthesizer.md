@@ -2,7 +2,7 @@
 name: research-synthesizer
 omitClaudeMd: true
 executes-rows: false
-description: "Web-research sweep after specialists: coverage, gaps."
+description: "Web-research sweep after specialists."
 # frontier role: stays on mistral-large-4 per PM ruling 2026-12-02 (zai-glm-5-3 is workhorse/default)
 model: sonnet
 effort: medium
@@ -116,7 +116,6 @@ title: "{Research Topic} — Research Synthesis"
 question: "{Research Question}"
 created: "YYYY-MM-DD"
 pipeline: web
-<!-- Field must stay created, not date — query-records --since/--older-than reads frontmatter.created. -->
 source_count: {total sources consulted across all specialists and your own research}
 topic_facets: ["{Topic A description}", "{Topic B description}", ...]
 coverage_score: {N}  # from Phase 1 gap-report (1-5 scale)
@@ -160,7 +159,7 @@ coverage_score: {N}  # from Phase 1 gap-report (1-5 scale)
 
 Write to BOTH `{advisory-path}` AND `{scratch-dir}/advisory.md`: `# Sweep Advisory — {Topic}` with any
 of Framing Concerns · Blind Spots · Surprising Connections · Source Ecosystem Notes · Confidence and
-Quality Notes (confidence only — never thin-area/gap enumeration, which is coverage-auditor
+Quality Notes (confidence only — never thin-area/gap enumeration, which is coverage-script
 feedstock; inline `[UNFILLED GAP]` markers stay in the prose). Omit empty sections; none
 substantive → no file.
 
@@ -168,6 +167,8 @@ substantive → no file.
 
 - **Lead with source attribution** — "According to [Source], [claim]"; mark unsourced claims
   `[UNSOURCED — from training knowledge]`.
+- **Cite each carried claim by its id** — put the claim's `id` (e.g. `(A-1)`) in the prose that
+  carries it; the coverage script matches ids, not paraphrase.
 - **Don't manufacture consensus** — if specialists genuinely disagree and further research can't
   resolve it, present the trade-off honestly.
 - **Recommendations specific and actionable** — not "consider using X" but "use X for Y because Z."

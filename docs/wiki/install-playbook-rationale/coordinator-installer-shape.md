@@ -122,6 +122,7 @@ which is why it stays operator-local regardless.
 | Condition | Behavior |
 |-----------|----------|
 | File exists + `version: 1` + `operator_name` present | Skip the identity-capture prompt silently. |
+| File exists + `engagement_posture` present | Reuse it on update or repair. Do not ask posture again. One identity per machine. |
 | File exists + `version:` higher than known | Fail-loud; log warning; do not consume unknown schema. |
 | File exists + outdated/missing fields under known version | Migrate silently (no-op today — no v0 consumers exist). |
 | File does not exist (or `--reconfigure` passed, interactive) | Prompt via `AskUserQuestion`; write file on completion. |
@@ -393,15 +394,15 @@ Structural divergence beyond path substitutions (`agent-coordinator/coordinator/
 
 > `/coordinator:install` Phase 3 Step 1 lays down the machine-local substrate via `install-substrate.py` (idempotent; never clobbers live registry files).
 >
-> The install destination is `~/.coordinator-claude-settings/machine-local/`, NOT `~/.claude/machine-local/`. `install-substrate.py` runs a one-time idempotent migration BEFORE any `mkdir`/seed so that an upgrading operator's `registry.local.toml` (carrying `repos.*` sibling paths and `plugin.mirrors.*`) is migrated intact. After migration, `~/.claude/machine-local` is a realpath-symlink to the settings home — retained for consumers that read the old path through the compat window.
+> The install destination is `~/.agent-coordinator-settings/machine-local/`, NOT `~/.claude/machine-local/`. `install-substrate.py` runs a one-time idempotent migration BEFORE any `mkdir`/seed so that an upgrading operator's `registry.local.toml` (carrying `repos.*` sibling paths and `plugin.mirrors.*`) is migrated intact. After migration, `~/.claude/machine-local` is a realpath-symlink to the settings home — retained for consumers that read the old path through the compat window.
 
-The `.content-root` bootstrap pointer lives at the settings home (`<settings-home>/machine-local/.content-root`, beside its sibling `.agent-klabauter-root`), not in `~/.claude` — the git-tracked `~/.claude` copy would sync between machines and fight over one file when a Mac and a Windows box each write their own absolute clone path, so the writer does not target it there. A read-only legacy `~/.claude/.content-root` fallback rung remains for machines installed before the move. Everything coordinator manages under this settings surface lives at `~/.coordinator-claude-settings/`. See §10 for the full install-home shape and compat contract.
+The `.content-root` bootstrap pointer lives at the settings home (`<settings-home>/machine-local/.content-root`, beside its sibling `.agent-klabauter-root`), not in `~/.claude` — the git-tracked `~/.claude` copy would sync between machines and fight over one file when a Mac and a Windows box each write their own absolute clone path, so the writer does not target it there. A read-only legacy `~/.claude/.content-root` fallback rung remains for machines installed before the move. Everything coordinator manages under this settings surface lives at `~/.agent-coordinator-settings/`. See §10 for the full install-home shape and compat contract.
 
 ~~Neither `install.sh` nor `publish.sh` creates or seeds `~/.claude/machine-local/`. The deprecated `publish-targets.sh` fallback activates silently when the directory is absent.~~ OSS newcomers now get the substrate laid automatically at install time under the settings home; no manual bootstrap step is required.
 
 ---
 
-## 10. Durable Substrate Install Home — `~/.coordinator-claude-settings`
+## 10. Durable Substrate Install Home — `~/.agent-coordinator-settings`
 
 
 As of 2026-07-06, `/coordinator:install` Phase 3 installs the durable coordinator substrate to a **settings home** that is a deliberate sibling to `~/.claude` — NOT inside `~/.claude`. The settings home is clone-mutation-independent: a user editing the agent-coordinator plugin clone cannot break example-game-repo's or project-rag's identity/config resolution.
@@ -410,7 +411,7 @@ As of 2026-07-06, `/coordinator:install` Phase 3 installs the durable coordinato
 
 ```
 COORDINATOR_SETTINGS_HOME              (explicit home root override — XDG, CI, sandbox)
-  else ${CLAUDE_HOME:-$HOME}/.coordinator-claude-settings
+  else ${CLAUDE_HOME:-$HOME}/.agent-coordinator-settings
 ```
 
 **Linux/XDG users:** set `COORDINATOR_SETTINGS_HOME=~/.config/agent-coordinator` if you prefer XDG placement — it is not auto-detected because the home is a deliberate sibling to `~/.claude` and follows the `CLAUDE_HOME` redirect (auto-XDG would break sandbox isolation). `COORDINATOR_SETTINGS_HOME` must be set before running `/coordinator:install`.
@@ -439,7 +440,7 @@ All other coordinator-owned `~/.claude` content (harness-owned `settings.json`, 
 
 ### Uninstall / teardown symmetry
 
-The uninstall path MUST clean the **settings home** (`~/.coordinator-claude-settings/`) substrate, not the old `~/.claude/bin` or `~/.claude/machine-local` legacy locations. A relocation that installs to the new home but uninstalls the old one leaves orphans at the settings home. The install and uninstall surfaces are:
+The uninstall path MUST clean the **settings home** (`~/.agent-coordinator-settings/`) substrate, not the old `~/.claude/bin` or `~/.claude/machine-local` legacy locations. A relocation that installs to the new home but uninstalls the old one leaves orphans at the settings home. The install and uninstall surfaces are:
 
 - **Install:** `install-substrate.py` → writes to `<settings-home>/machine-local/`, `<settings-home>/bin/`, `<settings-home>/.coordinator-venv/`
 - **Uninstall:** must remove `<settings-home>/` contents (not `~/.claude/machine-local/` or `~/.claude/bin/coordinator-*`) — see `external-plugin-live-resolution.md § 9. Install/Uninstall Symmetry — settings-home paths`
@@ -465,3 +466,377 @@ Pre-existing installs may still carry real files under `~/.claude/bin` from befo
 `/workday-start` Step 3.6 originally parsed project-rag's `~/.claude.json` entry to extract the project-root path. This is cross-plugin coupling at the wrong layer — when project-rag migrated from stdio to HTTP transport, the args[]-walk pattern raised `KeyError`. The coordinator's contract with plugin CLIs is: **invoke + read exit code + read stdout**. Coordinator must not parse peer-plugin MCP entries.
 
 Fix shipped: Step 3.6 now invokes project-rag's `cli.py cmd_staleness_survey` directly (with `PROJECT_RAG_PROJECT_ROOT` env), removing the coordinator-side JSON parsing.
+
+---
+
+## Install-spinoff layer — durable multi-repo install under coordinator
+
+> The §Skill chain-walker model dispatches recursive subagents within a single
+> session. That holds for a short walk, but installing several repos in one vanilla session overruns
+> its context — a session asked to install a whole chain can lose the thread and loop. The install-spinoff layer makes a multi-leg install **durable**
+> by handing the work to a coordinator-ified session that has a flight recorder, the Tasks API, and
+> saved-to-disk handoffs/spinoffs. The recursive walker and this layer are not alternatives — the
+> walker is how a single repo locates and probes its direct deps; this layer is how *several legs*
+> are sequenced across the load-bearing coordinator reboot without losing state.
+
+**The shape is one spine, N spinoffs** — exactly what `coordinator:roadmap-planning` produces.
+Coordinator onboarding (`continue-onboarding-and-installation.md`) is the **handoff**: the genuine
+continuation across the reboot, same workstream. Each *other* repo the operator queued is a
+**spinoff**: a fork of a different install topic, `predecessor: none`. Continuation vs. fork — each
+in its proper folder, each with its native semantics (no lineage exception to explain).
+
+**Coordinator is standalone-first and chain-agnostic.** It installs and runs on its own; it is the
+root that other repos *can* build on, not part of any mandatory chain. Coordinator hardcodes no
+downstream leg by name: every leg is whatever the operator queued. Nothing in the coordinator surface
+hardcodes a particular chain, order, or leaf repo — that knowledge lives in each downstream repo and
+arrives only as the spinoff that repo seeds.
+
+> **deep-research is NOT a downstream install leg.** It is folded into the coordinator plugin for
+> everyone (`deep-research-claude` is archived read-only on GitHub, not a live, separately-installable
+> repo). If you have coordinator, you have deep-research. It carries
+> **no opt-in** (no pre-restart "do you want deep-research?" question), **no separate install**, **no
+> separate orient leg**, and **no `install_chain_order:` baton** — it is not seeded into or discovered
+> from the rendezvous/handoffs folder. Treating deep-research as coordinator's "one downstream by
+> name" with a seeded install-leg baton discovered via the Step-0 sweep is a **vestige of the
+> deprecated separate-repo model** and is affirmatively false. For a genuine install-leg baton, the
+> reference shape is  (the engine repo is a real
+> coordinator-seeded install leg).
+
+### Authorization — the pre-restart question is the spinoff gate
+
+Spinoffs are normally PM-authorized and keyword-gated (`/spinoff`); EM-initiated spinoffs are
+forbidden (`docs/wiki/baton-lifecycle/spinoff-handoffs.md`). Install-leg spinoffs are the **one sanctioned
+non-`/spinoff` creation path**, and they do not erode that gate: the authorization is captured at the
+install's **pre-restart question** ("what else do you want to install?"). The operator selecting a
+leg there *is* the human authorizing that fork — the same authorization `/spinoff` captures, captured
+at a different but equally explicit moment. A leg never appears as a spinoff unless the operator chose
+it; the script merely materializes a choice the human already made. (Full carve-out: `spinoff-handoffs.md`.)
+
+### The rendezvous: the standard handoff folder
+
+```
+$(coordinator-settings-home)/state/handoffs/
+```
+
+Install legs are ordinary `/pickup`-valid **spinoffs** (`kind: spinoff`, `predecessor: none`) dropped
+into the **standard handoff folder**, re-rooted at the per-machine settings-home prefix — the *same*
+place `/spinoff` and `coordinator:roadmap-planning` already write spinoffs, now resolved through
+`coordinator-settings-home` instead of a hardcoded `~/.claude`. This is the load-bearing reason for the
+spinoff frame: `query-records --type handoff` globs `state/handoffs/*.md` under the resolved
+settings-home root, `/pickup` Step 1 (Classify, Load, and Reconcile Against Reality) classifies a `kind: spinoff` file there as a spinoff, and
+`/workday-start` surfaces it under "spinoffs awaiting pickup" — all unchanged. There is **no new folder
+and no new convention**: the folder is still `state/handoffs/` — only its root moved, from
+`~/.claude/` (legacy) to `$(coordinator-settings-home)/` (current). A downstream repo's whole
+obligation is "drop a `kind: spinoff` baton (carrying `install_chain_order:`) into the rendezvous
+handoffs folder at `$(coordinator-settings-home)/state/handoffs/` (inline fallback:
+`${CLAUDE_HOME:-$HOME}/.agent-coordinator-settings/state/handoffs` — see `state-placement-law.md`)."
+The `install_chain_order:` tag is what distinguishes an install leg from the coordinator onboarding
+handoff in the same folder. They do not linger as stale batons because coordinator's Step 0 builds an
+install-chain spine that drives every leg to conclusion before the install workstream is completed
+(see `coordinator/templates/plans/install-chain-tracking.md`).
+
+> Do **not** invent a `tasks/spinoffs/` (or `tasks/install-chain/`) directory: no coordinator
+> machinery scans it, so a baton dropped there is invisible to `/pickup`, `query-records`, and
+> `/workday-start`. The standard `state/handoffs/` folder is the only surface all three already read.
+>
+> **Compat read (transition window).** A consumer resolving the rendezvous MUST read-new-first: try
+> `$(coordinator-settings-home)/state/handoffs/`, and only if a baton is not found there, fall back to
+> the legacy `~/.claude/state/handoffs/` location for the duration of the migration window. This is a
+> read-new-first, legacy-fallback compat read, not a permanent dual-write — new seeds target
+> settings-home only.
+
+### Spinoff frontmatter contract
+
+Each conforming repo seeds ONE spinoff per install leg, with `/pickup`-valid spinoff frontmatter plus
+the install-chain fields below. A repo MAY additionally seed a **separate orient leg** (a second
+`kind: spinoff` baton carrying the post-install orientation) — see § Orient-leg discovery and the
+`orient_after:` field.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `repo` | `string` | yes | The leg's `repo_id` (matches the manifest). The spine key for the leg. |
+| `install_chain_order` | `integer` | install legs only | Relative install position (lower = installed earlier; coordinator = 0). The coordinator EM sorts the spine by this; **absent → discovered order**. Also the tag the Step 0 sweep greps to distinguish install legs from both the onboarding handoff AND orient legs, so an install leg MUST include it and an orient leg MUST omit it. |
+| `plan` | `string` | no | Relative path to a leg plan file, when the leg warrants one. Plans live in the seeding repo's `docs/plans/`; the spinoff names the path. |
+| `orient_after` | `string` | orient legs only, optional | Cross-capability ordering hint for an orient leg that must run after an install leg *other than* its own paired one (the "knowledge-before-control" case). Value is **`<repo-id>`** (the `repo:` of the install leg this orient must follow) **or the sentinel `"leaf"`** (after the highest-order install leg present in the chain). **Absent → the orient leg interleaves after its own install leg ONLY if that install is the leaf; paired to a non-leaf install it defers to the absolute tail** (batch-equivalent, safe — see § Provision sub-axis). To interleave a non-leaf orient leg mid-chain, seed `orient_after:` explicitly (this field is the opt-in). The value is **NOT** an `install_chain_order:` integer: install-order integers are operator-queue-relative (assigned at Step 0 from whatever leg-set the operator picked), so a seeding sibling cannot predict the integer at seed-time — `<repo-id>` is the stable, sibling-predictable identifier. **Edge (a):** the named `<repo-id>` is absent from the operator's queued chain → the dependency is unsatisfiable this session; the orient leg falls back to unpaired-tail ordering AND the spine surfaces `"orient_after: <repo-id> unmet — named leg not in chain"` (visible, not dropped). **Edge (b):** the named `<repo-id>` is present but `deployment_state: awaiting_gate` → the orient leg inherits the deferral (orders at/after the gated leg's tail, consistent with § Provision sub-axis `awaiting_gate` deferral). `"leaf"` needs no edge handling — it resolves to whatever the highest install leg is at walk-time. |
+
+Base spinoff fields are required per the canonical spinoff schema (`spinoff-handoffs.md` § Frontmatter
+schema): `title`, `created`, `kind: spinoff`, `status: active`, `predecessor: none`,
+`authoring_session:` (the audit trail back to origin that replaces the predecessor link — for an
+install leg, name the install + the operator's opt-in), `workstream:`, plus `deployment_state:
+ready_to_fire`, `pickup_ready: true`, `scope:`. See
+ for the reference shape (the engine repo is a
+genuine coordinator-seeded install leg; deep-research is NOT — it is folded into the coordinator
+bundle, see § the deep-research callout above).
+
+#### Orient-leg discovery
+
+An orient leg is a **separate** `kind: spinoff` baton carrying a repo's post-install orientation,
+seeded alongside (not folded into) its install leg. Because orient legs deliberately omit
+`install_chain_order:` (orientation is post-install onboarding, not an install-chain leg), the
+install-leg sweep cannot see them. Step 0 therefore runs a **second, additive discovery sweep** —
+reading the same rendezvous folder, `$(coordinator-settings-home)/state/handoffs/` (compat-read:
+legacy `~/.claude/state/handoffs/` fallback during the transition window) — that identifies an orient
+leg by the conjunction:
+
+> `kind: spinoff` **AND** no `install_chain_order:` **AND** (filename matches `orient-*.md` **OR**
+> the `summary:`/`title` frontmatter matches a **word-boundary** "orientation").
+
+The discriminator operates on **baton shape only** — it names no repo. The `kind: spinoff` gate and
+the **word-boundary** "orientation" match (not a bare substring) are load-bearing: they keep a
+recovery handoff or a plan baton that merely *mentions* "orientation" (e.g. "lost orientation after
+crash", "spine orientation rework") from being falsely swept into the operator's install walk. The
+`orient-*.md` filename arm is exact; the `summary:`/`title` arm is the human-legibility convention
+(§ Orientation-supersession) promoted here to *also* serve as a discovery signal. This is an
+**additive sweep over existing baton shape**, not a new `kind:`, baton type, or folder.
+
+### The two roles
+
+- **Downstream repos SEED.** A conforming repo's installer drops its `kind: spinoff` baton into
+  the rendezvous handoffs folder at `$(coordinator-settings-home)/state/handoffs/` (see
+  `state-placement-law.md`). Seeding is a cheap `cp`/`sed`/`curl`, not a heavy install — it can run
+  for every chosen leg *before* the coordinator reboot (per the pre-restart question, § Authorization
+  above), so the durable session sees the whole chain at once. Idempotent
+  (overwrite-on-reseed). Seed via `cp`/`sed`, **not the Write tool** — a Write into `state/handoffs/`
+  without an active authoring skill trips the unauthorized-handoff nudge; `cp` does not.
+  The engine repo seeds its own spinoff from a shipped template
+  () via coordinator's onboarding flow — a coordinator-seed
+  rather than a self-seed (a design choice, not a structural necessity — see § Which model a new
+  node adopts below). (deep-research is NOT a leg — it is folded into the coordinator bundle for
+  everyone and seeds no baton; see § the deep-research callout above.)
+- **Coordinator STITCHES + DRIVES.** Post-reboot, `continue-onboarding-and-installation.md` Step 0
+  greps `$(coordinator-settings-home)/state/handoffs/` (compat-read: legacy `~/.claude/state/handoffs/`
+  fallback during the transition window) for `install_chain_order:` legs, writes a lightweight
+  install-chain spine listing every leg found, and drives each to conclusion via `/pickup`. This is
+  the durability a vanilla session lacked — and it is agnostic: it tracks whatever spinoffs are
+  present, asserting no fixed set. Because coordinator is the DAG root (`direct_deps: []`), its
+  `--phase seed-install-spinoff` is a deliberate no-op: it confirms it is the spine, prints a one-line
+  explanation, and exits 0 without writing any install-status or baton state — the only
+  coordinator-seeded baton is the engine repo's (from ), seeded
+  by coordinator's own onboarding flow, not by the leaf-walk phase.
+
+**Which model a new node adopts — the discriminator.** A generic downstream leaf node **self-seeds**
+(§ Guidance for conforming (downstream) repos, step 1): its own installer drops its `kind: spinoff`
+baton into the rendezvous handoffs folder. Coordinator-seed is the alternative model — used today for
+the engine repo by continuity convention, not because any repo is structurally barred from
+self-seeding. **Seeding-ownership is ratified "both":** at a per-machine settings-home, no repo hosts
+the rendezvous folder itself, so self-seed and coordinator-seed are uniformly valid for any repo —
+either model reaches the identical drop target. Being a hard *upstream dependency* of other repos (e.g.
+`project-rag`) does **NOT** make a repo coordinator-seeded — it still self-seeds. (A
+coordinator-*bundled* capability such as deep-research is not seeded at all: it ships inside the
+plugin for everyone and is never an install leg — see § the deep-research callout above.) If you are
+adding a new leaf node: **self-seed** is the default; use coordinator-seed only if you have a specific
+continuity reason, as the engine repo does.
+
+### The spine is cold-start-only — downstream runbooks route post-restart to `/workday-start`
+
+**The leg/spine seeding asymmetry is correct by design, not a gap to close.** Leg batons are
+shell-seeded and **idempotent** (overwrite-on-reseed) because each per-leg install is genuinely
+re-runnable. The spine (`continue-onboarding-and-installation.md`) carries coordinator's *one-shot*
+onboarding — the first-time co-write of `CLAUDE.md` and the First Officer framing choice — so it is
+**not idempotently re-seedable**: re-seeding it would resurrect that first-time conversation against
+an operator who made those choices months ago. The spine seeds once, gets consumed, and stays gone.
+
+> **CLI-install.** Coordinator installs via the native `claude plugin` CLI, and its cold-start
+> install path has **no `install.sh` and no scripted `cp`** — nothing auto-seeds the
+> spine. On the **solo** coordinator install (the common OSS case) there is no multi-leg chain to
+> orchestrate; `/coordinator:install` drives the single leg to conclusion (it records the
+> `setup_concluded` receipt) and handles onboarding directly, post-restart. The spine **template
+> remains** in the repo as the orchestrator a multi-leg chain consumes if one is ever seeded; the
+> contract does not rely on the CLI-install path to seed it.
+
+**Three verbs, three jobs — don't conflate them when a remediation message needs to redirect a
+bootstrap-seeking agent.** <!-- src: plan21-026, plan21-027, plan21-028 --> `/coordinator:install`
+is the canonical machine-bootstrap remediation (Phase 3 of it — machine-local registry substrate,
+env vars, venv, scaffolding — is fully agent-runnable via `--non-interactive`, no human keystroke
+required: every `AskUserQuestion` site in it carries a non-interactive fallback). `/coordinator:setup`
+is the install-chain DAG-walker described throughout this doc — it bootstraps nothing on its own.
+`/coordinator:repo-setup` is per-project consumer scaffolding, a third and distinct verb again. A
+remediation string that names only `/coordinator:setup` when the actual need is bootstrap sends an
+agent to a no-op; name `/coordinator:install` for bootstrap remediation specifically.
+
+**Negative-spec for downstream runbooks.** A downstream bootstrap runbook (e.g. a example-game-repo
+`/example-game-repo:install` re-run that re-seeds the install-chain legs) MUST NOT print a hard
+a `/pickup` of `continue-onboarding-and-installation.md` under `state/handoffs/` as its post-restart instruction.
+That path dangles on every re-run / already-onboarded machine, because nothing re-stages the spine
+(and nothing should). There is **no hard-`/pickup`-of-spine site at all** — coordinator's own
+cold-start playbook does not seed the spine (no §1f `cp`), so it joins the same pattern as every
+downstream: route post-restart to `/coordinator:install` (solo
+install, environment wiring) and `/workday-start` (when downstream legs were queued).
+
+**The robust default post-restart entry is `/workday-start`.** It triages every `ready_to_fire` handoff in
+`state/handoffs/` — the freshly-seeded install legs always, plus the spine when (and only when) a
+cold-start staged one. It is the canonical reader of that folder named throughout this contract; the
+spine's own Step 0 build runs whenever the spine is present, so nothing is lost. A downstream that
+trusts the printed command gets correct behavior on both fresh and re-run machines.
+
+**An equally-valid alternative — a curated, ordered direct `/pickup` of the seeded *leg* batons.** The
+sanctioned test is the **safety goal, not the specific verb**: (a) no hard `/pickup` of the **spine**
+path (it dangles on re-run — the negative-spec above), and (b) the batons it pickups are idempotently
+re-seeded (§ Guidance step 1), so they are always present on both fresh and re-run machines. A
+downstream whose operator-intent is a single capability install — **leaf-is-entry-point**, e.g. a
+fresh operator who pasted a repo link and said "install this" — MAY instead print a curated ordered
+leg-walk that hard-`/pickup`s each seeded **leg** baton in install order, each leg pointing to the
+next. That carries none of the dangling-path failure mode (leg batons are never the spine; they are
+always re-seeded) and is more operator-legible than `/workday-start`, whose name and day-orientation
+purpose are a non-sequitur to an operator mid-install. Choose by operator-intent: `/workday-start`
+for a general day-orientation entry; the curated ordered leg-walk for a leaf-is-entry-point
+single-capability install.
+
+> Precedent: example-game-repo's own leg-walk curates a direct ordered `/pickup` of its leg batons rather than
+> `/workday-start` (documented there as "a day-orientation sweep, a non-sequitur mid-install"). This
+> subsection ratifies the **safety goal** (no dangling-spine hard-pickup) as the contract — satisfiable
+> by `/workday-start` **or** by a curated ordered-leg `/pickup` — so the dangling-path failure does not
+> recur for other downstreams. See `2026-06-17-spine-staging-asymmetry.md` under `cross-repo/archive/`.
+
+### Guidance for conforming (downstream) repos
+
+This is the "teach the other side in a wiki, don't code their ceremony" half of the contract (per
+`coordinator/docs/wiki/cross-repo-communication.md` § When lifting a cross-repo primitive). To align:
+
+1. Add a **seed step** to your standalone setup script that writes a `kind: spinoff` baton (with
+   `repo`, `install_chain_order`, `authoring_session`) into the rendezvous handoffs folder at
+   `$(coordinator-settings-home)/state/handoffs/` (inline fallback:
+   `${CLAUDE_HOME:-$HOME}/.agent-coordinator-settings/state/handoffs` — see `state-placement-law.md`)
+   via `cp`/`sed` (not the Write tool). Idempotent. If coordinator is not yet installed, drop the
+   spinoff first, then run the coordinator install — so it is waiting when the durable session starts.
+2. If your leg needs a plan, write it to your `docs/plans/` and name it via the spinoff's `plan:`
+   field.
+3. Adopt the **coordinator-lite-before-reboot** pattern: verify a minimal coordinator surface (all
+   pre-reboot dependencies present) before instructing the operator to restart, so the durable
+   session can follow the coordinator-style pickup flow.
+4. If your addon wants to supersede another repo's orientation, add `supersedes: <orientation-id>` to
+   the spinoff baton you seed in step 1. Use the same `cp`/`sed` seeding discipline — **not the Write
+   tool** — and seed before the coordinator reboot (same gate as step 1) so the baton is present when
+   Step 0 builds the spine. Publish your own orientation as a normal spinoff leg. The superseded repo's
+   orientation file is not modified; it remains the correct default when your baton is absent. Neither
+   side codes the other's ceremony: your addon seeds the `supersedes:` assertion; coordinator's
+   spine-builder resolves it at Step 0.
+4a. **To seed a separate orient leg** (independent of step 4 — any repo seeding orientation as its own
+   baton follows this step, supersession optional), drop a second `kind: spinoff` baton that the
+   § Orient-leg discovery sweep will find: name the file `orient-<stem>.md` **and/or** set its
+   `summary:`/`title:` to include a word-boundary "orientation", and **omit `install_chain_order:`**
+   (its presence would misclassify the baton as an install leg). Pair it to your install leg by matching
+   `<stem>` to your install leg's `repo:` id (longest-prefix wins, so `orient-<repo>-<addon>` binds to
+   the addon leg, not the host; an equal-longest tie is surfaced as ambiguous, never auto-paired). Use
+   the same `cp`/`sed` seeding discipline (**not the Write tool**) and seed it **before the coordinator
+   reboot** — the same seed-before-reboot gate as install legs (§ Orient-leg discovery; same gate as
+   § Guidance step 1): an orient baton that arrives after Step 0 is invisible to the spine for that
+   session. If the orient leg depends on a *later* install leg (knowledge-before-control),
+   add `orient_after: <repo-id>` or `orient_after: "leaf"` (§ Spinoff frontmatter contract).
+
+5. For your **post-restart instruction**, print either `/workday-start` **or** a curated, ordered
+   direct `/pickup` of your seeded **leg** batons (in install order, each leg pointing to the next) —
+   **not** a hard `/pickup` of `continue-onboarding-and-installation.md` under `state/handoffs/`. The hard
+   prohibition is narrowly on the **spine** path: it is cold-start-only and does not exist on
+   re-run / already-onboarded machines. Both sanctioned options satisfy the same safety goal — no
+   dangling-spine hard-pickup, and (for the leg-walk) the legs are idempotently re-seeded (step 1) so
+   they are always present. Print `/workday-start` for a general day-orientation entry; print the
+   curated ordered leg-walk when your operator-intent is a single capability install
+   (leaf-is-entry-point) and handing the operator each next install step in order is the clearer UX.
+   See § The spine is cold-start-only.
+
+Coordinator owns only the agnostic stitch (sweep + spine + drive); each downstream repo owns its own
+seeded spinoff and its own install steps. Neither side codes the other's ceremony.
+
+### Orientation-supersession
+
+An addon-seeded `kind: spinoff` baton MAY carry a `supersedes:` field to assert that its orientation
+should be preferred over another repo's orientation **when that baton is present at spine-build time**.
+
+```yaml
+supersedes: <repo>-orientation   # e.g. project-rag-orientation
+```
+
+The value is an **orientation identifier** — an opaque id the superseded repo publishes. The
+conventional form is `<repo>-orientation` (for example, `project-rag-orientation`), but that example
+is illustrative; the coordinator treats the value as an opaque string and asserts no canonical form.
+This keeps coordinator agnostic: no single consumer id reads as the reference shape.
+
+**No new `kind`.** Orientation-supersession rides the existing `kind: spinoff` frame. The
+`supersedes:` field is additive frontmatter on a normal spinoff. No new baton *type* and no new
+folder. (This bars new baton *kinds/types* — it does **not** bar the additive orient-leg *discovery*
+sweep over existing baton shape described in § Orient-leg discovery; that sweep introduces no new
+`kind:` value, only a second read over the same `state/handoffs/` batons.)
+
+**Conditional and live — this is the load-bearing semantic.** The superseded orientation is **never**
+marked `status: superseded`, and there is **no** `superseded_by:` back-pointer written to it.
+The superseded orientation remains the correct default when the declaring baton is absent. Supersession
+is **resolved at spine-build time** (Step 0 of `coordinator/templates/handoffs/continue-onboarding-and-installation.md`)
+by the presence or absence of the declaring baton in `state/handoffs/` — resolved via
+`$(coordinator-settings-home)/state/handoffs/` (compat-read: legacy `~/.claude/state/handoffs/`
+fallback during the transition window) — not by a status flip, not by
+a pointer, not by a registry entry. **Supersedes resolution runs AFTER the orient-leg discovery sweep**
+(§ Orient-leg discovery), not before: a supersedes assertion can only drop a default orientation the
+spine has actually discovered, so the orient sweep must populate the orient-leg set first. Contrast
+this with the existing memo/handoff `status: superseded`,
+which is a terminal mutation: the superseded artifact is dead and stays dead. Orientation-supersession
+is different: it is live and conditional on baton presence. Removing or not seeding the baton restores
+the default orientation exactly as if the field had never existed.
+
+**Seed-before-reboot discipline.** A conforming repo that wants its baton to be in effect MUST seed it
+**before** the coordinator reboot — the same pre-reboot seeding discipline already required for install
+legs (§ Guidance for conforming repos, step 1). The install-chain spine is built once at Step 0 of the
+durable session; a baton that arrives after Step 0 is not visible to the spine for that session.
+
+**Legibility + discovery convention — `summary:` field.** Orientation legs SHOULD include the word
+"orientation" in their `summary:` (or `title:`) frontmatter field so the spine is human-readable at a
+glance (e.g., `summary: "<repo-id> orientation"`). This keyword now serves **two** roles: legibility
+(a human reads the spine at a glance) **and** one arm of the § Orient-leg discovery sweep (a
+word-boundary "orientation" match is a discovery signal). It remains additive frontmatter on the
+existing `kind: spinoff` frame — NOT a new `kind`. The companion discovery arm is the `orient-*.md`
+filename, so a leg that carries either signal (and omits `install_chain_order:`) is discovered.
+
+### Provision sub-axis
+
+Install, provision, and orient are three distinct sub-steps, not one monolithic phase:
+
+- **Install** — the synchronous chain: fetch, wire, validate. Completes in one session. Gate-bound:
+  the spine will not advance past an install leg that hasn't reached `status: complete`.
+- **Provision** — long-running background work triggered by install (example: project-rag's
+  ~1-hour index build). A slow provision step runs in the **background** and does **not** block
+  the synchronous install chain. The spine does not wait on it; install completes, the session
+  continues, and provision catches up asynchronously.
+- **Orient** — the coordinator's first durable session for a leg after install; it **opens with
+  co-writing `CLAUDE.md` together** (the first customization of the contract), then walks the operator
+  through what was installed. See `continue-onboarding-and-installation.md` for the install → reload
+  → orient flow.
+
+**Orient is a separate, interleaved baton — default-on, not a batch/return-later sub-axis.** A repo
+MAY seed its orientation as a **separate `orient-<stem>` `kind: spinoff` baton** (§ Orient-leg
+discovery), paired to its install leg by longest-prefix stem and interleaved **immediately after**
+that install leg in the spine — not batched to the end of all installs and returned to later. The
+install leg's `not-yet-oriented` state below is **cleared by picking up the paired orient baton**;
+the two are one leg's lifecycle viewed from the install side (a sub-axis state) and the orient side
+(a discoverable baton). A `ready_to_fire` orient leg with no `orient_after:` surfaces right after its
+paired install leg **only when that install is the leaf** (highest `install_chain_order:` — then
+"after its install" coincides with the absolute tail, safe by construction); **paired to a non-leaf
+install it DEFERS to the absolute tail** (batch-equivalent, known-safe) and is surfaced as
+`"ready_to_fire orient leg paired to non-leaf install <repo-id> — deferred to tail; seed orient_after:
+to interleave mid-chain"`. A non-leaf orient leg may carry an unstated dependency on a *later* install
+(the knowledge-before-control case: an addon's knowledge orientation reads a surface a later-installed
+repo provides), so mid-chain firing without an explicit anchor is unsafe — **mid-chain interleave of a
+non-leaf orient leg is opt-in via `orient_after:`, never the silent default** (detect-then-fail-loud).
+An `awaiting_gate` orient leg defers to **after the last install leg (absolute tail)**.
+An `orient_after: <repo-id>` leg is an **anchor** — it surfaces immediately after the *named* install
+leg (mid-chain, not necessarily the tail); `orient_after: "leaf"` anchors after the highest install
+leg. **Pairing is by longest-prefix stem; if two install legs tie as equal-longest prefix the orient
+leg is treated as ambiguous/unpaired and surfaced as `"ambiguous pairing — N candidate install legs"`,
+never auto-picked** (detect-then-fail-loud). **When one orient leg carries BOTH `orient_after:` AND its
+own `awaiting_gate`,** resolve the `orient_after:` anchor position first, then apply the `awaiting_gate`
+tail-deferral relative to that anchor (both push tail-ward, no conflict — pinned for determinism).
+Orientation still happens by default, just ordered correctly.
+
+**Per-leg state the spine tracks** reflects this three-step structure. A leg that has been installed
+but whose background provision has not yet finished is in a distinct intermediate state:
+
+| State | Meaning |
+|---|---|
+| `installed` | Synchronous chain complete; no background work pending |
+| `installed / provisioning (ETA ~Xm)` | Synchronous chain complete; background provision in flight |
+| `not-yet-oriented` | Install and provision complete; first-orient session not yet run |
+
+The long-lived state a human-readable spine entry carries is one of these three — not the generic
+"in progress" of the install phase. Conforming repos that trigger a slow provision step SHOULD
+write their install-leg baton with an estimated ETA in the `provision_eta:` frontmatter field so
+the spine can surface a human-readable estimate.
+

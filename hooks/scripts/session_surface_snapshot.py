@@ -23,7 +23,7 @@ def settings_home() -> Path:
     if explicit:
         return Path(explicit)
     base = os.environ.get("CLAUDE_HOME") or str(Path.home())
-    return Path(base) / ".coordinator-claude-settings"
+    return Path(base) / ".agent-coordinator-settings"
 
 
 def cache_dir() -> Path:

@@ -38,7 +38,7 @@ _cache: dict[str, tuple[float, dict | None]] = {}
 def ledger_path() -> Path:
     """Return `<settings_home>/state/corpus-first-ledger.jsonl`."""
     env = os.environ.get("COORDINATOR_SETTINGS_HOME")
-    home = Path(env) if env else Path.home() / ".coordinator-claude-settings"
+    home = Path(env) if env else Path.home() / ".agent-coordinator-settings"
     return home.joinpath(*LEDGER_REL)
 
 

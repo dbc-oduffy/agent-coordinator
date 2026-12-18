@@ -67,10 +67,10 @@ a look-alike printed here.
 
 **Expired plan gates.** A gate on a **plan chunk row** (declared `external_gate[]` or undeclared
 `awaiting_gate`) is read by no daily sweep. Check non-terminal plans only:
-`"${COORDINATOR_SETTINGS_HOME:-$HOME/.coordinator-claude-settings}/bin/expired-plan-gates"` (PowerShell: `& "$env:COORDINATOR_SETTINGS_HOME\bin\expired-plan-gates.exe"`, same arguments). An expiry naming an action is a directive — fire
+`"${COORDINATOR_SETTINGS_HOME:-$HOME/.agent-coordinator-settings}/bin/expired-plan-gates"` (PowerShell: `& "$env:COORDINATOR_SETTINGS_HOME\bin\expired-plan-gates.exe"`, same arguments). An expiry naming an action is a directive — fire
 it or record why not.
 
-**Anchor-freshness flag.** `"${COORDINATOR_SETTINGS_HOME:-$HOME/.coordinator-claude-settings}/bin/check-anchor-freshness"` (PowerShell: `& "$env:COORDINATOR_SETTINGS_HOME\bin\check-anchor-freshness.exe"`, same arguments) — render the flag
+**Anchor-freshness flag.** `"${COORDINATOR_SETTINGS_HOME:-$HOME/.agent-coordinator-settings}/bin/check-anchor-freshness"` (PowerShell: `& "$env:COORDINATOR_SETTINGS_HOME\bin\check-anchor-freshness.exe"`, same arguments) — render the flag
 line as printed; silence is not a finding. Coordinator plugin triple only.
 
 **LSP pin freshness.** `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/lsp_front_pin_freshness.py"` — render each `BUMP <key> pinned=… latest=…` row as a bump item
@@ -179,7 +179,7 @@ goal artifact it produced:
 ### Goal-Coverage Sweep
 
 After authoring this week's goals, run the read-only coverage scan over all active goals via
-`"${COORDINATOR_SETTINGS_HOME:-$HOME/.coordinator-claude-settings}/bin/goal-coverage-scan" --format text` (PowerShell: `& "$env:COORDINATOR_SETTINGS_HOME\bin\goal-coverage-scan.exe"`, same arguments). For each zero-coverage goal, prompt individually:
+`"${COORDINATOR_SETTINGS_HOME:-$HOME/.agent-coordinator-settings}/bin/goal-coverage-scan" --format text` (PowerShell: `& "$env:COORDINATOR_SETTINGS_HOME\bin\goal-coverage-scan.exe"`, same arguments). For each zero-coverage goal, prompt individually:
 _"Goal `<title>` has no in-flight work — spin off a stub? (routes to `/spinoff` or
 `/roadmap-planning`)"_ — propose-only, wait for the PM's literal invocation. No zero-coverage
 goals: note the count and continue. No active goals: skip silently.

@@ -883,6 +883,10 @@ def _timestamp() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
 
 
+_RETIRED_MARKETPLACE = "-".join(("coordinator", "claude"))
+_RETIRED_PLUGIN_SUFFIX = "@" + _RETIRED_MARKETPLACE
+
+
 def register_marketplace(claude_dir: str, plugins_target: str, plat: str, timestamp: str) -> None:
     marketplace_file = Path(claude_dir) / "plugins" / "known_marketplaces.json"
     native_plugins_dir = native_path(plugins_target, plat)
@@ -893,6 +897,7 @@ def register_marketplace(claude_dir: str, plugins_target: str, plat: str, timest
             data = json.load(f)
         shutil.copy2(marketplace_file, str(marketplace_file) + ".bak")
 
+    data.pop(_RETIRED_MARKETPLACE, None)
     data["agent-coordinator"] = {
         "source": {"source": "directory", "path": native_plugins_dir},
         "installLocation": native_plugins_dir,
@@ -930,6 +935,9 @@ def register_installed_plugins(
     data["version"] = 2
     if "plugins" not in data:
         data["plugins"] = {}
+    for existing_key in list(data["plugins"]):
+        if existing_key.endswith(_RETIRED_PLUGIN_SUFFIX):
+            del data["plugins"][existing_key]
 
     for name, version in selected_versions.items():
         key = f"{name}@agent-coordinator"
@@ -963,11 +971,15 @@ def register_settings(state: InstallState, claude_dir: str, plat: str) -> None:
 
     if "enabledPlugins" not in data:
         data["enabledPlugins"] = {}
+    for existing_key in list(data["enabledPlugins"]):
+        if existing_key.endswith(_RETIRED_PLUGIN_SUFFIX):
+            del data["enabledPlugins"][existing_key]
     for name in selected_names:
         data["enabledPlugins"][f"{name}@agent-coordinator"] = True
 
     if "extraKnownMarketplaces" not in data:
         data["extraKnownMarketplaces"] = {}
+    data["extraKnownMarketplaces"].pop(_RETIRED_MARKETPLACE, None)
     data["extraKnownMarketplaces"]["agent-coordinator"] = {
         "source": {"source": "directory", "path": native_plugins_dir}
     }
@@ -986,6 +998,24 @@ def register_settings(state: InstallState, claude_dir: str, plat: str) -> None:
     settings_file.parent.mkdir(parents=True, exist_ok=True)
     _atomic_write_json(settings_file, data)
     print("  OK: settings.json updated")
+
+    local_settings_file = Path(claude_dir) / "settings.local.json"
+    if local_settings_file.exists():
+        with open(local_settings_file, "r", encoding="utf-8") as f:
+            local_data = json.load(f)
+        local_modified = False
+        extra_mkt = local_data.get("extraKnownMarketplaces")
+        if isinstance(extra_mkt, dict) and _RETIRED_MARKETPLACE in extra_mkt:
+            extra_mkt.pop(_RETIRED_MARKETPLACE, None)
+            local_modified = True
+        enabled_plugs = local_data.get("enabledPlugins")
+        if isinstance(enabled_plugs, dict):
+            for existing_key in list(enabled_plugs):
+                if existing_key.endswith(_RETIRED_PLUGIN_SUFFIX):
+                    del enabled_plugs[existing_key]
+                    local_modified = True
+        if local_modified:
+            _atomic_write_json(local_settings_file, local_data)
 
 
 # ---------------------------------------------------------------------------

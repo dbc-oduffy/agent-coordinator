@@ -44,7 +44,7 @@ closed enum, and — where that disposition is FLOOR — a named demote target;
 a governed surface with no per-surface ledger yet at all blocks growth and
 permits shrinkage (the bootstrap disposition). This admission-gate check
 runs independently of the SIZE-budget `governed` check above — a surface can
-be admission-governed (e.g. `global-doctrine/CLAUDE.md`, `CLAUDE.md`) without
+be admission-governed (e.g. `global-doctrine/AGENTS.md`, `AGENTS.md`) without
 being SIZE-governed (that budget targets only the two `CLAUDE.md`-class
 fleet-loaded files), and vice versa. This is the fast-path enforcement
 point; the slow/CI-path twin is `coordinator/tests/

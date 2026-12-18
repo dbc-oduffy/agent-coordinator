@@ -85,7 +85,7 @@ divergence rollup, straight off disk. The ledger is the read path this harvest s
 `coordinator/docs/wiki/planning/plan-tasks-mutate-cli.md`. A plan predating the spine, or lacking a
 `## Tasks` block at all, falls back to the prior git-log/handoff reconstruction — the ledger
 answers nothing there. Before Phase 5 the EM runs
-`"${COORDINATOR_SETTINGS_HOME:-$HOME/.coordinator-claude-settings}/bin/deferral-prose-audit" --plan <path>` (PowerShell: `& "$env:COORDINATOR_SETTINGS_HOME\bin\deferral-prose-audit.exe"`, same arguments; report-only; the operator adds `--seed` only for hits they confirm) for each implemented plan
+`"${COORDINATOR_SETTINGS_HOME:-$HOME/.agent-coordinator-settings}/bin/deferral-prose-audit" --plan <path>` (PowerShell: `& "$env:COORDINATOR_SETTINGS_HOME\bin\deferral-prose-audit.exe"`, same arguments; report-only; the operator adds `--seed` only for hits they confirm) for each implemented plan
 in the harvest cohort that carries a `## Tasks` spine (`--plan` bypasses the `--since` cut, and a
 pre-spine plan would scan whole and is out of scope as a back-fill), because out-of-spine deferral
 prose is lost once the plan is archived; exit 2 is reported as missing coverage and never blocks

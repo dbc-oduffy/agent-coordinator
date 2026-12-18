@@ -121,7 +121,8 @@ def render_verdict_line(result: Optional[dict], holder_fallback: Optional[str] =
         return None
 
     age = age_phrase(result.get("last_tick_at"))
-    holder = result.get("holder_name") or result.get("holder_session_id") or holder_fallback
+    read_holder = result.get("holder_name") or result.get("holder_session_id")
+    holder = read_holder or holder_fallback
 
     if verdict == _verdict_constant("VERDICT_ARMED", "armed"):
         checked = f"checked {age} ago" if age else "is running"
@@ -133,6 +134,11 @@ def render_verdict_line(result: Optional[dict], holder_fallback: Optional[str] =
     elif verdict == vacant_verdict():
         held = f" ({holder})" if holder else ""
         tail = f"no live holder{held}. Arm: /group-em."
+    elif holder_fallback and not read_holder:
+        tail = (
+            f"no heartbeat read on this box. {holder_fallback} holds standing, "
+            "possibly on another box. NOT an all-clear. Arm: /group-em."
+        )
     else:
         tail = "never reported. NOT an all-clear: nothing has looked. Arm: /group-em."
     return f"GROUP EM WATCH: {verdict} — {tail}"

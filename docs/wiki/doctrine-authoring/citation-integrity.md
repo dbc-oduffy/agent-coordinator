@@ -473,9 +473,9 @@ generated artifact under `docs/decisions/`. The artifact is regenerated, never h
 
 ```
 # PowerShell host: & "$env:COORDINATOR_SETTINGS_HOME\bin\check-decision-citations.exe"
-"${COORDINATOR_SETTINGS_HOME:-$HOME/.coordinator-claude-settings}/bin/check-decision-citations" --emit    # rewrite the artifact
+"${COORDINATOR_SETTINGS_HOME:-$HOME/.agent-coordinator-settings}/bin/check-decision-citations" --emit    # rewrite the artifact
 # PowerShell host: & "$env:COORDINATOR_SETTINGS_HOME\bin\check-decision-citations.exe"
-"${COORDINATOR_SETTINGS_HOME:-$HOME/.coordinator-claude-settings}/bin/check-decision-citations" --check   # exit 1 + diff on drift
+"${COORDINATOR_SETTINGS_HOME:-$HOME/.agent-coordinator-settings}/bin/check-decision-citations" --check   # exit 1 + diff on drift
 ```
 
 `--check` compares the regenerated artifact with the committed one byte-for-byte, excluding the

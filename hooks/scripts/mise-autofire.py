@@ -57,8 +57,8 @@ relies on is pinned in
   - The verb is read-only and specifically never creates
     `state/mise-inventory/`. That directory's ABSENCE is the engine's own
     Phase-0-vs-Phase-6 self-gate; this hook must not create it either, not
-    as a side effect, not "helpfully" -- there is no filesystem-touching
-    code anywhere in this module.
+    as a side effect, not "helpfully". The only file this module writes is
+    the decision-object pointer file under the session hub's `decisions/`.
   - A cadence no reader claims is a usage error (exit 2) -- only
     `mise-en-place` claims it today, and `_CADENCE` is that literal on every
     invocation verb this hook matches, so that failure mode is never actually
@@ -79,11 +79,9 @@ Safety envelope, each clause load-bearing:
       decode in this module is wrapped to fail open, and `main()` never
       raises. A failed mint means the EM mints by hand, exactly today's
       behaviour.
-  (c) `additionalContext` never exceeds `_CONTEXT_BUDGET_CHARS` (10,000).
-      Over budget, the rendered text is hard-truncated as a last resort --
-      this hook's payload is small and fixed-shape (an id, a path, one
-      decision object), so no priority-ladder degrade is needed the way
-      `pickup-autofire.py`'s N-baton render requires.
+  (c) `additionalContext` never exceeds `_CONTEXT_BUDGET_CHARS` (1,000). The
+      full decision object goes to a durable file named by one pointer line;
+      narration is trimmed first when the rest would overflow.
   (d) `async: false` semantics: the minted id and briefed decision must land
       in the SAME turn the EM's prompt is being expanded into -- an async
       fire would compute the mint after the EM has already acted on the
@@ -112,7 +110,7 @@ _MISE_COMMAND_NAMES = frozenset({"mise-en-place"})
 # `_MISE_COMMAND_NAMES` never widens this.
 _CADENCE = "mise-en-place"
 
-_CONTEXT_BUDGET_CHARS = 10_000
+_CONTEXT_BUDGET_CHARS = 1_000
 
 _MINT_TIMEOUT_SECONDS = 12
 _BRIEF_TIMEOUT_SECONDS = 12
@@ -125,7 +123,7 @@ def resolve_settings_home() -> Path:
 
     Precedence: an explicit `COORDINATOR_SETTINGS_HOME` override is used
     AS-IS; otherwise `CLAUDE_HOME` (or `HOME`) joined with the fixed
-    `.coordinator-claude-settings` suffix. Bit-for-bit the same precedence
+    `.agent-coordinator-settings` suffix. Bit-for-bit the same precedence
     as `pickup-autofire.py::resolve_settings_home` -- kept as an independent
     copy (not a shared import) because hook scripts in this directory are
     each self-contained single-file modules loaded by path, not package
@@ -135,7 +133,7 @@ def resolve_settings_home() -> Path:
     if override:
         return Path(override)
     base = os.environ.get("CLAUDE_HOME") or str(Path.home())
-    return Path(base) / ".coordinator-claude-settings"
+    return Path(base) / ".agent-coordinator-settings"
 
 
 _HOOKS_DIR = str(Path(__file__).resolve().parent)
@@ -155,6 +153,7 @@ except Exception:
 
 # Every consumer of _skill_invocation lives in this same directory, so a
 # deploy missing it is a deploy error to surface, not a shape to degrade past.
+from _session_hub_path import hub_for_common
 from _skill_invocation import context_envelope as _context_envelope
 from _skill_invocation import read_invocation as _read_invocation
 
@@ -227,36 +226,65 @@ def decode_brief_payload(stdout: str) -> dict | None:
     return obj if isinstance(obj, dict) else None
 
 
-def render_additional_context(run_id: str, inventory_path: str, brief: dict) -> str:
-    """Render the `additionalContext` string: the engine-minted run id and
-    the inventory path it implies (labelled as engine-issued, not
-    EM-guessed), followed by the brief's own `narration`/`next_move` prose
-    when present, then the full decision object as JSON evidence.
+def _resolve_repo_root() -> Path | None:
+    """Upward walk from the cwd for a `.git` entry; None when undeterminable."""
+    try:
+        cwd = Path.cwd()
+        for candidate in (cwd, *cwd.parents):
+            if (candidate / ".git").exists():
+                return candidate
+    except OSError:
+        return None
+    return None
 
-    Hard-truncates at `_CONTEXT_BUDGET_CHARS` as a last resort -- this
-    payload is small and fixed-shape (unlike `pickup-autofire.py`'s N-baton
-    render, there is no priority ladder to degrade through here).
-    """
-    lines = [
+
+def _write_decision_file(run_id: str, brief: dict) -> Path | None:
+    """Best-effort durable copy of the full brief decision object, one file per
+    run id under the session hub's `decisions/`; None on any failure."""
+    repo_root = _resolve_repo_root()
+    if repo_root is None:
+        return None
+    name = "mise-en-place__" + run_id.replace("/", "__").replace("\\", "__") + ".json"
+    path = hub_for_common(repo_root / ".git") / "decisions" / name
+    tmp = path.with_name(path.name + ".tmp-%d" % os.getpid())
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp.write_text(json.dumps(brief, indent=2, sort_keys=True), encoding="utf-8")
+        os.replace(tmp, path)
+    except (OSError, TypeError, ValueError):
+        try:
+            tmp.unlink(missing_ok=True)
+        except OSError:
+            pass
+        return None
+    return path
+
+
+def render_additional_context(
+    run_id: str, inventory_path: str, brief: dict, decision_path: Path | None = None
+) -> str:
+    """Render the `additionalContext` string within `_CONTEXT_BUDGET_CHARS`:
+    the engine-minted run id and the inventory path it implies, the brief's
+    `next_move`, its `narration` (trimmed first to fit) and, when written, a
+    pointer to the file holding the full decision object."""
+    head = [
         f"Mise-en-place run id (engine-minted, not EM-guessed): {run_id}",
         f"Inventory path this id implies (does not exist yet): {inventory_path}",
     ]
-
-    narration = brief.get("narration")
-    if isinstance(narration, str) and narration:
-        lines.append(narration)
+    tail = []
+    if decision_path is not None:
+        tail.append(f"Full decision object: {decision_path}")
 
     next_move = brief.get("next_move")
     if isinstance(next_move, str) and next_move:
-        lines.append(f"Next move: {next_move}")
+        head.append(f"Next move: {next_move}")
 
-    try:
-        lines.append("Brief decision object:\n" + json.dumps(brief, indent=2, sort_keys=True))
-    except (TypeError, ValueError):
-        pass
-
-    rendered = "\n\n".join(lines)
-    return rendered[:_CONTEXT_BUDGET_CHARS]
+    fixed = "\n\n".join(head + tail)
+    room = _CONTEXT_BUDGET_CHARS - len(fixed) - 2
+    narration = brief.get("narration")
+    if isinstance(narration, str) and narration and room > 0:
+        head.insert(2, narration[:room])
+    return "\n\n".join(head + tail)[:_CONTEXT_BUDGET_CHARS]
 
 
 def compute_context(stdin_text: str) -> str | None:
@@ -323,7 +351,9 @@ def compute_context(stdin_text: str) -> str | None:
     if brief is None:
         return None
 
-    additional_context = render_additional_context(run_id, inventory_path, brief)
+    additional_context = render_additional_context(
+        run_id, inventory_path, brief, _write_decision_file(run_id, brief)
+    )
     if not additional_context:
         return None
 

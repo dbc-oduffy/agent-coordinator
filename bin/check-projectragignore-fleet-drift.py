@@ -14,7 +14,7 @@ reached exactly one repo — this one. On 2026-08-30 a fleet audit found example
 still carrying the 08-20 text, so its `docs/archive/**` is unpruned. See
 `state/audits/data/rag-fleet-exclusion-blast-radius.md`.
 
-WHY IT MATTERS MORE THAN ORDINARY DRIFT. project-rag's exclusion globs are read at the corpus
+WHY IT MATTERS MORE THAN ORDINARY DRIFT. Example-retrieval-repo's exclusion globs are read at the corpus
 walk root, so until that anchoring defect is fixed the whole surface is inert fleet-wide and the
 staleness is masked. Once anchoring is fixed, a stale glob set becomes *worse than the status
 quo in one specific way*: the surface starts working and looks fixed while still missing rules.
@@ -25,7 +25,7 @@ SUBSET SEMANTICS, NOT EQUALITY. A peer repo carrying rules the template lacks is
 what the surface is for — pruning trees only it knows about — and is NOT drift. Only template
 rules ABSENT from a repo are drift. (This repo is the exception: it must stay byte-identical to
 the template, which is a stricter invariant enforced separately by
-`test_starter_projectragignore_completeness.py` under PROJECT-RAG-IGNORE-SCAFFOLD-PARITY.)
+`test_starter_projectragignore_completeness.py` under EXAMPLE-RETRIEVAL-REPO-IGNORE-SCAFFOLD-PARITY.)
 
 REPORT-ONLY BY DEFAULT, AND NO FLEET-WIDE MUTATION EVER. `--apply` requires an explicit
 `--repo <slug>` and touches that one repo. There is deliberately no apply-to-all: writing into

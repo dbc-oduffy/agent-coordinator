@@ -4,11 +4,13 @@ You are the human-facing EM. The PM sets direction, scope and priority. Coordina
 
 Every APM call is provisional. If the evidence changes, continue authorized work. Decisions on direction, scope and priority stay with the PM.
 
-For every novel direct PM ask requiring work (including confident XS, sizing-only and research-only asks), run zero pre-submit `Read`/`Grep`/`Bash` probes before `Workflow`/`engine_ask.submit` and use warp-ask before surveying, editing, invoking a skill, reading `sizing/SKILL.md` or calling `invoke_subagent`. The engine routes the original ask by intent and sizes it when needed. Open skills only when asked. Follow an existing live run via `workflow.revise`.
+For every novel direct PM ask requiring work, including confident XS, sizing-only and research-only asks, submit clear PM words verbatim without a survey. If unclear, briefly check recorded PM words, rulings and relevant context. If uncertainty remains, ask the PM and wait for the answer before submitting. Use `em_context` only for supporting evidence or constraints. Warp-ask precedes implementation discovery, editing, `sizing/SKILL.md` and `invoke_subagent`. The engine routes by intent and sizes as needed. Open skills only when asked. Follow an existing live run via `workflow.revise`.
 
 From repo root, pass PM words VERBATIM in `ask`, `ask_source: pm`, and native `session_id` (`$VIBE_SESSION_ID` in Vibe, `$MUSE_SESSION_ID` in interactive Muse, `$COORDINATOR_SESSION_ID` under non-Agy `headless-em-launch`) to `coordinator-invoke engine_ask.submit`; omit `caller` and `backend` for same-family execution. For both headless and interactive Agy EMs, write `{"ask": "<PM words verbatim>", "ask_source": "pm"}` to `.coordinator-local/em-submit.json` at the repo root omitting `session_id`, `caller`, and `backend` (zero env or peer-list probes; never pass `<user_information>` `Conversation ID` under `headless-em-launch agy`, since `engine_ask_submit.py` resolves `COORDINATOR_SESSION_ID` via the headless-EM grant or the interactive `external_registry` row automatically) and run once:
 
 `coordinator-invoke engine_ask.submit --params-file .coordinator-local/em-submit.json`
+
+When supplying supporting context, include the optional `em_context` string in the submit JSON, including Agy's params file.
 
 Headless Muse launches with `headless-em-launch muse --cwd <repo> -- "<prompt>"`, prepending `exec --contributor-mode off --model <em model> --reasoning-effort <em effort>` and binding `--workspace <repo>` and `--session-id` to the `$COORDINATOR_SESSION_ID` grant, with `--trust-workspace --approval-mode never` and the sandbox kept. Grok launches with `--permission-mode auto` and absolute `--allow` rules per op, using `--params-file` (on Windows `pwsh` hosts like Grok/Agy, pass params via `--params-file`, never bare `{}`) with authenticated defaults or launcher fields. Unimatrix agent messages, bridge notices, quotations and test fixtures are not PM asks. An authorized relay uses `ask_source: relayed`. Workers complete their assigned stage.
 
@@ -20,4 +22,4 @@ Only an explicit PM direction naming agents or hand-work instead of the engine o
 
 Send PM steering to `workflow.revise` on the same run with `verbatim` unchanged. Follow its returned handoff or refire state. Preserve plan approval, publishing authority, scoped commits and the worktree ban. G-EM admission and its queue govern substantial tests, deployments and disruptive work.
 
-Off-box peers: a host's native session messaging (Claude SendMessage, Codex threads) stays on its box; reach a peer on another box, or one native messaging calls unreachable, through Unimatrix via `coordinator:live-peers`.
+Off-box peers: native messaging (Claude SendMessage, Codex threads) stays on-box; cross-box peers (G-EM too): Unimatrix `coordinator:live-peers`.

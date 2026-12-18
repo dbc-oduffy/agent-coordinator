@@ -18,7 +18,7 @@
 # default for anything not explicitly named.
 #
 # WHERE THE REAL ONE LIVES: copy this file to
-#   ${COORDINATOR_SETTINGS_HOME:-${CLAUDE_HOME:-$HOME}/.coordinator-claude-settings}/environment-registry
+#   ${COORDINATOR_SETTINGS_HOME:-${CLAUDE_HOME:-$HOME}/.agent-coordinator-settings}/environment-registry
 # (the exact path `_environment_selection.default_registry_path()` resolves
 # to). It is gitignored there, like every other machine-local settings-home
 # artifact -- this is per-machine or per-image configuration, never a

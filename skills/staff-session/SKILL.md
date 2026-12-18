@@ -1,5 +1,6 @@
 ---
 name: staff-session
+disable-model-invocation: true
 description: "PM-GATED, never from a subagent. Chatty-Workflow review for architecture calls."
 allowed-tools: ["Agent", "Read", "Write", "Bash", "Glob", "Grep", "Workflow"]
 argument-hint: "--mode plan|review --tier standard|full [--members \"the Staff Engineer,the Director of Engineering,...\"] <input>"
@@ -69,7 +70,7 @@ and advisory paths, and the Roster table from Step 4's `personas[]` (`slug`, `su
 The EM supplies the brief and roster, never a script; CLI resolved per
 `${CLAUDE_PLUGIN_ROOT}/snippets/resolve-coordinator-bin.md` (on PowerShell: `& "$env:COORDINATOR_SETTINGS_HOME\bin\emit-dispatch-workflow.exe"` with the same flags):
 
-    ${COORDINATOR_SETTINGS_HOME:-${CLAUDE_HOME:-$HOME}/.coordinator-claude-settings}/bin/emit-dispatch-workflow --pipeline staff-session --brief {scratch-dir}/scope.md --flag mode=<plan|review> --list roster=<slug>=<agent_type>,<slug>=<agent_type>,... --out {scratch-dir}/staff-session.workflow.mjs
+    ${COORDINATOR_SETTINGS_HOME:-${CLAUDE_HOME:-$HOME}/.agent-coordinator-settings}/bin/emit-dispatch-workflow --pipeline staff-session --brief {scratch-dir}/scope.md --flag mode=<plan|review> --list roster=<slug>=<agent_type>,<slug>=<agent_type>,... --out {scratch-dir}/staff-session.workflow.mjs
 
 `--list roster` carries one `slug=agent_type` per debater (`agent_type` is Step 4's
 `subagent_type`, never hardcoded); `--flag mode` is required. Fire the printed `Workflow` line as

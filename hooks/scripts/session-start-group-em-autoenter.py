@@ -131,6 +131,12 @@ def compute_context(stdin_text: str) -> str | None:
 
 def main() -> int:
     try:
+        from _worker_scope import is_worker_scope
+        if is_worker_scope():
+            return 0  # worker scope: group-EM auto-entry is EM-only
+    except ImportError:
+        pass
+    try:
         context = compute_context(sys.stdin.read())
     except Exception:  # noqa: BLE001
         return 0

@@ -1,23 +1,23 @@
 #!/usr/bin/env python3
 """coordinator/bin/scip-rebuild-at-ceremony.py -- best-effort ceremony hook into
-project-rag's `scip-rebuild --ceremony NAME` verb.
+Example-retrieval-repo's `scip-rebuild --ceremony NAME` verb.
 
-Purpose: project-rag's ceremony-gated SCIP cadence arm fires only when a ceremony calls
+Purpose: example-retrieval-repo's ceremony-gated SCIP cadence arm fires only when a ceremony calls
 it; this is that call, invoked from `handoff`, `workstream-complete`, and
 `merging-to-main` after each ceremony's own commit lands.
 
 Binary resolution is by `machine-local get project_rag.bin.project_rag_cli`; a key naming a
-missing file falls back to the installed `project-rag-cli` (PATH, interpreter Scripts dirs)
+missing file falls back to the installed `example-retrieval-repo-cli` (PATH, interpreter Scripts dirs)
 and the spawned line names the stale pointer. No cwd-relative fallback; the registry is never
-rewritten. A missing key skips only on a box without project-rag (`repos.project_rag` unset);
-with project-rag registered, it -- like a key naming a file that no longer exists -- prints a `defect -- <reason>`
+rewritten. A missing key skips only on a box without example-retrieval-repo (`repos.project_rag` unset);
+with example-retrieval-repo registered, it -- like a key naming a file that no longer exists -- prints a `defect -- <reason>`
 line instead, still exiting 0.
 
 Detached, best-effort, exits 0 except when no engine resolves (one
 `scip-rebuild: engine-unresolved -- <reason>` line, exit 1). The detached child is now
 `publish-repo-bundle-at-ceremony.py` (docs/plans/2026-09-26-wire-repo-index-bundle-verbs.md
 Design SS Ceremony, row C3), a sequencer that runs the rebuild itself, waits on it, and
-publishes the freshly-rebuilt structural index via project-rag's `publish-repo-bundle`
+publishes the freshly-rebuilt structural index via example-retrieval-repo's `publish-repo-bundle`
 verb only after that rebuild exits 0 -- so the chain now publishes what it rebuilt, still
 detached from this process, still best-effort, and still never a ceremony gate: this
 script's own job ends at a successful spawn, not at the child's exit, exactly as before.
@@ -41,7 +41,7 @@ Negative-spec:
   - Does NOT wait on, poll, or report the outcome of the spawned rebuild/publish chain --
     watching is the sequencer's own job, not this script's.
   - Does NOT validate `--repo-root` beyond making it the child's cwd -- the CLI resolves
-    its own project root from there and reports exit 1 for a repo with no project-rag
+    its own project root from there and reports exit 1 for a repo with no example-retrieval-repo
     index, which this script treats as an ordinary background-child outcome, never an
     error surfaced here.
   - Does NOT write the prior-publish record it reads -- read-only, best-effort, never
@@ -87,10 +87,10 @@ def _console_python() -> str:
     return resolve_console_python() or sys.executable
 
 
-# project-rag's own CLI enforces this grammar too, but refusing here keeps a
+# example-retrieval-repo's own CLI enforces this grammar too, but refusing here keeps a
 # malformed name from ever reaching a subprocess argv.
 _CEREMONY_NAME_RE = re.compile(r"^[a-z0-9][a-z0-9_-]*$")
-# The fleet's largest SCIP rebuild peaks near 4 GB resident (project-rag); the floor keeps 2x
+# The fleet's largest SCIP rebuild peaks near 4 GB resident (example-retrieval-repo); the floor keeps 2x
 # that free so the spawn never pushes a busy box toward the OOM reaper. Below it, skip.
 _MIN_AVAILABLE_GB_DEFAULT = 8.0
 _MIN_AVAILABLE_GB_ENV = "COORDINATOR_SCIP_REBUILD_MIN_AVAILABLE_GB"
@@ -193,9 +193,9 @@ def _resolve_registry_key(key: str) -> tuple[str | None, str | None]:
 
 
 def _installed_cli() -> Path | None:
-    """The installed `project-rag-cli`: PATH first, then the Scripts dirs of the running
+    """The installed `example-retrieval-repo-cli`: PATH first, then the Scripts dirs of the running
     interpreter, the console interpreter and the user scheme. None when none holds it."""
-    found = shutil.which("project-rag-cli")
+    found = shutil.which("example-retrieval-repo-cli")
     if found:
         return Path(found)
     dirs: list[str] = []
@@ -205,7 +205,7 @@ def _installed_cli() -> Path | None:
         base = Path(interp).parent
         dirs.extend((str(base / "Scripts"), str(base)))
     for d in dict.fromkeys(dirs):
-        found = shutil.which("project-rag-cli", path=d)
+        found = shutil.which("example-retrieval-repo-cli", path=d)
         if found:
             return Path(found)
     return None
@@ -213,9 +213,9 @@ def _installed_cli() -> Path | None:
 
 def _unresolved_cli_line(prefix: str, reason: str | None) -> str:
     """The line for an unresolved CLI key. A box with `repos.project_rag`
-    registered has project-rag installed, so the key not resolving there is a
+    registered has example-retrieval-repo installed, so the key not resolving there is a
     broken registry or a scrubbed publish -- a defect. Only a box without
-    project-rag skips."""
+    example-retrieval-repo skips."""
     _, absent = _resolve_registry_key("repos.project_rag")
     if absent is None:
         return f"{prefix}: defect -- {reason}, but repos.project_rag is registered"

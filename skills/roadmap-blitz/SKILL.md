@@ -1,5 +1,6 @@
 ---
 name: roadmap-blitz
+disable-model-invocation: true
 description: "PM-GATED. xl_exit roadmap sizing -> roadmap batons, one Approve gate, plan-blitz."
 version: 1.0.0
 allowed-tools: ["Read", "Write", "Edit", "Bash", "Grep", "Glob", "Agent", "Skill", "Workflow", "AskUserQuestion", "TaskCreate", "TaskUpdate", "TaskGet", "TaskList"]

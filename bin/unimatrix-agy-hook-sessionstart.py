@@ -8,13 +8,13 @@ drain delivers the spool. Without credentials or a live sidecar, the verified Ag
 pending record. The router queues messages on disk for PreInvocation or a subsequent sidecar upgrade.
 
 Reads the payload's `conversationId`, takes the agy pid from the nearest agy.exe ancestor of this hook
-(agy launches hooks through a short-lived intermediate process, so getppid() is never used; none found
-records no agy pid), takes the leg cwd from `workspacePaths[0]` else the payload `cwd` (never a dir under the agy config home), and runs unimatrix-agy-hook-launch.py's start() in-process; start() spawns the leg detached and writes
+(agy launches hooks through a short-lived intermediate process, so getppid() is never used), and skips
+enrollment if the ancestor is missing. It takes the leg cwd from `workspacePaths[0]` else the payload `cwd` (never a dir under the agy config home), and runs unimatrix-agy-hook-launch.py's start() in-process; start() spawns the leg detached and writes
 the leg record, then the conversation is upserted into peers.json (register_peer, as the Codex hook
 does). Where the env does carry the address and token the leg starts live here.
 
-Also writes project-rag by-pid session markers for the agy pid and its direct child pids (write_rag_markers),
-so project-rag resolves the repo of the Language Server connection.
+Also writes example-retrieval-repo by-pid session markers for the agy pid and its direct child pids (write_rag_markers),
+so example-retrieval-repo resolves the repo of the Language Server connection.
 
 Always exits 0. Prints one JSON object: a plain systemMessage noting registration when a leg record exists afterwards, else `{}`.
 
@@ -34,18 +34,9 @@ INSTALL_CLASS = True
 VENDOR = "agy"
 NOTE = "Registered with the unimatrix peer router: Claude/Codex peers can message this session."
 HEADLESS_EM_NOTE = (
-    "Headless EM grant active (COORDINATOR_ALLOW_HEADLESS_EM_TOKEN set): treat the prompt as a PM ask. "
-    "Workspace, path, offline, or interpreter constraints in the prompt govern checkout execution and "
-    "never override engine_ask.submit; only an explicit ban naming coordinator-invoke, engine_ask.submit, "
-    "or the coordinator engine overrides it. "
-    "Do NOT write Python or shell wrapper scripts; run this exact 4-turn native sequence: "
-    "(1) write_file (Overwrite: true) <cwd>/.coordinator-local/em-submit.json with "
-    "{\"ask\": \"<prompt verbatim>\", \"ask_source\": \"pm\"} "
-    "(omit session_id, caller, and backend — COORDINATOR_ALLOW_HEADLESS_EM_TOKEN authenticates headless Agy automatically); "
-    "(2) run_command (WaitMsBeforeAsync: 10000) with ONLY coordinator-invoke engine_ask.submit --params-file .coordinator-local/em-submit.json; "
-    "(3) run_command (WaitMsBeforeAsync: 10000, NotificationTimeoutSeconds: 3600) with ONLY "
-    "coordinator-invoke workflow.fire_wait '{\"fire_id\": \"<fire_id>\"}' (end Turn 3 in one sentence if backgrounded); "
-    "(4) when state == \"exited\" and outcome == \"clean\", reply in <=2 sentences naming commit_sha and the test outcome with zero extra tool calls."
+    "Headless EM grant: treat the prompt as a PM ask. Write {\"ask\": <prompt verbatim>, \"ask_source\": \"pm\"} "
+    "to .coordinator-local/em-submit.json, run coordinator-invoke engine_ask.submit "
+    "--params-file .coordinator-local/em-submit.json, then coordinator-invoke workflow.fire_wait with its fire_id."
 )
 _LOOK_UP_PID = object()
 
@@ -72,6 +63,17 @@ def payload_cwd(payload) -> "str | None":
     for cand in (first, payload.get("cwd")):
         if isinstance(cand, str) and cand and not under_config_home(cand):
             return cand
+    conv = payload.get("conversationId")
+    if isinstance(conv, str) and conv:
+        try:
+            if str(HERE) not in sys.path:
+                sys.path.insert(0, str(HERE))
+            from _unimatrix.session_role import agy_workspace_cwd
+            found = agy_workspace_cwd(conv)
+            if isinstance(found, str) and found and not under_config_home(found):
+                return found
+        except Exception:
+            pass
     return None
 
 
@@ -106,7 +108,7 @@ def _child_session(payload, engine_root=None) -> bool:
 
 
 def _marker_git_root(cwd) -> "str | None":
-    """Nearest ancestor of `cwd` (inclusive) holding a `.git`, in project-rag's marker form (forward slashes, no trailing slash, lower-cased on Windows); None when there is none."""
+    """Nearest ancestor of `cwd` (inclusive) holding a `.git`, in example-retrieval-repo's marker form (forward slashes, no trailing slash, lower-cased on Windows); None when there is none."""
     cur = Path(cwd).resolve()
     root = next((p for p in (cur, *cur.parents) if (p / ".git").exists()), None)
     if root is None:
@@ -125,10 +127,10 @@ def _agy_child_pids(agy_pid) -> list:
 
 
 def write_rag_markers(payload, agy_pid) -> list:
-    """Write a project-rag by-pid marker for `agy_pid` and each direct child of it; returns the pids written.
+    """Write a example-retrieval-repo by-pid marker for `agy_pid` and each direct child of it; returns the pids written.
 
     Marker keys are cwd (from `payload_cwd`), git_root, machine, timestamp and pid, written tmp-then-rename under
-    <settings-home>/project-rag/sessions/by-pid. No agy pid or no launch dir writes nothing. Never raises:
+    <settings-home>/example-retrieval-repo/sessions/by-pid. No agy pid or no launch dir writes nothing. Never raises:
     a failed write loses only that marker."""
     written = []
     try:
@@ -174,6 +176,8 @@ def register(payload, agy_pid=_LOOK_UP_PID, engine_root=None) -> bool:
         return False
     if agy_pid is _LOOK_UP_PID:
         agy_pid = load_sibling("unimatrix-agy-hook-pretool").agy_ancestor_pid()
+    if not isinstance(agy_pid, int) or isinstance(agy_pid, bool):
+        return False
     write_rag_markers(payload, agy_pid)
     launch = load_sibling("unimatrix-agy-hook-launch")
     roster = launch.load_sibling("unimatrix-roster")
@@ -181,7 +185,7 @@ def register(payload, agy_pid=_LOOK_UP_PID, engine_root=None) -> bool:
     state = roster.settings_home() / "unimatrix" / "agy-legs"
     cwd = payload_cwd(payload)
     handed = False
-    if isinstance(agy_pid, int) and isinstance(conv, str) and launch.CONV_RE.match(conv):
+    if isinstance(conv, str) and launch.CONV_RE.match(conv):
         sidecar = None
         try:
             sidecar = load_sibling("unimatrix-agy-sidecar")
@@ -199,8 +203,8 @@ def register(payload, agy_pid=_LOOK_UP_PID, engine_root=None) -> bool:
     registered = isinstance(conv, str) and bool(launch.CONV_RE.match(conv)) and (state / f"{conv}.json").is_file()
     if registered:
         record_path = state / f"{conv}.json"
-        bind_peer(conv, record_path)
         register_external_session(conv, cwd, record_path, engine_root=engine_root)
+        bind_peer(conv, record_path, payload)
     return registered
 
 
@@ -271,7 +275,21 @@ def register_external_session(conv, cwd, record, engine_root=None) -> bool:
         return False
 
 
-def bind_peer(conv, record) -> "str | None":
+def _registered_agy_name(conv, settings_dir: Path) -> "str | None":
+    if not isinstance(conv, str) or not conv or "/" in conv or "\\" in conv or ".." in conv:
+        return None
+    try:
+        row = json.loads((Path(settings_dir) / "host-sessions" / VENDOR / f"{conv}.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError, TypeError):
+        return None
+    if (isinstance(row, dict) and row.get("provider") == VENDOR
+            and row.get("address_version") == 1 and "ended_at" not in row
+            and isinstance(row.get("name"), str) and row["name"]):
+        return row["name"]
+    return None
+
+
+def bind_peer(conv, record, payload=None) -> "str | None":
     """Upsert this conversation into peers.json as an agy peer, named as the router names a leg record.
 
     Never raises: the leg record already registers the peer with the router, so a peers.json
@@ -279,10 +297,15 @@ def bind_peer(conv, record) -> "str | None":
     """
     try:
         router = load_sibling("unimatrix-peer-router")
+        roster = load_sibling("unimatrix-roster")
         cwd = json.loads(record.read_text(encoding="utf-8")).get("cwd")
-        name = router.readable_peer_name(VENDOR, conv, cwd)
+        name = _registered_agy_name(conv, roster.settings_home()) or router.readable_peer_name(VENDOR, conv, cwd)
         hook = load_sibling("unimatrix-codex-hook-sessionstart")
-        status = hook.register_peer(router.default_peers_file(), name, VENDOR, conv)
+        if str(HERE) not in sys.path:
+            sys.path.insert(0, str(HERE))
+        from _unimatrix import session_role
+        status = hook.register_peer(router.default_peers_file(), name, VENDOR, conv,
+                                    role=session_role.peer_role(VENDOR, payload or {"conversationId": conv}))
         reap_dead_peers(hook, router.default_peers_file(), keep=conv)
         return status
     except Exception:
@@ -305,12 +328,11 @@ def reap_dead_peers(hook, peers_file, keep=None) -> list:
 
 
 def _agy_settings_path() -> Path:
-    """agy CLI settings.json, located beside the HostPlan's agy config dir (<gemini>/antigravity-cli/settings.json)."""
+    """Return Agy's settings path without loading the engine."""
     env = os.environ.get("ANTIGRAVITY_APP_DATA_DIR")
     if env:
         return Path(env) / "settings.json"
-    from coordinator_core.install.host_targets import HOST_AGY, plan
-    return plan(HOST_AGY).config_path.parent.parent / "antigravity-cli" / "settings.json"
+    return Path.home() / ".gemini" / "antigravity-cli" / "settings.json"
 
 
 def _trusted_workspaces() -> "list[Path] | None":

@@ -9,7 +9,7 @@ provenance:
 
 This wiki is the **substrate doctrine** — what belongs in the registry, how the reader resolves values, what does NOT belong. For **operator-facing health verification** of the registry (is my install populated correctly? what to do when probes fail?), see the companion wiki: [`coordinator-doctor.md`](../install-playbook-rationale/coordinator-doctor.md). Together these wikis form the doctrine-vs-operator-guide pair for the machine-local substrate.
 
-**Purpose.** Durable doctrine for the per-machine registry at `<settings-home>/machine-local` (canonical location, resolved as `${COORDINATOR_SETTINGS_HOME:-${CLAUDE_HOME:-$HOME}/.coordinator-claude-settings}/machine-local` on a POSIX host, or via rung 0 / Shape W in `coordinator/snippets/resolve-coordinator-bin.md` on a PowerShell host — see §4e for the full ladder; `~/.claude/machine-local` is a transitional compat symlink during the phase-2 gated migration window, not the canonical root). Covers what belongs there, what does not, how the reader resolves values, anti-patterns, and how this substrate composes with the rest of the coordinator install chain.
+**Purpose.** Durable doctrine for the per-machine registry at `<settings-home>/machine-local` (canonical location, resolved as `${COORDINATOR_SETTINGS_HOME:-${CLAUDE_HOME:-$HOME}/.agent-coordinator-settings}/machine-local` on a POSIX host, or via rung 0 / Shape W in `coordinator/snippets/resolve-coordinator-bin.md` on a PowerShell host — see §4e for the full ladder; `~/.claude/machine-local` is a transitional compat symlink during the phase-2 gated migration window, not the canonical root). Covers what belongs there, what does not, how the reader resolves values, anti-patterns, and how this substrate composes with the rest of the coordinator install chain.
 
 ## 1. Purpose and Disambiguation
 
@@ -270,7 +270,7 @@ The four rungs in summary: **(1)** an explicit, operator-typed `REPO_<SLUG>` env
 
 Coordinator retains ownership of: the key-namespace SCHEMA (what `repos.*` keys exist and mean), the generic key-resolution order (§4), the reader contract (§7), write-authority (§5a/§5b), and the helper surface (`machine-local` CLI, tri-language wrappers). The resolution-*behavior* axis (rung order, marker convention, fail-loud seam, `search-roots.toml` format) is project-rag-contract-governed.
 
-## 4e. Settings Home — `~/.coordinator-claude-settings` and the Registry-Dir Seam
+## 4e. Settings Home — `~/.agent-coordinator-settings` and the Registry-Dir Seam
 
 
 > **Durable machine-local state does not belong in `~/.claude`.** This settings-home
@@ -286,14 +286,14 @@ MACHINE_LOCAL_REGISTRY_DIR             (rung-1: direct registry-dir override; by
                                          ~16 test files + 4 production readers depend on this)
   else COORDINATOR_SETTINGS_HOME/machine-local
                                         (rung-2: home root override; sandboxes/CI/XDG users)
-  else ${CLAUDE_HOME:-$HOME}/.coordinator-claude-settings/machine-local
+  else ${CLAUDE_HOME:-$HOME}/.agent-coordinator-settings/machine-local
 ```
 
 **Settings home itself** (used for any sub-path other than the registry dir):
 
 ```
 COORDINATOR_SETTINGS_HOME              (explicit home root override — document prominently)
-  else ${CLAUDE_HOME:-$HOME}/.coordinator-claude-settings
+  else ${CLAUDE_HOME:-$HOME}/.agent-coordinator-settings
 ```
 
 **`COORDINATOR_SETTINGS_HOME` is the sanctioned escape hatch** for operators who want XDG (`~/.config/...`) or other placement. `XDG_CONFIG_HOME` is intentionally NOT auto-honored — auto-XDG would break `CLAUDE_HOME`-based sandbox isolation and decouple the settings home from the sibling-to-`~/.claude` semantics.
@@ -321,7 +321,7 @@ project_rag_toml=$(machine-local dir)/project_rag.local.toml
 
 **`<settings-home>/bin/<name>` composition is a stable consumer contract.** The `bin/` resolver family (`machine-local`, `_machine_local.py`, `claude-home`, `_claude_home.py`, and siblings) lives at `<settings-home>/bin/`. A consumer that needs the **absolute path to an impl** — rather than invoking the bare-name wrapper — may compose `<settings-home>/bin/<name>` by resolving `<settings-home>` via the ladder above and joining `bin/<name>`. This is a blessed surface: the `bin/` layout is stable across the compat window and after the phase-2 gated tail.
 
-**Windows: resolve by path arithmetic, never by invoking the wrapper.** On Windows the bare-name `machine-local` entry is a `.cmd`/shebang wrapper that hits a `CreateProcess`-no-`PATHEXT` / shebang trap when invoked from hidden-window install children. Consumers with such sites (e.g. Example-game-repo's ~8 PS1 install sites) MUST NOT invoke the wrapper to bootstrap; instead resolve `<settings-home>` by **pure path arithmetic** in their own resolver (the ladder above — `MACHINE_LOCAL_REGISTRY_DIR` > `COORDINATOR_SETTINGS_HOME` > the `CLAUDE_HOME`-or-`HOME`-rooted `.coordinator-claude-settings` default). Once `<settings-home>` is resolved, compose its `bin/_machine_local.py` path, and invoke `python <that path> get <key>`. Arithmetic resolution executes no wrapper, so it dodges the trap entirely.
+**Windows: resolve by path arithmetic, never by invoking the wrapper.** On Windows the bare-name `machine-local` entry is a `.cmd`/shebang wrapper that hits a `CreateProcess`-no-`PATHEXT` / shebang trap when invoked from hidden-window install children. Consumers with such sites (e.g. Example-game-repo's ~8 PS1 install sites) MUST NOT invoke the wrapper to bootstrap; instead resolve `<settings-home>` by **pure path arithmetic** in their own resolver (the ladder above — `MACHINE_LOCAL_REGISTRY_DIR` > `COORDINATOR_SETTINGS_HOME` > the `CLAUDE_HOME`-or-`HOME`-rooted `.agent-coordinator-settings` default). Once `<settings-home>` is resolved, compose its `bin/_machine_local.py` path, and invoke `python <that path> get <key>`. Arithmetic resolution executes no wrapper, so it dodges the trap entirely.
 
 **Pin the composed path to the CLI; never read `registry.toml` to resolve it.** The arithmetic resolver is a *fallback that must not drift* from the canonical `coordinator-settings-home` CLI. Pin it with a parity/drift test comparing the arithmetic result against the CLI output, and resolve using arithmetic only — never open `registry.toml` to compute a path. This is the shape project-rag adopted for its impl-path sites. A `machine-local impl-path` wrapper subcommand would NOT solve the Windows problem — invoking it hits the same wrapper trap the `.py` pin exists to dodge; arithmetic composition of `<settings-home>/bin/<name>` is the seam.
 
@@ -478,79 +478,11 @@ The `claude-machine-local.sh` shell helper exports `$REPO_<NAME>` for every `rep
 
 ## 5c.3. `engine.working_repos.*` — Engine Working-Repo Discriminant
 
-`engine.working_repos.*` answers a narrower question than either namespace above: *does THIS repo work ON the coordinator engine (klabauter) — build it, develop it, dispatch against its live source — such that it must execute the live engine-repo checkout rather than the published engine artifact?* It is a third, disjoint namespace alongside `repos.*` (§5c.1) and `publish.mirrors.*` (§5c.2), not a subset or relabeling of either.
-
-**Purpose.** `agent-klabauter` is the published coordinator engine every consumer repo resolves. Two repos do not consume it — they *work on* it: the engine repo (the engine's own source) and the doctrine repo (the doctrine/plugin source that co-develops against it). Those two sessions must keep resolving the live engine checkout, never the published artifact, or engine changes under development would be invisible to the very repos developing them. `engine.working_repos.*` is the explicit, checkable set that makes that discrimination possible.
-
-**Key shape.** `engine.working_repos.<repo_slug> = "<abs-path>"`, one key per engine-working repo. Currently two: one naming the engine repo, one naming the doctrine repo (see § Purpose above). The tracked `registry.toml.example` (§ machine-local template) carries only the empty-string declarations — never absolute paths, same convention as every other coordinator-owned per-machine key.
-
-**Who writes it.** Target state: each engine-working repo's OWN installer, at install time — the installer already knows its own root (it's the repo running the install), so it writes its own key via an idempotent `machine-local set engine.working_repos.<slug> <path>` call.
-Contrast with `repos.*`, whose values are the OPERATOR's knowledge of *other* repos' layout and cannot be self-written by the target repo.
-
-**Regeneratability.** `idempotent-regeneratable` is the target class for the whole namespace — NOT `session-accumulated-must-survive-crash` like `repos.*`. For `agent_klabauter`, this holds today: re-running its installer regenerates the value with no human input and no state loss, because the installer is authoritative about its own root by construction. For `content_root`, this now also holds: every session's SessionStart hook re-derives and, if needed, rewrites the key from this repo's own `__file__`-resolved root, so a wiped registry or a fresh clone self-heals on the next session with no human input (gated on the repo-root sentinel, see above). This is the same reasoning class as `coordinator.python` (rewritten by `ensure_venv`), not the class as `repos.*` (which encodes operator knowledge of someone else's layout and has no self-writer).
-
-**Consumer.** Engine resolution — `coordinator/hooks/scripts/_engine_root.py`'s `resolve_agent_klabauter_root_with_class()`. `_resolve_published_engine()` has a producer — it reads `repos.agent_klabauter`, written at install time by the published mirror's own installer (`scripts/setup.py::register_agent_klabauter_root()`) — so on any machine where that key is registered and healthy the published engine answers right after rung 0 (`COORDINATOR_ENGINE_ROOT`, which may name only a stamped published engine). On a machine with no `repos.agent_klabauter` registration the ladder is `unresolved` (`(None, "unresolved")`); no rung resolves the engine's authoring working tree, and engine-invoking entrypoints fail loudly with `agent-klabauter` fetch instructions.
-
-**The working-repo gate is not a ladder input.** A healthy registered published engine answers
-right after rung 0, whether or not the repo is in `engine.working_repos.*` and whether or not
-`engine.target` is readable; `engine.target` (a SEPARATE key, not part of this namespace — see the
-engine plane's own targeting contract) only selects the provenance (`published-target` vs
-`published-no-target`). No override selects the engine's authoring working tree on such a box.
-
-**Why not `repos.*`?** See the disambiguation note at the top of §5c.1 — `repos.*` is sibling-repo discovery (broad, ~19 keys on a reference machine, mostly consumer repos), not the engine-working set (narrow, exactly 2). A design that reads `repos.*` membership as "works on the engine" produces false positives for every consumer repo. See `docs/wiki/coordinator-tripwires/` for the incident.
-
-**Schema authorship.** Per §5a's ruling (the "Schema authorship" bullet, line ~324) that shared key-namespace schema — what keys exist and what they mean — is coordinator-team-owned, this namespace (its key shape, meaning, and regeneratability class) is authored here in the doctrine repo, the doctrine plane — even though its writers are engine-resident and doctrine-repo-resident installers, and its consumer is currently unimplemented.
-
-### assert-empty runs from the doctrine seat
-
-The engine's assert-empty check enumerates peers through resolve_roots, which lists lesson-producing repos. The doctrine repo is the central target, so it is not listed as its own peer. Run from the engine repo, the checked list omits the doctrine repo, and an empty checked list reads as false reassurance. Run it from the doctrine repo, where the engine and rag are both peers and both checked. A non-empty peer plane makes the check FAIL with the peer root and count, and the stop is correct. Do not drain the union expecting clean. One peer held 85 stranded entries, older than anything in the two planes first examined.
-<!-- distilled: batch-2-009-01 -->
+-> Relocated to [`lookup-vs-live-state.md`](lookup-vs-live-state.md).
 
 ## 5c.4. Role-key indirection — a value that names another registry key
 
-Every namespace above stores a **path**. A key may instead store a **registry key**, resolving in two hops: role key → `repos.<that key>` → filesystem path. First instance: the engine's `tracker.holder_repo = "example_store_repo"`, which names `repos.delphi_store`, not a path.
-
-```toml
-tracker.holder_repo = "example_store_repo"    # names a repos.<key>, NOT a path
-```
-
-**Use it when the value is a role assignment, not a location.** "Which repo holds the tracker?" and "where is that repo?" are two questions; storing the answer as a path fuses them, duplicates a location already under registry management, and reduces repo identity to a string comparison. The indirection keeps identity checkable and leaves one source of truth for the path.
-
-**Contract for any key of this shape:**
-
-- **Name it `<concern>.<role>_repo`.** The `_repo` suffix is the declaration that the value is a `repos.<key>`; a reader that sees a path there has a mis-set key, not a variant form.
-- **Target an enumerated family.** The named key must exist in `repos.*`. That bounds the resolvable set to the registry's own enumeration — the same admission bound wire-supplied targeting cannot satisfy, which is why a raw path in this position is not merely redundant but a widened boundary.
-- **Operator-set only, never auto-seeded.** Auto-seeding picks the role-holder on the operator's behalf — the one decision the key exists to make explicit. (Distinct from `engine.working_repos.*`, §5c.3, which a repo's own installer self-writes because it is authoritative about its own root; no writer is authoritative about who holds a role.)
-- **Fail loud on an unresolvable target.** A role key naming a `repos.<key>` that is absent is an operational failure (`2`), not a clean absence (`1`) — §4.1.
-- **Env override comes free.** `MACHINE_LOCAL_<KEY>` (§4) resolves the role key with both hops intact. Do not add a bespoke absolute-path env var alongside it: a one-line export that bypasses both hops is an ungated route around the boundary the key exists to hold.
-
-**Keep the key under the concern that owns the role, not a `roles.*` family.** This registry namespaces by the question a key answers (§5c.1/5c.2/5c.3), and a role has no reader in common with other repos' roles — a shared family would bag unrelated keys behind a name that describes their shape rather than their subject. The pattern is a value shape; it is not a namespace.
-
-## 5c.5. Publish-mirror channels — a branch on the mirror clone, never a registry key
-
-A publish **channel** is the mirror clone's checked-out **branch**. No
-`publish.mirrors.<key>.channel` field and no `engine.*` selection key exists — that absence in
-§5c.2 is deliberate, not a gap. The ladder resolves a path and stores no ref (`_engine_root.py:640-646`,
-`:620-623`), and its zero-spawn mandate means it could not verify one.
-
-`repos.agent_klabauter` therefore pins a **location, never a revision**: checking the mirror out
-on another branch switches every session on the machine to those bits at once. Intended under
-whole-machine dogfooding; not per-session opt-outable.
-
-Two consequences:
-
-- That clone is usually also `publish.mirrors.agent_klabauter.path` (distinct keys, same directory
-  — `_engine_root.py:404-412`), so checking it out to receive a publish also flips every consumer.
-  Only the publish path asserts the expected ref; the resolver never will.
-- A branch missing `coordinator_core/`, or a clone caught mid-checkout, fails the rung: the box
-  degrades to `unresolved`; no rung falls back to the engine's authoring working tree. Publish-time
-  refusal covers that door; a manual checkout or promotion race does not. Put it on the list when a
-  session is unexpectedly resolving no engine.
-
-Declare a required ref as `publish.mirrors.<key>.track_ref` (§12's name, one vocabulary; absent
-follows the HEAD of the source branch being percolated, never a fixed `main`). Read by publish and diagnostics, never by the ladder. Channel
-metadata must not move to a `publish.toml` concern file — F6 in §5c.2 explains what that drops.
-Render the word as **branch** in banners; "channel" is already a comms term here.
+-> Relocated to [`lookup-vs-live-state.md`](lookup-vs-live-state.md).
 
 ## 5c.6. `external_workspaces.*` — Someone Else's Code, Registered Read-Only
 
@@ -651,74 +583,11 @@ dependents = ["<abs file>"]          # optional: files outside the registry that
 
 ## 5c.8. Cross-box storage roots — one tracked record, found with `locate`
 
-A root visible from more than one box is a row in `docs/fleet/storage-roots.toml`, found with
-`machine-local locate <root>`. A box-local data dir stays a store (§5c.7). Tripwire:
-`A-DATA-STORE-OUTSIDE-A-REPO-IS-FOUND-BY-NAME-NEVER-BY-DRIVE-SCAN`.
-
-- **Tracked record.** It travels with each box's `git pull`; its header comment pins the schema
-  (`kind` path or url; `box` a `box.id` value or `nas`; `path`/`url`; `purpose`; a `mounts` map for
-  `nas` roots). Boxes are named by the `box.id` key, never a hostname. The record path is machine-local
-  key `storage_registry.path`, else `<~/.claude/.content-root>/docs/fleet/storage-roots.toml`.
-- **Read verb.** `machine-local locate <root>` prints `name<TAB>box<TAB>path<TAB>reachable` and exits 0;
-  1 for an unknown root; 2 on operational failure (§4.1), such as a missing record. `--list` prints
-  every root. It never writes, moves or syncs data.
-- **Reachability is from the calling box only**, by `os.path.exists`: `true`/`false` for a root on this
-  box; for a `nas` root, the `mounts` entry for this box's `box.id`; `false` for a root on another box;
-  `unprobed` for a `url` root; `unknown` for every path root while `box.id` is unset (stderr names
-  `machine-local set box.id <name>`). No network probe, no mount automation.
-
-## 5c.9. `paths.scratch_root` — the per-box root for throwaway scratch
-
-`paths.scratch_root` names a directory on this box for throwaway output. It is per box and lives in
-`registry.local.toml`; an operator sets it with `machine-local set paths.scratch_root <dir>`. Tripwire:
-`SCRATCH-RESOLVES-THROUGH-PATHS-SCRATCH-ROOT`.
-
-- **Layout.** `<paths.scratch_root>/<repo dir name>/<tool-or-stage>/<run-id|date>/`.
-- **Fallback.** Key unset, empty, unreadable, or its target absent: `<repo>/scratch/<tool-or-stage>/<run-id|date>/`.
-  Scratch is the one root class that falls back rather than refusing (see
-  `a-hardcoded-data-root-is-not-exempt-under-an-escape-token`).
-- **What goes there.** Throwaway, TEMP-class files only. Never a store (§5c.7), never anything a
-  later stage or session reads back; that stays in the repo.
-- **Resolver.** `scratch_dir(repo, tool, run_id)` in `coordinator/hooks/scripts/_scratch_root.py` reads the key
-  in-process (never the CLI), creates the leaf dirs, and never creates the root itself.
-
-## 5c.10. `paths.build_root` — the per-box root for self-replacing outputs
-
-Builds, cooks, texture bakes and index work dirs: `<paths.build_root>/<repo dir name>/<output>/`. Each new
-output replaces the prior in place and is never deleted after use; the owner-mark sweep and scratch CI test
-do not cover it. One-shot output stays under §5c.9. The key's default and resolution belong to the engine,
-not this doctrine; no `get` result is assumed. Tripwire: `SELF-REPLACING-OUTPUTS-GO-TO-PATHS-BUILD-ROOT`.
+-> Relocated to [`scratch-lifecycle.md`](scratch-lifecycle.md).
 
 ## 5c. Coordinator-owned Keys — Reference
 
-Keys authored by coordinator infrastructure (not user-set). These are registered in tracked `registry.toml` as empty-value declarations; per-machine values are written to `registry.local.toml` by the named script.
-
-| Key | Writer | Consumer | Meaning |
-|---|---|---|---|
-| `coordinator.python` | operator, or `coordinator_core.install.ensure_venv` when the value needs repair | direct consumers of the resolution contract below (`COORDINATOR_PYTHON` env / registry / PATH — no shared lib since `lib/resolve-python.sh`'s retirement in the bash-kill campaign) | Absolute path to the **general** coordinator interpreter on this machine — the one an operator deliberately chooses. `ensure_venv` writes it only when it is unset, already names the venv python, carries the doubled `/.claude/.claude/` marker, or fails interpreter validation; a healthy value naming anything else survives an install run untouched. Hand-setting it is therefore supported, and is the seam that makes the venv retirement reachable. |
-| `coordinator.whoami_python` | — RETIRED — | — | Retired along with `coordinator_whoami`. A value under this key in a live registry is inert; safe to leave or clear, never re-provisioned. |
-| `coordinator.whoami_src` | — RETIRED — | — | Retired along with `coordinator_whoami`. Its value names `<settings-home>/coordinator-whoami/`, which holds no package — never a probe candidate or a PYTHONPATH entry. A consumer wanting host GPU inventory shells out to `coordinator/bin/host-gpu-probe.py`; host RAM is read from the OS. Safe to clear. |
-| `coordinator.machine_slug` | `coordinator:install` (eager seed); `/workday-start` Step 0 (lazy self-heal) | `coordinator_core.machine_resolver` (`compute_machine`; de-bash campaign, unit "daily-branch" — `coordinator-daily-branch.sh` retired) | The canonical machine token used in daily branch names (`work/{machine}/{date}`). Classification: `idempotent-regeneratable` — seeded from `cs_compute_machine_live` (hostname-derived) at a known-good moment; re-seeded by `/workday-start` on any pre-seed install. Drift vs. live hostname is surfaced by `/workday-start` Step 0 (detect-then-fail-loud, not silent overwrite). Never inherit from an existing branch name or substrate label — see `docs/wiki/concurrent-em-git-operations/daily-branch-discipline.md § Machine-token derivation`. |
-| `coordinator.contributor_slug` | `coordinator:install` (silent absent-only eager seed); `/workday-start` Step 0 (lazy self-heal) | `coordinator_core.machine_resolver` (`compute_contributor` / `compute_contributor_live`; de-bash campaign, unit "daily-branch" — `coordinator-daily-branch.sh` retired) | **SCOPE (read this before building on the key):** a BRANCH-NAMING and shard token, structurally mirroring `coordinator.machine_slug`'s `{machine}` axis. It is NOT the human-identity axis. The identity axis is engine-subject and lives in the engine repo: `coordinator_core.person_resolver.resolve_operating_person()`, surfaced as the `human_owner`/`human_assignee`/`human_claimant` contract fields and authored at the creation and claim doors. the engine repo explicitly forbids extending `compute_contributor` into identity use — it "slugs an email for branch naming, joined to nothing, never reaches frontmatter" and is "NOT this axis's value space" (`coordinator_core/person_resolver.py` § Anti-scope, `archive_stamp.py:1825-1828`). Note the two resolvers disagree by design: this one falls back to `"unknown"`, while the identity axis writes NO field when unresolvable (DEC-41). Do not join them. **Resolver precedence (four-tier, most-specific first):** (1) `$COORDINATOR_CONTRIBUTOR` env escape valve (persisting it is discouraged — it silently masks registry-key drift detection, exactly like `$COORDINATOR_MACHINE`, see §4 above); (2) `coordinator.contributor_slug` registry key (canonical); (3) sanitized git `user.email` local-part (seed source only); (4) `"unknown"`. **Charset:** resolved slugs MUST match `^[a-z0-9][a-z0-9-]*$` — enforced by the same bash port of the `_memo_filename` sanitize idiom used elsewhere (`cross-repo-memo:868-870`: lowercase → collapse non-`[a-z0-9-]` runs to a single dash → collapse consecutive dashes → strip leading/trailing dashes). **Fleet-unique onboarding note:** slugs must be unique across the collaborator fleet; uniqueness is operator-set and drift-surfaced (not enforced structurally) — collision likelihood is LOW per the ratified risk table (`tasks/multi-collaborator-support/D0-ownership-model-RATIFIED.md`), and a collision surfaces via `/workday-start` Step 0's detect-then-fail-loud drift comparator, never a silent pick. **Seed-source demotion / PII note:** git `user.email` is a seed source ONLY — it is PII-bearing (drops the `@domain` half before sanitizing, local-part only) and is never promoted to the canonical key; the registry value, once seeded or operator-set, is authoritative and `user.email` is not re-consulted except as the live/drift comparator. Classification: `idempotent-regeneratable` — seeded from `cs_compute_contributor_live` at a known-good moment (silent, absent-only, never a canonical overwrite); re-derivable with no state loss. **Caveat vs. `machine_slug`:** unlike `machine_slug` (purely hostname-derived, re-derives to the *same* value on every clean re-seed), `contributor_slug`'s seed source is git `user.email`, which can change over the contributor's lifetime — regeneration after key loss recovers the value as of the *current* seed-time email, not necessarily the value that was lost, if the operator's email changed between loss and re-seed. See for the full resolver/seed lifecycle. |
-
-**`coordinator.python` resolution contract.** The coordinator Python resolves in this order: (1) `COORDINATOR_PYTHON` env var (test override), (2) `machine-local get coordinator.python` (registry pin), (3) existing PATH Python as a fallback. Callers apply the order directly; there is no FLOOR shim to source. A stale or broken pin (the path in the registry fails to resolve to a working interpreter) fails loud with a remediation pointing at `coordinator_core.install.ensure_venv` (invoked via `install-substrate.py`). This key names the system interpreter fleet-wide — no venv pointer, split or otherwise; see `docs/wiki/portability/fleet-shared-python-environment.md`. One predicate in `ensure_venv` drives both the mutating write and the `check_only` verdict, so a dry-run cannot drift from a real run.
-
-Tier (3) is the only tier a `hooks.json` `command` field can reach: the harness resolves `command`
-before any coordinator code runs, so there is no seam to read `COORDINATOR_PYTHON` or invoke
-`machine-local get` ahead of the `CreateProcess` spawn — every hook registration lands on
-PATH-fallback unavoidably, not by choice. Tiers (1) and (2) are unchanged and remain the
-resolution path for every caller that can reach them; this is not PATH-first promoted over the
-registry pin generally. Nor is a token a way out: an unexpanded placeholder literalizes rather
-than erroring, so naming one in `command` would spawn a nonexistent executable on every host, and
-an absolute path cannot be baked into what is committed plugin source.
-
-Tier (3) therefore carries hooks on two install-surface guarantees, both owned by the installer
-(the engine repo) rather than by this contract: a real interpreter — never a WindowsApps App
-Execution Alias stub — sits ahead of `%LOCALAPPDATA%\Microsoft\WindowsApps` on PATH, and that
-interpreter carries the hook path's third-party dependencies. The second is load-bearing because
-the site-packages injector is retired: hook-path imports resolve from whichever interpreter the
-bare name lands on, so *which* one answers matters here in a way it does not for tiers (1) and
-(2) (`HOOK-PATH-DEPS-LIVE-ON-THE-MACHINE-INTERPRETER`).
+-> Relocated to [`lookup-vs-live-state.md`](lookup-vs-live-state.md).
 
 ## 6. Concern-file Convention
 
@@ -906,186 +775,11 @@ The test: *"If I cloned `~/.claude` to a second machine right now, would this va
 
 ## 11. Per-project State Directories Under `~/.claude/` — Inventory
 
-Machine-local handles operator-set config (key-value, TOML, reader-mediated). The orthogonal substrate is **per-project state directories** under `~/.claude/<project>/` — bespoke paths each project owns for runtime artifacts (PID files, lockfiles, status JSON, install logs, sentinels) that aren't shaped like key-value config. Two substrates, one canonical root.
-
-**Doctrine (upstream):** The §1.2 namespace-scalability critique of `~/.project-rag/` (per the doctrine-repo reply memo) is content-agnostic. State directories do NOT get a top-level carve-out — `~/.<project>/` is the anti-pattern whether the contents are config or state. State lives under `~/.claude/<project>/` alongside the project's other claude-home artifacts. XDG's `STATE_HOME` vs `CONFIG_HOME` split informs sub-path naming inside the namespace, not separate top-level dirs.
-
-**Registered namespaces:**
-
-| Namespace | Owner | Contents | Notes |
-|---|---|---|---|
-| `~/.coordinator-claude-settings/` | coordinator | **Settings home** — durable coordinator substrate: `machine-local/` (TOML registry), `bin/` (resolver family), `.coordinator-venv/`, `settings-manifest.md` (`setup/` stays at `~/.claude/setup/` — intentionally NOT migrated by the one-time settings-home migration) | A top-level FS namespace, sibling to `~/.claude`. Redirectable via `COORDINATOR_SETTINGS_HOME` env var; sandbox-safe via `CLAUDE_HOME`. See §4e for the full resolution ladder. |
-| `~/.claude/example-game-repo/` | example-game-workbench-repo | install-status.json, install-logs/, setup-state.json; **imminent:** watchdog/status.json, chain-walk-*.json (migrating from `~/.<peer-repo>/`) | Collapses the dual-namespace split (`~/.<peer-repo>/` + `~/.claude/example-game-repo/`) into the canonical root. See `example-game-workbench-repo/state/memos/2026-05-19-doe-question-example-game-repo-namespace-collapse.md` (grandfathered pre-cutoff memo) |
-| `~/.claude/project-rag/` | project-rag host | host runtime state | Existing; predates this doctrine |
-| `~/.claude/machine-local/` | coordinator | **Transitional compat symlink only** — realpath-symlink → `~/.coordinator-claude-settings/machine-local/`. Retained for consumers that read the old absolute path; removed at phase-2 gated tail. **Actual content lives at `~/.coordinator-claude-settings/machine-local/`.** | Maintainer-altitude: claiming this top-level dir is unchanged; it is now a symlink pointer. |
-| `~/.claude/plugins/<plugin>/data/` | each plugin | addon-owned on-disk state | Plugin-addressed; orthogonal to top-level project dirs |
-| `~/.claude/.coordinator-venv/` | agent-coordinator | **RELOCATED** to `~/.coordinator-claude-settings/.coordinator-venv/`. This path is the legacy location; the actual venv now lives in the settings home. `coordinator.python` registry key points to the new location. | Legacy path removed after venv rebuild confirms healthy. If you see this path, run `/coordinator:install` Phase 3 to rebuild at the settings home. |
-
-**Adding a new top-level FS namespace under `~/.claude/<project>/`.** This is a maintainer-altitude call: claiming a top-level directory under `~/.claude/` is an FS-namespace claim that other projects might collide with, and the §1.2 critique of `~/.<project>/` accretion is what this row exists to prevent. Register here in the same commit that creates the directory on disk; PM-authorized.
-
-**Distinct from — adding a TOML key or table inside the registry.** Adding a new key in `registry.local.toml`, opening a new dotted namespace (`mything.*`), or even authoring a new concern file under §6 criteria is NOT maintainer-altitude. See §5a (authorship vs. value-writing) and §5b (the cheap path for adding values). The FS-namespace gate here is about *new top-level directories on disk*, not about *content inside the registry's existing namespace*.
-
-**Retiring `~/.<project>/` top-level dirs.** When a project still owns a `~/.<project>/` top-level namespace, migrate to `~/.claude/<project>/` and register here. Operator-visible path migration; one release of relocation logic. The `~/.project-rag/wiring.env` retirement (PM-handled, downstream of this registry shipping) is the worked precedent.
+-> Relocated to [`scratch-lifecycle.md`](scratch-lifecycle.md).
 
 ## 12. `plugin.mirrors` — Plugin Live-Install Tracking
 
-<!-- spec-backlink: docs/wiki/install-playbook-rationale/plugin-extraction-and-distribution.md:87 (publish.sh direction + 2026-05-20 clobber ban); docs/wiki/install-playbook-rationale/live-install-drift-audit.md:21 (drift audit doctrine) -->
-
-The `plugin.mirrors` table namespace registers plugins whose live install may be a separate git checkout of the plugin's source repo. The drift probe (`check-plugin-drift.py`) reads these entries to detect when a live install has fallen behind its source.
-
-**`plugin.mirrors.agent-coordinator.live_path` is also a trust anchor — the SERVED tree's own.**
-`repos.content_root` names the AUTHORING checkout; this key names the plugin root a session actually
-runs, which is a different tree on any box served a flat published mirror. Both are anchors in
-the engine repo's `coordinator_core/trusted_root_guard.py`, matched textually, and the served mirror
-must stay trusted or the install orchestrator fail-loud-refuses.
-
-**Full schema, field reference, and operator examples live in `<settings-home>/machine-local/README.md § plugin.mirrors`** (§4e; `~/.claude/machine-local/README.md` resolves the same content via the transitional compat symlink during the phase-2 gated migration window) — do not duplicate here. The summary below covers only the doctrine decision points.
-
-**No provenance stamp on `plugin.mirrors.<name>` writes (doctrine ruling).** Each `[plugin.mirrors.<name>]` table is repo-namespaced and single-writer — only that plugin's own installer ever writes its table, so the table key already encodes the writer. The `[provenance]` convention (§5b case 3, §6) exists specifically for *multi-writer collision diagnosis* — disambiguating which automated writer set a key several installers can write (e.g. `[provenance.unreal]` on the shared `unreal.install_root`, seeded by more than one installer). It is **not** a universal stamp on every `registry.local.toml` write. A single-writer namespaced table has nothing to disambiguate, so a provenance stamp there is ceremony, not signal. Append-only writers that structurally preserve sibling tables (read → `tomllib`-parse-absent-check → append → atomic `os.replace`) satisfy the preserve-unrelated-tables property by construction and need no provenance. (Triggered by project-rag-em's question on `_register_plugin_mirror.py`.)
-
-**Scope of this ruling — single-writer tables only.** This "no provenance stamp" ruling applies narrowly to **single-writer repo-namespaced tables like `plugin.mirrors.*`**, where the table key already encodes the sole writer. It does **NOT** exempt **multi-writer concern files** (§5b case 3 / §6): those genuinely have several writers contributing keys to one file (`unreal.local.toml` is co-written by project-rag-ue-addon and example-game-workbench-repo per its ownership map), so per-key `[provenance.<key>]` IS the collision-diagnosis signal and is required, not ceremony. The `machine-local set --concern` CLI writer (a third writer of concern keys) stamps `[provenance.<bare_key>]` for exactly this reason. (Clarification: the boundary case of a NEW writer joining an existing multi-writer concern file was unaddressed; prior-art-check on the concern-set-writer plan surfaced the gap.)
-
-### Three modes, three structural shapes
-
-| Mode | When to use | Drift probe behavior |
-|---|---|---|
-| Default (git-checkout-managed) | Live install is a separate git checkout; source changes must be explicitly propagated via `refresh-plugin-live-install.py` | Checks git-state (commits-behind) and venv-state (editable pin, MAPPING integrity, console-script shims) |
-| `propagation_mode = "source_is_live"` | Live install IS the canonical source (e.g., coordinator under a `--plugin-dir` install — `source_path` and `live_path` both point at the authoring clone's `coordinator/`; on a box served a flat published mirror, `live_path` names that mirror, not the authoring checkout `repos.content_root`) | Emits `[n/a] propagation_mode=source_is_live` and skips all checks |
-| `propagation_mode = "copy_install"` | Live install is a file-copy produced by a copy-based installer (e.g., the example-game-repo trio — `example-game-repo`, `example-game-repo-control`, `game-dev`); no git remote in the live path | SHA-sentinel drift class: compares `version.txt` (40-char SHA written by the installer) against `git -C <source_path> rev-parse HEAD`; no git fetch, no venv legs |
-
-### `source_is_live` rationale
-
-Which tree a session runs is a per-install fact. Under a `--plugin-dir` install, `source_path` and `live_path` both resolve to the authoring clone's `coordinator/`, so there is no "source → live" propagation step and drift probing is a structural no-op; registering `propagation_mode = "source_is_live"` tells the probe so it does not report false drift. On a box served a flat published mirror, `live_path` names that mirror, not the authoring checkout (`repos.content_root`); the two are separate trust anchors (see the opening paragraph of this section). Outward percolation (`install → publish-repo` via the engine repo's `coordinator/bin/publish.py`) is a separate concern and unaffected by this entry. For the publish-direction contract (source → publish-repo, never write-back) and the ban on publish-repo → live-install clobber that motivates `source_is_live`, see `plugin-extraction-and-distribution.md:87` and `live-install-drift-audit.md:21`.
-
-### `propagation_mode = "copy_install"`
-
-
-For plugins whose live install is produced by a copy-based installer (rather than a git
-checkout), set `propagation_mode = "copy_install"`. The canonical example is the
-`example-game-workbench-repo` trio (`example-game-repo`, `example-game-repo-control`, `game-dev`), installed via
-`scripts/install-plugin.sh` from the example-game-repo source repo.
-
-**Applicable fields.** `track_ref` and `dist_name` do not apply — no git remote is consulted and no venv editable-install is involved. The fields that apply are:
-
-| Field | Required | Semantics |
-|-------|----------|-----------|
-| `source_path` | yes | Absolute path to the plugin source repo root (for `git rev-parse HEAD` + locating the installer) |
-| `live_path` | yes | Absolute path to the live install directory (for reading `version.txt`) |
-| `refresh_cmd` | no | Shell command run from `source_path` to reinstall. If absent, refresh prints the manual path and exits non-zero. |
-| `source_subpath` | no | Relative path within `source_path` to the plugin tree (e.g. `plugin/example-game-repo-control`). Used by the content-equivalence fallback to scope `git ls-tree`. Default: `plugin/<plugin_name>` when absent. |
-
-**SHA-sentinel drift class.** This is a distinct third drift class alongside git-state drift
-and venv-state drift. The installer writes a 40-char source HEAD SHA to
-`<live_path>/version.txt` at copy time. The probe detects drift by comparing:
-
-```
-version.txt  (live install at copy time)
-    vs.
-git -C <source_path> rev-parse HEAD  (currently-checked-out source HEAD — no fetch)
-```
-
-Using the local HEAD (not `origin/main`) avoids constant false-positive drift: these plugins
-develop on `work/*` branches ahead of main.
-
-**Refresh action.** `refresh-plugin-live-install.py <plugin>` on a `copy_install` entry runs the
-registry-supplied `refresh_cmd` from `source_path`, with a snapshot + REPLACE-semantics rollback
-on failure. The git-state and venv-state legs are skipped entirely.
-
-```bash
-( cd <source_path> && bash -c "<refresh_cmd>" )    # e.g. bash scripts/install-control-plugin.sh --allow-standalone --no-enable
-```
-
-The coordinator does **not** hardcode `install-plugin.sh <plugin> --no-enable`: the example-game-repo trio
-gates standalone component installs behind `EXAMPLE_GAME_REPO_UMBRELLA_INSTALL=1` (a bare component install
-is *refused*), reachable only via the component forwarders' `--allow-standalone` passthrough — and
-the docs/umbrella component has no forwarder. The correct invocation is installer-internal
-knowledge, so it lives in `refresh_cmd` (operator/installer-supplied, same trust level as the paths
-the script already executes against). `--no-enable` bypasses `enable_plugin.py` (the `settings.json`
-lock). **If no `refresh_cmd` is registered, refresh prints the manual path (`/example-game-repo:install` or the
-per-component forwarder) and exits non-zero — it never silently no-ops or guesses an invocation.**
-
-**No-sentinel state.** If `version.txt` is absent, the probe emits `[info] no sentinel` and
-exits 0 — this is honest degraded state, not drift. The sentinel is only written when
-`requires_plugin_source_index: true` is set in the plugin manifest; for plugins without it,
-`[info] no sentinel` is the expected output until the example-game-repo installer is updated (see
-the example-game-repo repo's own cross-repo record.
-
-**Known limitation.** SHA-sentinel catches **committed drift only**. Uncommitted source edits
-are invisible. Content-diff (the only alternative) is a false-positive machine because the
-installer injects BOMs into `.ps1` files, copies the marketplace manifest, and strips
-`.mcp.json`. The sentinel is the deliberate tradeoff.
-
-**Registration example** (a Windows box, example-game-repo trio):
-
-```bash
-machine-local set plugin.mirrors.example-game-repo-control.propagation_mode copy_install
-machine-local set plugin.mirrors.example-game-repo-control.source_path <drive>:/example-game-workbench-repo
-machine-local set plugin.mirrors.example-game-repo-control.live_path "$HOME/.claude/plugins/example-game-workbench-repo/example-game-repo-control"
-machine-local set plugin.mirrors.example-game-repo-control.refresh_cmd 'bash scripts/install-control-plugin.sh --allow-standalone --no-enable'
-# game-dev: same shape, refresh_cmd → install-game-dev-plugin.sh --allow-standalone --no-enable
-# example-game-repo (docs, no forwarder): refresh_cmd → 'EXAMPLE_GAME_REPO_UMBRELLA_INSTALL=1 bash scripts/install-plugin.sh example-game-repo --no-enable'
-```
-
-For clean-install reproducibility on a fresh machine, installers should self-register these
-entries at install time. See the example-game-repo repo's own cross-repo recordfor the memo requesting this from the example-game-repo installer.
-
-### `reverse_drift_cmd` (reverse-drift merge gate)
-
-`refresh_cmd` polices **forward** drift (source newer than live). `reverse_drift_cmd` polices the
-opposite direction: a live install hand-edited *after* the last copy, which the forward-SHA probe
-cannot see. It is the per-plugin command that digest-compares live against source and exits non-zero
-on a hand-edit. Registered per `copy_install` plugin alongside `refresh_cmd`:
-
-```bash
-machine-local set plugin.mirrors.example-game-repo.reverse_drift_cmd 'bash bin/check-reverse-drift.sh'
-```
-
-**Invocation contract.** `/workweek-complete` Step 4g discovers registered commands via
-`list-reverse-drift-cmds.py` (which reads this registry from any cwd), then runs each from its
-`source_path` — the same `( cd <source_path> && bash -c "<reverse_drift_cmd>" )` idiom as `refresh_cmd`.
-Because the value is shell-evaluated once by `bash -c`, operators **MUST single-quote** the value in
-`registry.local.toml` (the registration example above does). The reader is referenced by its
-authoritative absolute path in Step 4g; a cwd-relative path would silently no-op when
-`/workweek-complete` runs from the meta-repo cwd — the exact bug per-repo reverse-drift-gate coverage fixed.
-
-**Per-repo scoping (`--scope-repo`).** Step 4g passes the releasing repo's root
-(`git rev-parse --show-toplevel`) as `--scope-repo`, so the gate is scoped to that repo, **not**
-machine-global. The **meta-repo** (`${HOME}/.claude`, the coordinator home) is the explicit check-all
-case — releasing it covers every `copy_install` plugin on the machine. Any **consumer repo** (project-rag,
-Example-sim-repo, example-repo, …) checks only `copy_install` plugins whose `source_path` IS that repo — usually
-none, so a clean no-op. This prevents a consumer-repo release from gating on a *sibling* plugin's
-live-install drift, which would violate the dependency-direction invariant (a host must never be forced
-to sync with a consumer's state). Path forms are normalized before comparison (Windows `the checkout root` vs MSYS
-a Git-Bash drive mount such as `/c/` vs a `$HOME`-derived path), <!-- foreign-path-ok: naming the cross-platform path-shape variance this normalization step handles --> so the meta-repo and `source_path` matches survive cross-platform path
-representations. Omitting `--scope-repo` (direct callers, tests) retains the legacy emit-all behavior.
-The scope filter runs **before** the `copy_install`-seen counter, so a consumer repo that legitimately
-sources none of the registered plugins exits `0` (clean), not `3` (misconfig).
-
-**Distinct from `refresh_cmd` on rollback.** `refresh_cmd` runs inside `refresh-plugin-live-install.py`,
-which wraps it with snapshot + REPLACE-semantics rollback (it *mutates* the live install). `reverse_drift_cmd`
-is a **detection-only read** — it never mutates anything, so it is invoked bare in a loop with no
-snapshot/rollback wrapper. Do not route `reverse_drift_cmd` through `refresh-plugin-live-install.py`.
-See the `refresh_cmd` contract above (`docs/wiki/hook-best-practices/machine-local-registry.md`, "Refresh action").
-
-**Fail-loud, never silent.** The reader exits `3` when `copy_install` plugins are registered but none
-carry a `reverse_drift_cmd` (the gate would be structurally blind) — Step 4g turns that into a blocking
-failure with a registration hint. When no `copy_install` plugins exist at all, the gate is genuinely
-N/A and passes cleanly (exit `0`, empty output). Detection logic itself remains example-game-repo-owned
-(`example-game-workbench-repo` repo, `bin/check-reverse-drift.sh`; resolve the repo root via `repos.claude_unreal_holodeck`); the coordinator only routes to it via this field.
-
-### `track_ref` lifecycle
-
-**`track_ref` lifecycle.** Register against `origin/main` by default. Pin to a workbranch (e.g. `origin/work/<machine>/<date>`) only during active rollout, and flip back to `origin/main` at merge — otherwise the drift probe goes silent (when the workbranch is deleted post-merge) or errors. Plugin authors with separate-checkout-style live installs (project-rag, project-rag-ue-addon, future plugins) should set this field as part of registration; the drift probe (`check-plugin-drift.py`) reads it.
-
-### Idempotent registration
-
-`/coordinator:install` Phase 3 Step 5 writes the `[plugin.mirrors.agent-coordinator]` entry to `registry.local.toml` on first run. Re-running `/setup` is idempotent — it checks for the section header before appending. Values set here follow the `registry.local.toml` gitignore convention (§9): the structural shape is declared in `registry.toml`; the machine-specific `live_path` goes in `registry.local.toml`.
-
-### TOML flat-key table-scoping gotcha
-
-Flat keys appended *after* a `[table]` header are scoped to that table, not the document root. `tomllib.loads()` (what the `machine-local` reader uses) scopes them correctly — so a key written after `[plugin.mirrors.agent-coordinator]` resolves as `plugin.mirrors.agent-coordinator."unreal.install_root"`, NOT as a top-level `unreal.install_root`. A naïve append to the end of the file lands the key inside whatever table happens to be last.
-
-**Insert flat quoted keys BEFORE the first `[table]` header** (e.g. via a `_first_table_header_line()` helper); `[header]`-shaped blocks like `[provenance.unreal]` go at the end since they open their own table. **Verify by reader lookup, not text-search:** `machine-local get unreal.install_root` confirms the key resolves at the intended scope — a text-grep of the file passes even when the reader lookup fails because the key is mis-scoped.
+-> Relocated to [`host-resilience-and-bounded-spawn.md`](host-resilience-and-bounded-spawn.md).
 
 ## Verifying Registry Health
 
@@ -1109,199 +803,19 @@ If any probe fails, coordinator-doctor.md §3 has the remediation steps.
 
 ## Untracking a machine-specific value from a shared tracked file — multi-consumer + co-writer sweep
 
-Moving a machine-specific value OUT of a shared tracked file and INTO the `.local` layer (or a per-machine registry key) is not a one-line edit — it is a **multi-consumer + co-writer sweep**. Before the move:
-
-1. **Grep all readers** of the value across every consumer (tools, scripts, hooks, sibling repos) — each must resolve from the new location or carry a fallback.
-2. **Grep all writers / co-writers** — any installer, daemon, or ceremony that *writes* the old location must be repointed too, or it silently re-introduces the machine-specific value into the tracked file on its next run.
-3. **Check install order for clobber** — if a later install step rewrites the tracked file, the untrack is undone; sequence the writers so the `.local` move is durable.
-4. **Merging-reader transparency** — a reader that merges the tracked baseline with `.local` overrides must surface which layer won, so a stale tracked value can't silently shadow the per-machine one.
-
-(Source: project-rag.) Composes with §9 (tracked baseline + `.local` overrides) and `install-surface-completeness.md § settings.json portability` (the same tracked-union + local-override shape for harness-managed config).
-
-**Peer-pull propagation — the sweep above is single-machine; a synced meta-repo has a second
-direction.** `git rm --cached` on a machine-specific value stages a **deletion**, and a peer
-machine's next `git merge` applies that deletion to its own working tree — which re-arms whatever
-the tracked value was suppressing there, not just stops future syncing of it. Concretely:
-`~/.claude/.coordinator-hooks-disabled` (a per-machine kill-switch for coordinator hook generation,
-armed against the Windows spawn tax) untracked on one machine can have its deletion land
-on a second machine via merge, silently re-enabling hook generation there and corrupting
-`settings.json` with paths baked for the wrong machine. Full incident and the guard-inertness
-pattern it also surfaced: `docs/wiki/concurrent-em-git-operations/tracked-machine-local-corruption-incident.md`. Before
-untracking a value out of a *synced* tracked file (not just a locally-cloned one), confirm every
-peer machine already has an independent, correctly-scoped source for that value BEFORE the untrack
-lands — the peer's merge will apply your deletion whether or not their side is ready for it.
-
-## Browser-spawned interpreter runtimes — embed `sys.executable`, not a bare name
-
-**Browser-spawned interpreted runtimes (Chrome/Chromium native-messaging hosts, and any browser-launched interpreter) must embed `sys.executable` in the launcher — the browser strips PATH, so a `python3`-on-PATH shim silently fails to launch.**
-
-The native-host manifest's `path` field (the launch command) must be an absolute interpreter path captured via `sys.executable` at install time. A bare `python3` that resolves correctly in a normal shell session resolves to nothing inside a browser-spawned child because browsers do not inherit the user's shell PATH. Apply to any process launched by a browser extension or native-messaging registration; the rule is not Chrome-specific — any sandboxed launcher that strips PATH has the same shape.
-
-How to apply: at install time, write the manifest's interpreter field as `sys.executable` (Python), the `node` binary resolved via an absolute `which`/`command -v` probe, or the result of `shutil.which` filtered for WindowsApps stubs (see § Python resolver above). Never hard-code `/usr/bin/python3` (absent on many macOS), `python3` (PATH-relative, fails in stripped env), or `python` (absent on modern Linux/macOS). Validate post-install by launching the host directly from its registered manifest path, not from your shell.
-
-*Empirical origin: example-league-data-repo — native-messaging host manifest used bare `python3`; Chrome spawned it with a stripped PATH, process failed to start silently. Same class as the python3-on-Windows WindowsApps-stub failure (§ Python resolver); the fix shape is identical: absolute path captured at install time.*
+-> Relocated to [`step-zero-emitter-contract.md`](step-zero-emitter-contract.md).
 
 ## 13. Regeneratability Classification
 
-
-Every coordinator-owned registry key is classified by its **regeneratability** — the answer to: *if this value is lost (e.g., a fresh-machine clone, a crash, or a gitignored file not restored), can it be recovered without losing work?*
-
-### Three-value enum
-
-| Value | Definition |
-|---|---|
-| `idempotent-regeneratable` | The value can be re-derived by running an idempotent script or installer step with no human input and no state loss. Example: `coordinator.python` is repaired by `coordinator_core.install.ensure_venv` when unset or unhealthy. |
-| `session-accumulated-must-survive-crash` | The value is set by the operator or an install step and cannot be regenerated from code alone — it encodes the operator's machine layout. Loss requires the operator to re-enter the path manually on each machine. |
-| `ephemeral` | The value is transient or can be ignored on loss; it is not needed for correct operation after a restart. |
-
-### Canonical home — `[regeneratability]` TOML table
-
-Classification lives in a real `[regeneratability]` TOML section in `registry.toml` (tracked). This is the **machine-readable form** consumed by `bin/check-machine-local-regeneratability.py`. Do NOT use inline `# regeneratability:` comments — `tomllib` discards comments on load and they cannot be surfaced by the `machine-local` CLI.
-
-```toml
-[regeneratability]
-"coordinator.python"       = "idempotent-regeneratable"
-"repos.project_rag"        = "idempotent-regeneratable"
-"publish.targets"          = "ephemeral"
-```
-<!-- Review: code-reviewer Slice-C — F1: repos.* reclassified to idempotent-regeneratable (rung-2 autodiscovery); F2: publish.targets reconciled to ephemeral to match registry.toml:172-173. -->
-
-See `templates/machine-local/registry.toml.example` § `[regeneratability]` for the full classification table with all coordinator-owned keys.
-
-### Classification of all coordinator-owned keys
-
-| Key | Regeneratability | Rationale |
-|---|---|---|
-| `coordinator.python` | `idempotent-regeneratable` | Repaired by `coordinator_core.install.ensure_venv` when unset or unhealthy — regeneration yields *a* working interpreter, not necessarily the one the operator had chosen, so a deliberate non-default choice is worth recording elsewhere. A healthy value is left alone. See §5c. |
-| `plugin.mirrors.*` | `idempotent-regeneratable` | Mirror registrations are written by each plugin's installer; re-running the installer restores them. |
-| `publish.targets` | `ephemeral` | Absent until explicitly configured; falls through to `setup/publish-targets.portable` when unset. Publish DEST roots resolve via `publish.mirrors.*.path`, not `repos.*`. |
-| `publish.mirrors.agent_coordinator.path` | `session-accumulated-must-survive-crash` | Per-machine path set by the operator; no installer re-derives it. Resolves the agent-coordinator publish DEST root for the portable topology. Provision: `machine-local set publish.mirrors.agent_coordinator.path /abs/path`. |
-| `repos.dronesim` | `idempotent-regeneratable` | Derived at runtime by rung-2 marker autodiscovery via `search-roots.toml` for convention-installed repos; rung-4 `registry.local.toml` is the fallback for off-convention repos. |
-| `repos.project_rag` | `idempotent-regeneratable` | Derived at runtime by rung-2 marker autodiscovery via `search-roots.toml` for convention-installed repos; rung-4 `registry.local.toml` is the fallback for off-convention repos. |
-| `repos.project_rag_ue_addon` | `idempotent-regeneratable` | Derived at runtime by rung-2 marker autodiscovery via `search-roots.toml` for convention-installed repos; rung-4 `registry.local.toml` is the fallback for off-convention repos. |
-| `repos.claude_unreal_holodeck` | `idempotent-regeneratable` | Derived at runtime by rung-2 marker autodiscovery via `search-roots.toml` for convention-installed repos; rung-4 `registry.local.toml` is the fallback for off-convention repos. |
-| `repos.geneva_mvp` | `idempotent-regeneratable` | Derived at runtime by rung-2 marker autodiscovery via `search-roots.toml` for convention-installed repos; rung-4 `registry.local.toml` is the fallback for off-convention repos. |
-| `repos.fifa_stats` | `idempotent-regeneratable` | Derived at runtime by rung-2 marker autodiscovery via `search-roots.toml` for convention-installed repos; rung-4 `registry.local.toml` is the fallback for off-convention repos. |
-| `repos.experiments` | `idempotent-regeneratable` | Derived at runtime by rung-2 marker autodiscovery via `search-roots.toml` for convention-installed repos; rung-4 `registry.local.toml` is the fallback for off-convention repos. |
-| `repos.project_opticon` | `idempotent-regeneratable` | Derived at runtime by rung-2 marker autodiscovery via `search-roots.toml` for convention-installed repos; rung-4 `registry.local.toml` is the fallback for off-convention repos. |
-| `repos.delphios` | `idempotent-regeneratable` | Derived at runtime by rung-2 marker autodiscovery via `search-roots.toml` for convention-installed repos; rung-4 `registry.local.toml` is the fallback for off-convention repos. |
-| `repos.<engine-repo>` | **`session-accumulated-must-survive-crash`** — NOT rung-2-autodiscoverable | The engine repo is an engine repo, not a Claude Code plugin — it carries no `.claude-plugin/marketplace.json` marker at either scanned location (`<root>/.claude-plugin/marketplace.json` or `<root>/plugin/.claude-plugin/marketplace.json`), so the rung-2 scanner (`_scan_marker` in `templates/bin/_machine_local.py`) can never resolve it. The AUTHORITATIVE writer is the engine repo's own standalone installer — `scripts/setup.py::register_agent_klabauter_root()` (the engine repo, the `standalone_setup_script.posix`/`.windows` target in `docs/install/agent-install-manifest.json`) — which is cross-platform naked Python but is **never invoked by the doctrine repo's own install path** (`coordinator/commands/install.md`, `coordinator/scripts/install-maximalist.py`). A second, weaker writer exists and must not be mistaken for a guarantee: `coordinator_core/install/first_run.py` seeds `repos.<slug>` keys generically by discovering working repos and deriving the slug from the directory basename, so it *can* land this key — but it is opt-out-interactive (declining the prompt skips seeding entirely), best-effort (failures warn and continue under a never-block contract), and reached via a separate `coordinator/scripts/first-run` entrypoint rather than the maximalist install chain. Neither install-order (engine-first or coordinator-first) writes the key automatically: engine-first skips registration (advisory, exit 0) because `machine-local` isn't yet on PATH; coordinator-first never chains the engine's registration step at all. The operator (or an install orchestrator, on either OS) must explicitly run the engine repo's `python3 scripts/setup.py` *after* both repos are present AND agent-coordinator's `machine-local` CLI resolves, or hand-run `machine-local set repos.<engine-repo> <path>` (rung 4). Every consumer (`cc_invoke.py`, `coordinator_core/agent_klabauter_root.py`, `queue_promote.py`, `queue_append.py`, coordinator's own `python3 scripts/setup.py --preflight`, `gen-agent-klabauter-root-pointer.py`, `bin/agent-klabauter-doctor-probe.py`) fails loud with this exact remediation string when the key is unresolvable — the gap is a missing install-time write, not a silent failure. |
-| `repos.agent_klabauter` | `idempotent-regeneratable` | The published coordinator-engine mirror root, distinct from `repos.<engine-repo>` (the engine-source working tree) and from `engine.working_repos.*` (§5c.3, the discriminant for repos that *develop* the engine). Written at install time by the mirror's own installer, `scripts/setup.py::register_agent_klabauter_root()`, when `resolve_repo_identity()` determines the current checkout is a published agent-klabauter mirror rather than the engine-source tree — an engine-repo install writes neither this key nor a ref/sha alongside it. No ref/sha field is stored, deliberately (a stored value nothing compares against gets trusted eventually); the sha is read live via `git rev-parse` when one is needed. Consumer: `coordinator/hooks/scripts/_engine_root.py::_resolve_published_engine()`, which also requires `(<root>/coordinator_core).is_dir()` before trusting the registered root — the half-installed-clone guard. |
-| `engine.working_repos.*` | `idempotent-regeneratable` | Each key self-heals from its own repo's own installer, distinct from `repos.*`'s rung-2 autodiscovery (§ below): the engine repo's key is written by its own `scripts/setup.py::register_agent_klabauter_root()`; the doctrine repo's key is written by `coordinator/hooks/scripts/session-start-register-coordinator-content-repo-root.py`, a SessionStart hook (`async: true`) that idempotently re-derives and, if needed, rewrites the key every session from this repo's own `__file__`-resolved root, guarded by the repo-root `.coordinator-dev-repo` sentinel so it can never register a consumer repo's tree. See §5c.3. |
-| `test.xdist_workers` | `idempotent-regeneratable` | Fast-tier pytest-xdist worker cap; computed count passed as `-n <N>` at invocation. Default formula: `max(1, floor(cores*0.5))`. Per-repo convention key — no coordinator infrastructure writes this; repos read it at invocation to cap parallelism on shared concurrent-EM boxes. → `docs/wiki/test-design-discipline.md § Posture: Proportional Test-Running`. |
-
-### `repos.*` regeneratability — common case vs. rung-4 fallback
-
-`repos.*` working-repo paths are `idempotent-regeneratable` for convention-installed repos: rung-2 marker autodiscovery derives the path at runtime from `search-roots.toml` — no absolute path stored in `registry.local.toml`. Off-convention repos that are not discoverable under any search-root or path-exception fall through to the rung-4 `registry.local.toml` fallback (`session-accumulated-must-survive-crash`), requiring manual `machine-local set repos.<slug>` entry per machine. `publish.mirrors.*.path` mirror values are always `session-accumulated-must-survive-crash` — there is no autodiscovery mechanism for publish-target DEST roots. They live in `registry.local.toml` (gitignored per §9).
-
-**The 4-rung ladder (§4c, SSOT: project-rag's cross-machine path-resolution contract) closes the common-case Bootstrap gap for convention-installed repos.** Rung 2 (marker autodiscovery) derives `repos.<slug>` at runtime from the tracked `search-roots.toml` and the repo's `.claude-plugin/marketplace.json` identity marker — no absolute path is stored in `registry.local.toml`. A fresh-machine clone of `~/.claude` with a correctly configured `search-roots.toml` resolves all convention-installed repos through rung 2 without any manual `machine-local set` invocation.
-
-Manual `machine-local set repos.<slug> /abs/path` (rung 4) is the last-resort fallback for repos that are genuinely off-convention (not discoverable under any `search-roots.toml` entry) and also absent from the tracked exceptions table (`path-exceptions.toml`, rung 3). This is the uncommon case, not the default.
-
-**`repos.agent_klabauter` (value in `<settings-home>/machine-local/registry.local.toml`) is a standing rung-4 case, not a transitional one.** It is a non-plugin engine repo with no `.claude-plugin/marketplace.json` marker, so rung 2 structurally cannot resolve it on any machine, ever — it is not "off-convention today, fixable by adding a marker" but off-convention by what the repo *is*. See its dedicated row in § Classification of all coordinator-owned keys above for the writer and the current install-order gap.
-
-For publish mirror paths, `machine-local set publish.mirrors.<key>.path /abs/path` remains a manual step — there is no autodiscovery mechanism for publish-target DEST roots.
-
-The Bootstrap gap for *off-convention repos* (those requiring an operator-supplied absolute rung-4 path) remains open. A generative installer that interactively configures `search-roots.toml` for new operators is the longer-term fix — tracked in `docs/wiki/install-playbook-rationale/install-surface-completeness.md` § Bootstrap gap.
-
-The regeneratability check (`bin/check-machine-local-regeneratability.py`, Step 2.95 sub-check) flags `session-accumulated-must-survive-crash` keys without a tracked baseline declaration. The remediation it offers:
-
-```bash
-machine-local set --global "<key>" ""   # adds tracked baseline declaration
-# then document the manual population step in your machine's setup notes
-```
+-> Relocated to [`wiring-env-source-of-truth.md`](wiring-env-source-of-truth.md).
 
 ## 14. New-machine landing sequence
 
-When `~/.claude` is git-cloned onto a fresh machine, the machine-local substrate does not exist, the coordinator venv is absent, and per-machine state (`settings.local.json`, `known_marketplaces.json`, `registry.local.toml`, `.coordinator-venv/`) has not been regenerated. This section documents the end-to-end landing sequence.
-
-### Step 1 — Clone
-
-```bash
-git clone <your-claude-config-remote> ~/.claude
-```
-
-Nothing else exists yet. The machine-local registry directory, the coordinator venv, and all gitignored per-machine files are absent by design (§9).
-
-### Step 2 — Run `coordinator/scripts/first-run`
-
-```bash
-python3 coordinator/scripts/first-run          # interactive, preview-then-confirm
-python3 coordinator/scripts/first-run --plan   # dry-run: print what would happen, no mutation
-```
-
-On Windows, prefer the `.cmd` sibling directly rather than routing through a shell — it avoids the Microsoft Store `python3` alias-stub gotcha (see `install-surface-completeness.md § Running-in-Claude-Code`):
-
-```cmd
-coordinator\scripts\first-run.cmd
-coordinator\scripts\first-run.cmd --plan
-```
-
-`coordinator/scripts/first-run` is the **plugin-independent first-run entrypoint** that solves the bootstrap paradox: `/coordinator:install` is itself an unregistered plugin on a fresh clone — it cannot load before the coordinator plugin is registered. Similarly, the predecessor bash setup entrypoint hard-exits on bash < 4 and stock macOS ships bash 3.2. `coordinator/scripts/first-run` is the naked-Python trampoline (`#!/usr/bin/env python3`, with a `.cmd` sibling for Windows) that supersedes the bash oracle `coordinator/scripts/first-run.sh`; the bash original is gone from this tree (`git ls-files` confirms). The Python trampoline needs no bash-3.2 parse-safety discipline and no self-re-exec-under-bash≥4.3 dance — it runs directly as Python, invoked from wherever the coordinator plugin source lives on this machine (the doctrine-repo source checkout on dev machines; the OSS `agent-coordinator` clone for OSS installs) rather than through a repo-root `bin/first-run.sh` wrapper, which does not exist.
-
-**What first-run does:**
-
-1. **Toolchain detection.** Probes for bash ≥ 4.3, Homebrew, Python, Node, uv, and git-lfs. Reports gaps.
-2. **Preview-then-confirm.** Prints a summary of what it will install; the operator confirms before any mutation. `--plan` exits at this point.
-3. **Homebrew + bash ≥ 4.3.** Offers to install Homebrew if absent; installs bash ≥ 4.3 via Homebrew on macOS. Re-execs itself under the newly installed bash so the rest of the script runs with bash-4 features available.
-4. **Python, Node, uv.** Offers each missing toolchain component; installs on confirmation.
-5. **Machine-local registry seed.** Creates `machine-local/` and seeds it with `registry.toml` defaults so the `machine-local` CLI works.
-6. **Per-machine state regeneration.** Runs in order:
-   - `lib/install-substrate.py` — lays down `machine-local/`, installs `bin/` resolver shims (`machine-local`, `claude-home`), and (via `coordinator_core.install.ensure_venv`, in the engine) creates the coordinator venv at `~/.claude/.coordinator-venv/` and writes the `coordinator.python` registry key (§5c).
-   - `bin/platform-localize.py` — generates platform-specific state (`settings.local.json`, `known_marketplaces.json`).
-7. **No git-lfs step.** `first-run` does not install or enable git-lfs; LFS is opt-in per repo via a root `.gitattributes` with `filter=lfs` and a `# lfs-justification: <reason>` line.
-
-After `first-run` completes, the machine-local substrate is populated and all regeneratable state (§13) has been re-derived.
-
-### Step 3 — One `/reload-plugins` in Claude Code (NOT a full restart)
-
-Open Claude Code (or the already-running session) and run:
-
-```
-/reload-plugins
-```
-
-This activates the freshly-cloned coordinator plugin for the current session. A full Claude Code restart is **not** required for plugin activation alone. There is a one-reload lag that is inherent to Claude Code's plugin lifecycle: a `SessionStart` hook fires when the session opens, before any plugins are registered — it cannot register into the already-running session. `/reload-plugins` is the correct repair, not a workaround.
-
-After the reload, run `/coordinator:install` for the full install sequence (operator-identity capture, MCP wiring, skill registration, etc.).
-
-### Why this regenerates rather than tracks
-
-Per-machine state (`settings.local.json`, `known_marketplaces.json`, `registry.local.toml`, `.coordinator-venv/`) is **gitignored by design** (§9). These files contain machine-specific paths, platform-specific config, and environment-derived values that are wrong on every other machine. The correct fix for new-machine landing is **reliable regeneration on arrival** (the sequence above) plus a **machine-path guard** (values resolved through `machine-local get <key>` rather than hardcoded) — NOT tracking machine state in git. Tracking machine-specific values into git is the §8(f) and §9 anti-pattern; the §13 `session-accumulated-must-survive-crash` classification documents the one class of value (operator-set `repos.*` paths) that genuinely requires manual re-entry per machine.
-
-**PERCOLATION NOTE:** `coordinator/scripts/first-run` (naked Python, with its `.cmd` sibling) ships to the OSS agent-coordinator publish repo via the engine's `coordinator/bin/publish.py` (resolved via the engine-root env var, migrated out of this repo in the engine repo; driven by the `/percolate` skill; the shell `publish.sh` predecessor was deleted in the percolate Python port). OSS users hit the same bootstrap paradox on a fresh clone and the same script solves it.
-
-## 15. Operator-Identity Surface Completeness Sweep
-
-<!-- spec-backlink: coordinator/templates/settings-manifest.md § Device-Singular vs. OSS-Canonical Discriminator -->
-<!-- PM directive: 2026-07-07 — enumerate all on-device operator-identity surfaces and their disposition -->
-
-This section is a **provably complete enumeration** of on-device operator-identity surfaces and their disposition against the device-singular vs. OSS-canonical discriminator (see `coordinator/templates/settings-manifest.md § Device-Singular vs. OSS-Canonical Discriminator`). Its job is to ensure no operator-identity surface is silently left hardcoded in committed source.
-
-**Discriminator reminder.** Device-singular operator identity (values unique to one operator/device) → `registry.local.toml`, operator-set, fail-loud-on-unset. OSS-canonical project constants (values identical for every operator) → committed source; moving them breaks publish.
-
-| Surface | Current location | Disposition | Notes |
-|---|---|---|---|
-| OwnerNamespace GitHub orgs | `owner-namespaces.ts` (deleted; formerly committed source) | **RETIRED — owner is now a validated string; no namespace enum, no registry key.** | `owner` is a validated string (`z.string().min(1)`), not a closed enum, so no namespace-enum seam exists — `owner-namespaces.ts`, `test/owner-seam.test.ts`, and `test/owner-emit-example.sh` are gone. There is no owner-namespace set to configure, so `cockpit.owner_namespaces` does not exist in `machine-local`. |
-| Meta-repo slug | none — its only consumer, the cockpit snapshot emitter, is deleted | **RETIRED — no registry key.** | Nothing reads an operator meta-repo slug, so `cockpit.meta_repo_slug` does not exist in `machine-local`. Declaring it would make every install carry an empty key nobody can usefully set. |
-| `COORDINATOR_PUBLISH_OWNER` / `dbc-oduffy/agent-coordinator` publish destination | Committed source | **STAYS in committed source** | OSS-canonical project constant: the canonical publish destination for the agent-coordinator OSS repo is the same for every operator running the official coordinator. Moving it to `registry.local.toml` would break publish for fresh-install operators who haven't set the key. This is NOT device-singular. |
-| `working-repos.yaml` (`$ROOT/working-repos.yaml`, consumed by `coordinator/bin/emit-cockpit-snapshot.py`) | On-disk UNTRACKED config file listing the operator's fleet repo slugs | **CANDIDATE for settings-home relocation — FOLLOW-UP** | The fleet-owner identity is DERIVED via slug-split, not hardcoded. The file itself is already untracked, so it does not personalize committed source in the same way as the MOVED surfaces above. However, its placement outside the settings home (`~/.coordinator-claude-settings/`) is inconsistent with the on-device substrate doctrine (§4e). Relocation to `<settings-home>/working-repos.yaml` or representation as a `cockpit.*` registry key is a candidate follow-up, but is NOT this workstream's live case. Listed here so the sweep is provably complete rather than silently partial. |
-
-**Sweep completeness claim.** The four rows above cover all known operator-identity surfaces in the cockpit emission path. Any new surface discovered must be added here in the same commit that reclassifies it — the table is the audit artifact.
+-> Relocated to [`wiring-env-source-of-truth.md`](wiring-env-source-of-truth.md).
 
 ## Harvested lessons: CLI, reader, and path-leak guards
-<!-- PROVENANCE: run 2026-11-13-11h40, derived from batch-3-031, batch-3-039, batch-3-042, batch-4-020, batch-5-014, batch-5-030, batch-7-045, batch-22-037, batch-22-038, batch-22-045, batch-28-010, batch-37-007, batch-47-021 -->
 
-- **Array verbs.** The CLI gained `array-append` and `array-set` so `publish.targets` is writable; a machine migrated off its gitignored `publish-targets.sh`. One fleet leg was forked out as structurally Mac-unreachable.
-- **Bare invocation.** The harness injects only `plugins/*/bin`, not `~/.claude/bin`; POSIX forwarders for `machine-local` and `claude-home` live in `coordinator/bin`, and doctor probe P-14 tests bare resolution because earlier probes resolved absolute-first and masked the bug.
-- **Daemon read failure.** The wrapper's `command -v python3` picked system Python 3.9 under a daemon's stripped PATH. The reader contract is 0 = found, 1 = clean absence, 2 = operational (deliberately not a memo's literal proposal; see 4.1).
-- **Concern-file scalar types.** `_serialize_concern_file` once stringified every scalar, coercing the integer `unreal.emit_shape_version = 1` to `"1"` on read-merge, silently breaking the DR-CONTRACT-001 ABI. Fixed with type-preserving `_emit_concern_scalar` (bool checked before int).
-- **Ladder fail-loud.** An empty-string sentinel in the four-rung `repos.*` ladder defeated the fail-loud fall-through; fixed before execution.
-- **`unset` leaf bug.** `_locate_existing_definition` matched leading whitespace with `\s*`, swallowing the newline ending a `[section]` header when the removed key was first under it, so `_remove_key` excised one byte early. The `cmd_unset` round-trip guard refused it with rc 2, so nothing hit disk.
-- **Stores.** `stores.*` added with `store` and `relocate-store` (the verb is singular), docs and a tripwire (see 5c.7).
-- **Machine slug.** `coordinator.machine_slug` is persisted once; `cs_compute_machine` order is env, registry, hostname; drift fails loud at workday-start.
-- **Absolute paths in tracked files.** Tracked files baking one machine's paths are a defect class (`bin/learn-lessons-roots.sh` derives roots per machine). The corpus-wide strip and `guard_concrete_path_citations` (four shapes: home path, drive letter, UNC share, mixed separators; 4,254 findings to zero, `CLAUDE.local.md` retired) enforce it. The prose detector fires on any drive root followed by a path segment (it was silent on two fleet repos before inversion); deliberate mentions carry a line-scoped marker.
-- **`project_rag.python`.** Ratified write-only mirror key; candidate-restatement lines 613, 650, 764, 1104, 1141 were reviewed and each states a separate fact, so no in-place amendment was needed.
+-> Relocated to [`wiring-env-source-of-truth.md`](wiring-env-source-of-truth.md).
 
 ## Related Wikis
 

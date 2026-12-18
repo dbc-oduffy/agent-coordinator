@@ -3,17 +3,17 @@
 
 coordinator_whoami (coordinator-content-repo `coordinator/whoami/`) was retired
 (archive/specs/2026-08-23-retire-coordinator-whoami-entirely.md). Of its twelve host probes,
-project-rag and example-game-repo were asked directly which they still need, and both independently
+Example-retrieval-repo and example-game-repo were asked directly which they still need, and both independently
 answered GPU-only — see that plan's C9 chunk for the full consumer ruling and the citations
 below. This module ports `_probe_gpu` (and its two direct helpers, `_nvidia_smi_absent` and
 `_sysctl_str`, plus the `_read_hardware_concern` registry read the Apple Silicon branch uses)
 verbatim from `coordinator_whoami/host_probes.py`. `_probe_mem_ceiling_mechanism` was NOT
 ported — both consumers ruled it deleted: it returns "unknown" on this box even with whoami
-installed and working, and neither project-rag nor example-game-repo has a live caller that reads its
+installed and working, and neither example-retrieval-repo nor example-game-repo has a live caller that reads its
 value (example-game-repo's are dead plumbing — a test-only Python reference and an unused TS definition).
 
 INVOCATION CONTRACT — subprocess only, by absolute path. This is a plain `coordinator/bin/`
-module, never an importable package: project-rag's contract bans importing whoami-shaped
+module, never an importable package: example-retrieval-repo's contract bans importing whoami-shaped
 capability (core/host_inventory.py:6-11, "LOAD-BEARING -- do NOT replace with Python import"),
 and publishing a sixth editable install for an ~80-line module was ruled out by example-game-repo as
 campaign owner (a global name is the weakest possible shape for this size). Consumers shell out:
@@ -25,7 +25,7 @@ and read one JSON object off stdout, shaped `{"gpu": {...}}` — the same twelve
 cuda_driver, vram_total_mib, name, compute_capability, driver_model, device_count, integrated,
 unified_memory_bytes, mps_capable).
 
-Known project-rag consumers: install_project_rag_plugin.py:2045 (torch/CUDA wheel selection),
+Known example-retrieval-repo consumers: install_project_rag_plugin.py:2045 (torch/CUDA wheel selection),
 probe_text_embed_producibility.py:41.
 Known example-game-repo consumers: preflight_checks.py:406,416,487; diagnose_gpu.py:73,123,316,322;
 gpu_sidecar/app.py:905; gpu_sidecar/lifecycle.py:870,902,923 (WDDM sysmem-fallback warning).

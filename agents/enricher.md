@@ -2,7 +2,7 @@
 name: enricher
 omitClaudeMd: true
 executes-rows: false
-description: "Enriches plan stubs and bodies pre-execution."
+description: "Enriches plan stubs pre-execution."
 model: sonnet
 effort: low
 color: blue

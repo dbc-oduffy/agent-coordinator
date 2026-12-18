@@ -13,14 +13,25 @@ Negative-spec: no subprocess, no filesystem read of the repo state. Callers
 `{skill name: resident bytes}` mappings plus the parsed baseline JSON.
 
 A limit is never raised to admit growth. `limit_raises(proposed_baseline,
-base_baseline)` refuses any baseline edit that moves a limit, floor or the
-ceiling upward, or adds an exception above CEILING; the way to fit an addition
-is to cut text.
+base_baseline, resolve)` refuses any baseline edit that moves a limit, floor or
+the ceiling upward, or adds an exception above CEILING; the way to fit an
+addition is to cut text. The one admitted route is a named-commit reset of a
+resident-body limit (`fleet`, or an exception at or below CEILING): the raised
+entry carries `reset: {reason, commits}` and every commit resolves and is an
+ancestor of the base (`reset_defects`). `resolve` is the caller's git-backed
+sha check; without one no reset is admitted.
+
+`merge_parent_base(sizes_list, baselines_list)` builds the synthetic base for a
+merge commit (per-key max over the parents, each scope carrying the `reset:` of
+the parent supplying its max limit), so only weight and limits neither parent
+carries are judged as the merge's own.
 """
 
 from __future__ import annotations
 
+import re
 import sys
+from typing import Callable
 from pathlib import Path
 
 _SCRIPTS_DIR = Path(__file__).resolve().parent
@@ -96,7 +107,113 @@ def admission_violations(
     return lines
 
 
-def limit_raises(proposed_baseline: dict, base_baseline: "dict | None") -> "list[str]":
+def _supplier(entries: "list[dict]", key: str) -> "dict | None":
+    """The entry holding the largest int `key`; a tie prefers one carrying a
+    `reset:` block, then the earliest."""
+    best = None
+    for entry in entries:
+        value = entry.get(key)
+        if not isinstance(value, int):
+            continue
+        if best is None:
+            best = entry
+            continue
+        top = best[key]
+        if value > top or (value == top and "reset" in entry and "reset" not in best):
+            best = entry
+    return best
+
+
+def _merged_scope(entries: "list[dict]", keys: "tuple[str, ...]", primary: str) -> dict:
+    merged = dict(entries[0])
+    for key in keys:
+        values = [e[key] for e in entries if isinstance(e.get(key), int)]
+        if values:
+            merged[key] = max(values)
+    supplier = _supplier(entries, primary)
+    if supplier is not None:
+        merged.pop("reset", None)
+        if "reset" in supplier:
+            merged["reset"] = supplier["reset"]
+    return merged
+
+
+def merge_parent_base(
+    sizes_list: "list[dict[str, int]]", baselines_list: "list[dict | None]"
+) -> "tuple[dict[str, int], dict | None]":
+    """The synthetic base a merge commit is judged against: the per-key max of
+    its parents, so weight or a limit either parent already carries is never
+    charged to the merge.
+
+    Sizes take the per-key max. The baseline takes the per-key max of
+    `fleet.resident_limit`, `fleet.resident_ratchet_floor`, `ceiling`, and each
+    exception's `limit` and `ratchet_floor` (the union of exceptions). A scope
+    carries the `reset:` block of the parent supplying its max limit, so a reset
+    either parent already carries is not read as merge-new. A `None` baseline
+    is skipped; none at all yields `None` (admits, as `limit_raises` does)."""
+    sizes: "dict[str, int]" = {}
+    for one in sizes_list:
+        for name, size in one.items():
+            sizes[name] = max(size, sizes.get(name, size))
+
+    parents = [b for b in baselines_list if isinstance(b, dict)]
+    if not parents:
+        return sizes, None
+
+    merged = dict(parents[0])
+    fleets = [p.get("fleet", {}) for p in parents if isinstance(p.get("fleet"), dict)]
+    if fleets:
+        merged["fleet"] = _merged_scope(
+            fleets, ("resident_limit", "resident_ratchet_floor"), "resident_limit"
+        )
+    ceilings = [p["ceiling"] for p in parents if isinstance(p.get("ceiling"), int)]
+    if ceilings:
+        merged["ceiling"] = max(ceilings)
+    names = sorted({n for p in parents for n in p.get("exceptions", {})})
+    merged["exceptions"] = {
+        name: _merged_scope(
+            [p["exceptions"][name] for p in parents if name in p.get("exceptions", {})],
+            ("limit", "ratchet_floor"),
+            "limit",
+        )
+        for name in names
+    }
+    return sizes, merged
+
+
+_SHA = re.compile(r"[0-9a-f]{7,40}")
+
+
+def reset_defects(entry: dict, resolve: "Callable[[str], bool] | None") -> "list[str]":
+    """Why `entry`'s `reset:` block does not admit a raise; empty means it does.
+
+    A block is `{reason, commits}`: a non-empty `reason` and a non-empty list
+    of hex shas, each of which `resolve(sha)` confirms names a commit that is an
+    ancestor of the base. `resolve` of None (no git) admits nothing."""
+    block = entry.get("reset") if isinstance(entry, dict) else None
+    if not isinstance(block, dict):
+        return ["no `reset:` block"]
+    defects: "list[str]" = []
+    reason = block.get("reason")
+    if not isinstance(reason, str) or not reason.strip():
+        defects.append("`reset.reason` missing or empty")
+    commits = block.get("commits")
+    if not isinstance(commits, list) or not commits:
+        defects.append("`reset.commits` missing or empty")
+        return defects
+    for sha in commits:
+        if not isinstance(sha, str) or not _SHA.fullmatch(sha):
+            defects.append(f"`reset.commits` entry {sha!r} is not a commit sha")
+        elif resolve is None or not resolve(sha):
+            defects.append(f"reset commit {sha} does not resolve to an ancestor of the base")
+    return defects
+
+
+def limit_raises(
+    proposed_baseline: dict,
+    base_baseline: "dict | None",
+    resolve: "Callable[[str], bool] | None" = None,
+) -> "list[str]":
     """Refusal lines for a baseline edit that raises any limit; empty means admit.
 
     Compares `fleet.resident_limit`, `fleet.resident_ratchet_floor`, the
@@ -104,25 +221,59 @@ def limit_raises(proposed_baseline: dict, base_baseline: "dict | None") -> "list
     against the base. A new exception whose `limit` exceeds CEILING counts as a
     raise from CEILING. `base_baseline is None` (no prior revision) admits.
     Lowering a value or deleting an exception is never a finding. Each line
-    reads `limit-raise <path>: <old> B -> <new> B (+<delta>)`."""
+    reads `limit-raise <path>: <old> B -> <new> B (+<delta>)`.
+
+    A raise of `fleet` or of an existing exception is admitted when that entry
+    carries a `reset:` block the base did not already carry, whose commits
+    `resolve` confirms (`reset_defects`), and, for an exception, whose new
+    limit stays at or under CEILING. The top-level `ceiling` and a new
+    exception above CEILING are never admitted. A refused block adds one
+    `reset-refused <scope>: <defect>` line per defect."""
     if base_baseline is None:
         return []
     lines: "list[str]" = []
 
-    def _check(path: str, old, new) -> None:
-        if isinstance(old, int) and isinstance(new, int) and new > old:
-            lines.append(f"limit-raise {path}: {old} B -> {new} B (+{new - old})")
+    def _scope(scope: str, entry: dict, base_entry: dict, keys, *, resettable: bool) -> None:
+        raised: "list[str]" = []
+        for key in keys:
+            old, new = base_entry.get(key), entry.get(key)
+            if isinstance(old, int) and isinstance(new, int) and new > old:
+                raised.append(f"limit-raise {scope}.{key}: {old} B -> {new} B (+{new - old})")
+        if not raised:
+            return
+        if resettable and entry.get("reset") != base_entry.get("reset"):
+            defects = reset_defects(entry, resolve)
+            if not defects:
+                return
+            raised += [f"reset-refused {scope}: {d}" for d in defects]
+        lines.extend(raised)
 
-    proposed_fleet, base_fleet = proposed_baseline.get("fleet", {}), base_baseline.get("fleet", {})
-    for key in ("resident_limit", "resident_ratchet_floor"):
-        _check(f"fleet.{key}", base_fleet.get(key), proposed_fleet.get(key))
-    _check("ceiling", base_baseline.get("ceiling"), proposed_baseline.get("ceiling"))
+    _scope(
+        "fleet",
+        proposed_baseline.get("fleet", {}),
+        base_baseline.get("fleet", {}),
+        ("resident_limit", "resident_ratchet_floor"),
+        resettable=True,
+    )
+    old_ceiling, new_ceiling = base_baseline.get("ceiling"), proposed_baseline.get("ceiling")
+    if isinstance(old_ceiling, int) and isinstance(new_ceiling, int) and new_ceiling > old_ceiling:
+        lines.append(
+            f"limit-raise ceiling: {old_ceiling} B -> {new_ceiling} B (+{new_ceiling - old_ceiling})"
+        )
 
     base_exceptions = base_baseline.get("exceptions", {})
     for name, entry in sorted(proposed_baseline.get("exceptions", {}).items()):
         if name not in base_exceptions:
-            _check(f"exceptions.{name}.limit", CEILING, entry.get("limit"))
+            _scope(f"exceptions.{name}", entry, {"limit": CEILING}, ("limit",), resettable=False)
             continue
-        for key in ("limit", "ratchet_floor"):
-            _check(f"exceptions.{name}.{key}", base_exceptions[name].get(key), entry.get(key))
+        within_ceiling = all(
+            not isinstance(entry.get(k), int) or entry[k] <= CEILING for k in ("limit", "ratchet_floor")
+        )
+        _scope(
+            f"exceptions.{name}",
+            entry,
+            base_exceptions[name],
+            ("limit", "ratchet_floor"),
+            resettable=within_ceiling,
+        )
     return lines

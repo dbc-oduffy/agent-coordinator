@@ -24,7 +24,7 @@ REM bin directory, but this shim is ALSO installed as a compat forwarder at
 REM the dotfile claude bin directory during the settings-home migration
 REM window, where no local _machine_local.py exists. Precedence:
 REM COORDINATOR_SETTINGS_HOME env var, else CLAUDE_HOME-or-USERPROFILE-or-HOME
-REM joined with dot-coordinator-claude-settings, mirroring the forwarder's own
+REM joined with dot-agent-coordinator-settings, mirroring the forwarder's own
 REM nested-default expansion, with CLAUDE_HOME slash USERPROFILE slash HOME
 REM ordering per the HOME-substitute convention in
 REM coordinator-settings-home.ps1: there is no HOME env var on a bare cmd.exe
@@ -66,9 +66,9 @@ exit /b 2
 :depth_ok
 set "_settings_home="
 if not "%COORDINATOR_SETTINGS_HOME%"=="" set "_settings_home=%COORDINATOR_SETTINGS_HOME%"
-if "%_settings_home%"=="" if not "%CLAUDE_HOME%"=="" set "_settings_home=%CLAUDE_HOME%\.coordinator-claude-settings"
-if "%_settings_home%"=="" if not "%USERPROFILE%"=="" set "_settings_home=%USERPROFILE%\.coordinator-claude-settings"
-if "%_settings_home%"=="" set "_settings_home=%HOME%\.coordinator-claude-settings"
+if "%_settings_home%"=="" if not "%CLAUDE_HOME%"=="" set "_settings_home=%CLAUDE_HOME%\.agent-coordinator-settings"
+if "%_settings_home%"=="" if not "%USERPROFILE%"=="" set "_settings_home=%USERPROFILE%\.agent-coordinator-settings"
+if "%_settings_home%"=="" set "_settings_home=%HOME%\.agent-coordinator-settings"
 set "_impl=%_settings_home%\bin\_machine_local.py"
 
 if not exist "%_impl%" (

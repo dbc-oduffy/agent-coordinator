@@ -1,6 +1,7 @@
 ---
 name: merging-to-main
 description: "Keyword-gated. Validate and merge via PR."
+disable-model-invocation: true
 argument-hint: "[--force] [--force-merge-active-branch]"
 version: 2.0.0
 allowed-tools: ["Read","Write","Edit","Bash","Grep","Glob","Agent","Skill","AskUserQuestion","TaskCreate","TaskUpdate","TaskGet","TaskList"]

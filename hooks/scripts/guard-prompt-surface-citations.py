@@ -74,7 +74,7 @@ legitimate exits it used to spell out here -- inline the content if the
 dispatched agent needs it to do its job, or promote the target into the OSS
 seed wiki allowlist (a deliberate, ratified edit to
 `coordinator/tests/test_publish_seed_wiki_allowlist.py`'s `SEED_WIKIS`, cited
-resolvably via `${COORDINATOR_SETTINGS_HOME:-$HOME/.coordinator-claude-settings}`,
+resolvably via `${COORDINATOR_SETTINGS_HOME:-$HOME/.agent-coordinator-settings}`,
 never a bare repo-relative path), or delete the pointer if neither is worth
 doing -- now live at `_WIKI_ANCHOR`; see
 `state/relocations/guard-message-cap/guard-prompt-surface-citations.py.md`

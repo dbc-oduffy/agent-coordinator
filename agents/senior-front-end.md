@@ -2,7 +2,7 @@
 name: senior-front-end
 omitClaudeMd: true
 executes-rows: false
-description: "Personas are Opus-only. The Front-End Reviewer: front-end review for design-system adherence."
+description: "Personas are Opus-only. The Front-End Reviewer: front-end design-system review."
 persona: the Front-End Reviewer
 # frontier role: stays on mistral-large-4 per PM ruling 2026-12-02 (zai-glm-5-3 is workhorse/default)
 model: opus

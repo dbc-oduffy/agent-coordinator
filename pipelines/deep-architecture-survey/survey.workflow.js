@@ -58,7 +58,7 @@
  * Spec backlink: docs/plans/2026-07-12-survey-rebuild-agent-klabauter-reliant.md chunk C3.
  * Doctrine: coordinator/docs/wiki/em-operating-model/workflow-orchestration.md (vehicle-choice, chunking,
  * commit-discipline, model-selection rules — this script follows all of them).
- * Templates: coordinator/pipelines/deep-architecture-survey/agent-prompts.md (Phase 1/2/3
+ * Templates: coordinator/pipelines/deep-architecture-survey/agent-prompts/ (per-phase files; Phase 1/2/3
  * prompt bodies — this script inlines adapted copies scoped to schema-forced structured return;
  * C4's condense-analyst-pages helper and H2-anchor enforcement are invoked BY THE PHASE-3 OPUS
  * AGENT ITSELF, not by this Workflow script — see the CONDENSE_HOOK comment at the Phase-3
@@ -639,7 +639,7 @@ Cover the whole system. Use the inventory to account for paths outside the capab
 ${refreshNote}
 
 Produce the full system analysis per the Phase-2 Discovery template in
-coordinator/pipelines/deep-architecture-survey/agent-prompts.md: System Narrative, Information
+coordinator/pipelines/deep-architecture-survey/agent-prompts/phase-2-discovery.md: System Narrative, Information
 Flow Diagram (ASCII, max 100 chars wide), Boundary Catalog (exhaustive — every entry point and
 boundary crossing you find), Key Architectural Observations (Strengths/Concerns/Notable
 Patterns — no grade, this is discovery not audit), Summary (top 3-5 aspects).
@@ -685,7 +685,7 @@ async function phaseTwoAnalysis(systems) {
 // the RECEIVING agent (which has Read access) to read the file itself. The Phase-3 synthesis
 // brief below follows the SAME pattern deliberately: it passes analysis_path references, not
 // pasted text, and instructs the Opus agent to Read each path directly and apply the
-// condense-analyst-pages extraction (agent-prompts.md § Condense-Analyst-Pages Helper) itself
+// condense-analyst-pages extraction (agent-prompts/condense-analyst-pages.md) itself
 // when the combined analyst-page content is large. This is the actual, working flow — the C4
 // helper's stated caller is this dispatch's Opus agent, not the Workflow script.
 // ---------------------------------------------------------------------------------------------
@@ -713,8 +713,8 @@ path. For external components, historical snapshots, and runtime-only records, n
 and cite an external link or the local code that defines the contract.`
 
 const SYNTHESIS_CONDENSE = `If the analyst pages you Read are large (approaching ~80K tokens / ~300KB combined), apply the
-condense-analyst-pages extraction in coordinator/pipelines/deep-architecture-survey/agent-prompts.md
-§ Condense-Analyst-Pages Helper to each page: drop the \`## Information Flow Diagram\` H2 section,
+condense-analyst-pages extraction in coordinator/pipelines/deep-architecture-survey/agent-prompts/condense-analyst-pages.md
+to each page: drop the \`## Information Flow Diagram\` H2 section,
 keep everything else verbatim. This is text extraction only; do not re-author any analyst's judgment.`
 
 // The run's structure.json travels by path, never inlined; null -> synthesis derives as before.
@@ -740,7 +740,7 @@ ${SYNTHESIS_CONDENSE}
 
 Write ONE file: docs/architecture/systems/${system.system_name}.md, following the per-system page
 template and YAML-frontmatter conventions in
-coordinator/pipelines/deep-architecture-survey/agent-prompts.md § Phase 3 (last_mapped:, mode:,
+coordinator/pipelines/deep-architecture-survey/agent-prompts/phase-3.md (last_mapped:, mode:,
 entry_points:, cross_system_connections:, dependencies:). Mode: ${MODE}. last_attested is carried
 forward from the existing page at that path if one exists and is never written by the survey. No
 grade or status fields — this is discovery, not weekly-architecture-audit.
@@ -780,7 +780,7 @@ Read the system pages and analyses above directly (Read tool).
 ${structureBlock()}
 ${SYNTHESIS_CONDENSE}
 
-Write these files per coordinator/pipelines/deep-architecture-survey/agent-prompts.md § Phase 3:
+Write these files per coordinator/pipelines/deep-architecture-survey/agent-prompts/phase-3.md:
 docs/architecture/systems-index.md, docs/architecture/cross-system-map.md,
 docs/architecture/connectivity-matrix.md. Include every census system in systems-index.md. Validate
 cross-system connections bidirectionally across the system pages.

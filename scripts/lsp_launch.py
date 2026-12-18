@@ -39,7 +39,7 @@ def _settings_home() -> Path:
     explicit = os.environ.get("COORDINATOR_SETTINGS_HOME")
     if explicit:
         return Path(explicit)
-    return Path(os.environ.get("CLAUDE_HOME") or Path.home()) / ".coordinator-claude-settings"
+    return Path(os.environ.get("CLAUDE_HOME") or Path.home()) / ".agent-coordinator-settings"
 
 
 def machine_local_path() -> Optional[Path]:

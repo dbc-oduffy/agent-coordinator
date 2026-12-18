@@ -563,7 +563,7 @@ directory is invisible to the engine's test registries, cannot be called by any 
 than that one skill, and reintroduces the EM-as-transport step the tripwire exists to extirpate.
 The sanctioned shape is the single-line invocation of a named CLI resolved per the precedence
 ladder in `coordinator/snippets/resolve-coordinator-bin.md` — rung 0 / Shape W on a PowerShell
-host, `${COORDINATOR_SETTINGS_HOME:-$HOME/.coordinator-claude-settings}/bin/<cli>` on a POSIX host.
+host, `${COORDINATOR_SETTINGS_HOME:-$HOME/.agent-coordinator-settings}/bin/<cli>` on a POSIX host.
 
 Read the rest of this section as a record of upstream guidance, applicable when authoring skills
 for a non-coordinator distribution — not as license to bundle code into a coordinator skill.

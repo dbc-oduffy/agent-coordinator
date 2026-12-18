@@ -292,7 +292,7 @@ items have since resolved independently — see per-item disposition below, not 
 1. **DONE — three times over, not as originally speculated.** The whoami source WAS relocated, the
    registry seam WAS added, and the `WHOAMI_PKG` fallback logic WAS written — but not via the path or
    mechanism this item named. The registry seam `coordinator.whoami_src` is set
-   (`~/.coordinator-claude-settings/machine-local/registry.local.toml:38`). The
+   (`~/.agent-coordinator-settings/machine-local/registry.local.toml:38`). The
    whoami source landed at `<settings-home>/coordinator-whoami/` — **not** `~/.claude/coordinator-whoami/`
    as speculated here; that path does not exist. The real relocation was carried out by
    the durable-substrate-to-settings-home plan (chunks C5 + C10a, both committed) and
@@ -347,7 +347,7 @@ skill/command markdown file, or any surface where `machine-local` is unavailable
 **Resolution mechanism (POSIX-host form; a PowerShell host resolves the same pointer via rung 0 /
 Shape W, see `coordinator/snippets/resolve-coordinator-bin.md`):** durable-first `cat` of
 the settings-home pointer
-(`${COORDINATOR_SETTINGS_HOME:-${CLAUDE_HOME:-$HOME}/.coordinator-claude-settings}/machine-local/.content-root`),
+(`${COORDINATOR_SETTINGS_HOME:-${CLAUDE_HOME:-$HOME}/.agent-coordinator-settings}/machine-local/.content-root`),
 falling back to the legacy `cat "${CLAUDE_HOME:-$HOME}/.claude/.content-root"` during the transition
 window — zero tool dependency either way. The
 `coordinator` shim (`~/.claude/shell/claude-author-shim.sh`) and the inline fallbacks in the 10
@@ -358,7 +358,7 @@ skill/command markdown files use this path. The fail-loud idiom is load-bearing 
 ```sh
 # POSIX-host form; a PowerShell host resolves via rung 0 / Shape W (see
 # coordinator/snippets/resolve-coordinator-bin.md).
-_content_root="$(cat "${COORDINATOR_SETTINGS_HOME:-${CLAUDE_HOME:-$HOME}/.coordinator-claude-settings}/machine-local/.content-root" 2>/dev/null)"
+_content_root="$(cat "${COORDINATOR_SETTINGS_HOME:-${CLAUDE_HOME:-$HOME}/.agent-coordinator-settings}/machine-local/.content-root" 2>/dev/null)"
 if [ -z "$_content_root" ]; then
   _content_root="$(cat "${CLAUDE_HOME:-$HOME}/.claude/.content-root" 2>/dev/null)"
 fi

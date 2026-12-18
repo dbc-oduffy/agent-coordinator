@@ -344,3 +344,347 @@ The sync verifier is auto-discovered by `/update-docs` Phase 11b. The tripwire e
 ## Field rules
 
 - **Citation verification and population verification are different checks.** A cited field can exist and be populated on almost no records; count population before building a leg on it.
+
+## Machine-Parseable Task Spine
+
+> Schema: `coordinator/schemas/plan-tasks.schema.json` (per-row shape), wired into `coordinator/schemas/plan.schema.json`'s `tasks` property via `$ref`.
+
+A plan's `## Tasks` section carries **EXACTLY ONE** fenced code block, info-string
+` ```yaml plan-tasks `, directly under the `## Tasks` heading. This is the
+**parser-locate rule** — a mechanical tool (`plan-coverage-checker`, the deferred-harvest
+CLI) locates the block by scanning for that exact heading-then-fence adjacency, not by
+scanning the whole document body for any YAML fence. The block body is a YAML list of
+task objects, one per plan chunk (shipped or deferred).
+
+**Zero fenced `plan-tasks` blocks, or more than one, is a defined error** — but the two
+consumers disagree deliberately on severity:
+
+- **`plan-coverage-checker` FAILS LOUD.** It cannot do its job (verifying the fix slate
+  against the spine) without exactly one spine to read.
+- **The deferred-harvest CLI WARNS-AND-SKIPS.** A plan mid-authoring may not have a task
+  spine yet — the harvest should not hard-fail an in-progress plan that simply hasn't
+  reached the point of drafting `## Tasks` yet.
+
+**A plan carrying a `## PM brief` body section owes every non-deferred, open/coded row a
+`traces_to_brief`** — a verbatim substring of that section quoting the phrase the row serves,
+never a paraphrase. `plan-spine-check.py` enforces this: a missing or paraphrased trace is
+STRUCTURAL, naming the row id and the offending value. A plan with no `## PM brief` section is
+exempt and reports informational `NO-BRIEF` instead — see the `traces_to_brief` field row below
+for its shape.
+
+### Authoring the block
+
+Each list item is a task object with the following fields:
+
+| Field | Type | Required? | Semantics |
+|---|---|---|---|
+| `id` | string | required | Chunk id (`C1`, `D1`, ...). Unique within the plan. Deferred rows conventionally use a `D<n>` prefix — this is a naming convention, not a schema-enforced discriminator; `deferred: true` is the actual signal a tool reads. |
+| `title` | string | required | One-line brief. Becomes the queue-entry title on harvest. |
+| `change_kind` | enum | required | The **WIDER UNIVERSAL** enum: `doctrine-edit`, `agent-prompt-edit`, `hook-edit`, `script-edit`, `snippet-sync-update`, `wiki-new`, `wiki-append`, `skill-edit`, `doc-edit`, `test-edit`, `code-edit`, `config-edit`, `verification`. The value names the **surface changed**, not the flavour of the change — do not coin a work-shape token (a bash-to-Python port of a `bin/` utility is `script-edit`); a non-member routes nowhere on harvest, which is how a ratified deferral gets dropped. `verification` is the one member for a row whose deliverable is evidence, not a diff. |
+| `surface` | string | required | The harvest/coverage **PRIMARY-TARGET** field — a single path or subsystem. Maps to the queue entry's `surface` field ONLY. This is deliberately **not** the wave-map's write-files set (which may enumerate many files) — `surface` names the one primary target a triager would look at first. |
+| `queue_scope` | enum `project`\|`central` | optional (default `project`) | Which improvement-queue the harvest writes into. `central` is a per-deferral opt-in, mapping to `coordinator-queue-append --queue-scope central`. |
+| `execution_mode` | enum `agent`\|`operator` | optional (default `agent`) | WHO can run the row. `operator` means the work is something only a person can physically do (a credential, hardware, an interactive login), so the row is excluded from dispatch and surfaced to a human instead — on the same non-dispatchable path an uncleared `external_gate` takes (`plan-tasks.schema.json` >= 1.11.0). It is an execution-capability claim, not a resolution state: the row stays `disposition: open`, keeps its `writes`, and close-out still counts it. Do not reach for `external_gate` (its `owner_repo` names another repo, and a fabricated one fails the whole emission), `deferred: true` (asserts a scope cut the row has not taken), or a closed `disposition` (a stealth-skip — the work has not happened). A review, stakeholder alignment included, is never `operator`: the row names a reviewer persona and dispatches as `agent`. |
+| `performer` | enum `executor`\|`em` | optional (default `executor`) | WHICH dispatch seat performs the row (`plan-tasks.schema.json` >= 3.5.0). `em` means the EM performs the row itself, when the declared outputs are EM work. A code deliverable in `writes` can route the row to a worker even with `em_run: true`. Split mixed rows by owner. For independent measurement, commission `coordinator:exit-criterion-falsifier` before drafting the task spine. Give it the prime criterion, the verbatim PM promise and repository access. Have the EM row consume the pinned script and baseline as inputs. An ordinary plan row includes task details that would compromise this measurement. It is not `execution_mode: operator`: `performer: em` names an agent seat that can do the work, `operator` says only a person can and surfaces the row to a human. A row that needs a held capability an executor lacks (live credentials, a browser session, seeded users) is never left `executor`: `em` when the EM's session holds it, `operator` when only a person does. A row that messages a peer session (`SendMessage`, a same-repo peer the memo channel cannot reach) is `em`: executors hold no `SendMessage`. |
+| `agent_type` | string | optional | WHICH agent runs the row, **overriding the write-target derivation entirely** (`plan-tasks.schema.json` >= 1.13.0). Absent, the emitter derives the type from `writes` as it always has — plan/problem-body paths to `coordinator:enricher`, everything else to `coordinator:executor` — so a spine omitting it emits unchanged. Optionally plugin-qualified (`coordinator:workflow-maker`). Malformed fails loud at emit; a well-formed unknown passes through, because the engine does not own this repo's agent roster. **NOT the fan-out escape hatch:** a chunk whose work is dispatching N sub-agents is N chunks — one worker per row, disjoint `writes`, all depending on the row producing their shared input. Reach for `agent_type` only where decomposition does not dissolve the need. A row whose work is a heavy command (a test-suite run, a benchmark, a baseline measurement) names `coordinator:test-runner`: `coordinator:executor` is not on the heavy-command allow-list, so the guard denies the run at execute time. The mixed-row refusal still fires first: naming an agent does not reconcile a row writing both an immutable body and ordinary code. |
+| `agent_model` | string | optional, but **required alongside any `agent_type` the engine carries no model row for** — the emit refuses and names this field | WHICH model that agent runs on. The emitter resolves models by table lookup with a silent default, so an agent type it does not know emits `sonnet` with nothing raised and nothing logged — naming an Opus persona and quietly getting Sonnet is the failure this field exists to prevent. |
+| `deferred` | bool | **LEGACY — read-tolerance only, no live authoring path** | Formerly `true` meant this row is NOT shipped by this plan. Superseded by `disposition: backlogged` (see below). Retained on the schema only because a live consumer's corpus still contains it; do not write it on new rows. |
+| `disposition` | enum | optional (default `open`) | **THE authoring surface for row resolution.** `open \| coded \| spun_off \| backlogged \| wont_do`. `open` is live, undecided work. `coded` means the row shipped (evidence: a commit SHA). `spun_off` / `backlogged` / `wont_do` are closed dispositions — the row is not being built by this plan, and each names why. This is a deliberately separate vocabulary from `handoff.carried_items[].disposition` (`carried \| closed \| spun_off \| blocked`, `coordinator/schemas/handoff.schema.json:706-712` <!-- Review: coordinator:code-reviewer — citation off by one, corrected to the disposition field's actual span -->) — the two enums share exactly one member, `spun_off`, and are otherwise disjoint by design: a handoff row answers what TRAVELS to the next session, while a plan-tasks row answers whether the work GOT BUILT. |
+| `disposition_ref` | string | **required for `coded`/`spun_off`/`backlogged`; forbidden for `open`/`wont_do`** | The forward-pointer evidence, singular by contract (never a range, comma-list, or branch name). `coded`: a single 7-40 char hex commit SHA, pattern-validated. `spun_off`/`backlogged`: a single repo-relative path (a spinoff doc, a queue-entry filename). |
+| `disposition_detail` | string | **required for every non-`open` disposition** | Prose rationale. `wont_do` carries no `disposition_ref`, so this is its sole evidence for why the row was cut. |
+| `case_against` | string | **required for `backlogged`/`wont_do`** | The strongest HONEST case for doing the work now, plus the EM's recommendation, confidence, and what would change it. Written at `plan_tasks.mutate set` — no new verb; see § Both-Sides Deferral Argument below. |
+| `pm_approved` | bool | **LEGACY — read-tolerance only, no live authoring path on a governed plan** | On a plan with no `grouping_approvals` frontmatter block (a legacy plan), this per-row bool is still the gate: `false` or absent on a closed-disposition row (or a legacy `deferred: true` row) is a `plan-coverage-checker` flag. On a **governed** plan (frontmatter carries `grouping_approvals` — see § Grouping Approvals below), this field is not read as authorization at all; ratification lives in the plan-document-level `grouping_approvals` block, one per grouping, and a bare `pm_approved: true` on a row in that plan records nothing the gate consults. `coded` never needed PM sign-off either way — it is evidence of work done, not a scope decision. |
+| `body` | string block | optional | Multi-line detail. Maps to the queue entry's `body` field. |
+| `writes` | array of strings | **required on every non-deferred row** (`deferred: true` rows are exempt — harvest candidates, never dispatch candidates) | Repo-relative paths this task writes (plain strings; no glob syntax in this version). This is the surface-vs-write-files-set distinction `surface` points at above: `surface` is the single harvest/coverage primary target, `writes` is the net-new full write set, and write-overlap/wave-map derivation is a pure function of `writes` across the spine's rows. **Three spellings; name the one you wrote and never call any of them "empty".** Key **absent**, or **present with no value** (YAML null — colon, then nothing): equivalent, both *not-yet-knowable*. Such a row is not provably disjoint from any other, so it lands in a solo wave, which then refuses at commit time until the row is filled in. `writes: []` is the opposite — a **positive claim that this row writes nothing**: it may share a wave with declared-writes rows, and is excluded from that wave's commit pathspec. **Every entry is a file.** A trailing `/` or `\` is refused by the schema (`plan-tasks.schema.json` >= 2.0.0) and by the emitter; stripping the separator strands the wave. A memo row writes nothing here (`memo.send` commits in the receiver), so it spells `writes: []`. |
+| `writes_under` | array of strings | optional | Directory prefixes, each ending in `/` or `\`, for a row whose filenames are chosen at run time: a dated audit, a live run's output, a write into a growing corpus. Joins write-overlap and ordering like `writes`. The executor names the files it wrote under each prefix and the commit takes exactly those, bounded to the row's own prefixes. A row with a prefix and no `writes` reads as `writes: []`, never undeclared. A file you can name now belongs in `writes`, not here. |
+| `appends` | array of strings | optional | Subset of `writes` this row only appends one entry to (a shared registry or index). Plans that only append to a path don't collide on it; an append still collides with an in-place write. |
+| `reads_at_head` | array of strings | authored on every executor row (plan-author contract; `plan-tasks.schema.json` does not refuse its absence) | A **HEAD-time reference read** — the path as it stands when this row starts. **Never orders**: a sibling row that writes this same path does NOT order this row after it. Same string-array shape as `writes`. Lists the repo-relative paths the chunk must read at HEAD, including the tests that cover each write. Declare this by default for a read that is only consulted, not consumed. |
+| `consumes` | array of strings | optional | The row needs another row's **output** at this path. **Orders**, exactly as legacy `reads` does: a path here that a sibling row `writes`/`writes_under` orders that writer before this row. Reach for this only where the row genuinely needs the sibling's produced content. |
+| `reads` | array of strings | **LEGACY — not authored on new rows** | Ordered exactly as `consumes` is ordered (never reinterpreted as a HEAD read — doing so silently drops ordering on a plan already carrying it). A live plan's owner splits it by hand into `reads_at_head`/`consumes` when they next touch the spine; `plan-spine-check` prompts this with a non-fatal `LEGACY-READS` line. Refused by the schema alongside either `reads_at_head` or `consumes` on the same row — a mixed row has no single honest reading (`plan-tasks.schema.json` >= 3.2.0). |
+| `depends_on` | array of objects | optional; **absence is a positive claim of no non-computable gate on this row** | One entry per predecessor row this task's execution is gated on — object shape `{chunk, gate_kind, note?}`, never a bare chunk-id list. Required wherever the author imposes a gate the write-overlap graph cannot derive on its own (never for write-overlap itself — the wave-builder computes that from `writes`/`writes_under`/`consumes`). Full field shape, valid `gate_kind` values, and a worked example: § Substrate-Migration Sequencing below. |
+| `depends_on_plan` | array of objects | optional | One entry per chunk of ANOTHER plan in this repo this row waits on — `{plan, chunk, gate_kind}`, `plan` a repo-relative path (no `..`, no leading `/`), `gate_kind` as in `depends_on`. The emitter withholds the row, and its dependents transitively, until the named chunk is `coded`; a missing plan, unknown chunk or terminal non-coded predecessor is refused (`mise-prep-gate`: `predecessor-plan-dangling`). Not sequenced within one mise run: the dependent waits for the next. Cross-repo blockers use `external_gate`. Tripwire: `A-SAME-RUN-PLAN-DEPENDENCY-IS-NOT-SEQUENCED-WITHIN-THE-RUN`. |
+| `external_gate` | array of objects | optional | Declared blockers on work owned by ANOTHER repo — one entry per blocking party. Each entry: `owner_repo` (required, bare hyphenated repo shortname; confirm the spelling with `machine-local keys | grep '^repos\.'`; never this repo's own shortname — that's an intra-plan blocker, belongs on `depends_on` — and never a session id), `condition` (required, prose — what must become true before this row executes), `closure_evidence` (optional — memo path, commit SHA, or probe naming HOW closure is or will be verified; clears nothing on its own), `cleared` (optional bool — asserts the gate IS discharged; `cleared: true` clears it outright, `cleared: false` is an explicit negative that overrides a truthy `closure_evidence`), `closure_key` (optional object, `{kind, id}` — the machine-matchable IDENTITY of what discharges the gate, `kind` one of `deliverable`\|`memo-thread`; a reader matches it against a `discharges.closure_key` block on a cross-repo memo from `owner_repo` and may propose the `cleared: true` flip, never perform it), `blocks` (optional, enum `execution`\|`ac-closure`, default `execution` — whether the gate blocks the row's execution or only a named acceptance criterion's closure). A sibling field to `depends_on`, not nested in it: an external blocker has no local predecessor row, so it cannot fill `depends_on[].chunk`. NOT for intra-plan edges (use `depends_on`) and NOT a substitute for the write-overlap gate the wave-builder computes from `writes`/`writes_under`/`consumes` (legacy `reads`). |
+| `traces_to_brief` | string | **required on every non-`deferred`, open/coded row when the plan body carries a `## PM brief` section** | A substring of that section's text, after whitespace normalisation, naming the brief phrase this row serves. Checked by `plan-spine-check.py` (`trace_ok`), which reports STRUCTURAL for a row that omits it or whose value paraphrases rather than quotes. A plan with no `## PM brief` section is exempt — the checker reports an informational `NO-BRIEF` line instead. A row that can quote no phrase is scope growth: surface it in the row body rather than inventing a trace. |
+
+**Which closure field to write.** Three fields on an `external_gate` entry look related and
+answer different questions: `condition` is reader-facing prose, never machine-evaluated —
+what a human reads to judge the gate. `closure_evidence` names HOW closure is or will be
+verified — a probe, a path, a SHA — and clears nothing by itself. `closure_key` names WHAT
+identity discharges the gate, machine-matchable and writable before the discharge happens.
+`cleared: true` is the one and only clearing path, on both readers. Reaching for
+`closure_evidence` to declare a gate discharged is the common mistake — set `closure_key` for
+identity and flip `cleared: true` to actually clear it.
+
+**Closure needs PM ratification — this is not a self-service escape hatch.** A row resolved to
+`spun_off`, `backlogged`, or `wont_do` is a plan author cutting scope, and that cut needs the
+PM's sign-off before it counts as closed. On a **governed** plan (§ Grouping Approvals below)
+that sign-off lives on the plan document itself, as a `grouping_approvals` block per grouping —
+`do` / `defer` / `ruled_out` — not on the individual row. `plan-coverage-checker` is a
+**report-only** surface: it surfaces an unratified cut to a plan author at review time, but it
+does not itself gate anything closed. The hard enforcement — the check that actually refuses to
+treat a row as authorized-closed — lives in the engine's frontmatter layer
+(`schema_validate.py`'s `check_plan_tasks_grouping_approval`) together with the write-guard pair
+that blocks a plan-body edit from mutating its own approval state. Only a grouping carrying
+`status: approved`, a non-empty `pm_utterance`, and a digest that matches a fresh recomputation
+over the grouping's current membership authorizes the rows in it; a plan author toggling
+`pm_approved: true` on a governed plan's row does not do this work — see the table above.
+
+**An execution authorization is not a scope authorization.** "Handoff for execution when ready,"
+an `execution_authorized_at` stamp, or any prior go-ahead on the plan authorizes *building what
+the plan says* — it never pre-approves a scope decision the plan makes afterwards. A closed
+disposition IS a scope decision, so it is never covered by an earlier "execute when ready."
+Neither are changed deliverables. The PM's framing, verbatim:
+
+> "sometimes EMs just think that because I said 'handoff for execution when ready' that that
+> constitutes an approval of whatever the plan will become. Instead, I'd rather that deferrals get
+> flagged to me, and a 'when ready' doesn't cover 'scope-shaped' items or 'deliverables changing'."
+
+On a governed plan, that utterance is what `pm_utterance` on the grouping's `grouping_approvals`
+block carries — verbatim, never synthesized or backfilled from "the PM would have approved."
+`pm_approved: true` on the row itself is the pre-grouping shape: still read-tolerated on a legacy
+plan, but it is a bare bool with no utterance attached, which is exactly the gap the grouping
+block closes. An EM concluding the PM would have approved is the failure this whole mechanism
+exists to make visible. Flag the cut and get the answer; do not infer it.
+
+**`deferred` is legacy; `disposition` is the live vocabulary.** New plans author `disposition`
+directly — a row that ships is `disposition: coded` with the shipping commit SHA in
+`disposition_ref`, not left implicitly-shipped-by-absence. `deferred: true` with no `disposition`
+set is treated as legacy-equivalent to `disposition: backlogged` by every live consumer
+(`coordinator-harvest-deferrals`, `plan-coverage-checker`) — read-tolerance for the pre-existing
+corpus, never a shape to write on a new row.
+
+### Both-Sides Deferral Argument (`case_against`)
+
+A candidate scope-cut row is authored `open`, carrying its argument, and only later flipped to
+`backlogged`/`wont_do` once ratified. That argument is **both-sided**, not a one-sided pitch for
+the cut: the case FOR (`disposition_detail`), the case AGAINST (`case_against`), and a
+recommendation naming the EM's confidence and what would change it.
+
+**This requirement is blanket, not scoped to the EM's own uncertainty.** An EM who is confident
+in a cut does not get to skip `case_against` on the theory that a confident cut needs no
+counter-argument — the EM proposing the cut has already decided, which makes the EM the *least*
+reliable party to judge which cuts deserve the PM's attention. The field exists precisely for the
+cuts the EM feels most sure about, not the ones already in doubt.
+
+**Honest-limit clause.** The bar is the strongest HONEST case against the cut, not any case. A
+strawman — a case against phrased so weakly it can't win — satisfies the field's mechanical
+presence requirement while defeating the rule it exists to serve. `plan-coverage-checker` narrows
+this (a specificity sub-check asking whether `case_against` names a concrete consequence tied to
+the row's own surface, versus merely negating `disposition_detail`) but cannot fully close it by
+grep alone — presence of the field does not settle whether the question was honestly asked. Read
+the field, don't just count it.
+
+**PM ruling — the positive clause.** An EM's case FOR deferring often rests on a constraint only
+the PM can lift: cross-team alignment the EM cannot get, a resourcing call the EM cannot make.
+Because that constraint is visible only to the PM, `case_against` should name specifically WHAT
+would have to change and WHO could change it — not just assert that the cut is disputable. This
+is exactly why the argument is put to the PM rather than settled by the EM: the PM may bring
+authority to the conversation the EM does not have, so a deferral's own reason can EVAPORATE
+mid-conversation rather than being cleanly ratified or rejected as recorded. That is also why the
+requirement stops at showing the argument and does not extend to sealing `pm_utterance` against
+it after the fact — the argument is read live, at the moment of ratification, not audited later
+as a static fact.
+
+**The n=4 rule.** At 5+ candidate scope-cut rows, the EM does not enumerate five separate
+arguments. It describes the shape the cuts form, groups them into buckets, and proposes a
+spinoff per bucket. A long deferral list is itself a **scope-misalignment signal** — scope drift
+surfacing during investigation is normal and blameless, and the correct response is re-scoping,
+not writing more documentation to justify the drift. This doctrine is descriptive, not punitive:
+a plan that grows a long deferral slate found something real about its own scope, and the bucket
+response is how that finding gets acted on. The threshold of 4 is **provisional** — inferred from
+the PM's "I've never seen more than four," not a value the PM deliberately fixed — and should be
+re-derived once `plan-coverage-checker` has counted real plans. A number whose provenance is
+invisible cannot be revised by anyone who did not write it, so this paragraph is that provenance.
+
+**The airtime discriminator.** Where the EM is unsure how much depth a given cut deserves, the
+test is **load-bearingness**, not EM confidence — how much would break, or how much of the plan's
+outcome would change, if the cut turned out to be wrong, not how sure the EM feels about it.
+
+### Authoring for width
+
+Workflows exist to maximise concurrency and minimise wall clock — a two-wide workflow is a waste,
+even on a four-core box. A spine chained C1→C2→C3→...→CN runs about one wide regardless of what
+the scheduler can do, because the critical path IS the whole plan. Authoring for width is a
+drafting discipline, not a scheduler feature:
+
+- **Interface-first chunk in wave 0.** Put contracts, types, stubs and schema in one small chunk
+  that lands first, so every dependant builds against the contract instead of waiting on the
+  implementation. This also cuts cross-chunk seam defects: a dependant coded against a landed
+  interface cannot silently drift from an implementation that has not landed yet, the way two
+  chunks racing against a shared, evolving shape can.
+- **File-level `writes` over `writes_under`.** A directory prefix orders every row that shares it
+  as one blob; a file-level `writes` lets the wave-builder see two rows in the same directory as
+  disjoint.
+- **`reads_at_head` by default, `consumes` only for real output consumption.** A row that only
+  consults a sibling's file, never its output, orders itself needlessly behind that sibling if it
+  declares `reads`/`consumes` — declare `reads_at_head` instead, which never orders.
+- **Shared append-only registry** (a contracts or gate index many plans add to): rows that add to it
+  declare it in `appends` (and `writes`); rows that only read it declare `reads_at_head`. A
+  `consumes` on such a hub orders the reader after every writer across every plan and cycles
+  against declared plan order. A hub that every plan only appends to goes once in the repo's
+  `coordinator.local.md` frontmatter `append_only_paths` (comma-separated). The seam check then
+  treats every writer of it as appending, with no per-row `appends`.
+- **Critical path ≤ ~⅓ of dispatchable rows**, measured by `plan-spine-check`'s `WIDTH` line
+  (`max=<n> critical-path=<k>/<N> share=<k/N>`). This is an authoring target, not a gate — the
+  checker reports the share, it never refuses on it.
+- **`## Width rationale`** is the one way to state why a spine is narrower than 3 dispatchable
+  rows — required whenever `plan-spine-check` reports `max < 3` and there are at least 3
+  dispatchable rows; absent that section, the flag fires (advisory, never fatal).
+
+**Worked example.** A plan that chains 8 rows
+C1→C2→C3→C5→C7, so its critical path is roughly the whole plan. Rewritten interface-first: C1
+(schema/contract stub) lands alone in wave 0; C2, C3, C5 build against the landed contract and run
+concurrently in wave 1, each with disjoint file-level `writes` and `reads_at_head` (not `reads`)
+against C1's output; C7 (the row that actually consumes what C2/C3/C5 produce) declares `consumes`
+against their `writes` and lands in wave 2. Three waves rather than five serialized rows, and the
+critical path drops from "the whole chain" to two hops.
+
+### Grouping Approvals — the live ratification mechanism
+
+A plan's frontmatter may carry a `grouping_approvals` key. Bare presence of that key is the
+**whole** discriminator between a **governed** plan and a **legacy** one — there is no
+`schema_version` conjunct and no version fallback anywhere in the read path. A plan without the
+key is legacy and keeps the per-row `pm_approved` gate described above, unchanged. A plan with
+the key is governed, and ratification for its closed rows lives on the block, not on the row.
+
+Three groupings, **derived** from each task-spine row's `disposition` and never stored anywhere
+themselves:
+
+- **`do`** — rows with `disposition: open` or `disposition: coded`. Live or shipped work; never
+  gated by this mechanism.
+- **`defer`** — rows with `disposition: spun_off` or `disposition: backlogged`.
+- **`ruled_out`** — rows with `disposition: wont_do`.
+
+Each grouping carries its own approval block: `status` (`pending` | `approved`), `approver`,
+`approved_at` (a date), `pm_utterance` (the PM's verbatim reasoning — required non-empty when
+`status: approved`), and `digest` (`sha256:<64 hex>`, required when `status: approved`).
+Plan-level approval is the **sum** of the three block statuses, computed at read time — there is
+no fourth "plan approved" field to keep in sync, because a stored rollup is a second home for a
+derivable truth and the two would drift.
+
+**The digest's scope is narrow on purpose.** It covers only the sorted set of `(row id,
+disposition)` pairs for the rows currently in that grouping — nothing else. It does **not** cover
+plan body prose, row order, row `body`/`disposition_detail` text, or any other frontmatter field.
+Widening it to a whole-body hash is the specific regression to avoid: a whole-document digest
+looks like it makes approval "more thorough," but it actually reintroduces self-certification —
+whoever edits the plan can recompute and re-stamp a whole-body hash themselves, exactly as they
+could a bare bool, just with more bytes hashed. The narrow membership-set digest is what forces a
+fresh PM utterance whenever the *set of rows in a grouping* changes, without also invalidating
+approval every time someone fixes a typo in unrelated prose.
+
+**Presence-only is not taken bare, either.** A governed plan whose `grouping_approvals` block is
+malformed, or that is missing the block a closed row's grouping needs, fails loud with a remedy
+naming the grouping — it does not silently degrade to the legacy per-row gate. A malformed
+governed plan is a defect to fix, not a reason to fall back.
+
+### Harvest routing (informational — the harvest CLI owns the mechanics)
+
+The harvest-eligible slice of `change_kind` is the project-tier subset
+(`script-edit`, `skill-edit`, `wiki-append`, `wiki-new`, `hook-edit`, `agent-prompt-edit`,
+`doc-edit`, `test-edit`, `code-edit`, `config-edit`, `verification`) — these route to `coordinator-queue-append --schema
+improvement-queue --queue-scope <row queue_scope, default project>`. The remaining two
+values (`doctrine-edit`, `snippet-sync-update`) route instead to
+`coordinator-lesson-promote` (the lessons-outbox path) — the improvement-queue schema
+rejects those two kinds at project scope. Harvested rows land with `status: open` (never
+the queue's own `status: deferred` value — a harvested row is newly-opened work, not a
+pre-deferred queue entry). **`## Anti-scope` items are never harvested**, regardless of
+their `deferred`/`pm_approved` values — anti-scope is a warning about what NOT to do, not
+a deferred-work candidate.
+
+**A harvested deferral carries both sides.** The queue entry a harvest writes carries
+`title`/`body`/`surface`/`change_kind`/`proposed_action` — all of which state the case FOR the
+work. Without more, the moment a deferral becomes a backlog item the only surviving record is the
+argument that *won* the cut, and the triager who picks it up months later inherits a one-sided
+file with no way to see what was argued on the other side. `improvement-queue.schema.json` (1.2.0)
+therefore carries an optional `case_against` string mirroring the task-spine field (§ Both-Sides
+Deferral Argument above), so the argument survives the cut rather than stopping at the plan.
+
+The field is **optional, and not yet populated**: the harvest CLI is owned by the control-plane
+engine, not by this doctrine surface, so the schema half lands here while the population half is
+requested of that capability separately. An entry written by today's harvest simply omits the
+field and stays valid. Do not read the field's presence in the schema as evidence the harvest is
+already filling it.
+
+### Malformed-row disposition
+
+**Keep the fence immediately under the `## Tasks` heading — only blank lines are tolerated between them.** The parser-locate rule (§ Machine-Parseable Task Spine above) permits ONLY blank lines between the `## Tasks` heading and the ` ```yaml plan-tasks ` fence; any non-blank content there — including an HTML review comment — makes the locator return nothing, which the harvest CLI reads as "no spine yet" and silently skips (never a loud failure). Put review/chunking comments AFTER the fence, or inside a chunk body, never between the heading and the fence.
+
+A row missing a required field, or a block that fails `yaml.safe_load` entirely, is:
+
+- **SKIPPED-WITH-WARNING** by the harvest (defensive parse-or-skip — one bad row must not
+  abort a harvest run over an otherwise-valid spine).
+- **FLAGGED** by `plan-coverage-checker` — report-only, but the surface a plan author
+  actually sees at review time.
+
+**Post-scaffold hand edits to the `## Tasks` block are Tier-2 (warn, never block)** — the same
+posture the whole coordinator system applies to free-form prose-seam edits. A hand-edited
+row that drifts from the schema is warned on, not rejected outright; the mechanical gates
+above (coverage-checker FAIL-LOUD, harvest WARN-AND-SKIP) are what actually catch drift at
+the points that matter.
+
+### New Decision Records: writes_under, Not a Projected Filename
+
+**A row creates a record only with a human user's verbatim quote and date in hand that state the
+decision outright; if unclear, ask the PM (`A-DECISION-RECORD-IS-THE-PMS`). A spec or requirement
+is a wiki page, a process rule a doctrine, guard or engine change, a gap a memo or lesson, never
+a record.** **A chunk that creates a new `docs/decisions/` record does not know its
+`DR-<N>` id at plan-authoring time.** `coordinator-doc-new --type decision` allocates it at scaffold time
+(`coordinator_core/ops/docgen/dr_allocator.py::allocate_dr_number`, the engine's own copy) — the
+one allocator that reads BOTH existing filenames and frontmatter `id:` fields. Never project a number with a hand-typed
+probe (`ls docs/decisions | grep -oE 'DR-[0-9]+' | sort | tail -1` and variants): a lexical `sort`
+returns the id that sorts last, not the highest, and even a correct probe races every concurrent
+plan landing on the same projection.
+
+So a task-spine row that creates one MUST declare `writes_under: ["docs/decisions/"]` (see the
+field table above) — the "filenames chosen at run time" case it exists for — never a `writes:`
+entry naming a guessed filename. `writes:` freezes at spine-emission time; a guessed filename
+frozen there diverges from the allocator-assigned one, and the committer refuses the undeclared
+path as a pathspec divergence. Prose in the row cannot widen a scope emission already froze.
+
+### App Router Dynamic Segments: Name the File in writes:
+
+A Next.js App Router path (`src/app/(main)/players/[slug]/page.tsx`) names a concrete file, not a
+glob, even though it carries `[`/`]`/`(`/`)` — declare it directly in `writes:` and keep
+file-level collision detection. The emitter's pathspec derivation (`inventory_mint.is_glob_pathspec`,
+`pathspec.py`) treats a bracket or paren confined to a WHOLE path segment — a dynamic route
+segment (`[slug]`, `[...slug]`, `[[...slug]]`) or a route group (`(main)`) — as literal, never as
+glob metacharacter; only a bare `*`, `?`, or a bracket/paren that spans more than one segment or
+is unbalanced is refused as an unbounded pathspec. The committer receives the path with git's own
+`:(literal)` pathspec magic prefixed automatically, so git's default glob-reading of `[`/`]`
+never disagrees with this classification.
+
+Fall back to `writes_under: ["app/<route>/[param]/"]` only for the ordinary "filenames chosen at
+run time" case (see New Decision Records above) — never merely because the filename contains
+brackets. If a footprint entry's brackets/parens are NOT confined to a whole segment (a stray
+`[` mid-segment, or a shape this rule does not recognize), an explicit `:(literal)`-prefixed
+entry is also accepted.
+
+## Substrate-Migration Sequencing
+
+When a plan introduces a layout change (directory shape, file naming, schema location, persistence path) that a downstream producer depends on, the layout-creation work MUST be its own explicit task that lands BEFORE the producer task — not assumed to "exist by the time the producer runs." Plan-documented and reviewer-approved layout invariants do not guarantee runtime existence; the executor for the producer task will hit `ENOENT` / `IsADirectoryError` / `FileNotFoundError` at first run and the recovery shape (create directory inline, fall back to old path, etc.) is exactly the silent-pick footgun this rule prevents.
+
+**Procedure at plan-write time:**
+
+1. Walk every layout assumption the plan makes (new directories, new schemas, new persistence paths, new registry entries, renamed/moved files).
+2. For each, ask: *does this exist at the moment the producer task runs?* If "yes, because Task K creates it" — Task K must precede the producer task explicitly, declared on the producer's `## Tasks` row via `depends_on` (`plan-tasks.schema.json`, ≥ 1.5.0). It is an array of objects, one per predecessor — a producer with three predecessors carries three entries — and each entry names its gate kind, because a bare chunk-id list would force the EM to re-derive the kind from prose at execute time:
+
+   ```yaml
+   - id: C7
+     title: Emit the projection into the new layout
+     change_kind: code-edit
+     surface: coordinator_core/projection/
+     depends_on:
+       - chunk: C3
+         gate_kind: output-consumption-runtime
+         note: C3 creates state/projections/ — C7 opens it at first run.
+       - chunk: C4
+         gate_kind: output-consumption-runtime
+         note: C4 lands the schema C7 validates against at runtime.
+   ```
+
+   A layout artifact that must EXIST when the producer *executes* is `output-consumption-runtime`, not write-overlap — the two chunks need not write the same file at all. Use `epistemic-premise` only for a predecessor that decides whether this row should exist. Do **not** hand-declare `file-write-overlap`: it is computed from the write-target graph (`skills/execute-plan/SKILL.md` Phase 1.6), and a hand-written copy is a second source of truth free to desync. `output-consumption-content` and `contract-change` are not writable here either — Phase 1.6 requires both to downgrade to concurrent-with-pinned-interface, so pin the interface in the consumer's body instead of declaring an edge. If the predecessor is owned by ANOTHER repo rather than a row in this plan's spine, `depends_on` cannot express it at all — use `external_gate` instead (`plan-tasks.schema.json` ≥ 1.8.0, § Machine-Parseable Task Spine above).
+3. If "yes, because the substrate is naturally present" — grep the substrate to confirm. Don't assume; tests in CI run on clean checkouts.
+4. If the answer is genuinely "no, the producer creates it" — that producer task's spec MUST include the creation step explicitly. Not a side-effect, not "it'll mkdir as needed" — an explicit step in the task body.
+
+**Non-discriminating reviewer rationale is the warning sign.** When a reviewer's rationale for accepting a layout decision is true of multiple shapes (e.g., "PersistentClient needs a directory" — true of both old and new shapes), the reviewer didn't actually pick the right shape; they ratified a non-decision. Plan reviewers should be asked: *what about your rationale would change if we picked the OPPOSITE layout?* If the answer is "nothing," the rationale is non-discriminating and the layout decision isn't actually grounded in this review. Re-decide explicitly, or flag the decision as deferred.
+
+**Default-RETIRE is lazy when an axiom assigns production capability to a specialist repo.** When an axiom assigns a domain to a specialist repo, it assigns *production capability*, not just receive-side responsibility for existing artifacts. The correct default disposition for types the specialist doesn't yet produce is PORT (specialist authors the missing producers); RETIRE is the override case requiring explicit per-type justification of why coverage isn't lost. Defaulting 39 specialist-only chunk types to RETIRE because the specialist lacked producers was the documented error; PM corrected it hard.

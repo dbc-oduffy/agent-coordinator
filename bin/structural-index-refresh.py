@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """structural-index-refresh -- never-blocking ceremony hook for project-rag's `ensure`.
 
-Keeps `<repo>/.structural-index/` current by running project-rag's
+Keeps `<repo>/.structural-index/` current by running example-retrieval-repo's
 `project_rag_scripts/structural_index_refresh.py ensure` at ceremony gates. Contract:
-`<project-rag>/project_rag_scripts/structural_index_templates/README.md`.
+`<example-retrieval-repo>/project_rag_scripts/structural_index_templates/README.md`.
 
 Always exits 0. Prints one line only when it did something notable. Silent exit 0 when
-project-rag is not on this box (registry key `repos.project_rag`) or when the kill-switch
+Example-retrieval-repo is not on this box (registry key `repos.project_rag`) or when the kill-switch
 `COORDINATOR_STRUCTURAL_INDEX_REFRESH_OFF` is set to a non-empty value.
 
 A missing `status.json` or `full_rebuild_required` means a cold build (~3 min): started
@@ -79,7 +79,7 @@ _monotonic = time.monotonic
 
 
 def resolve_index_repo() -> Optional[Path]:
-    """project-rag checkout from the machine-local registry; None when absent for any reason."""
+    """example-retrieval-repo checkout from the machine-local registry; None when absent for any reason."""
     try:
         from coordinator_core.machine_resolver import registry_get
         value = registry_get(REGISTRY_KEY) or ""
@@ -214,7 +214,7 @@ def _wait_with_progress_ceiling(proc: "subprocess.Popen") -> "tuple[int, bool]":
             return NO_PROGRESS_EXIT, True
 
 
-# project-rag's per-repo lock: a concurrent `ensure` exits 3. Benign -- the other run records its own outcome.
+# example-retrieval-repo's per-repo lock: a concurrent `ensure` exits 3. Benign -- the other run records its own outcome.
 ALREADY_RUNNING = 3
 
 

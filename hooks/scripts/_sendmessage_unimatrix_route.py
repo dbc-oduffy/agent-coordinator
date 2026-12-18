@@ -21,6 +21,7 @@ SETTINGS_HOME_KEY = "COORDINATOR_SETTINGS_HOME"
 ACKNOWLEDGEMENT = "not observed"
 MARKER_MAX_AGE_SECONDS = 24 * 3600
 SEND_TIMEOUT_SECONDS = 40
+ROSTER_TIMEOUT_SECONDS = 15
 
 
 def _unimatrix(name: str) -> ModuleType:
@@ -144,6 +145,53 @@ def _prune(marker_dir: Path, now: float) -> None:
         pass
 
 
+def _launcher_argv() -> list[str] | None:
+    """argv prefix that runs unimatrix-send (native launcher on win32, else the script), None when absent."""
+    launcher = Path(_launcher(True)) if sys.platform == "win32" else None
+    if launcher is not None and launcher.is_file():
+        return [str(launcher)]
+    script = _send_script()
+    return [sys.executable, str(script)] if script.is_file() else None
+
+
+def roster_rows(runner: Any = None, timeout: float = ROSTER_TIMEOUT_SECONDS) -> dict[str, str | None]:
+    """Exact router-roster names mapped to their box (None when '-'), from `unimatrix-send --list`.
+
+    Empty when the launcher is absent, fails, times out or prints no table; callers keep the registry verdict.
+    """
+    command = _launcher_argv()
+    if command is None:
+        return {}
+    try:
+        done = (runner or _run)([*command, "--list"], timeout)
+    except (subprocess.TimeoutExpired, OSError):
+        return {}
+    if getattr(done, "returncode", 1) != 0:
+        return {}
+    rows: dict[str, str | None] = {}
+    in_table = False
+    for line in (done.stdout or "").splitlines():
+        cells = line.split("\t")
+        if cells[0] == "NAME":
+            in_table = True
+        elif in_table and len(cells) >= 2 and cells[0].strip():
+            box = cells[1].strip()
+            rows.setdefault(cells[0].strip(), None if box in ("", "-") else box)
+    return rows
+
+
+def resolve_with_roster(to: str, entries: list[dict], runner: Any = None) -> dict:
+    """`resolve` against the session registry; only on `unknown`, an exact name in the router roster is unique."""
+    resolved = resolve(to, entries)
+    if resolved["state"] != "unknown":
+        return resolved
+    roster = roster_rows(runner)
+    if to not in roster:
+        return resolved
+    row = {"address": to, "box": roster[to]}
+    return {"state": "unique", "address": to, "box": roster[to], "candidates": [row], "nearest": []}
+
+
 def _first_line(*streams: Any) -> str:
     for stream in streams:
         for line in (stream or "").splitlines():
@@ -163,13 +211,8 @@ def send_once(address: str, text: str, key: str, *, marker_dir: Any = None, runn
         return {"sent": sent, "duplicate": duplicate, "transport": transport, "rc": rc,
                 "acknowledgement": ACKNOWLEDGEMENT}
 
-    script = _send_script()
-    launcher = Path(_launcher(True)) if sys.platform == "win32" else None
-    if launcher is not None and launcher.is_file():
-        command = [str(launcher)]
-    elif script.is_file():
-        command = [sys.executable, str(script)]
-    else:
+    command = _launcher_argv()
+    if command is None:
         return result(False, f"not sent: Unimatrix launcher absent under settings-home key {SETTINGS_HOME_KEY}")
     directory = Path(marker_dir) if marker_dir is not None else _unimatrix("paths").state_dir() / "hook-sends"
     now = time.time()

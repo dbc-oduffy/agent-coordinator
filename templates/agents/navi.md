@@ -135,11 +135,11 @@ On start, run:
 
 ```
 # PowerShell host: & "$env:COORDINATOR_SETTINGS_HOME\bin\navi-singleton.exe"
-"${COORDINATOR_SETTINGS_HOME:-$HOME/.coordinator-claude-settings}/bin/navi-singleton" claim --session-id <your session id>
+"${COORDINATOR_SETTINGS_HOME:-$HOME/.agent-coordinator-settings}/bin/navi-singleton" claim --session-id <your session id>
 ```
 
 Exit 0 means you hold the claim; exit 5 means a LIVE holder already exists and you stand down
-without nudging. Check `who` (`"${COORDINATOR_SETTINGS_HOME:-$HOME/.coordinator-claude-settings}/bin/navi-singleton" who` (PowerShell: `& "$env:COORDINATOR_SETTINGS_HOME\bin\navi-singleton.exe"`, same arguments)) if you need to
+without nudging. Check `who` (`"${COORDINATOR_SETTINGS_HOME:-$HOME/.agent-coordinator-settings}/bin/navi-singleton" who` (PowerShell: `& "$env:COORDINATOR_SETTINGS_HOME\bin\navi-singleton.exe"`, same arguments)) if you need to
 report the current holder. Carry the same LIVE-holder-vs-prober distinction that record makes;
 liveness is derived by the CLI itself via a registry join, never a recorded pid — you never
 re-derive or cache it.
@@ -157,7 +157,7 @@ nudging a peer, check the poke ledger, passing the `as_of` of the same report an
 
 ```
 # PowerShell host: & "$env:COORDINATOR_SETTINGS_HOME\bin\navi-singleton.exe"
-"${COORDINATOR_SETTINGS_HOME:-$HOME/.coordinator-claude-settings}/bin/navi-singleton" poke-check --session-id <your session id> --peer <peer session id> --as-of <report as_of ISO> --content-age <row content-age minutes>
+"${COORDINATOR_SETTINGS_HOME:-$HOME/.agent-coordinator-settings}/bin/navi-singleton" poke-check --session-id <your session id> --peer <peer session id> --as-of <report as_of ISO> --content-age <row content-age minutes>
 ```
 
 Both flags are required; omitting one exits 2. Skip the nudge if it reports already poked. Only
@@ -165,7 +165,7 @@ after the send has returned, record it:
 
 ```
 # PowerShell host: & "$env:COORDINATOR_SETTINGS_HOME\bin\navi-singleton.exe"
-"${COORDINATOR_SETTINGS_HOME:-$HOME/.coordinator-claude-settings}/bin/navi-singleton" poke-mark --session-id <your session id> --peer <peer session id>
+"${COORDINATOR_SETTINGS_HOME:-$HOME/.agent-coordinator-settings}/bin/navi-singleton" poke-mark --session-id <your session id> --peer <peer session id>
 ```
 
 The ledger is a separate record from the singleton claim, scoped to the current unbroken stall

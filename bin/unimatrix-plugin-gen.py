@@ -26,7 +26,8 @@ UNMAPPED_NAME = "UNMAPPED.json"
 TOKEN_RE = re.compile(r"\$\{CLAUDE_PLUGIN_ROOT\}|\$CLAUDE_PLUGIN_ROOT\b")
 TOOL_NAME_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 SKIP_NAMES = frozenset({"__pycache__", ".DS_Store", ".git"})
-DOCTRINE_SOURCES = ("global-doctrine/CLAUDE.md", "global-doctrine/rules/rules.md")
+DOCTRINE_NAMES = ("AGENTS.md", "CLAUDE.md")
+RULES_SOURCE = "global-doctrine/rules/rules.md"
 NO_MAP = "host has no mapping table entry"
 
 
@@ -131,16 +132,26 @@ class _Plan:
         return self.put(rel, data, kind, source)
 
 
-def _doctrine_text(plugin_root):
+def _doctrine_source(plugin_root) -> "tuple | None":
+    """(root, repo-relative doctrine source) for the first root holding global-doctrine/AGENTS.md, else legacy CLAUDE.md; None when none does."""
     base = plugin_root
     for root in (base.parent, base, base.parent / "templates", base / "templates"):
-        if (root / DOCTRINE_SOURCES[0]).is_file():
-            parts = [_lf((root / s).read_text(encoding="utf-8")) for s in DOCTRINE_SOURCES if (root / s).is_file()]
-            return "\n".join(parts)
+        for name in DOCTRINE_NAMES:
+            if (root / "global-doctrine" / name).is_file():
+                return root, f"global-doctrine/{name}"
     return None
 
 
-def _inventory(plugin_root):
+def _doctrine_text(plugin_root) -> "str | None":
+    found = _doctrine_source(plugin_root)
+    if found is None:
+        return None
+    root, rel = found
+    parts = [_lf((root / s).read_text(encoding="utf-8")) for s in (rel, RULES_SOURCE) if (root / s).is_file()]
+    return "\n".join(parts)
+
+
+def _inventory(plugin_root) -> list:
     """(kind, rel source) of every translatable item, for a host whose table is empty."""
     items = []
     for kind, sub in (("agent", "agents"), ("command", "commands")):
@@ -153,8 +164,9 @@ def _inventory(plugin_root):
                   if not c.is_symlink()]
     if (plugin_root / "hooks" / "hooks.json").is_file():
         items.append(("hooks", "hooks/hooks.json"))
-    if _doctrine_text(plugin_root) is not None:
-        items.append(("rules", DOCTRINE_SOURCES[0]))
+    found = _doctrine_source(plugin_root)
+    if found is not None:
+        items.append(("rules", found[1]))
     return items
 
 
@@ -248,6 +260,8 @@ def _command_skills(plan, plugin_root) -> None:
         out = f"skills/{name}/SKILL.md"
         head, body = _split_frontmatter(plan.rewrite(_lf(p.read_text(encoding="utf-8"))))
         head = list(head or [])
+        if (_field(head, "disable-model-invocation")[1] or "").lower() == "true":
+            continue
         i, _ = _field(head, "name")
         if i is None:
             head.insert(0, f"name: {name}")
@@ -255,7 +269,7 @@ def _command_skills(plan, plugin_root) -> None:
             head[i] = f"name: {name}"
         _ensure_description(head, body, name)
         text = _join_frontmatter(head, body)
-        if getattr(plan, "host", None) == "agy" and len(text.encode("utf-8")) > plan.cfg["max_text_bytes"]:
+        if len(text.encode("utf-8")) > plan.cfg["max_text_bytes"]:
             _put_split_skill(plan, name, text, src)
         else:
             _put_skill_md(plan, out, text, src)
@@ -338,6 +352,8 @@ def _skills(plan, plugin_root) -> None:
         text = plan.rewrite(_lf((child / "SKILL.md").read_text(encoding="utf-8")))
         head, body = _split_frontmatter(text)
         head = list(head or [])
+        if (_field(head, "disable-model-invocation")[1] or "").lower() == "true":
+            continue
         i, name = _field(head, "name")
         name = name or child.name
         if i is None:
@@ -1361,18 +1377,20 @@ Coordinator skills and agents are authored against Claude Code tool names; use t
 
 
 def _rules(plan, plugin_root) -> None:
+    found = _doctrine_source(plugin_root)
+    source = found[1] if found else f"global-doctrine/{DOCTRINE_NAMES[0]}"
     if getattr(plan, "host", None) == "agy":
         head = [f"trigger: {plan.cfg['rules_trigger']}"]
         data = _join_frontmatter(head, AGY_TOOL_SURFACE_MAPPING).encode("utf-8")
         cap = plan.cfg["max_text_bytes"]
         if len(data) > cap:
-            plan.miss("oversize", DOCTRINE_SOURCES[0], f"{len(data)} bytes exceeds the {cap}-byte cap")
+            plan.miss("oversize", source, f"{len(data)} bytes exceeds the {cap}-byte cap")
             return
-        plan.put(plan.cfg["rules_path"], data, "rules", DOCTRINE_SOURCES[0])
+        plan.put(plan.cfg["rules_path"], data, "rules", source)
         return
     text = _doctrine_text(plugin_root)
     if text is None:
-        plan.miss("rules", DOCTRINE_SOURCES[0], "no global-doctrine/CLAUDE.md beside the plugin root")
+        plan.miss("rules", source, "no global-doctrine/AGENTS.md (or legacy CLAUDE.md) beside the plugin root")
         return
     head, body = _split_frontmatter(plan.rewrite(text))
     if getattr(plan, "host", None) == "vibe":
@@ -1380,9 +1398,9 @@ def _rules(plan, plugin_root) -> None:
         data = _lf(body).encode("utf-8")
         cap = plan.cfg["max_text_bytes"]
         if len(data) > cap:
-            plan.miss("oversize", DOCTRINE_SOURCES[0], f"{len(data)} bytes exceeds the {cap}-byte cap")
+            plan.miss("oversize", source, f"{len(data)} bytes exceeds the {cap}-byte cap")
             return
-        plan.put(plan.cfg["rules_path"], data, "rules", DOCTRINE_SOURCES[0])
+        plan.put(plan.cfg["rules_path"], data, "rules", source)
         return
     head = list(head or [])
     i, _ = _field(head, "trigger")
@@ -1394,9 +1412,9 @@ def _rules(plan, plugin_root) -> None:
     data = _join_frontmatter(head, body).encode("utf-8")
     cap = plan.cfg["max_text_bytes"]
     if len(data) > cap:
-        plan.miss("oversize", DOCTRINE_SOURCES[0], f"{len(data)} bytes exceeds the {cap}-byte cap")
+        plan.miss("oversize", source, f"{len(data)} bytes exceeds the {cap}-byte cap")
         return
-    plan.put(plan.cfg["rules_path"], data, "rules", DOCTRINE_SOURCES[0])
+    plan.put(plan.cfg["rules_path"], data, "rules", source)
 
 
 def _manifest(plan, plugin_root) -> None:

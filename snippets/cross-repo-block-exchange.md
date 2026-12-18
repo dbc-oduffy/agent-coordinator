@@ -1,9 +1,3 @@
-<!-- canonical source for cross-repo-block-exchange — edit here. Read from one place only
-     (coordinator/skills/execute-plan/SKILL.md and coordinator/skills/workstream-complete/SKILL.md,
-     both pointers, not pastes); not registered in registry.toml, per that file's own header
-     comment on paste-governed vs read-from-one-place snippets — this one is the latter. -->
-<!-- consumers: coordinator/skills/execute-plan/SKILL.md, coordinator/skills/workstream-complete/SKILL.md (pointers, not pastes) -->
-
 # A cross-repo block opens a conversation
 
 A leg blocked on a sibling repo may not be parked on the word "blocked". It rests only on an

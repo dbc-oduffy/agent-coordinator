@@ -1,8 +1,9 @@
 ---
 name: op-relay
+mcpServers: []
 omitClaudeMd: true
 executes-rows: false
-description: "Relays one coordinator-invoke op verbatim."
+description: "Relays a coordinator-invoke op."
 model: haiku
 effort: low
 tools: ["Bash", "PowerShell"]

@@ -92,7 +92,7 @@ Check the system's **live file count** at dispatch time — do not use the atlas
 Run the scaffolder to emit the conformant skeleton at the canonical path:
 
 ```bash
-"${COORDINATOR_SETTINGS_HOME:-$HOME/.coordinator-claude-settings}/bin/coordinator-doc-new" --type audit-record --system <target>
+"${COORDINATOR_SETTINGS_HOME:-$HOME/.agent-coordinator-settings}/bin/coordinator-doc-new" --type audit-record --system <target>
 # → docs/architecture/audit-records/<YYYY-MM-DD>-<target>.md
 ```
 
@@ -153,7 +153,7 @@ If `docs/architecture/systems/{target-system}.md` does not exist, skip this step
 **Run the gate (before `git commit`):**
 
 ```bash
-"${COORDINATOR_SETTINGS_HOME:-$HOME/.coordinator-claude-settings}/bin/verify-arch-audit-atlas-refresh" <AUDIT_DATE> <TARGET_SYSTEM> [<COMMIT_MSG_FILE>]
+"${COORDINATOR_SETTINGS_HOME:-$HOME/.agent-coordinator-settings}/bin/verify-arch-audit-atlas-refresh" <AUDIT_DATE> <TARGET_SYSTEM> [<COMMIT_MSG_FILE>]
 ```
 
 - On `PASS branch=A` or `PASS branch=B` → proceed to `git commit` (atlas + ledger together, or sequenced atlas-then-ledger).

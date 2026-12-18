@@ -1,5 +1,4 @@
-"""PreToolUse hook (matcher: Bash|PowerShell): on win32, deny a ps/pgrep/pidof wait loop in Git Bash
-and nudge a Bash call that declares no shell toward the PowerShell tool.
+"""PreToolUse hook (matcher: Bash|PowerShell): on win32, deny a ps/pgrep/pidof wait loop in Git Bash.
 
 Under Git Bash on Windows, MSYS `ps`/`pgrep`/`pidof` see only MSYS processes; a windowless native
 Windows runner is invisible to them, so `until ! ps -ef | grep -q runner; do sleep 5; done`
@@ -12,13 +11,8 @@ command text, in a `bash -c`/`eval` body, or in a `bash|sh <file>.sh` target rea
 Allowed: everything off win32; a one-shot ps/pgrep outside a loop; tasklist and
 Get-CimInstance Win32_Process loops.
 
-Nudged (advisory `additionalContext`, never a decision), win32 and tool_name "Bash" only: a command
-that declares no Bash. A declaration is a bash/sh/zsh/dash invocation, a `.sh` script, `source` or
-`export`, a leading `VAR=value` prefix, a shell shebang or `# shell:` line, a heredoc, or a
-`${VAR:-default}` expansion. A denied command carries the deny only.
-
 Contract: stdin is the PreToolUse JSON; a deny is the hookSpecificOutput envelope on stdout,
-exit 0. Fails open (silent exit 0) on anything unparseable or unreadable.
+exit 0; every other call prints nothing. Fails open (silent exit 0) on anything unparseable or unreadable.
 """
 
 from __future__ import annotations
@@ -30,7 +24,6 @@ import sys
 
 TRIPWIRE = "DENY-PS-WAIT-ON-WIN32"
 DOCTRINE = "A-PS-WAIT-IN-GIT-BASH-FIRES-EARLY"
-NUDGE_TRIPWIRE = "BASH-TOOL-IS-NOT-THE-WINDOWS-SHELL"
 _PROCTAB = {"ps", "pgrep", "pidof"}
 _LOOP_OPEN = {"while", "until"}
 _BLOCK_OPEN = _LOOP_OPEN | {"for", "select"}
@@ -45,13 +38,6 @@ _INTEREST = re.compile(r"(?<![\w-])(?:ps|pgrep|pidof|sh|bash|zsh|dash)(?![\w-])"
 _SUBST = re.compile(r"(?:\$\(|`)\s*(?:\S*[\\/])?(?:ps|pgrep|pidof)(?:\.exe)?(?![\w-])")
 _REDIR = re.compile(r"^(?:\d*>>?&?|&>>?|\d*<<?<?-?)$")
 _REDIR_ATTACHED = re.compile(r"^(?:\d*[<>]|&>)")
-_POSIX_TEXT = re.compile(
-    r"\$\{\w+:?[-=+?]|<<-?\s*['\"]?\w|#!\s*(?:\S*/)?(?:env\s+)?(?:ba|z|da)?sh\b"
-    r"|^\s*#\s*shell:\s*(?:ba|z|da)?sh\b",
-    re.M,
-)
-_POSIX_HEADS = _SHELLS | {"source", "export"}
-_ASSIGN = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 
 
 def _strip_heredocs(text: str) -> str:
@@ -261,29 +247,6 @@ def _deny_reason(command: str) -> str:
     )
 
 
-def _declares_bash(command: str) -> bool:
-    """True when the command text itself says Bash: a shell/script head, POSIX-only syntax."""
-    if _POSIX_TEXT.search(command):
-        return True
-    for tokens in _segments(_strip_heredocs(command)):
-        if _ASSIGN.match(tokens[0]):
-            return True
-        name, _ = _head(tokens)
-        if name in _POSIX_HEADS or name.endswith(".sh"):
-            return True
-    return False
-
-
-def _nudge_text() -> str:
-    return (
-        f"[advisory] {NUDGE_TRIPWIRE}: this Bash call declares no shell. On Windows the default "
-        "shell is PowerShell: a command that declares no shell goes through the PowerShell tool. "
-        "A command that declares a shell (a PowerShell `&` call, a bash/sh invocation, a .sh "
-        "script) runs in that shell, and running it there is not changing the command. Git Bash "
-        "is for POSIX scripts that say so."
-    )
-
-
 def main() -> int:
     try:
         if sys.platform != "win32":
@@ -297,11 +260,6 @@ def main() -> int:
         cwd = payload.get("cwd")
         cwd = cwd if isinstance(cwd, str) and cwd else os.getcwd()
         if not _check_text(command, cwd):
-            if not _declares_bash(command):
-                sys.stdout.write(json.dumps({"hookSpecificOutput": {
-                    "hookEventName": "PreToolUse",
-                    "additionalContext": _nudge_text(),
-                }}))
             return 0
         sys.stdout.write(json.dumps({"hookSpecificOutput": {
             "hookEventName": "PreToolUse",

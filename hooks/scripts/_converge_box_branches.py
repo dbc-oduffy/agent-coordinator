@@ -22,10 +22,13 @@ import argparse
 import json
 import os
 import re
+import shutil
+import stat
 import subprocess
 import sys
 import time
 from pathlib import Path
+from typing import Callable
 
 _HOOKS_DIR = Path(__file__).resolve().parent
 if str(_HOOKS_DIR) not in sys.path:
@@ -42,7 +45,7 @@ def settings_home() -> Path:
     env = os.environ.get("COORDINATOR_SETTINGS_HOME")
     if env:
         return Path(env)
-    return Path(os.environ.get("CLAUDE_HOME") or Path.home()) / ".coordinator-claude-settings"
+    return Path(os.environ.get("CLAUDE_HOME") or Path.home()) / ".agent-coordinator-settings"
 
 
 def default_mirror(origin: str) -> Path:
@@ -60,15 +63,35 @@ def git(mirror: Path, *args: str, check: bool = True) -> subprocess.CompletedPro
     return proc
 
 
+BLOB_FILTER = "blob:none"
+
+
+def _remove_tree(path: Path) -> None:
+    def _writable(func: Callable[[str], None], target: str, _exc: object) -> None:
+        os.chmod(target, stat.S_IWRITE)
+        func(target)
+
+    shutil.rmtree(path, onerror=_writable)
+
+
 def ensure_mirror(origin: str, mirror: Path) -> None:
+    """Fetch origin's heads into `mirror`, a blobless partial clone: commits and trees only, blobs
+    fetched lazily by merge-tree. A mirror without the blob filter predates this and holds a full
+    pack the filter would never shrink, so it is removed (a private cache) and rebuilt."""
+    if (mirror / "HEAD").is_file():
+        filtered = git(mirror, "config", "--get", "remote.origin.partialclonefilter", check=False).stdout.strip()
+        if filtered != BLOB_FILTER:
+            _remove_tree(mirror)
     if not (mirror / "HEAD").is_file():
         mirror.parent.mkdir(parents=True, exist_ok=True)
         subprocess.run(["git", "init", "-q", "--bare", str(mirror)], check=True, capture_output=True,
                        **no_console_spawn_kwargs())
         git(mirror, "remote", "add", "origin", origin)
+        git(mirror, "config", "remote.origin.promisor", "true")
+        git(mirror, "config", "remote.origin.partialclonefilter", BLOB_FILTER)
     else:
         git(mirror, "remote", "set-url", "origin", origin)
-    git(mirror, "fetch", "-q", "--prune", "origin", f"+refs/heads/*:{REMOTE_PREFIX}*")
+    git(mirror, "fetch", "-q", "--prune", f"--filter={BLOB_FILTER}", "origin", f"+refs/heads/*:{REMOTE_PREFIX}*")
 
 
 def active_branches(mirror: Path, days: int, now: float) -> dict:
@@ -197,6 +220,8 @@ def run(origin: str, mirror: Path, days: int, dry_run: bool, now: float | None =
     for target in targets:
         report["targets"][target] = converge_target(mirror, target, branches[target][0], integrated,
                                                     sources, dry_run)
+    if not dry_run:
+        git(mirror, "gc", "--auto", "--quiet", check=False)  # bound loose objects from commit-tree merges
     return report
 
 

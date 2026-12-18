@@ -29,6 +29,11 @@ _HEADING = re.compile(r"^##[ \t]+(.+?)[ \t]*#*[ \t]*$")
 _FENCE = re.compile(r"^\s*(```|~~~)")
 _FILE_HEADING = re.compile(r"^###[ \t]+(.+?)[ \t]*$")
 _NO_PATH = "has no **Path:** field"
+_SCOUT_LABEL = re.compile(r"(?:scout-haiku|scout-sonnet|rescout)(?::[^:]+)?")
+_FIRE_ID = re.compile(r"[0-9a-f]{32}")
+_POWERSHELL_COMMAND = re.compile(
+    r"""^(?:"[^"]*(?:pwsh|powershell)(?:\.exe)?"|(?:pwsh|powershell)(?:\.exe)?)\s+-Command\s+""", re.I
+)
 
 
 def target_repo(brief: Path) -> tuple[Path | None, str | None]:
@@ -228,6 +233,137 @@ def _mtime(path: Path) -> float:
         return 0.0
 
 
+def _json_object(text: str) -> dict:
+    value = json.loads(text)
+    if not isinstance(value, dict):
+        raise ValueError("expected a JSON object")
+    return value
+
+
+def _read_object(path: Path) -> dict:
+    if path.resolve(strict=True) != path:
+        raise ValueError(f"unexpected redirected evidence path: {path}")
+    return _json_object(path.read_text(encoding="utf-8"))
+
+
+def _codex_fire(scratch: Path) -> tuple[Path, Path] | None:
+    intake = scratch / "fire-intake.json"
+    in_warp = scratch.parent.name == "warp" and scratch.parent.parent.name == "scratch"
+    if not (in_warp and scratch.name.startswith("pipeline-research-")):
+        try:
+            intake.lstat()
+        except FileNotFoundError:
+            return None
+    if not in_warp:
+        raise ValueError("fire intake is outside its checkout's scratch/warp directory")
+    receipt = _read_object(intake)
+    fire_id = receipt.get("fire_id")
+    caller = receipt.get("caller_session_id")
+    if not isinstance(caller, str) or not caller.strip():
+        raise ValueError("fire-intake.json does not identify the caller session")
+    if receipt.get("run_id") != scratch.name or not isinstance(fire_id, str) or not _FIRE_ID.fullmatch(fire_id):
+        raise ValueError("fire-intake.json does not identify this run and a valid fire")
+    repo = scratch.parents[2]
+    from coordinator_core.session_hub_path import hub_for_root
+
+    hub = hub_for_root(str(repo))
+    if hub is None:
+        raise ValueError(f"engine session hub could not be resolved for {repo}")
+    registry = hub / "workflow-fires"
+    record = _read_object(registry / f"{fire_id}.json")
+    if (record.get("run_id") != scratch.name or record.get("fire_id") != fire_id
+            or Path(record.get("repo_root") or "") != repo
+            or record.get("caller_session_id") != caller):
+        raise ValueError("fire registry record disagrees with the run's fire intake")
+    if (record.get("executor") != "headless"
+            and (record.get("backend") == "claude" or isinstance(record.get("claude_bin"), str))):
+        return None
+    if record.get("backend") != "codex" or record.get("executor") != "headless":
+        raise ValueError("unsupported scout evidence backend in the fire registry")
+    fire = registry / "headless" / fire_id
+    if Path(record.get("artifact_dir") or "") != fire or fire.resolve(strict=True) != fire:
+        raise ValueError("headless artifact directory does not match the recorded fire")
+    return repo, fire
+
+
+def _codex_transcript(path: Path, wanted: set[str], repo_arg: str | None) -> tuple[list[str], dict[str, int]]:
+    writes: list[str] = []
+    counts: dict[str, int] = {}
+    seen: set[str] = set()
+    with path.open(encoding="utf-8") as stream:
+        for line in stream:
+            try:
+                event = _json_object(line)
+            except ValueError:
+                continue
+            item = event.get("item")
+            if event.get("type") != "item.completed" or not isinstance(item, dict):
+                continue
+            item_id = item.get("id")
+            if not isinstance(item_id, str) or not item_id or item_id in seen:
+                continue
+            seen.add(item_id)
+            kind = item.get("type")
+            if kind == "file_change" and item.get("status") == "completed":
+                changes = item.get("changes")
+                for change in changes if isinstance(changes, list) else []:
+                    if (isinstance(change, dict) and change.get("kind") in ("add", "update")
+                            and isinstance(change.get("path"), str)):
+                        writes.append(change["path"])
+            elif kind == "command_execution" and type(item.get("exit_code")) is int and item["exit_code"] == 0:
+                command = item.get("command")
+                if isinstance(command, str):
+                    writes.extend(_shell_writes(_unquote(_POWERSHELL_COMMAND.sub("", command, count=1))))
+            elif kind == "mcp_tool_call" and item.get("status") in ("completed", "failed"):
+                server, tool, args = item.get("server"), item.get("tool"), item.get("arguments")
+                if not isinstance(server, str) or not isinstance(tool, str) or not isinstance(args, dict):
+                    continue
+                name = f"mcp__{server}__{tool}"
+                if name not in wanted:
+                    name = f"mcp__{server.replace('-', '_')}__{tool}"
+                arg = args.get("repo")
+                if name in wanted and (repo_arg is None or isinstance(arg, str) and _repo_name(arg) == _repo_name(repo_arg)):
+                    counts[name] = counts.get(name, 0) + 1
+    return writes, counts
+
+
+def _codex_scouts(
+    repo: Path, fire: Path, scratch: Path, wanted: set[str], repo_arg: str | None,
+) -> dict[str, tuple[Path, dict[str, int]]]:
+    agents = fire / "agents"
+    index = agents / "transcript-index.jsonl"
+    if index.resolve(strict=True) != index:
+        raise ValueError(f"unexpected redirected evidence path: {index}")
+    targets = {scratch / f"{chunk}-inventory.md": chunk for chunk in CHUNKS}
+    for target in targets:
+        if target.resolve() != target:
+            raise ValueError(f"unexpected redirected inventory path: {target}")
+    leaves = {p.name.lower() for p in targets}
+    scouts: dict[str, tuple[Path, dict[str, int]]] = {}
+    seen: set[Path] = set()
+    # The engine appends completed legs in index order. A rescout replaces only inventories it wrote.
+    with index.open(encoding="utf-8") as stream:
+        for line in stream:
+            row = _json_object(line)
+            label = row.get("chunk_label")
+            if not isinstance(label, str) or not _SCOUT_LABEL.fullmatch(label):
+                continue
+            path = Path(row.get("transcript_path") or "")
+            if (row.get("backend") != "codex" or row.get("exists") is not True
+                    or path.name != "stdout.jsonl" or path.parent.parent != agents
+                    or path in seen or path.resolve(strict=True) != path):
+                raise ValueError(f"unverified transcript for {label}: {path}")
+            seen.add(path)
+            writes, counts = _codex_transcript(path, wanted, repo_arg)
+            for raw in writes:
+                relative_or_absolute = Path(raw.replace("\\", "/"))
+                if relative_or_absolute.name.lower() in leaves:
+                    target = (repo / relative_or_absolute).resolve()
+                    if target in targets:
+                        scouts[targets[target]] = path, counts
+    return scouts
+
+
 def _scratch_birth(scratch: Path) -> "float | None":
     """The oldest file mtime in the scratch dir, less a minute of clock slack; None when it holds none."""
     times = [_mtime(p) for p in scratch.iterdir() if p.is_file()] if scratch.is_dir() else []
@@ -254,28 +390,44 @@ def gate_scout(brief: Path, scratch: Path, projects: Path, plugin_roots=None, re
     families = [(layer["plugin"], fam) for layer in layers for fam in layer["families"]]
     if not families:
         return _verdict(True, layers, checks={"reason": "no overlay applies or none declares scout tool families"})
-    # A scout's transcript is written after the run's scratch files exist; skipping older transcripts
-    # keeps the scan to this run's era instead of every subagent transcript on the box.
-    since = _scratch_birth(scratch)
-    transcripts = [
-        (p, _slashes(_written_paths(p)))
-        for p in sorted(projects.glob("*/*/subagents/**/*.jsonl"))
-        if since is None or _mtime(p) >= since
-    ]
     wanted = {t for _, fam in families for t in fam["tools"]}
     repo_arg = out_of_tree_repo(target_repo(brief)[0])
+    try:
+        bound = _codex_fire(scratch.resolve())
+        codex = _codex_scouts(*bound, scratch.resolve(), wanted, repo_arg) if bound else None
+    except (ImportError, OSError, RuntimeError, TypeError, ValueError) as exc:
+        message = f"headless scout provenance for {scratch} is unresolved: {exc}"
+        missing = {c: {"transcript": None, "missing": [message]} for c in CHUNKS}
+        return _verdict(False, layers, [message], {"chunks": missing}, list(CHUNKS))
+    if codex is None:
+        # Skip Claude transcripts from before this run's scratch files existed.
+        since = _scratch_birth(scratch)
+        transcripts = [
+            (p, _slashes(_written_paths(p)))
+            for p in sorted(projects.glob("*/*/subagents/**/*.jsonl"))
+            if since is None or _mtime(p) >= since
+        ]
     chunks: dict[str, dict] = {}
     remedy: list[str] = []
     for chunk in CHUNKS:
         inventory = scratch / f"{chunk}-inventory.md"
-        transcript = chunk_transcript(chunk, scratch, transcripts)
-        if transcript is None and not inventory.is_file():
-            continue
+        if codex is not None:
+            transcript, counts = codex.get(chunk, (None, {}))
+            if not inventory.is_file() or transcript is None:
+                missing = "inventory is missing" if not inventory.is_file() else "no run-bound scout wrote this inventory"
+                chunks[chunk] = {"transcript": None, "missing": [missing]}
+                remedy.append(f"Chunk {chunk}: {missing}")
+                continue
+        else:
+            transcript = chunk_transcript(chunk, scratch, transcripts)
+            if transcript is None and not inventory.is_file():
+                continue
+            if transcript is not None:
+                counts = _tool_counts(transcript, wanted, repo_arg)
         if transcript is None:
             chunks[chunk] = {"transcript": None, "missing": ["no scout transcript names this chunk's inventory"]}
             remedy.append(f"Chunk {chunk}: no scout transcript found under {projects}; re-run its scout")
             continue
-        counts = _tool_counts(transcript, wanted, repo_arg)
         listed = inventory_extensions(inventory)
         short = []
         exempt = {}

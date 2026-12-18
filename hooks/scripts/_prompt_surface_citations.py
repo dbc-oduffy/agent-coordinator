@@ -226,6 +226,10 @@ _FILE_EXTENSION = re.compile(r"\.(md|ya?ml|py|json|jsonl|sh|txt)(?![\w-])")
 _PLACEHOLDER_CHARS = ("<", ">", "*", "{", "}", "$")
 _PATH_TOKEN = re.compile(r"[^\s`)\]\"'>]*")
 
+#: Exact paths an agent WRITES in its own checkout (an input file handed to a
+#: CLI), not a document it is pointed at to read; nothing to resolve.
+_WRITE_TARGET_CONVENTIONS = frozenset({".coordinator-local/em-submit.json"})
+
 _DR_ID = re.compile(r"\bDR-(?:PV1-)?\d{2,}\b|\bSC-DR-\d{2,}\b")
 
 #: An inline `code span`. A DR id in a bare code span is still an ordinary
@@ -711,7 +715,9 @@ def _classify_line(line: str, line_no: int, fingerprint: str) -> list:
                 break
             after_prefix = line[idx + len(prefix) :]
             suffix = _PATH_TOKEN.match(after_prefix).group(0)
-            if _looks_like_specific_file(suffix):
+            if _looks_like_specific_file(suffix) and (
+                prefix + suffix not in _WRITE_TARGET_CONVENTIONS
+            ):
                 found.append(Violation(line_no, label, _excerpt(line), fingerprint))
             start = idx + len(prefix)
 

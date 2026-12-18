@@ -28,7 +28,7 @@ Subcommands (argv[1] selects):
         Port source: skills/enrich-and-review/SKILL.md Phase 3.
 
     rag-staleness-survey
-        Resolves the project-rag MCP server's CLI path and project root
+        Resolves the example-retrieval-repo MCP server's CLI path and project root
         from ~/.claude.json (mcpServers.project-rag.args — first arg
         ending .py/cli is the CLI, the last arg is the project root), then
         invokes `<cli> staleness-survey --project-root <root> --json` and
@@ -36,7 +36,7 @@ Subcommands (argv[1] selects):
         Silently no-ops (exit 0, no output) when either path can't be
         resolved or the verdict is already "current" — matches the
         source's "skip silently" contract.
-        Port source: skills/workstream-start/SKILL.md § Project-RAG
+        Port source: skills/workstream-start/SKILL.md § example-retrieval-repo
         subsystem context (Freshness nudge).
 
     autonomous-sentinel enable --mode {mise-en-place|autonomous}
@@ -219,7 +219,7 @@ def _cmd_rag_staleness_survey(argv: list[str]) -> int:
 
     age = payload.get("age", "an unknown time ago")
     recommendation = payload.get("recommendation_command", payload.get("recommendation", ""))
-    print(f"Project-RAG last scanned {age}. Verdict: {verdict}. Recommend: {recommendation}.")
+    print(f"example-retrieval-repo last scanned {age}. Verdict: {verdict}. Recommend: {recommendation}.")
     return 0
 
 

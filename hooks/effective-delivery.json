@@ -1,10 +1,10 @@
 {
   "x-effective-delivery": {
     "version": 1,
-    "generated_from_sha": "3772dcadc15851c8f2076071725eaef95c19ea5c",
-    "generated_at": "2026-11-23T02:01:58Z",
+    "generated_from_sha": "f1e56a87fecc09fbe451fa8863f76ac07928e93f",
+    "generated_at": "2026-12-13T14:11:01Z",
     "generated_from_dirty_tree": true,
-    "engine_source_sha": "f4869348aca8fb299c03431ba00ffa167d3cfef3",
+    "engine_source_sha": "5af7508681165a798bc4e81cbe6d1e5e564b6474",
     "engine_source_dirty_tree": false,
     "engine_source_resolution": "resolved-engine/published-target",
     "carriers": {
@@ -158,7 +158,8 @@
             "tool_names": [
               "Write",
               "Edit",
-              "MultiEdit"
+              "MultiEdit",
+              "NotebookEdit"
             ]
           },
           {
@@ -174,6 +175,16 @@
           {
             "id": "guard_state_binary_write",
             "script": "scripts/guard-state-binary-write.py",
+            "tool_names": [
+              "Write",
+              "Edit",
+              "MultiEdit",
+              "NotebookEdit"
+            ]
+          },
+          {
+            "id": "em_presubmit_advisory",
+            "script": "scripts/em-presubmit-advisory.py",
             "tool_names": [
               "Write",
               "Edit",
@@ -584,6 +595,15 @@
             ]
           },
           {
+            "id": "nudge_executor_added_comment",
+            "script": "write_guards/nudge_executor_added_comment.py",
+            "tool_names": [
+              "Write",
+              "Edit",
+              "MultiEdit"
+            ]
+          },
+          {
             "id": "nudge_handoff_ac_shape",
             "script": "write_guards/nudge_handoff_ac_shape.py",
             "tool_names": [
@@ -747,6 +767,15 @@
               "Edit",
               "MultiEdit",
               "NotebookEdit"
+            ]
+          },
+          {
+            "id": "record_run_own_edit",
+            "script": "write_guards/record_run_own_edit.py",
+            "tool_names": [
+              "Write",
+              "Edit",
+              "MultiEdit"
             ]
           },
           {
@@ -941,6 +970,14 @@
             ]
           },
           {
+            "id": "block-symlink-escape-bash-write",
+            "script": "bash_guards/block_symlink_escape_bash_write.py",
+            "tool_names": [
+              "Bash",
+              "PowerShell"
+            ]
+          },
+          {
             "id": "block-dev-repo-sentinel-removal",
             "script": "bash_guards/block_dev_repo_sentinel_removal.py",
             "tool_names": [
@@ -1005,6 +1042,14 @@
             ]
           },
           {
+            "id": "block-clone-shaped-cruft",
+            "script": "bash_guards/block_clone_shaped_cruft.py",
+            "tool_names": [
+              "Bash",
+              "PowerShell"
+            ]
+          },
+          {
             "id": "deploy-dirty-tree",
             "script": "bash_guards/guard_deploy_dirty_tree.py",
             "tool_names": [
@@ -1023,6 +1068,14 @@
           {
             "id": "deny-kill-by-port-or-tree",
             "script": "bash_guards/block_kill_by_port_or_tree.py",
+            "tool_names": [
+              "Bash",
+              "PowerShell"
+            ]
+          },
+          {
+            "id": "refuse-unrecordable-detached-spawn",
+            "script": "bash_guards/refuse_unrecordable_detached_spawn.py",
             "tool_names": [
               "Bash",
               "PowerShell"
@@ -1196,6 +1249,20 @@
             ]
           },
           {
+            "id": "block-em-post-fire-product-write",
+            "script": "bash_guards/guard_em_post_fire_shell_write.py",
+            "tool_names": [
+              "Bash"
+            ]
+          },
+          {
+            "id": "xs-lane-shell-write",
+            "script": "bash_guards/dispatch.py",
+            "tool_names": [
+              "Bash"
+            ]
+          },
+          {
             "id": "offer-git-c",
             "script": "bash_guards/guard_offer_git_c.py",
             "tool_names": [
@@ -1256,20 +1323,6 @@
             "tool_names": [
               "Bash",
               "PowerShell"
-            ]
-          },
-          {
-            "id": "block-em-post-fire-product-write",
-            "script": "bash_guards/guard_em_post_fire_shell_write.py",
-            "tool_names": [
-              "Bash"
-            ]
-          },
-          {
-            "id": "xs-lane-shell-write",
-            "script": "bash_guards/guard_xs_lane_shell_write.py",
-            "tool_names": [
-              "Bash"
             ]
           },
           {
@@ -1488,11 +1541,6 @@
             "tool_names": []
           },
           {
-            "id": "session_start_pm_rulings_context",
-            "script": "scripts/session-start-pm-rulings-context.py",
-            "tool_names": []
-          },
-          {
             "id": "session_start_loop_goal",
             "script": "scripts/session-start-loop-goal.py",
             "tool_names": []
@@ -1569,8 +1617,28 @@
             "tool_names": []
           },
           {
+            "id": "session_start_scratch_owner_sweep",
+            "script": "scripts/session-start-scratch-owner-sweep.py",
+            "tool_names": []
+          },
+          {
+            "id": "session_start_prune_system_temp",
+            "script": "scripts/session-start-prune-system-temp.py",
+            "tool_names": []
+          },
+          {
+            "id": "session_start_prune_run_store",
+            "script": "scripts/session-start-prune-run-store.py",
+            "tool_names": []
+          },
+          {
             "id": "session_start_index_freshness",
             "script": "scripts/session-start-index-freshness.py",
+            "tool_names": []
+          },
+          {
+            "id": "session_start_converge_box_branches",
+            "script": "scripts/session-start-converge-box-branches.py",
             "tool_names": []
           },
           {
@@ -1617,6 +1685,16 @@
           {
             "id": "stop_workflow_stall",
             "script": "scripts/stop-workflow-stall.py",
+            "tool_names": []
+          },
+          {
+            "id": "stop_park_names_blocker",
+            "script": "scripts/stop-park-names-blocker.py",
+            "tool_names": []
+          },
+          {
+            "id": "stop_refuse_false_pm_park",
+            "script": "scripts/stop-refuse-false-pm-park.py",
             "tool_names": []
           },
           {
@@ -1673,6 +1751,11 @@
           {
             "id": "guard_corpus_first",
             "script": "scripts/guard-corpus-first.py",
+            "tool_names": []
+          },
+          {
+            "id": "guard_rag_bypass_brief",
+            "script": "scripts/guard-rag-bypass-brief.py",
             "tool_names": []
           },
           {
@@ -1787,31 +1870,20 @@
         "tool_names": []
       },
       {
-        "id": "door_launch.py",
-        "script": "scripts/door_launch.py",
+        "id": "em-engine-nag.py",
+        "script": "scripts/em-engine-nag.py",
+        "tool_names": []
+      },
+      {
+        "id": "em-presubmit-advisory.py",
+        "script": "scripts/em-presubmit-advisory.py",
         "tool_names": [
-          "Agent",
-          "AskUserQuestion",
           "Bash",
-          "Edit",
-          "ExitPlanMode",
           "Glob",
           "Grep",
-          "ListAgents",
-          "MultiEdit",
-          "NotebookEdit",
           "PowerShell",
           "Read",
-          "ReadNotifications",
-          "SendMessage",
-          "Skill",
-          "TaskGet",
-          "TaskList",
-          "TaskOutput",
-          "TaskStop",
-          "Workflow",
-          "Write",
-          "mcp__.*example-game-repo.*"
+          "Workflow"
         ]
       },
       {
@@ -1866,11 +1938,20 @@
         "script": "scripts/guard-home-root-write.py",
         "tool_names": [
           "Bash",
-          "PowerShell",
-          "Write",
           "Edit",
           "MultiEdit",
-          "NotebookEdit"
+          "NotebookEdit",
+          "PowerShell",
+          "Write"
+        ]
+      },
+      {
+        "id": "guard-loop-arming-cadence.py",
+        "script": "scripts/guard-loop-arming-cadence.py",
+        "tool_names": [
+          "CronCreate",
+          "ScheduleWakeup",
+          "Skill"
         ]
       },
       {
@@ -1905,6 +1986,14 @@
         ]
       },
       {
+        "id": "guard-self-clone-into-repo.py",
+        "script": "scripts/guard-self-clone-into-repo.py",
+        "tool_names": [
+          "Bash",
+          "PowerShell"
+        ]
+      },
+      {
         "id": "nudge-cross-repo-cwd-boundary.py",
         "script": "scripts/nudge-cross-repo-cwd-boundary.py",
         "tool_names": []
@@ -1933,19 +2022,19 @@
         ]
       },
       {
+        "id": "postuse-sendmessage-unimatrix-route.py",
+        "script": "scripts/postuse-sendmessage-unimatrix-route.py",
+        "tool_names": [
+          "SendMessage"
+        ]
+      },
+      {
         "id": "postuse-split-readme-autosync.py",
         "script": "scripts/postuse-split-readme-autosync.py",
         "tool_names": [
           "Edit",
           "MultiEdit",
           "Write"
-        ]
-      },
-      {
-        "id": "postuse-sendmessage-unimatrix-route.py",
-        "script": "scripts/postuse-sendmessage-unimatrix-route.py",
-        "tool_names": [
-          "SendMessage"
         ]
       },
       {
@@ -1962,6 +2051,15 @@
         "id": "postusefailure-path-fault-advisory.py",
         "script": "scripts/postusefailure-path-fault-advisory.py",
         "tool_names": []
+      },
+      {
+        "id": "pretooluse-config-abs-path-guard.py",
+        "script": "scripts/pretooluse-config-abs-path-guard.py",
+        "tool_names": [
+          "Edit",
+          "MultiEdit",
+          "Write"
+        ]
       },
       {
         "id": "preuse-monitor-dispatch.py",
@@ -2013,6 +2111,13 @@
         "id": "runtime-tripwire-em-check.py",
         "script": "scripts/runtime-tripwire-em-check.py",
         "tool_names": []
+      },
+      {
+        "id": "session-start-codex-windowsapps-heal.py",
+        "script": "scripts/session-start-codex-windowsapps-heal.py",
+        "tool_names": [
+          "startup"
+        ]
       },
       {
         "id": "session-start-group-em-autoenter.py",

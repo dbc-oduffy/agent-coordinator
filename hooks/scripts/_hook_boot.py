@@ -148,7 +148,7 @@ def _detect_hook_seam_drift() -> None:
         else:
             from pathlib import Path
             claude_home = os.environ.get('CLAUDE_HOME') or Path.home()
-            home = os.path.join(claude_home, '.coordinator-claude-settings')
+            home = os.path.join(claude_home, '.agent-coordinator-settings')
 
         # invariant: the launcher is exec'd at most once per (session, launcher mtime+size);
         # every later fire pays one stat and one isfile instead of loading the module.

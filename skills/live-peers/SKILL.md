@@ -17,7 +17,9 @@ read-only; a request to see who is online does not request messages, registratio
   repositories (the roster is local-only; `box` is ignored).
   `coordinator-invoke fleet.work_state` supplies registered repositories and held batons in one
   aggregate read. Keep source errors visible; an empty roster is not proof no session exists.
-- **Unimatrix:** run the settings-home launcher once: `<settings-home>/bin/unimatrix-send --list`
+- **Unimatrix:** use `COORDINATOR_SETTINGS_HOME` when set. Otherwise resolve
+  `.agent-coordinator-settings` under `CLAUDE_HOME`, falling back to the user home directory.
+  Use that root for both the launcher and router log. Run `<settings-home>/bin/unimatrix-send --list`
   (PowerShell: `unimatrix-send.exe`). Preserve exact route names. `ALIVE` is process evidence.
   Use `--gem` for the attested Group EM address and the installed launcher to reply.
 - **Native harness:** use available native discovery tools alongside the engine. In Codex,
@@ -88,3 +90,4 @@ Report a missing or stale route to its owner with the observed identity and erro
 outcome checks read-only and avoid repeated polls, retries, target changes or service restarts.
 For Codex footer and workflow verification, see [codex-status.md](codex-status.md) and **Status line parity** in the Codex install guide linked from `INSTALL.md`.
 For Agy status line, `ConversationService` and workflow verification, see [agy-status.md](agy-status.md) and **Status line parity** in `install/agy.md`.
+For launching a non-Claude EM and engine-ask mechanics, non-Claude EM skills routes, fleet-peer host notes, submit rules and launch commands, see [launching-non-claude-em.md](launching-non-claude-em.md).

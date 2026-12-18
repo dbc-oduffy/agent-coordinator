@@ -71,7 +71,7 @@ def _forward_line(route: Any, to: str, address: str, message: str, payload: dict
 
 def _off_box_line(delivery: Any, route: Any, payload: dict) -> str:
     to = payload["tool_input"]["to"]
-    resolved = route.resolve(to, route.live_entries())
+    resolved = route.resolve_with_roster(to, route.live_entries())
     head = f"[unimatrix] SendMessage had no local leg for {to!r}; "
     if resolved["state"] == "unique":
         if _DEFINITIVE_RE.search(delivery._receipt_text(payload)):

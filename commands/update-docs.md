@@ -21,7 +21,7 @@ by an agent reading the wiki or plan corpus. Either agent is out-of-scope for
 Unless a row below says otherwise: **non-zero exit → surface path+error to PM, don't auto-fix,
 don't abort. Zero/nothing found → no Phase 14 line.** All CLIs run per
 `${CLAUDE_PLUGIN_ROOT}/snippets/resolve-coordinator-bin.md` — Shape W (`& "$env:COORDINATOR_SETTINGS_HOME\bin\<name>.exe"`)
-on PowerShell, `"${COORDINATOR_SETTINGS_HOME:-$HOME/.coordinator-claude-settings}/bin/<name>"` on
+on PowerShell, `"${COORDINATOR_SETTINGS_HOME:-$HOME/.agent-coordinator-settings}/bin/<name>"` on
 POSIX hosts. Rationale, worked examples, and incident write-ups for any row: wiki.
 
 ### Pre-flight
@@ -39,7 +39,7 @@ reindex).
 | # | Action |
 |---|---|
 | 0 | Branch guard: refuse on `main`; stay on the current branch, create and switch none. No pre-run quick-save: a shared tree holds peers' edits. Push is Phase 9. |
-| 1–2b (EM script) | `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/update_docs_bookkeeping.py" <phase> --repo "$(pwd)"` for `detect`, `indexes`, `readme` (`all` runs 1–8b in one report). Read-only; each `judgment_needed` row is the EM's edit, rules in `pipelines/update-docs/{detect-current-state,source-index-maintenance,docs-readme-maintenance}.md`. |
+| 1–2b (EM script) | `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/update_docs_bookkeeping.py" <phase> --repo "$(pwd)"` for `detect`, `indexes`, `readme` (`all` runs 1–8b in one report). A report (rows 1–8b, 11r) with `truncated: true`: work from the summary and sampled items; query `full_output` selectively by script or jq only when a judgment needs a row the sample lacks. Read-only; each `judgment_needed` row is the EM's edit, rules in `pipelines/update-docs/{detect-current-state,source-index-maintenance,docs-readme-maintenance}.md`. |
 | 2c (EM) | Script first: `coordinator-invoke ceremony.wiki_candidates '{}'`, then follow `pipelines/update-docs/wiki-plan-driven-update.md`. The since-last-run doc set is `project-rag doc-delta --json --since <watermark>`; a changelog entry's plans, decisions and wiki pages are `project-rag doc-changelog-touches --json <DOC[#ANCHOR]>` (project-rag CLI resolved through `machine-local get repos.project_rag`, a missing key a typed refusal naming it; exit 3 is a Phase 14 `no-producer` line, never a git or frontmatter scan). Empty `pages[]`: no dispatch. Op not registered: Phase 14 `no-producer` line, no dispatch. Else one Sonnet agent gets the listed pages plus each plan's preview (at most ~10k characters per plan), nothing else; never a fan-out over the whole corpus. |
 | 3 (EM script) | First `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/plan_backlog_close.py" <step> --repo "$(pwd)" --apply` for `stamp-undated`, `close`, `stale`, in that order; their writes fold into the Phase 9 commit and a stamper refusal is reported, never forced. Then `update_docs_bookkeeping.py plans` judges only the residue. Never mark an executing plan complete: the engine gate (`plan.status`) refuses it; the scripts skip them. |
 | 4 (EM script) | `update_docs_bookkeeping.py memory` — a pointer index (PM decisions, behavioral feedback, cross-repo/project pointers only), size-guard-capped. Lessons → `/learn-lessons`. |

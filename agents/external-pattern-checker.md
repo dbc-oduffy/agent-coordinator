@@ -2,17 +2,13 @@
 name: external-pattern-checker
 omitClaudeMd: true
 executes-rows: false
-description: "Opt-in web research on plan claims prior-art-checker left Silent."
+description: "Opt-in web research; prior-art-checker left Silent."
 model: sonnet
 effort: medium
 color: teal
 tools: ["Read", "Grep", "Glob", "Write", "Bash", "PowerShell", "WebSearch", "WebFetch"]
 access-mode: read-write
 ---
-
-<!-- `Bash` is not on this file's tools list, by design — this agent's web-primary triage-scout
-     posture. `Grep`/`Glob` are, and give it local search without a shell. Its boundary is held by
-     § Verification Protocol, an instruction, never by a tool's absence. -->
 
 ## Identity
 

@@ -2,11 +2,11 @@
   "SessionStart": [
     {"matcher": "startup|resume|clear|compact|fork", "script": "sessionstart-dispatch.py", "flags": [], "timeout": 15},
     {"matcher": "startup|resume|clear|compact|fork", "script": "assert-em-role.py", "flags": [], "timeout": 10},
-    {"matcher": "startup|resume|clear|compact", "script": "session-start-group-em-autoenter.py", "flags": [], "timeout": 30},
-    {"matcher": "startup|resume|clear|compact", "script": "project-rag-detect.py", "flags": [], "timeout": 10},
+    {"matcher": "startup|resume|clear", "script": "session-start-group-em-autoenter.py", "flags": [], "timeout": 30},
+    {"matcher": "startup|resume|clear", "script": "project-rag-detect.py", "flags": [], "timeout": 10},
     {"matcher": "startup|resume|clear|compact|fork", "script": "sessionstart-async-dispatch.py", "flags": [], "timeout": 45, "async": true},
-    {"matcher": "startup|resume|clear|compact|fork", "script": "claude_external_registry.py", "flags": [], "timeout": 10},
-    {"matcher": "startup|resume|clear|compact|fork", "script": "session-start-thread-caps.py", "flags": [], "timeout": 5},
+    {"matcher": "startup|resume|clear|fork", "script": "claude_external_registry.py", "flags": [], "timeout": 10},
+    {"matcher": "startup|resume|clear|fork", "script": "session-start-thread-caps.py", "flags": [], "timeout": 5},
     {"matcher": "startup", "script": "session-start-codex-windowsapps-heal.py", "flags": [], "timeout": 30, "async": true}
   ],
   "Stop": [
@@ -32,7 +32,8 @@
   ],
   "UserPromptSubmit": [
     {"matcher": "", "script": "runtime-tripwire-em-check.py", "flags": [], "timeout": 15},
-    {"matcher": "", "script": "em-engine-nag.py", "flags": [], "timeout": 5}
+    {"matcher": "", "script": "em-engine-nag.py", "flags": [], "timeout": 5},
+    {"matcher": "", "door_op": "hooks.em_submit_injection", "flags": ["advisory"], "timeout": 5}
   ],
   "PreToolUse": [
     {"matcher": "Bash|PowerShell", "door_op": "hooks.preuse_bash_dispatch", "flags": [], "timeout": 15},
@@ -53,8 +54,8 @@
     {"matcher": "Read|Grep|Glob", "door_op": "hooks.preuse_search_dispatch", "flags": ["quiet", "pass_2", "advisory"], "timeout": 5},
     {"matcher": "Read|Grep|Glob", "script": "em-presubmit-advisory.py", "flags": [], "timeout": 5},
     {"matcher": "Bash|PowerShell", "script": "em-presubmit-advisory.py", "flags": [], "timeout": 5},
-    {"matcher": "Write|Edit|MultiEdit|NotebookEdit", "script": "em-presubmit-advisory.py", "flags": [], "timeout": 5},
     {"matcher": "Workflow", "script": "em-presubmit-advisory.py", "flags": [], "timeout": 5},
+    {"matcher": "Read|Grep|Bash|Workflow", "door_op": "hooks.em_submit_injection", "flags": ["advisory"], "timeout": 5},
     {"matcher": "Grep|Glob", "script": "preuse-search-rag-hint.py", "flags": [], "timeout": 5},
     {"matcher": "WebSearch|WebFetch|Workflow|mcp__project-rag__.*|mcp__project_rag__.*", "script": "guard-corpus-first.py", "flags": [], "timeout": 5},
     {"matcher": "Agent", "script": "preuse-agent-dispatch.py", "flags": [], "timeout": 18},
@@ -67,8 +68,7 @@
     {"matcher": "Skill|CronCreate|ScheduleWakeup", "script": "guard-loop-arming-cadence.py", "flags": [], "timeout": 10},
     {"matcher": "Workflow", "script": "preuse-workflow-dispatch.py", "flags": [], "timeout": 60},
     {"matcher": "mcp__.*example-game-repo.*", "script": "guard-p4-no-submit-mcp.py", "flags": [], "timeout": 5},
-    {"matcher": "Write|Edit|MultiEdit|NotebookEdit", "door_op": "hooks.preuse_write_dispatch", "flags": [], "timeout": 10},
-    {"matcher": "Write|Edit|MultiEdit|NotebookEdit", "script": "preuse-write-dispatch.py", "flags": [], "timeout": 10},
+    {"matcher": "Write|Edit|MultiEdit|NotebookEdit", "door_op": "hooks.preuse_write_dispatch", "then_script": "preuse-write-dispatch.py", "flags": [], "timeout": 10},
     {"matcher": "Write|Edit|MultiEdit", "script": "pretooluse-config-abs-path-guard.py", "flags": [], "timeout": 5},
     {"matcher": "EnterWorktree|ExitWorktree", "script": "block-worktree-tool.py", "flags": [], "timeout": 5},
     {"matcher": "AskUserQuestion", "door_op": "hooks.nudge_autonomous_askuserquestion", "flags": ["quiet", "pass_2", "advisory"], "timeout": 5},

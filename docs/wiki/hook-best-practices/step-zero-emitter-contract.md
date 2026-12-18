@@ -177,3 +177,39 @@ Coordinator ships the bash reference (the engine repo's `coordinator_core/instal
 - `docs/wiki/install-playbook-rationale/doctor-probe-design.md` § `inconclusive` Is a First-Class Probe Status — the rationale for the `inconclusive` vocabulary rule and the broader fidelity doctrine for probes.
 - `docs/wiki/cross-repo-communication/cross-repo-contract-test-discipline.md` — skip-if-prerequisite-absent gates and cross-repo fixture sync patterns.
 - `docs/wiki/cross-repo-communication/cross-repo-contract-parity.md` — producer/consumer contract-field parity across repos.
+
+## Untracking a machine-specific value from a shared tracked file — multi-consumer + co-writer sweep
+
+*Relocated from `machine-local-registry.md`.*
+
+Moving a machine-specific value OUT of a shared tracked file and INTO the `.local` layer (or a per-machine registry key) is not a one-line edit — it is a **multi-consumer + co-writer sweep**. Before the move:
+
+1. **Grep all readers** of the value across every consumer (tools, scripts, hooks, sibling repos) — each must resolve from the new location or carry a fallback.
+2. **Grep all writers / co-writers** — any installer, daemon, or ceremony that *writes* the old location must be repointed too, or it silently re-introduces the machine-specific value into the tracked file on its next run.
+3. **Check install order for clobber** — if a later install step rewrites the tracked file, the untrack is undone; sequence the writers so the `.local` move is durable.
+4. **Merging-reader transparency** — a reader that merges the tracked baseline with `.local` overrides must surface which layer won, so a stale tracked value can't silently shadow the per-machine one.
+
+(Source: project-rag.) Composes with §9 (tracked baseline + `.local` overrides) and `install-surface-completeness.md § settings.json portability` (the same tracked-union + local-override shape for harness-managed config).
+
+**Peer-pull propagation — the sweep above is single-machine; a synced meta-repo has a second
+direction.** `git rm --cached` on a machine-specific value stages a **deletion**, and a peer
+machine's next `git merge` applies that deletion to its own working tree — which re-arms whatever
+the tracked value was suppressing there, not just stops future syncing of it. Concretely:
+`~/.claude/.coordinator-hooks-disabled` (a per-machine kill-switch for coordinator hook generation,
+armed against the Windows spawn tax) untracked on one machine can have its deletion land
+on a second machine via merge, silently re-enabling hook generation there and corrupting
+`settings.json` with paths baked for the wrong machine. Full incident and the guard-inertness
+pattern it also surfaced: `docs/wiki/concurrent-em-git-operations/tracked-machine-local-corruption-incident.md`. Before
+untracking a value out of a *synced* tracked file (not just a locally-cloned one), confirm every
+peer machine already has an independent, correctly-scoped source for that value BEFORE the untrack
+lands — the peer's merge will apply your deletion whether or not their side is ready for it.
+
+## Browser-spawned interpreter runtimes — embed `sys.executable`, not a bare name
+
+**Browser-spawned interpreted runtimes (Chrome/Chromium native-messaging hosts, and any browser-launched interpreter) must embed `sys.executable` in the launcher — the browser strips PATH, so a `python3`-on-PATH shim silently fails to launch.**
+
+The native-host manifest's `path` field (the launch command) must be an absolute interpreter path captured via `sys.executable` at install time. A bare `python3` that resolves correctly in a normal shell session resolves to nothing inside a browser-spawned child because browsers do not inherit the user's shell PATH. Apply to any process launched by a browser extension or native-messaging registration; the rule is not Chrome-specific — any sandboxed launcher that strips PATH has the same shape.
+
+How to apply: at install time, write the manifest's interpreter field as `sys.executable` (Python), the `node` binary resolved via an absolute `which`/`command -v` probe, or the result of `shutil.which` filtered for WindowsApps stubs (see § Python resolver above). Never hard-code `/usr/bin/python3` (absent on many macOS), `python3` (PATH-relative, fails in stripped env), or `python` (absent on modern Linux/macOS). Validate post-install by launching the host directly from its registered manifest path, not from your shell.
+
+*Empirical origin: example-league-data-repo — native-messaging host manifest used bare `python3`; Chrome spawned it with a stripped PATH, process failed to start silently. Same class as the python3-on-Windows WindowsApps-stub failure (§ Python resolver); the fix shape is identical: absolute path captured at install time.*

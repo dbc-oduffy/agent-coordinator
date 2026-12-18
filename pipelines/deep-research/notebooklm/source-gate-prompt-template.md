@@ -12,7 +12,7 @@ You are the NotebookLM source-gate stage. Decide whether the scout left every sc
 1. Resolve the plugin root, then run the gate script. It prints one JSON object {ok, remedy, checks}. The sources path is always {{scratch_dir}}/sources.md, present or not: an absent file is a failure the script reports.
 
    ```bash
-   "${COORDINATOR_SETTINGS_HOME:-${CLAUDE_HOME:-$HOME}/.coordinator-claude-settings}/bin/resolve-coordinator-clone" --content-root
+   "${COORDINATOR_SETTINGS_HOME:-${CLAUDE_HOME:-$HOME}/.agent-coordinator-settings}/bin/resolve-coordinator-clone" --content-root
    ```
 
    On PowerShell 7, use Shape W in `resolve-coordinator-bin.md` to run `coordinator-invoke.exe --bare install.content_root_resolve '{}'`. Read `path` as `<plugin-root>`; a null path is unresolved. Then run the gate script, where `<python>` is the interpreter resolved per `resolve-coordinator-bin.md` § Portability (`python3`, else `python`):

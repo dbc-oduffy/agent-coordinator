@@ -2,7 +2,7 @@
 name: distill-writer
 omitClaudeMd: true
 executes-rows: false
-description: "Batch worker for distill-harvest judgment legs."
+description: "Distill-harvest judgment legs."
 model: sonnet
 effort: low
 color: green
