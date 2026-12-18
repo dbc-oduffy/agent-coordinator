@@ -4,6 +4,11 @@ All notable changes to agent-coordinator are documented here.
 
 ## [Unreleased]
 
+## [0.1.8] — 2026-12-18
+
+- Grok install guide: replace a legacy registration with a `git archive` export of the clone; a GitHub `grok plugin install` is a git clone whose installed copy keeps `.git` (#4).
+- Grok and agy guides name the one authoritative `coordinator_install.py` (the engine copy) and say that absent `~/.grok/skills` seeds are the expected result, since skills come from the plugin (#4).
+
 ## [0.1.7] — 2026-12-11
 
 - EM sessions get an engine-first pre-submit nudge on every prompt and on probe tools (Read, Grep, Bash, Workflow), and unattended job mode reaches the engine.

@@ -1,7 +1,7 @@
 {
   "paths": {
-    ".claude-plugin/marketplace.json": "886d644c96ed14228db6d236636ac42af1321c36",
-    ".claude-plugin/plugin.json": "96b4939d6903aa6731d7dec116f0ad6230d10405",
+    ".claude-plugin/marketplace.json": "1d03532c218fb7d1b829ebd68d24a5214fc86217",
+    ".claude-plugin/plugin.json": "47994a65ab3bb84f638bd5426d892c14a6ff47ec",
     ".codex-plugin/plugin.json": "634553d5152ea3e220ce70559e91ac8f30839a77",
     ".gitattributes": "17f8f89cb42e5aa99a19aa03d41455356c16fd73",
     ".github/.persona-names-allowlist": "b192e993696d101230ee10c2cbe29faed29ea61f",
@@ -35,7 +35,7 @@
     ".gitignore": "31886db36fd93b3817544f094188345777a5e87c",
     ".python-version": "e4fba2183587225f216eeada4c78dfab6b2e65f5",
     "AGENTS.md": "924729c05687c3ad044bc88915a2080cabadbf2d",
-    "CHANGELOG.md": "755792f5ccbebed534e745e7b6b6a0e38dae40d6",
+    "CHANGELOG.md": "96ac207eaa2b50998cfb5fcffb57127c8b2a48da",
     "CODE_OF_CONDUCT.md": "ba00a30d3950eb141f7ba5c969661e60c2f5c97a",
     "COMMERCIAL.md": "ae3b08842556593aa0fcfd3ecb4092df0d49e135",
     "CONTRIBUTING.md": "9b05e4e4592cfb4a0df1362fe3b6898bb9745cf3",
@@ -2331,7 +2331,7 @@
     "install/claude-code.md": "5128cccd54189a84a9f0fdfa55d1fff602419142",
     "install/claude-coordinator.md": "66ced9dc6837f3bc566b3bd5dfe94e098b95527a",
     "install/codex.md": "122824952e107f6efb3441ce13abaf6a13193d19",
-    "install/grok.md": "7ce390c9ac36c5d37c119af0db4309efcf869517",
+    "install/grok.md": "329089d43a3c4b41aef91ad7fcfa0eb150abe308",
     "install/mistral.md": "df50b70f37884bbc6e310ed6196127205eed3e64",
     "install/muse.md": "ccf3045bf8975d2ff0bacd44c2089c283d247af5",
     "lib/.percolate-ignore": "ead67015ff327f04dfe413fb26438e445baa9447",

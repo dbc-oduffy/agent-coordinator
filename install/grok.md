@@ -497,14 +497,9 @@ until restart, even after a new copy is installed.
 
 If a legacy registration still points at a copy containing `.git`, close Grok, identify the
 coordinator registration with `grok plugin list`, and remove it with
-`grok plugin uninstall coordinator --confirm`. Install the intended clean release from GitHub:
-
-```bash
-grok plugin install dbc-oduffy/agent-coordinator --trust
-```
-
-or export the clone's tracked files into a fresh empty directory (bash; Git Bash on Windows) and
-install from that:
+`grok plugin uninstall coordinator --confirm`. Install the clean release from an export of the
+clone's tracked files in a fresh empty directory (bash; Git Bash on Windows). A GitHub install
+(`grok plugin install dbc-oduffy/agent-coordinator`) is a git clone: its installed copy holds `.git`.
 
 ```bash
 mkdir "<plugin-src>"
