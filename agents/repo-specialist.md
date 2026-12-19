@@ -1,6 +1,7 @@
 ---
 name: repo-specialist
 omitClaudeMd: true
+mcpServers: ["project-rag"]
 executes-rows: false
 description: "Repo-research specialist: scout inventory, claims.json."
 model: sonnet

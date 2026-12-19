@@ -1,6 +1,7 @@
 ---
 name: research-specialist
 omitClaudeMd: true
+mcpServers: ["project-rag"]
 executes-rows: false
 description: "Web-research specialist: deep-reads sources, claims."
 model: sonnet

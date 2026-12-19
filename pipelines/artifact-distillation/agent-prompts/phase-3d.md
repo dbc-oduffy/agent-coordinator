@@ -62,7 +62,7 @@ truth. Phase 5 consumers read the YAML, not column-extracted prose.
 
 The YAML manifest MUST be the first section of the scratch file, fenced with `---`:
 
-<!-- schema_version: 2 adds a deletion_groups: sibling key alongside deletions: -->
+`schema_version: 2` carries a `deletion_groups:` sibling key alongside `deletions:`.
 
 ```yaml
 schema_version: 2

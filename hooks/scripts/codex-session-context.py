@@ -75,6 +75,14 @@ def managed_em_role(payload, *, codex_host: bool = True) -> str | None:
     return text if text.strip() else None
 
 
+def without_static_role(text: str, payload, *, codex_host: bool = True) -> str:
+    """Return `text` minus the EM role segment a host seed already delivers; the repo slot and operator line stay."""
+    role_text = managed_em_role(payload, codex_host=codex_host)
+    if not role_text or role_text not in text:
+        return text
+    return text.replace(role_text, "", 1).strip("\n")
+
+
 def _em_context(payload, *, codex_host: bool = True) -> str:
     # The established manifest owns ordering and the optional repo-only slot.
     manifest = _load("codex_em_manifest", _SCRIPTS / "assert-em-role.py")

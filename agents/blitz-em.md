@@ -1,5 +1,6 @@
 ---
 name: blitz-em
+mcpServers: []
 executes-rows: false
 description: "Personas are Opus-only. Plan-blitz EM judge."
 # frontier role: stays on mistral-large-4 per PM ruling 2026-12-02 (zai-glm-5-3 is workhorse/default)

@@ -1,6 +1,7 @@
 ---
 name: notebooklm-research-scout
 omitClaudeMd: true
+mcpServers: []
 executes-rows: false
 description: "NotebookLM scout: sources per topic."
 model: haiku

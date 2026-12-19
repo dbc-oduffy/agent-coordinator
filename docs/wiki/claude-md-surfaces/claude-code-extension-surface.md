@@ -110,7 +110,7 @@ required, plus 14 optional fields. Adoption (grep-verified):
 | `permissionMode` | 0/31 | `default`/`acceptEdits`/`auto`/`dontAsk`/`bypassPermissions`/`plan`/`manual` | ignored for plugin subagents per the doc — likely why unused |
 | `maxTurns` | 0/31 | hard turn cap before the subagent stops | no runaway-subagent incident in the corpus that would have needed it |
 | `skills` | 0/31 | preloads full skill **content** (not just description) at startup | **probed 2026-07-27: BINDS.** Agent recited an unguessable token from the skill body with zero tool calls. Precondition: the skill name must be resolvable from the session's `--setting-sources`. See § Discharge candidates |
-| `mcpServers` | 0/31 | grants MCP servers not in the parent session; ADD-only, no restriction semantics (§ 3 below) | — |
+| `mcpServers` | 66/66 (rows above count a 31-agent snapshot) | grants MCP servers not in the parent session; ADD-only, no restriction semantics (§ 3 below) | — |
 | `hooks` (frontmatter) | 0/31 | `PreToolUse`/`PostToolUse`/`Stop` scoped to just this agent | **probed 2026-07-27: SILENTLY IGNORED from an `agents/*.md` file** — binds only via `--agents` JSON. This is the mechanism coordinator uses, so the discharge candidate below is blocked as designed. See § Discharge candidates |
 | `memory` | 0/31 | `user`/`project`/`local` — persistent cross-session agent memory dir | **probed 2026-07-27: BINDS, incl. genuine cross-session recall.** Creates and populates `.claude/agent-memory/<agent>/` (`MEMORY.md` + memory files); a separate fresh process recalled the canary. See § Discharge candidates |
 | `background` | 0/31 | force background-task execution | harness default (v2.1.198+) already runs subagents backgrounded unless Claude chooses otherwise |

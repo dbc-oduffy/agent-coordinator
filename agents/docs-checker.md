@@ -1,6 +1,7 @@
 ---
 name: docs-checker
 omitClaudeMd: true
+mcpServers: ["project-rag", "plugin:context7:context7"]
 executes-rows: false
 description: "External API claims vs authoritative docs, before Opus review."
 model: haiku

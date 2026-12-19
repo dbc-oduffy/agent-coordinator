@@ -1,6 +1,7 @@
 ---
 name: staff-data-sci
 omitClaudeMd: true
+mcpServers: ["project-rag", "plugin:context7:context7"]
 executes-rows: false
 description: "Personas are Opus-only. The Data Science Reviewer: data science, ML, statistics review."
 persona: the Data Science Reviewer

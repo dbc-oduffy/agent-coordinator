@@ -59,13 +59,7 @@ def main(argv=None) -> int:
     text = payload_text(payload, role_of(payload))
     if not text:
         return 0
-    json.dump(
-        {
-            "systemMessage": text,
-            "hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": text},
-        },
-        sys.stdout,
-    )
+    json.dump({"systemMessage": text}, sys.stdout)
     sys.stdout.write("\n")
     return 0
 

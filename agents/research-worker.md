@@ -1,6 +1,7 @@
 ---
 name: research-worker
 omitClaudeMd: true
+mcpServers: ["gemini-notebook-mcp", "notebooklm-mcp"]
 executes-rows: false
 description: "NotebookLM worker: sources to claims."
 model: sonnet

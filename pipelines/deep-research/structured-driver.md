@@ -154,7 +154,7 @@ After firing the Workflow, announce:
 When the Workflow's task notification arrives carrying the synthesizer's return value:
 
 1. **File-existence gate (HARD GATE):** Check whether the structured data file exists at `{output-path}`:
-   <!-- NOTE: The synthesizer writes a schema-invalid skeleton immediately for crash insurance, then overwrites with the final valid output. This gate checks file-existence only — NOT schema validity; schema validity is step 2's job, run once the skeleton window has closed. Validating here, during the synthesis window, would cause false failures against the skeleton. -->
+   This gate checks file-existence only, never schema validity: the synthesizer writes a schema-invalid skeleton immediately for crash insurance, then overwrites it with the final valid output. Schema validity is step 2's job, run once the skeleton window has closed; validating here would fail against the skeleton.
    - If **missing**: schema validation FAILED. Do NOT archive. Fire a correction Workflow: one `agent()` (`coordinator:structured-synthesizer`) as a continuation of the synthesizer, briefed with this correction and the paths to `{scratch-dir}/*-findings.md` and its prior annotations:
      > "OUTPUT FILE MISSING: Expected structured data at {output-path}. You must write schema-conforming YAML/JSON to this path. Your annotations at synthesis-annotations.md are supplementary — the structured data file IS the deliverable."
      Re-validate from step 1 when it returns.
@@ -195,9 +195,7 @@ When the Workflow's task notification arrives carrying the synthesizer's return 
 
 3.5. **Queryable index layer — run-record + claims + gap-report (always-on):**
 
-   <!-- Pipeline C divergence: body is a thin link to the structured payload, NOT prose.
-        emit frontmatter deterministically; DO NOT template prose in the body —
-        the body stays agent-authored (for pipeline C the body is a thin link). -->
+   Pipeline C's body is a thin link to the structured payload, not prose: emit frontmatter deterministically and do not template prose in the body; the body stays agent-authored.
 
    Derive the run-stem: `{run-id}-{subject-slug}-structured`
 

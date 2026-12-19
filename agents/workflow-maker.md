@@ -1,5 +1,6 @@
 ---
 name: workflow-maker
+mcpServers: []
 omitClaudeMd: true
 executes-rows: false
 description: "Plan spine to a Workflow script; path, wave map."

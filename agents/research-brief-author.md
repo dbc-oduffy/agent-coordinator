@@ -1,5 +1,6 @@
 ---
 name: research-brief-author
+mcpServers: []
 omitClaudeMd: true
 description: "Research-brief author: expert brief for specialists."
 model: sonnet

@@ -1,5 +1,6 @@
 ---
 name: queue-grind-op-runner
+mcpServers: []
 omitClaudeMd: true
 executes-rows: false
 description: "Queue-grind op via coordinator-invoke."

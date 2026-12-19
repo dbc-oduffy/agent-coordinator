@@ -1,6 +1,7 @@
 ---
 name: enricher
 omitClaudeMd: true
+mcpServers: ["project-rag", "plugin:context7:context7"]
 executes-rows: false
 description: "Enriches plan stubs pre-execution."
 model: sonnet

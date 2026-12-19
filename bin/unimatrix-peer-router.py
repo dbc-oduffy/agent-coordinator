@@ -1033,7 +1033,11 @@ DELIVERY_EVIDENCE = ("INJECTED", "HANDED-ON-SEND", "HARVESTED")  # router log ta
 HELD_EXPIRED_RESTART = "held-expired-router-restart"  # message_status.HELD_EXPIRED_RESTART: closes a held id whose router restarted and whose text was lost
 HELD_SPOOL_DIR = "held-spool"
 HELD_BACKLOG_TAIL_BYTES = 8 << 20  # one startup read of the journal / router log never exceeds this tail
-INBOUND_LOG_RE = re.compile(r"INBOUND (\S+) (\S+) from=(\S+)")
+def inbound_log_re() -> "re.Pattern[str]":
+    """Router-log INBOUND line pattern, compiled on first use."""
+    return _memo_re("inbound_log", r"INBOUND (\S+) (\S+) from=(\S+)")
+
+
 HANDED_ON_SEND = "handed-on-send"
 BOX_HISTORY_BOUND = UNDELIVERED_BOUND = 20  # resend store, reported undelivered ids and aged-while-sending ids each keep this many
 STRANDED_REPLY = "[unimatrix-peer-codex] queued item stranded"  # unimatrix-peer-codex.py STRANDED
@@ -1130,7 +1134,11 @@ def not_handed(reply) -> bool:
     return str(reply or "").lstrip().startswith(NOT_HANDED_PREFIXES)
 
 
-QUEUE_FULL_REPLY_RE = re.compile(r"not handed off: queue-full \((\d+)\)")
+def queue_full_reply_re() -> "re.Pattern[str]":
+    """Adapter queue-full reply pattern, compiled on first use."""
+    return _memo_re("queue_full_reply", r"not handed off: queue-full \((\d+)\)")
+
+
 RECONCILE_BOUND_S = 2  # whole-call bound on the one reconcile a queue-full refusal triggers
 
 
@@ -1139,7 +1147,7 @@ def _queue_full_depth(reply) -> "int | None":
     if isinstance(reply, dict):
         depth = reply.get("depth")
         return depth if reply.get("queue_full") is True and isinstance(depth, int) else None
-    found = QUEUE_FULL_REPLY_RE.search(reply) if isinstance(reply, str) else None
+    found = queue_full_reply_re().search(reply) if isinstance(reply, str) else None
     return int(found.group(1)) if found else None
 
 
@@ -1837,11 +1845,15 @@ def default_adapters() -> dict:
         m = mod("unimatrix-peer-codex.py", "codex")
         token = m.CLIENT_ID_SINK.set(peer.get("on_client_id"))
         boundary_token = m.TURN_BOUNDARY_SINK.set(peer.get("on_turn_boundary"))
+        idle_sink = getattr(m, "IDLE_WAKE_SINK", None)
+        idle_token = idle_sink.set(peer.get("on_idle_wake")) if idle_sink is not None else None
         try:
             return await m.codex_turn(m.socket_path(), peer["target"], text, tui_held=bool(peer.get("tui")),
                                       on_queued=peer.get("on_queued"), on_echoed=peer.get("on_echoed"),
                                       cwd=peer.get("cwd"))
         finally:
+            if idle_token is not None:
+                idle_sink.reset(idle_token)
             m.TURN_BOUNDARY_SINK.reset(boundary_token)
             m.CLIENT_ID_SINK.reset(token)
 
@@ -1871,12 +1883,11 @@ def default_adapters() -> dict:
 
 
 WORKER_RECEIPT_CAP = 512
-_RUN_TAIL_RE = re.compile(r"-([0-9a-f]{6})$")
 
 
 def _run_suffix(run: str) -> str:
     """The part of a run id that tells runs apart: its trailing 6-hex tail, else the first 8 characters."""
-    tail = _RUN_TAIL_RE.search(run)
+    tail = _memo_re("run_tail", r"-([0-9a-f]{6})$").search(run)
     return tail.group(1) if tail else run[:8]
 
 
@@ -2601,7 +2612,7 @@ class Router:
     def _footer_route_projection(self) -> dict:
         """Project exact local session IDs from one roster snapshot."""
         ready = self.peer_readiness()
-        snapshot = self._host_session_snapshot()
+        snapshot = self._host_session_snapshot(local_only=True)
         _, agents = self.roster_rows("", ready, snapshot=snapshot, include_session_ids=True, local_only=True)
         peer_addresses = {address for peer in self.peers.values()
                           for address in (peer["name"], peer["target"], *peer.get("aliases", ()))}
@@ -4530,7 +4541,7 @@ class Router:
         if need:
             try:
                 for line in self._tail_lines(self.log_path):
-                    hit = INBOUND_LOG_RE.search(line)
+                    hit = inbound_log_re().search(line)
                     if hit and hit.group(2) in need:
                         senders[hit.group(2)] = hit.group(3)
             except OSError:
@@ -4648,6 +4659,7 @@ class Router:
         self._drain_orphans(peer)
         p = {**box["p"], "on_queued": on_queued, "on_echoed": lambda: self._on_echo(peer, item),
              "on_turn_boundary": lambda: self._on_turn_boundary(peer, item),
+             "on_idle_wake": lambda receipt: item.update(idle_wake=receipt),
              "on_client_id": lambda client_id: item.__setitem__("client_message_id", client_id)}
         ids = [m["id"] for m in item["msgs"]]
         try:
@@ -4840,7 +4852,7 @@ class Router:
         msg_id = item["msgs"][0]["id"]
         kind = "injected" if item["echoed"] else "queued"
         self.log("DETACHED", peer, msg_id, kind)
-        return {kind: True, "msg_id": msg_id, "detached": True}
+        return {kind: True, "msg_id": msg_id, "detached": True, **(item.get("idle_wake") or {})}
 
     def thread_held(self, thread_id):
         """True while a process holds the Codex writer lock of `thread_id`, so a TUI owns the thread.
@@ -4888,11 +4900,15 @@ class Router:
                 names.add(e["name"])
         return sorted(names)
 
-    def _host_session_snapshot(self, loaded=None) -> tuple:
+    def _host_session_snapshot(self, loaded=None, *, local_only=False) -> tuple:
+        """`(loaded rows, eligible host sessions)`; `local_only` leaves mirror rows out of `eligible`.
+
+        invariant: a `local_only` listing drops mirrors afterwards (`roster_rows`), so the idle footer projection never pays the per-mirror verdict."""
         loaded = self._session_rows() if loaded is None else self._minted_rows(loaded)
         roster = _roster()
         candidates = [entry for entry in loaded
-                      if isinstance(entry.get("name"), str) and entry["name"] not in self.peers
+                      if not (local_only and (entry.get(roster.FAR_SOCKET_FIELD) or entry.get("unimatrixRemote")))
+                      and isinstance(entry.get("name"), str) and entry["name"] not in self.peers
                       and entry["name"] not in self.transport_sources and not roster.transport_row(entry)
                       and isinstance(entry.get("pid"), int) and roster.pid_alive(entry["pid"])]
         uuids = {}

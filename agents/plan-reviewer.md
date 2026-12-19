@@ -1,5 +1,6 @@
 ---
 name: plan-reviewer
+mcpServers: ["project-rag"]
 executes-rows: false
 description: "Plan-body reviewer: coverage checklist; XS/S reviewer."
 model: sonnet

@@ -1,5 +1,6 @@
 ---
 name: exit-criterion-falsifier
+mcpServers: []
 omitClaudeMd: true
 executes-rows: false
 description: "Baseline falsifier for a prime exit criterion."

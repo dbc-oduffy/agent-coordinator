@@ -1,6 +1,7 @@
 ---
 name: security-audit-worker
 omitClaudeMd: true
+mcpServers: ["project-rag"]
 executes-rows: false
 description: "Static-security diff scan: traversal, injection, secrets."
 model: sonnet

@@ -1,5 +1,6 @@
 ---
 name: apm
+mcpServers: ["plugin:context7:context7"]
 executes-rows: false
 description: "Personas are Opus-only. Angelique, adversarial junior-PM: ELI5, challenge."
 persona: Angelique

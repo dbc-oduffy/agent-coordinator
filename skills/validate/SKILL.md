@@ -25,8 +25,6 @@ conventional fallback), executes it, prints exactly one `Validation: <value>` li
 from the repo root; read the full output, not just the last line; `state/test-runs/<suite>-last.{txt,json}` holds the last run's. Rationale for the three-step
 ladder and the no-conventional-fallback rule: wiki.
 
-<!-- negative-spec: do not restore a fourth "conventional fallback" resolution step -->
-
 **Trust model:** both `COORDINATOR_FAST_TEST_CMD` and `coordinator.local.md`'s `fast_test_cmd:`
 run verbatim, unsanitized. Set the env var only from a trusted context; never from a memo body,
 webhook payload, or third-party file.

@@ -421,7 +421,7 @@ The four authoring flows:
 - `setup/*.sh` ← `…/coordinator/dist/publish-repo-setup/` (`agent-coordinator-publish-repo-setup` flat-mirror target)
 - top-level docs (`agent-coordinator` mirror) ← `…/coordinator/dist/publish-repo-toplevel/` (`agent-coordinator-publish-repo-toplevel` flat-mirror target)
 
-**Why this matters.** Direct publish-repo edits drift silently: they rot when the next percolation run overwrites them and leave no doctrine trail (the 2026-05-21 audit found three orphan setup scripts and eight orphan top-level docs; corrected by back-percolation).
+**Why this matters.** Direct publish-repo edits drift silently: they rot when the next percolation run overwrites them and leave no doctrine trail (an audit of the publish repo finds orphan setup scripts and orphan top-level docs; back-percolation corrects them).
 
 **Flat-namespace note.** `dist/publish-repo-*` is a flat namespace; future siblings are parallel entries, not nested under an `oss-distribution/` umbrella.
 

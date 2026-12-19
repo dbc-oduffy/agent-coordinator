@@ -47,8 +47,7 @@ and invalid paths in `notes` for the EM's postflight. Only the per-system shards
 
 **Artifact 1: systems-index.md**
 
-<!-- C4 (example-initiative-tc-3): top-level atlas files now use YAML frontmatter, not >-quoted headers.
-     Future survey re-runs MUST emit the frontmatter format shown below. -->
+Top-level atlas files use YAML frontmatter, not >-quoted headers; emit the frontmatter format shown below.
 
 ```markdown
 ---
@@ -70,9 +69,7 @@ are reviewed.
 
 **Artifact 2: cross-system-map.md**
 
-<!-- C4 (example-initiative-tc-3): emit YAML frontmatter at the top of cross-system-map.md, then the
-     # title, then any >-quoted human descriptor lines, then the ASCII diagram code block.
-     Do NOT use the old >-quoted "Last full mapping: … | Mode: …" header format. -->
+Emit YAML frontmatter at the top of cross-system-map.md, then the # title, then any >-quoted human descriptor lines, then the ASCII diagram code block. Do not use a >-quoted "Last full mapping: … | Mode: …" header.
 
 ```markdown
 ---
@@ -95,8 +92,7 @@ Maximum width: 120 characters (this is the unified map, wider than per-system di
 
 **Artifact 3: connectivity-matrix.md**
 
-<!-- C4 (example-initiative-tc-3): emit YAML frontmatter; keep >-quoted descriptor lines (Cell=, Abbreviations:)
-     as human-context below the title. Do NOT use the old >-quoted "Last full mapping: | Mode:" line. -->
+Emit YAML frontmatter; keep >-quoted descriptor lines (Cell=, Abbreviations:) as human context below the title. Do not use a >-quoted "Last full mapping: | Mode:" line.
 
 ```markdown
 ---
@@ -124,8 +120,7 @@ Each cell = number of cross-system function calls between the two systems.
 When the cross-system brief declares the repository-generated index, its generator owns this
 artifact. Use the supplied discovery census counts for the systems index.
 
-<!-- C4 (example-initiative-tc-3): emit YAML frontmatter; move date to last_mapped:; keep file count and
-     exclusion notes as >-quoted descriptor lines. Do NOT use the old "> Generated: [date] |" format. -->
+Emit YAML frontmatter; put the date in last_mapped:; keep file count and exclusion notes as >-quoted descriptor lines. Do not use a "> Generated: [date] |" line.
 
 ```markdown
 ---

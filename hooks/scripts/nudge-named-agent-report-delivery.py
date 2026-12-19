@@ -80,6 +80,9 @@ def main() -> int:
     except Exception:
         payload = {}
 
+    if payload.get("agent_id"):
+        return 0  # EM-only nudge: a subagent event does no work
+
     tool_input = payload.get("tool_input")
     if not isinstance(tool_input, dict):
         tool_input = {}

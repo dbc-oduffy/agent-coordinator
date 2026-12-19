@@ -132,6 +132,7 @@
     ],
     "PreToolUse": [
       {
+        "matcher": "Bash|PowerShell|Write|Edit|MultiEdit|NotebookEdit|Grep|Agent|Workflow|mcp__.*example-game-repo.*|Read|Glob|WebSearch|WebFetch|mcp__project-rag__.*|mcp__project_rag__.*|Monitor|SendMessage|Skill|CronCreate|ScheduleWakeup|EnterWorktree|ExitWorktree|AskUserQuestion|TaskList|TaskGet|TaskOutput|ListAgents|ReadNotifications|TaskStop",
         "hooks": [
           {
             "type": "command",

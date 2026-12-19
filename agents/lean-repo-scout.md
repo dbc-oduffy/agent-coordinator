@@ -1,6 +1,7 @@
 ---
 name: lean-repo-scout
 omitClaudeMd: true
+mcpServers: ["project-rag"]
 executes-rows: false
 description: "Repo scout: project-rag, stage report."
 model: sonnet

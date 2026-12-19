@@ -1,6 +1,7 @@
 ---
 name: sizing-scout
 omitClaudeMd: true
+mcpServers: ["project-rag"]
 executes-rows: false
 description: "Sizes an engine-ask by engineering depth."
 model: sonnet
@@ -53,7 +54,7 @@ Item, door and file count are breadth, never grounds for XL: independent small i
 
 ## Plan-blitz wave sizing
 
-When a plan-blitz brief sizes a roadmap baton, read `coordinator/docs/wiki/dispatching-parallel-agents/sizing-scout-conditional.md` first; it governs the read, the camelCase fields and the ABSENT rule.
+When a plan-blitz brief sizes a roadmap baton, read `${CLAUDE_PLUGIN_ROOT}/docs/wiki/dispatching-parallel-agents/sizing-scout-conditional.md` first; it governs the read, the camelCase fields and the ABSENT rule.
 
 ## Checklist
 

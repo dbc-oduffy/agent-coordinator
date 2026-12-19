@@ -182,11 +182,9 @@ Append the following block to [SCRATCH_PATH]:
 
 ### Proposed wiki content
 
-<!-- For new-entry: full proposed docs/wiki/codebase-judgment/<topic-slug>.md body
-     including judgment_provenance frontmatter (see schema below).
-     For increment-existing: one-line note: "Increment convergence_count to N;
-     append <sidecar-path> to source_findings."
-     For no-convergence or no-change: brief explanation of why no proposal was emitted. -->
+[For new-entry: full proposed docs/wiki/codebase-judgment/<topic-slug>.md body including judgment_provenance frontmatter (see schema below).
+For increment-existing: one-line note: "Increment convergence_count to N; append <sidecar-path> to source_findings."
+For no-convergence or no-change: brief explanation of why no proposal was emitted.]
 
 ---
 ```

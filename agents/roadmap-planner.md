@@ -1,5 +1,6 @@
 ---
 name: roadmap-planner
+mcpServers: ["project-rag"]
 executes-rows: false
 description: "Roadmap inventory, clusters, stubs."
 # frontier role: stays on mistral-large-4 per PM ruling 2026-12-02 (zai-glm-5-3 is workhorse/default)

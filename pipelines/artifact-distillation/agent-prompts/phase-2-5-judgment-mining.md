@@ -71,8 +71,7 @@ When `docs/wiki/codebase-judgment/<topic>.md` exists:
 
 ### Proposed wiki content
 
-<!-- Full proposed `docs/wiki/codebase-judgment/<topic-slug>.md` body for new entries,
-     or a one-line increment note for existing entries. -->
+[Full proposed `docs/wiki/codebase-judgment/<topic-slug>.md` body for new entries, or a one-line increment note for existing entries.]
 
 ---
 ```

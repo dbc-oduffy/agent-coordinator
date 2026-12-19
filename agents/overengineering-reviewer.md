@@ -1,5 +1,6 @@
 ---
 name: overengineering-reviewer
+mcpServers: ["project-rag", "plugin:context7:context7"]
 executes-rows: false
 description: "Personas are Opus-only. Kira: whole-diff pass; cuts waste, edits code. Not plans."
 persona: Kira

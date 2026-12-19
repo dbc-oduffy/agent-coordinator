@@ -1,5 +1,6 @@
 ---
 name: distill-writer
+mcpServers: []
 omitClaudeMd: true
 executes-rows: false
 description: "Distill-harvest judgment legs."

@@ -27,7 +27,6 @@
     {"label": "prep-gate", "op_id": "plan.prep_gate_codemod", "owner_repo": "agent-klabauter", "args_key": "opResults.prepGate", "fallback_agent": "enricher"},
     {"label": "readiness-host", "op_id": "plan.readiness_verdict", "owner_repo": "agent-klabauter", "args_key": "opResults.readiness", "fallback_agent": "op-relay"},
     {"label": "xs-link", "op_id": "plan.sizing_link_baton", "owner_repo": "agent-klabauter", "args_key": "opResults.xsLink", "fallback_agent": "op-relay"},
-    {"label": "roster-reader", "op_id": "plan.review_roster", "owner_repo": "agent-klabauter", "args_key": "plan_review", "fallback_agent": "op-relay"},
     {"label": "record writers", "op_id": "dispatch.record_write", "owner_repo": "agent-klabauter", "args_key": "opResults.records", "fallback_agent": "executor"}
   ]
 }

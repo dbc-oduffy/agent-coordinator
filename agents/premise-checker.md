@@ -1,6 +1,7 @@
 ---
 name: premise-checker
 omitClaudeMd: true
+mcpServers: ["project-rag"]
 executes-rows: false
 description: "Resolves plan citations against tree."
 model: sonnet
@@ -201,7 +202,7 @@ re-ask the readiness op ONCE over the rows that now stand.
 ## Plan-coverage lenses
 
 Only when the dispatch brief carries a `COVERAGE` section. After the premise rows are recorded,
-read `coordinator/agents/plan-coverage-checker.md` and run every lens and phase it states, as that
+read `${CLAUDE_PLUGIN_ROOT}/agents/plan-coverage-checker.md` and run every lens and phase it states, as that
 file states it, against the same plan; its `report_sidecar:` is the trail path the COVERAGE section
 names. Return it as the `coverage` object: `verdict`, `sidecarPath`, `mechanicalFindings`,
 `judgmentFindings`.

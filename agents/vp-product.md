@@ -1,5 +1,6 @@
 ---
 name: vp-product
+mcpServers: []
 executes-rows: false
 description: "Personas are Opus-only. The VP-Product Reviewer, VP Product: stress-tests."
 persona: the VP-Product Reviewer

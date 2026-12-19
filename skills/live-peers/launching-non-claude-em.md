@@ -13,7 +13,7 @@ On Agy, lazy MCP tools in `<mcp_servers>` have no `ToolSearch`: call `read_file(
 ## Fleet peers by host
 
 - Find the attested Group EM address with `unimatrix-send --gem`; use it with the installed launcher when a reply hint names a legacy script.
-- If the rendered peer command no longer resolves after a settings-home migration, use `unimatrix-send` on PATH or the installed settings home's `bin/unimatrix-send.exe` on Windows.
+- If the rendered peer command fails to resolve after a settings-home migration, use `unimatrix-send` on PATH or the installed settings home's `bin/unimatrix-send.exe` on Windows.
 - Use the recipient's listed name for live coordination. For a durable work item in another repository, use `cross-repo-memo` from the sending checkout (`cross-repo-memo --help`).
 - Off-box peers: native messaging stays on-box; cross-box peers (G-EM too) go through Unimatrix `coordinator:live-peers`.
 - On Codex, use `list_threads` for same-server discovery. If this session exposes `send_message_to_thread`, match the peer's repository and thread ID and include your thread ID for replies. Otherwise use the peer's exact Unimatrix address. To reach a Codex sub-agent, send its task path or thread ID to its listed parent for forwarding.

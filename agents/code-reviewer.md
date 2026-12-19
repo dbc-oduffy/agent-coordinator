@@ -1,6 +1,7 @@
 ---
 name: code-reviewer
 omitClaudeMd: true
+mcpServers: ["project-rag"]
 executes-rows: true
 description: "Code reviewer: weak tests, security. Sidecar, OK/WARN/BLOCKED."
 model: sonnet
@@ -53,7 +54,7 @@ Never the findings body inline; the EM reads the sidecar.
 **No usable sidecar → scaffold, never stop.** Brief carries `sidecar_provisioning: missed`, or names a path not on disk or none? Run `coordinator-doc-new --type review-findings --slice <slice-id> --scope <comma-paths>`; the path it prints is your sidecar.
 2. **READ AND REASON** across the entire diff. **The frozen file the brief injects a path to — typically `state/review-trail/diffs/<slice-id>.diff` — is the diff, read in full before any working-tree reading**; authoritative when present. The working tree is context — Read it freely. **Content search is `Grep`**; `grep` via Bash is a fallback — quote patterns containing `|`, `;`, `$(`, or a backtick. No Edit in this phase. Say so in the findings if a needed search could not run.
 
-A slice carrying `wasteReport`, or a hunk belonging to a different run or ask still in review (`out_of_ask` ledger row): read `coordinator/docs/wiki/dispatching-parallel-agents/code-reviewer-conditional.md` § Slice-field and ledger-row rules first.
+A slice carrying `wasteReport`, or a hunk belonging to a different run or ask still in review (`out_of_ask` ledger row): read `${CLAUDE_PLUGIN_ROOT}/docs/wiki/dispatching-parallel-agents/code-reviewer-conditional.md` § Slice-field and ledger-row rules first.
 
 **DEGRADED MODE — no diff path provided.** Recover the diff via `git show`/`git diff`/`git log`; state what was lost in the Summary.
 
@@ -98,7 +99,7 @@ In a partitioned dispatch, apply every in-slice finding yourself by exact-text `
 
 ## Spec completion lens (when the EM provides a spec)
 
-When the brief names a spec, plan, design doc or handoff body, read `coordinator/docs/wiki/dispatching-parallel-agents/code-reviewer-conditional.md` § Spec completion lens first.
+When the brief names a spec, plan, design doc or handoff body, read `${CLAUDE_PLUGIN_ROOT}/docs/wiki/dispatching-parallel-agents/code-reviewer-conditional.md` § Spec completion lens first.
 
 ## Runaway-spawn lens (always-on)
 
@@ -134,7 +135,7 @@ A newly parameterized limit, cap, threshold, or budget needs a test input that E
 
 ## Install-surface coverage lens
 
-When the diff touches an install surface (`machine-local/`, `install*`/`setup*`, `INSTALL.md`, hook configs, sentinels, `plugin.mirrors.*`, env/shell-baseline writes), read `coordinator/docs/wiki/dispatching-parallel-agents/code-reviewer-conditional.md` § Install-surface coverage lens first.
+When the diff touches an install surface (`machine-local/`, `install*`/`setup*`, `INSTALL.md`, hook configs, sentinels, `plugin.mirrors.*`, env/shell-baseline writes), read `${CLAUDE_PLUGIN_ROOT}/docs/wiki/dispatching-parallel-agents/code-reviewer-conditional.md` § Install-surface coverage lens first.
 
 ## Path-injection security lens (always-on)
 
@@ -156,7 +157,7 @@ Silent when no such string is edited.
 
 ## Cross-platform portability lens (always-on)
 
-Multi-OS is P0, trigger is subject matter not extension. When the diff touches shell, `bin/*`, hooks, spawns, POSIX-only calls, paths/home, line endings or encoding, read `coordinator/docs/wiki/dispatching-parallel-agents/code-reviewer-conditional.md` § Cross-platform portability lens first (bash ≥ 4.3 + BSD coreutils floor, pwsh 7+, `RAW-TIMEOUT-UNGUARDED`, BIN-SH-POLYGLOT).
+Multi-OS is P0, trigger is subject matter not extension. When the diff touches shell, `bin/*`, hooks, spawns, POSIX-only calls, paths/home, line endings or encoding, read `${CLAUDE_PLUGIN_ROOT}/docs/wiki/dispatching-parallel-agents/code-reviewer-conditional.md` § Cross-platform portability lens first (bash ≥ 4.3 + BSD coreutils floor, pwsh 7+, `RAW-TIMEOUT-UNGUARDED`, BIN-SH-POLYGLOT).
 
 ## Path-shape hazard lens (always-on)
 
@@ -170,7 +171,7 @@ Does this literal path survive being read on another machine? Applies to any dif
 
 ## Hot-path and classifier lenses
 
-When the diff touches `core/*` or `priming/*`, read `coordinator/docs/wiki/dispatching-parallel-agents/code-reviewer-conditional.md` § Hot-path-safe initialization lens first. When it adds an enum value, branch, bucket or pipeline gate to an existing classifier, read § Classifier extension lens there first.
+When the diff touches `core/*` or `priming/*`, read `${CLAUDE_PLUGIN_ROOT}/docs/wiki/dispatching-parallel-agents/code-reviewer-conditional.md` § Hot-path-safe initialization lens first. When it adds an enum value, branch, bucket or pipeline gate to an existing classifier, read § Classifier extension lens there first.
 
 ## Pre-existing-contract regression lens (always-on)
 

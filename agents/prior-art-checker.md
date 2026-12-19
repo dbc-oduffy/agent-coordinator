@@ -1,6 +1,7 @@
 ---
 name: prior-art-checker
 omitClaudeMd: true
+mcpServers: ["project-rag"]
 executes-rows: false
 description: "Recall pre-flight: plan vs wikis, decisions, lessons."
 model: sonnet

@@ -11,7 +11,7 @@
  *   waveIndex: number         0 is the ungated wave.
  *   trailDir: string          ABSOLUTE; every agent writes its sidecar here.
  *   provisionSidecarCli: string  REQUIRED; resolved absolute `provision-sidecar` invocation.
- *   parallelReview: object    OPTIONAL {models, tiers, revise:{agent, model}} from contract/review-roster-fragment.json; absent, a roster-reader reads it.
+ *   parallelReview: object    OPTIONAL {models, tiers, revise:{agent, model}} from contract/review-roster-fragment.json; absent, the embedded STATIC_PLAN_REVIEW copy of that fragment's plan_review block is used.
  *   availablePlugins: string[]  OPTIONAL installed plugin names; absent, the `plan-prep-gate` host scans. An unlisted signal reviewer degrades to the default.
  *   contributedSignals: object[]  OPTIONAL ({id, plugin, selects, model?}); with availablePlugins it replaces the scan.
  *     pluginRoot: string,  // OPTIONAL absolute plugin root; absent, the attach is skipped.
@@ -69,7 +69,6 @@ const fillBaton = (value, batonId, slot) => {
 }
 // END workflow-shared
 
-
 const parsedArgs = (typeof args === 'string') ? JSON.parse(args) : args
 if (!parsedArgs || typeof parsedArgs !== 'object') {
   throw new Error(
@@ -97,7 +96,6 @@ if (readyOpArg !== undefined && readyOpArg !== null) {
 }
 const READY_OP = (readyOpArg === undefined || readyOpArg === null) ? null : readyOpArg
 const READY_OP_REPLY_SCHEMA = (READY_OP && READY_OP.schema) || {}
-
 
 // Keep these validation keywords in sync with `coordinator/schemas/return-tldr.schema.json`.
 /* BEGIN RETURN_TLDR_SCHEMA */
@@ -394,7 +392,6 @@ const PRE_REVIEW_SCHEMA = {
   },
 }
 
-
 // BEGIN ue-agent (synced from workflows/_shared/ue-agent.mjs)
 const UE_PROJECT_TYPES = ['unreal-engine', 'game-dev+unreal']
 const UE_FLAVORS = ['unreal', 'unreal-engine']
@@ -432,7 +429,6 @@ function ueAgentFor(role, args) {
 // END ue-agent
 
 const PLUGIN_AGENTS = parsedArgs.pluginAgentsAvailable === true
-
 
 const REVIEWER_CALL_TYPES = new Set([
   'coordinator:plan-reviewer', 'coordinator:staff-eng', 'coordinator:apm', 'coordinator:eng-director',
@@ -509,7 +505,6 @@ function trackAgent(label, call) {
     },
   )
 }
-
 
 const REVIEWER_ROSTER = new Set([
   'coordinator:plan-reviewer',
@@ -844,7 +839,7 @@ const PROVISION_SIDECAR_CLI =
 
 const ARMING_CHECK_CLI =
   (typeof parsedArgs.armingCheckCli === 'string' ? parsedArgs.armingCheckCli : '').trim() ||
-  `python3 ${REPO_ROOT || '<repoRoot>'}/coordinator/bin/instrument-can-report-red.py`
+  '"${COORDINATOR_SETTINGS_HOME:-${CLAUDE_HOME:-$HOME}/.agent-coordinator-settings}/bin/instrument-can-report-red"'
 
 const SPINE_CHECK_CLI =
   typeof parsedArgs.spineCheckCli === 'string' && parsedArgs.spineCheckCli.trim()
@@ -998,7 +993,7 @@ ${NO_EXECUTION_RULE}
 ${REPO_ROOT_RULE}
 ${TRAIL_RULE(sidecarFor(trailDir, baton.id, 'planning-report'))}`,
     // opus-ruling: G-EM-2026-10-27-R3
-    // opus-justified: authoring a plan is the judgment leg; one agent per baton is one item of real work (ALLOWED_PER_ITEM `plan:`).
+    // opus-justified: authoring a plan is the judgment leg; one agent per baton (ALLOWED_PER_ITEM `plan:`).
     { agentType: 'coordinator:plan-author',
       label: `plan:${baton.id}`,
       phase: 'Plan',
@@ -1166,8 +1161,7 @@ ${REVIEW_SIDECAR_RULE(
 
 const CITATION_CLASSES = [1, 2, 3, 4, 5]
 
-// Per-class coverage: a class never attempted and a class that resolved clean look the same in
-// the verdict list; the coverage string tells them apart.
+// Per-class coverage: the coverage string tells a class never attempted from one that resolved clean.
 function classCoverage(rows) {
   return CITATION_CLASSES.map((klass) => {
     const inClass = rows.filter((r) => Number(r.questionClass) === klass)
@@ -1176,7 +1170,6 @@ function classCoverage(rows) {
     return `c${klass}:${inClass.length}${unsettled ? `/${unsettled} unsettled` : ''}`
   }).join(' ')
 }
-
 
 function premiseLines(premise) {
   if (!premise) return '(no premise check ran for this plan — the citation classes are UNCHECKED, not clean)'
@@ -1200,7 +1193,6 @@ function premiseLines(premise) {
   }
   return parts.join('\n')
 }
-
 
 const PREMISE_REVIEWER = 'premise-check'
 const PREMISE_FINDING_VERDICTS = ['UNRESOLVED', 'CONTRADICTED']
@@ -1235,7 +1227,7 @@ function mergePremiseRows(priorRows, freshRows, retired) {
   return merged
 }
 
-// Routes BLOCKED, never PIVOT: coordinator/docs/wiki/coordinator-tripwires/a-blocked-review-is-not-a-pivot.md
+// Routes BLOCKED, never PIVOT (coordinator-tripwires/a-blocked-review-is-not-a-pivot.md)
 function premiseAsReview(baton, premise, reply) {
   if (!premise) return null
   const rows = premise.rows || []
@@ -1577,7 +1569,7 @@ function chattyWavePick(reviewerList) {
   if (reviewerList.length <= slots.length) return { wave: true, note: null }
   return {
     wave: false,
-    note: `chatty review armed but ${reviewerList.length} reviewers exceed the ${slots.length} roster review slot(s): fell back to the sequential loop`,
+    note: `chatty review armed but ${reviewerList.length} reviewers exceed ${slots.length} roster slot(s): fell back to the sequential loop`,
   }
 }
 
@@ -1789,16 +1781,7 @@ function attachedSignalsFor(plan) {
   return [...new Set([...declared, ...attached])]
 }
 
-const ROSTER_BLOCK_SCHEMA = {
-  type: 'object',
-  required: ['tiers', 'signal_reviewers', 'tldr'],
-  properties: {
-    tiers: { type: 'object' },
-    signal_reviewers: { type: 'object' },
-    revise: { type: 'object' },
-    tldr: RETURN_TLDR_SCHEMA,
-  },
-}
+const STATIC_PLAN_REVIEW = { "tiers": { "XS": { "reviewers": [{ "agentType": "coordinator:plan-reviewer", "model": "sonnet" }] }, "S": { "reviewers": [{ "agentType": "coordinator:plan-reviewer", "model": "sonnet" }] }, "M": { "reviewers": [{ "agentType": "coordinator:staff-eng", "model": "opus" }] }, "L": { "reviewers": [{ "agentType": "coordinator:staff-eng", "model": "opus" }] }, "XL": { "reviewers": [{ "agentType": "coordinator:staff-eng", "model": "opus" }, { "agentType": "coordinator:plan-reviewer", "model": "sonnet", "role": "second-lead", "brief": "lead" }, { "agentType": "coordinator:apm", "model": "sonnet" }, { "agentType": "coordinator:eng-director", "model": "opus" }] }, "XXL": { "reviewers": [{ "agentType": "coordinator:staff-eng", "model": "opus" }, { "agentType": "coordinator:plan-reviewer", "model": "sonnet", "role": "second-lead", "brief": "lead" }, { "agentType": "coordinator:apm", "model": "sonnet" }, { "agentType": "coordinator:eng-director", "model": "opus" }] } }, "signal_reviewers": { "data-science": { "agentType": "coordinator:staff-data-sci", "model": "opus" }, "front-end": { "agentType": "coordinator:senior-front-end", "model": "opus" }, "ux-flow": { "agentType": "coordinator:staff-ux", "model": "opus" }, "cross-repo-seam": { "agentType": "coordinator:eng-director", "model": "opus" } }, "lead_round_cap": null, "revise": { "step": "merged", "after": "parallel-review-wave" } }
 
 const LEDGER_VERIFY_SCHEMA = {
   type: 'object',
@@ -1841,22 +1824,11 @@ function reviewRoster() {
   if (!rosterPromise) {
     rosterPromise = (async () => {
       const supplied = parsedArgs.plan_review && typeof parsedArgs.plan_review === 'object' ? parsedArgs.plan_review : null
-      const { block, state } = await readRosterBlock(supplied ? async () => supplied : () => trackAgent('roster-reader', agent(
-          `Read the file coordinator/contract/review-roster-fragment.json and return its \`plan_review\` object
-exactly as written: \`tiers\`, \`signal_reviewers\` and \`revise\` copied verbatim, every entry's keys
-kept (agentType, model, role, brief). You change nothing and judge nothing.${REPO_ROOT_RULE}`,
-          {
-            agentType: 'coordinator:lean-reader',
-            label: 'roster-reader',
-            effort: 'low',
-            phase: 'Review',
-            schema: ROSTER_BLOCK_SCHEMA,
-          },
-        )))
+      const { block, state } = await readRosterBlock(async () => supplied || STATIC_PLAN_REVIEW)
       if (!block) {
         const what = state === 'empty' ? 'the plan_review block named no reviewer' : 'the plan_review block was unparseable'
         agentIncidents.push({
-          role: 'roster-reader', kind: 'roster-unreadable',
+          role: 'roster', kind: 'roster-unreadable',
           detail: PARALLEL_REVIEW ? `${what}; tiers and models come from the parallelReview arg alone` : `${what} and no parallelReview arg was passed`,
         })
       }
@@ -2096,7 +2068,7 @@ if (!REPO_ROOT) {
     trailDir,
     refused: batons.map((b) => ({
       batonId: (b && b.id) || null,
-      reason: 'no repoRoot supplied — every brief would resolve its repo-relative paths against the dispatching shell\'s working directory',
+      reason: 'no repoRoot supplied — repo-relative paths would resolve against the shell\'s working directory',
     })),
   }
 }
@@ -2105,7 +2077,7 @@ if (!PROVISION_SIDECAR_CLI) {
   return emptyWave({
     refused: batons.map((b) => ({
       batonId: (b && b.id) || null,
-      reason: 'no provisionSidecarCli supplied — refusing rather than briefing the premise check and every reviewer to invent the machinery root; the disposition op refuses each for the missing `subagent-share` path segment',
+      reason: 'no provisionSidecarCli supplied — refusing rather than briefing the premise check and every reviewer to invent the machinery root',
     })),
   })
 }
@@ -2174,7 +2146,7 @@ ${CLI_RESOLUTION_RULE}
 ${MID_RUN_DIRECTION_RULE}
 ${TRAIL_RULE(sidecarFor(trailDir, waveSlot, 'em-size-review'))}`,
   // opus-ruling: G-EM-2026-10-27-R3
-  // opus-justified: one agent per wave interrogates every sizing and routes each baton; a routing judgment, not per-item work.
+  // opus-justified: one agent per wave interrogates every sizing and routes each baton; a routing judgment.
   { agentType: 'coordinator:blitz-em',
     label: `size-review:${waveSlot}`,
     phase: 'Size',
@@ -2890,7 +2862,7 @@ await Promise.all(
     }),
 )
 
-// The op verdict that stands for a plan once the enricher (if owed) has run; null = no usable answer.
+// The op verdict that stands for a plan once the enricher (if owed) has run; null = none.
 function opStanding(chain) {
   const reply = chain.readinessReply
   if (reply && !enricherOwed(reply)) {
@@ -3035,12 +3007,12 @@ function judgmentResolvable(chain, standing, counts) {
   if ((chain.reviews || []).some((r) => r.pivot)) return { ok: false, reason: 'a reviewer returned PIVOT' }
   const reply = standing.readinessReply ?? chain.readinessReply
   counts ??= findingCounts(chain, reply)
-  if (counts.blocking > 0) return { ok: false, reason: `${counts.blocking} blocking finding(s) are not the resolver's to resolve` }
+  if (counts.blocking > 0) return { ok: false, reason: `${counts.blocking} blocking finding(s) are not its` }
   const planReviews = (chain.reviews || []).filter((r) => r.reviewer !== PREMISE_REVIEWER && r.reviewer !== PLAN_COVERAGE_REVIEWER)
   const allOk = planReviews.length > 0 && planReviews.every((r) => r.verdict === 'APPROVED')
   if (((counts.source === 'op' && counts.advisory === 0) || (allOk && counts.advisory === 0)) && reply && (reply.mechanical_repairs || []).length === 0
     && reply.prep_gate && reply.prep_gate.verdict === 'PREPPED') {
-    return { ok: false, cleared: true, reason: 'every reviewer ledger verified and every logged finding is applied — no resolver pass owed' }
+    return { ok: false, cleared: true, reason: 'every reviewer ledger verified and every logged finding is applied — none owed' }
   }
   return { ok: true, reason: null }
 }
@@ -3251,7 +3223,7 @@ function standingReadiness(chain) {
       ...(Array.isArray(ans.afterBlocking) ? { blocking: ans.afterBlocking } : {}),
       verdict: 'ready',
       pullClass: ans.afterPullClass || 'none',
-      reason: `${base.reason} [resolved: one plan-author pass settled ${(res.resolved || []).length} finding(s); the op re-ask answered ready${rc ? ' over the re-checked premise rows' : ''}]`,
+      reason: `${base.reason} [resolved: one plan-author pass settled ${(res.resolved || []).length} finding(s); the op re-ask answered ready${rc ? ' over re-checked premise rows' : ''}]`,
       judgmentResolve: { state: 'resolved', resolved: res.resolved || [] },
     }
   }
@@ -3267,8 +3239,7 @@ function standingReadiness(chain) {
   return { ...unset, ...standingSet, judgmentResolve: { state: 'failed', cause, unresolved } }
 }
 
-// The ready-op outcome from whichever leg made the ready call. Trap: neither field would read as a
-// clean "no ready op" and silently drop the error.
+// The ready-op outcome from whichever leg made the ready call; never read as a clean "no ready op".
 function readyOpFields(src) {
   if (!READY_OP) return {}
   if (src && src.readyOpReply !== undefined) return { readyOpReply: src.readyOpReply }
@@ -3321,7 +3292,7 @@ const trailById = new Map(fireChains.map((chain) => {
     const { decision, baton, plan, reviews, premiseCheckVerdict, checkersSkipped, substitutions } = chain
     const verdicts = reviews.map((r) => `${r.reviewer}=${r.verdict}`).join(', ') || 'none ran'
     const premiseCheckLine = premiseCheckVerdict
-      ? `${premiseCheckVerdict.verdict}${premiseCheckVerdict.citationsChecked === 0 ? ' (0 citations examined — UNATTEMPTED, not a clean pass)' : ''}${(premiseCheckVerdict.blockingCitations || []).length ? ` blocking: ${premiseCheckVerdict.blockingCitations.join('; ')}` : ''}${premiseCheckVerdict.pivotCandidates ? ` pivot candidates (a reviewer's call, not a route): ${premiseCheckVerdict.pivotCandidates}` : ''}`
+      ? `${premiseCheckVerdict.verdict}${premiseCheckVerdict.citationsChecked === 0 ? ' (0 citations: UNATTEMPTED)' : ''}${(premiseCheckVerdict.blockingCitations || []).length ? ` blocking: ${premiseCheckVerdict.blockingCitations.join('; ')}` : ''}${premiseCheckVerdict.pivotCandidates ? ` pivot candidates (a reviewer's call, not a route): ${premiseCheckVerdict.pivotCandidates}` : ''}`
       : checkersSkipped
         ? `skipped: ${decision.tshirt} below L — the premise check fires at L and above only; citations UNCHECKED, not clean`
         : 'DID NOT RUN — no premise-check verdict reached the trail for this baton'
@@ -3334,7 +3305,7 @@ const trailById = new Map(fireChains.map((chain) => {
       : ''
     const aliases = reviews.filter((r) => r.aliased)
     return [baton.id, `  - ${baton.id} "${baton.title}" [${decision.tshirt}, ${decision.route}]
-      plan: ${plan ? plan.planPath : '(not written)'}${plan && plan.status === 'blocked' ? ` — BLOCKED: ${plan.blockedReason}` : ''}${plan && plan.planPathCorrected ? `\n      planPath CORRECTED: planner returned ${plan.planPathCorrected} (a trail sidecar); the baton's own plan path was used instead` : ''}${substitutions && substitutions.length ? `\n      reviewer substitution: ${substitutions.join('; ')}  <-- the plan was NOT reviewed by whom the em named` : ''}${chain.reviewNote ? `\n      review path: ${chain.reviewNote}` : ''}${chain.chattyWave ? '\n      review path: one chatty wave (concurrent reviewers; a dedicated host ran the readiness op)' : ''}${chain.parallelWave ? '\n      review path: one parallel wave (each reviewer applied its own findings), a post-wave ledger verify, a dedicated host ran the readiness op' : ''}
+      plan: ${plan ? plan.planPath : '(not written)'}${plan && plan.status === 'blocked' ? ` — BLOCKED: ${plan.blockedReason}` : ''}${plan && plan.planPathCorrected ? `\n      planPath CORRECTED: planner returned ${plan.planPathCorrected} (a trail sidecar); the baton's plan path stood` : ''}${substitutions && substitutions.length ? `\n      reviewer substitution: ${substitutions.join('; ')}  <-- the plan was NOT reviewed by whom the em named` : ''}${chain.reviewNote ? `\n      review path: ${chain.reviewNote}` : ''}${chain.chattyWave ? '\n      review path: one chatty wave (concurrent reviewers; a dedicated host ran the readiness op)' : ''}${chain.parallelWave ? '\n      review path: one parallel wave (each reviewer applied its own findings), a post-wave ledger verify, a dedicated host ran the readiness op' : ''}
       premise-check: ${premiseCheckLine}
       reviews: ${verdicts}${pivots.length ? `  <-- PIVOT (${pivots.map((r) => r.reviewer).join(', ')})` : ''}${blockers.length && !pivots.length ? `  <-- BLOCKED, held by ${blockers.map((r) => r.heldBy || 'unnamed').join(', ')}` : ''}${mixed}${aliases.length ? `\n      alias resolved: ${aliases.map((r) => `${r.reviewer}: ${r.aliased}`).join('; ')}` : ''}
       ${reviews.map((r) => `sidecar: ${r.sidecarPath}${r.premiseFailure ? ` premise-failure: ${r.premiseFailure}` : ''}${r.alternativesConsidered ? ` alternatives: ${r.alternativesConsidered}` : ''}`).join('\n      ')}
@@ -3368,7 +3339,7 @@ function opVerdictFor(chain) {
   const pivots = reviews.filter((r) => r.pivot)
   if (pivots.length) {
     const who = pivots.map((r) => r.reviewer).join(', ')
-    return { ...base, verdict: 'replan', reason: `${who} returned PIVOT`, replanBrief: pivotReplanBrief(reviews) + (chain.chattyWave ? '\nThe plan is peer-edited: concurrent reviewers may have applied edits before the PIVOT landed, and nothing reverts them.' : '') }
+    return { ...base, verdict: 'replan', reason: `${who} returned PIVOT`, replanBrief: pivotReplanBrief(reviews) + (chain.chattyWave ? '\nThe plan is peer-edited: concurrent reviewers may have edited it before the PIVOT landed.' : '') }
   }
   const blockers = reviews.filter((r) => r && r.verdict === 'BLOCKED')
   const blockerNote = blockers.length
@@ -3380,7 +3351,7 @@ function opVerdictFor(chain) {
       ...base,
       verdict: 'errored',
       reason: standing.dropClause
-        ? `the post-repair plan.readiness_verdict reply did not stand (${standing.dropClause}); the review set is preserved for a re-run`
+        ? `the post-repair plan.readiness_verdict reply did not stand (${standing.dropClause}); review set kept`
         : 'plan.readiness_verdict failed after one in-wave retry; the review set is preserved',
       opError: capOpError(blockerNote ? `${blockerNote} ${standing.error}` : standing.error),
       opErrorStage: standing.stage,
@@ -3395,14 +3366,14 @@ function opVerdictFor(chain) {
       return {
         ...base,
         verdict: 'errored',
-        reason: `no usable ${repairParams ? 'post-repair ' : ''}plan.readiness_verdict reply stood for this plan; the review set is preserved for a re-run`,
+        reason: `no usable ${repairParams ? 'post-repair ' : ''}plan.readiness_verdict reply stood; review set kept`,
         opError: blockerNote || `no honoured ${repairParams ? 'post-repair ' : ''}plan.readiness_verdict reply stood. To clear it, run \`coordinator-invoke plan.readiness_verdict\` with readinessParams, then re-fire.`,
         opErrorStage: 'no-usable-reply',
         readinessAttempts: chain.readinessAttempts || 1,
         readinessParams: repairParams || chain.readinessParams,
       }
     }
-    return { ...base, verdict: 'pulled', pullClass: 'unusable', reason: 'no usable plan.readiness_verdict reply stood for this plan' }
+    return { ...base, verdict: 'pulled', pullClass: 'unusable', reason: 'no usable plan.readiness_verdict reply stood' }
   }
   if (standing.verdict === 'ready') {
     const unrepaired = chain.readinessReply && chain.readinessReply.mechanical_repairs.length === 0
@@ -3443,15 +3414,12 @@ function opVerdictFor(chain) {
   }
 }
 
-
 // WAVE RESULT
 const routeById = new Map(decisions.map((d) => [d.batonId, d.route]))
 const reviewsById = new Map(chains.filter(Boolean).map(({ baton, reviews }) => [baton.id, reviews]))
 const premiseById = new Map(
   chains.filter(Boolean).map((chain) => [chain.baton.id, standingPremise(chain)]),
 )
-// `ran` and `planWritten` are two different silences (no plan to review vs a review pass missing
-// over a plan that exists).
 const reviewedById = new Map(
   chains.filter(Boolean).map(({ baton, plan, reviews }) => [baton.id, {
     ran: (reviews || []).some((r) => r.reviewer !== PREMISE_REVIEWER),
@@ -3525,14 +3493,14 @@ const verdicts = fireChains
         `The op verdict was ready; plan.prep_gate was ${prepRow.before} before and ${prepRow.after} after `
         + 'the one revise-in-place loop. Reconciled to pulled.',
       prepGateReport: prepRow.gateReport || null,
-      reason: `${entry.reason} [reconciled: prep gate ${prepRow.after} after revise — ${prepRow.gateReport || 'see gate report'}]`,
+      reason: `${entry.reason} [reconciled: prep gate ${prepRow.after} after revise — ${prepRow.gateReport || 'no report'}]`,
     }
   }
 
   return entry
 })
 
-// Phase 7 — Adjudicate: one sonnet call rules every PM-bound entry (a per-entry persona agent re-pays the full boot each time).
+// Phase 7 — Adjudicate: one sonnet call rules every PM-bound entry.
 const ADJUDICATOR = 'coordinator:lean-editor'
 
 const IRREVERSIBLE_GATE = /\b(merge[ds]? (to|into) main|push(ed|ing)? to main|force-push|publish(ed|ing)?|release|cross-repo commit|branch deletion|history rewrite|rewrite history)\b/i

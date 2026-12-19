@@ -1,5 +1,6 @@
 ---
 name: atlas-clarity-reviewer
+mcpServers: []
 omitClaudeMd: true
 executes-rows: false
 description: "Atlas page: followability, ambiguity; never accuracy."

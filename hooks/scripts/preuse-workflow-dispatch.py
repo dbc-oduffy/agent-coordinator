@@ -542,6 +542,8 @@ def _dispatch(raw: str) -> int:
     except ValueError:
         pass
     op = _is_submission(payload) if isinstance(payload, dict) else _submission_op(raw)
+    if op is None and isinstance(payload, dict) and payload.get("agent_id"):
+        return 0  # EM-only legs: a subagent event does no work; submissions keep their floor guard
     if op is not None and not isinstance(payload, dict):
         _write_bytes(
             sys.stdout,

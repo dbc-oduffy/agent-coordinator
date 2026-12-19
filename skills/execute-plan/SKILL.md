@@ -56,7 +56,7 @@ Claim the plan (`session-claim-cli claim-plan <slug> --for-execution`, flag mand
 
 **Completion — the driver's first act on return is the terminal commit.** Nothing commits mid-run. The driver runs `coordinator-invoke dispatch.land_run`: the run's ONE commit (receipt: [`completion-receipts.md`](../../docs/wiki/release-and-distribution/completion-receipts.md)). `implemented` = a met terminal verdict stamped it; `executing` → read why ([`terminal-judge.md`](../../docs/wiki/reviewer-pipeline/terminal-judge.md); `A-PLAN-SELF-COMPLETES-ONLY-ON-A-MET-TERMINAL-JUDGE`). With `state/warp/<run_id>/objective.json`, a `not_met` verdict goes to `coordinator:objective-reacher`.
 
-**Before reporting done at any size, the EM itself runs the live path named for the task and compares the result with the PM's words**; a met judge, receipt or green test is not that check. No live path named: the ordinary caller. Not runnable, or it differs: do not report done; say which; send the gap back as work. Same turn: wake digest, then fire `coordinator:workstream-complete`.
+**Before reporting done at any size, the EM itself runs the live path named for the task and compares the result with the PM's words**; a met judge, receipt or green test is not that check. No live path named: the ordinary caller the task changes. Not runnable, or it differs: do not report done; say which; send the gap back as work. Same turn: wake digest, then fire `coordinator:workstream-complete`.
 
 ## Phase 2: Create Flight Recorder
 
@@ -80,7 +80,7 @@ Per task: write-ahead (`In progress` on disk + TaskUpdate) → execute → **rea
 
 Across the sizing → plan → execute → workstream-complete loop in every mode, relay `next_action.params` verbatim into `dispatch.land_run` and `/workstream-complete` in one turn.
 
-**At L and above the run's ledger checker is the close**, replacing plan-reviewer, integrity review and both judges; no judge slot runs beside or after it, bar the fresh re-judge after a `not_met` remnant wave. Steps 3 to 3.8: below L only. A failing falsifier is `not_met`, never partial (`coordinator/docs/wiki/em-operating-model/run-objective-loop.md`).
+**At L and above the run's ledger checker is the close**, replacing plan-reviewer, integrity review and both judges; no judge slot runs beside or after it, bar the fresh re-judge after a `not_met` remnant wave. Steps 3 to 3.8 apply below L only. A failing falsifier is `not_met`, never partial (`coordinator/docs/wiki/em-operating-model/run-objective-loop.md`).
 
 **Precondition:** every wave-map chunk has landed (`execute-plan-residue.md` § Phase 4 finalize), else Phase 3. Steps 2.5 to 4: manual path, only if the terminal commit did not stamp.
 

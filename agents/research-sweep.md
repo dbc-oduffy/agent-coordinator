@@ -1,6 +1,7 @@
 ---
 name: research-sweep
 omitClaudeMd: true
+mcpServers: ["gemini-notebook-mcp", "notebooklm-mcp"]
 executes-rows: false
 description: "NotebookLM sweep after workers: coverage, gap fill."
 # frontier role: stays on mistral-large-4 per PM ruling 2026-12-02 (zai-glm-5-3 is workhorse/default)

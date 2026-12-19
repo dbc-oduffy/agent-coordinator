@@ -383,7 +383,7 @@ This failure mode is not hookable at the PreToolUse layer (the script runs at Se
 
 Every box loads doctrine from its own day branch, and the only inbound flow to that branch was
 `origin/main`, which moves only on a PM merge. So a fix landed on one box reached no other box
-(2026-12-04: Gipsy and the Mac mini both lacked machine-a's statusline and hook-dispatcher fixes).
+(a box that never merged `origin/main` lacks the statusline and hook-dispatcher fixes another box landed).
 The async SessionStart leg `session-start-converge-box-branches.py` now starts
 `_converge_box_branches.py` detached, at most once per 4 h per box, from a coordinator-content-repo git
 checkout. In a bare mirror under the settings home it folds every day-shaped

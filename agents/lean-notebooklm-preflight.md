@@ -1,6 +1,7 @@
 ---
 name: lean-notebooklm-preflight
 omitClaudeMd: true
+mcpServers: ["gemini-notebook-mcp"]
 executes-rows: false
 description: "NotebookLM preflight: command and query tool."
 model: haiku

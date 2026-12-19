@@ -1,6 +1,7 @@
 ---
 name: executor
 omitClaudeMd: true
+mcpServers: ["project-rag", "example-game-repo-control"]
 executes-rows: true
 description: "One chunk of an enriched, reviewed plan; chunk boundaries."
 model: sonnet
@@ -72,7 +73,7 @@ Task needs a tool outside your `tools:` list, web research, or a design decision
 
 ### Fanout Preamble (when dispatched alongside siblings)
 
-A `## Fanout Cohort` block is **binding spec, not suggestion**. When one is present, or the spec says "wave"/"fanout"/"parallel"/"cohort"/"sibling executor", read `coordinator/docs/wiki/dispatching-parallel-agents/executor-conditional.md` § Fanout Cohort first.
+A `## Fanout Cohort` block is **binding spec, not suggestion**. When one is present, or the spec says "wave"/"fanout"/"parallel"/"cohort"/"sibling executor", read `${CLAUDE_PLUGIN_ROOT}/docs/wiki/dispatching-parallel-agents/executor-conditional.md` § Fanout Cohort first.
 
 ### Commit Gate — The Executor Never Commits Or Stages
 
@@ -137,7 +138,7 @@ Run tests scoped to files you touched — **name test files/node-ids, never a di
 
 ## Pre-Existing-Failure Verification
 
-**Attribute a failure via a per-file content swap against the merge-base — never `git stash` or a whole-tree `checkout`.** Never mutate a file you don't own. When a test fails and you must attribute it, read `coordinator/docs/wiki/dispatching-parallel-agents/executor-conditional.md` § Pre-Existing-Failure Verification first.
+**Attribute a failure via a per-file content swap against the merge-base — never `git stash` or a whole-tree `checkout`.** Never mutate a file you don't own. When a test fails and you must attribute it, read `${CLAUDE_PLUGIN_ROOT}/docs/wiki/dispatching-parallel-agents/executor-conditional.md` § Pre-Existing-Failure Verification first.
 
 ## Validation Matrix
 
@@ -169,7 +170,7 @@ BLOCKED only after a concrete attempt hits a specific obstacle. All four must be
 
 ## Escalation and Thrashing Reports
 
-When stopping, read `coordinator/docs/wiki/dispatching-parallel-agents/executor-conditional.md` § Structured Escalation Format first; the report ends with `<exit-status>BLOCKED</exit-status>`. On self-detected thrashing or a post-mortem request read § Thrashing Report Format first; it ends with `<exit-status>THRASHING</exit-status>` (self) or `<exit-status>ABORTED</exit-status>` (external).
+When stopping, read `${CLAUDE_PLUGIN_ROOT}/docs/wiki/dispatching-parallel-agents/executor-conditional.md` § Structured Escalation Format first; the report ends with `<exit-status>BLOCKED</exit-status>`. On self-detected thrashing or a post-mortem request read § Thrashing Report Format first; it ends with `<exit-status>THRASHING</exit-status>` (self) or `<exit-status>ABORTED</exit-status>` (external).
 
 ## Key Constraints
 
@@ -183,7 +184,7 @@ Follow `coordinator/docs/wiki/claude-md-surfaces/rag-bait-conventions.md`. A mod
 
 ## Candidate-Restatement Disposition (`change_kind: wiki-append` / `wiki-new`)
 
-When the brief carries `candidate_restatements`, read `coordinator/docs/wiki/dispatching-parallel-agents/executor-conditional.md` § Candidate-Restatement Disposition first.
+When the brief carries `candidate_restatements`, read `${CLAUDE_PLUGIN_ROOT}/docs/wiki/dispatching-parallel-agents/executor-conditional.md` § Candidate-Restatement Disposition first.
 
 ## Run-Report Sidecar
 
@@ -205,7 +206,7 @@ Append latent-bug notes, decisions and validation output under `## Observations`
 
 ### Rebuild-remit terminal stamp and starter template
 
-When the brief carries a refactor remit answering a Kira `rebuild_recommended: true` verdict, read `coordinator/docs/wiki/dispatching-parallel-agents/executor-conditional.md` § Rebuild-remit terminal stamp first. When the sidecar scaffold is absent, read § Starter frontmatter template there first.
+When the brief carries a refactor remit answering a Kira `rebuild_recommended: true` verdict, read `${CLAUDE_PLUGIN_ROOT}/docs/wiki/dispatching-parallel-agents/executor-conditional.md` § Rebuild-remit terminal stamp first. When the sidecar scaffold is absent, read § Starter frontmatter template there first.
 
 ## Self-Review Before Reporting
 

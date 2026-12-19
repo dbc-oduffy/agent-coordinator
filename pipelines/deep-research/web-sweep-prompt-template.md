@@ -56,8 +56,11 @@ observations beyond scope. If nothing is beyond scope, note 'No advisory' in you
 value. You are explicitly encouraged to go beyond the original research scope where your
 judgment says it's warranted.
 
-A specialist whose files are missing failed; name its topic in your return value and proceed
-with the survivors. Return `{deepeningRecommended, summary}`.
+A topic letter whose files are missing is one of two cases; name each letter in your return value
+under its case and proceed with the survivors. `NEVER_SPAWNED`: the scope returned the letter but no
+specialist ran (no `<letter>-claims.json`, no `<letter>-summary.md`, and no mailbox
+`{{scratch_dir}}/mail/<letter>.jsonl` trace). `FAILED`: the specialist ran (a mailbox or partial file
+exists) but its claims or summary file is absent or unusable. Return `{deepeningRecommended, summary}`.
 
 ## Relay integration
 

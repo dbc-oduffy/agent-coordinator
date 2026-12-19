@@ -17,6 +17,17 @@ stages:
     template: web-scope-prompt-template.md
     produces_brief: true
     output: "{{scratch_dir}}/scope.md"
+    schema:
+      type: object
+      properties:
+        scopePath:
+          type: string
+        topics:
+          type: array
+          items:
+            type: string
+            pattern: "^[a-z]$"
+      required: [scopePath, topics]
   - id: prior-art
     phase: Scope
     agent_type: coordinator:prior-art-checker
@@ -46,7 +57,7 @@ stages:
     model: sonnet
     template: specialist-prompt-template.md
     fan_out:
-      over: inputs.topics
+      over: stage.scope.return.topics
     web_caller: true
     depends_on: [brief-author]
     output: "{{scratch_dir}}/{{item}}-claims.json"
@@ -96,7 +107,7 @@ stages:
     when:
       return: stage.sweep.return.deepeningRecommended
     fan_out:
-      over: inputs.topics
+      over: stage.scope.return.topics
     depends_on: [sweep]
     output: "{{scratch_dir}}/relay-{{item}}.md"
   - id: sweep-continuation

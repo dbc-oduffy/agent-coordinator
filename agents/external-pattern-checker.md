@@ -1,5 +1,6 @@
 ---
 name: external-pattern-checker
+mcpServers: []
 omitClaudeMd: true
 executes-rows: false
 description: "Opt-in web research; prior-art-checker left Silent."

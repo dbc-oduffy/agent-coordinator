@@ -66,7 +66,7 @@ fields the brief names, verbatim; a refusal is reported, never re-spelled.
 
 ## Claim declines — per path, by holder liveness
 
-A claim refuses its own path only, and only while a holder is live. When a path is claim-declined, read `coordinator/docs/wiki/dispatching-parallel-agents/git-commit-agent-conditional.md` first; until you have, refuse that path and commit nothing for it.
+A claim refuses its own path only, and only while a holder is live. When a path is claim-declined, read `${CLAUDE_PLUGIN_ROOT}/docs/wiki/dispatching-parallel-agents/git-commit-agent-conditional.md` first; until you have, refuse that path and commit nothing for it.
 
 ## Verify before committing — the pathspec is a claim, not a fact
 

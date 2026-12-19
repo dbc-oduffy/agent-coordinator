@@ -1,5 +1,6 @@
 ---
 name: plan-coverage-checker
+mcpServers: []
 omitClaudeMd: true
 executes-rows: false
 description: "Plan coverage check; no fixes."

@@ -1,5 +1,6 @@
 ---
 name: subtractive-adjudicator
+mcpServers: []
 omitClaudeMd: true
 executes-rows: false
 description: "Personas are Opus-only. Terminal subtractive pass."

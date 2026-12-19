@@ -57,7 +57,7 @@ stages:
   - id: gate
     phase: Gate
     agent_type: coordinator:lean-research-shell
-    model: sonnet
+    model: haiku
     effort: low
     template: repo-gate-prompt-template.md
     depends_on: [scout-haiku, scout-sonnet]
@@ -84,7 +84,7 @@ stages:
   - id: regate
     phase: Gate
     agent_type: coordinator:lean-research-shell
-    model: sonnet
+    model: haiku
     effort: low
     template: repo-gate-prompt-template.md
     when:
@@ -111,7 +111,7 @@ stages:
   - id: tool-gate
     phase: Gate
     agent_type: coordinator:lean-research-shell
-    model: sonnet
+    model: haiku
     effort: low
     template: repo-tool-gate-prompt-template.md
     halts_unless: ok
@@ -218,7 +218,7 @@ stages:
   - id: ledger-gate
     phase: Synthesis
     agent_type: coordinator:lean-research-shell
-    model: sonnet
+    model: haiku
     effort: low
     template: repo-ledger-gate-prompt-template.md
     halts_unless: ok

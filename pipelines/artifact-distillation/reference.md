@@ -45,11 +45,7 @@ Interstitial overhead (coordinator reading scratch, clustering, dispatching) acc
 
 ## Acceptance Criteria
 
-<!-- ACs not listed here are scoped to agent-prompts (AC1-AC3), commands/distill.md (AC9), sibling plans (AC10), or test fixtures (AC11-AC14). This table covers PIPELINE.md-hosted ACs only.
-     This is a closed historical delivery ledger for this pipeline's own build — every row below
-     is `met` or `retired`, not a live template. `## Acceptance Criteria` is retired as a
-     plan-authoring shape: a criterion that must be discharged is now a `## Tasks` spine row, not
-     a table row. Do not reproduce this row family in a new plan or pipeline doc. -->
+This table covers PIPELINE.md-hosted ACs only; ACs not listed here are scoped to agent-prompts (AC1-AC3), commands/distill.md (AC9), sibling plans (AC10), or test fixtures (AC11-AC14). It is a closed delivery ledger: every row is `met` or `retired`, not a live template. A criterion that must be discharged is a `## Tasks` spine row, not a table row; do not reproduce this row family in a new plan or pipeline doc.
 
 | ID | Criterion | Status |
 |----|-----------|--------|

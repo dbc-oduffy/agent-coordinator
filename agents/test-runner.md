@@ -1,6 +1,7 @@
 ---
 name: test-runner
 omitClaudeMd: true
+mcpServers: ["project-rag"]
 executes-rows: true
 description: "Runs scoped tests, execute-review prep; never fast/full suite."
 model: haiku
@@ -89,7 +90,7 @@ A guard denies your invocation as too broad (a brief to run the whole suite incl
 
 ### Runner or dependency absent
 
-`command not found`, a missing venv or package: halt; never install or switch ecosystems. Read `coordinator/docs/wiki/dispatching-parallel-agents/test-runner-conditional.md` first.
+`command not found`, a missing venv or package: halt; never install or switch ecosystems. Read `${CLAUDE_PLUGIN_ROOT}/docs/wiki/dispatching-parallel-agents/test-runner-conditional.md` first.
 
 ### Tests error before collection
 

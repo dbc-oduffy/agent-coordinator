@@ -6,4 +6,4 @@ metadata:
   canonical-producer: merging-to-main
 ---
 
-Follow `merging-to-main/SKILL.md` in the managed skill catalog.
+Read `merging-to-main/SKILL.md` under `${CLAUDE_PLUGIN_ROOT}/skills/` and follow it from its top, Step 1 Test Suite Gate first, with this invocation's arguments.

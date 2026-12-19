@@ -1,6 +1,7 @@
 ---
 name: repo-scout
 omitClaudeMd: true
+mcpServers: ["project-rag"]
 executes-rows: false
 description: "Haiku repo-research scout: inventories chunks."
 model: haiku

@@ -110,6 +110,7 @@ const INPUT = typeof args === 'string' ? JSON.parse(args) : args
 
 const RUN_ID = INPUT.runId
 const REPO_ROOT = INPUT.repoRoot
+const PLUGIN_ROOT = INPUT.pluginRoot || '\${CLAUDE_PLUGIN_ROOT}'
 const MODE = INPUT.mode || 'first-run'
 const SCALE_TIER = INPUT.scaleTier || 'full'
 const CENSUS_BUCKETS = INPUT.censusBuckets || []
@@ -355,7 +356,7 @@ List every SOURCE file under your assigned directories (use \`find\` / \`ls\` �
 contents, this is enumeration only) and its line count (\`wc -l\`). Flag any file with loc > 800
 as oversized: true (feeds the Phase-1 Read-pagination guard). Do NOT analyze, summarize, or
 evaluate any file — this is mechanical enumeration, the same shape a deterministic agent-klabauter
-\`arch-census\` op will eventually replace (coordinator/docs/contracts/arch-engine-scripts.md).
+\`arch-census\` op will eventually replace (${PLUGIN_ROOT}/docs/contracts/arch-engine-scripts.md).
 
 Return the structured object with your full file list, and also Write that same object as JSON to
 ${SCRATCH_DIR}/census/${bucket.bucketId}.json (create the directory if missing): the EM-side
@@ -639,7 +640,7 @@ Cover the whole system. Use the inventory to account for paths outside the capab
 ${refreshNote}
 
 Produce the full system analysis per the Phase-2 Discovery template in
-coordinator/pipelines/deep-architecture-survey/agent-prompts/phase-2-discovery.md: System Narrative, Information
+${PLUGIN_ROOT}/pipelines/deep-architecture-survey/agent-prompts/phase-2-discovery.md: System Narrative, Information
 Flow Diagram (ASCII, max 100 chars wide), Boundary Catalog (exhaustive — every entry point and
 boundary crossing you find), Key Architectural Observations (Strengths/Concerns/Notable
 Patterns — no grade, this is discovery not audit), Summary (top 3-5 aspects).
@@ -704,7 +705,6 @@ const SYNTHESIS_SCHEMA = {
 const SHARD_MODEL = 'sonnet'
 // The cross-system agent reads every system page and writes the atlas-wide files; its model is
 // the one knob a caller may turn up for a large atlas.
-const PLUGIN_ROOT = INPUT.pluginRoot || `${REPO_ROOT}/coordinator`
 const ANALYSIS_RESULTS_PATH = `${SCRATCH_DIR}/analysis-results.json`
 
 const PATH_RULE = `Cite repository files by their exact path from the repository root (no leading
@@ -713,7 +713,7 @@ path. For external components, historical snapshots, and runtime-only records, n
 and cite an external link or the local code that defines the contract.`
 
 const SYNTHESIS_CONDENSE = `If the analyst pages you Read are large (approaching ~80K tokens / ~300KB combined), apply the
-condense-analyst-pages extraction in coordinator/pipelines/deep-architecture-survey/agent-prompts/condense-analyst-pages.md
+condense-analyst-pages extraction in ${PLUGIN_ROOT}/pipelines/deep-architecture-survey/agent-prompts/condense-analyst-pages.md
 to each page: drop the \`## Information Flow Diagram\` H2 section,
 keep everything else verbatim. This is text extraction only; do not re-author any analyst's judgment.`
 
@@ -740,7 +740,7 @@ ${SYNTHESIS_CONDENSE}
 
 Write ONE file: docs/architecture/systems/${system.system_name}.md, following the per-system page
 template and YAML-frontmatter conventions in
-coordinator/pipelines/deep-architecture-survey/agent-prompts/phase-3.md (last_mapped:, mode:,
+${PLUGIN_ROOT}/pipelines/deep-architecture-survey/agent-prompts/phase-3.md (last_mapped:, mode:,
 entry_points:, cross_system_connections:, dependencies:). Mode: ${MODE}. last_attested is carried
 forward from the existing page at that path if one exists and is never written by the survey. No
 grade or status fields — this is discovery, not weekly-architecture-audit.
@@ -780,7 +780,7 @@ Read the system pages and analyses above directly (Read tool).
 ${structureBlock()}
 ${SYNTHESIS_CONDENSE}
 
-Write these files per coordinator/pipelines/deep-architecture-survey/agent-prompts/phase-3.md:
+Write these files per ${PLUGIN_ROOT}/pipelines/deep-architecture-survey/agent-prompts/phase-3.md:
 docs/architecture/systems-index.md, docs/architecture/cross-system-map.md,
 docs/architecture/connectivity-matrix.md. Include every census system in systems-index.md. Validate
 cross-system connections bidirectionally across the system pages.

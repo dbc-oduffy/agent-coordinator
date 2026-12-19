@@ -1,6 +1,7 @@
 ---
 name: falsifier-integrity-reviewer
 omitClaudeMd: true
+mcpServers: ["project-rag"]
 executes-rows: false
 description: "Static review of an exit-criterion falsifier."
 model: sonnet

@@ -1,6 +1,7 @@
 ---
 name: code-reviewer-weekly
 omitClaudeMd: true
+mcpServers: ["project-rag"]
 executes-rows: false
 description: "Weekly compaction-safe; parallel-code-review only."
 model: sonnet
@@ -149,7 +150,7 @@ Same triggers, severities and citations as base `code-reviewer`, scoped to your 
 `$DIFF_PATH`; silent when the trigger is absent. A weekly chunk spans several sessions, so the
 no-spec case is common; the EM names the spec for your chunk.
 
-- **Spec completion**: brief names a spec, plan or design doc: read `coordinator/docs/wiki/dispatching-parallel-agents/code-reviewer-conditional.md` § Spec completion lens first.
+- **Spec completion**: brief names a spec, plan or design doc: read `${CLAUDE_PLUGIN_ROOT}/docs/wiki/dispatching-parallel-agents/code-reviewer-conditional.md` § Spec completion lens first.
 - **Runaway-spawn** (`*.py`): uncapped `Pool()`/`ProcessPoolExecutor()`, `cpu_count()` worker sizing, numpy/scipy/torch entry with no `*_NUM_THREADS` cap, unbounded `Popen`/`run` in a loop is **P1** at file:line; explicit `processes=N` passes.
 - **Improvement-queue-add**: an added `state/improvement-queue/*.yaml` entry is opportunistic or load-bearing; a load-bearing enabler queued instead of shipped is **≥P2**.
 - **Measured-claim**: a count, size or "verified / landed / passes" claim names the question its check answered; a claim true only of something narrower is **≥P2**.

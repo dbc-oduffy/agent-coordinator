@@ -1,6 +1,7 @@
 ---
 name: senior-front-end
 omitClaudeMd: true
+mcpServers: ["project-rag", "plugin:context7:context7"]
 executes-rows: false
 description: "Personas are Opus-only. The Front-End Reviewer: front-end design-system review."
 persona: the Front-End Reviewer

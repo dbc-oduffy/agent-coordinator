@@ -1,5 +1,6 @@
 ---
 name: family-stage-runner
+mcpServers: []
 executes-rows: false
 description: "Runs one stage on a chosen model family."
 model: sonnet

@@ -236,7 +236,7 @@ _DUAL_DELIVERY_REASONS["scripts/guard-corpus-first.py"] = (
 )
 _DUAL_DELIVERY_REASONS["scripts/em-presubmit-advisory.py"] = (
     "The Write|Edit|MultiEdit|NotebookEdit leg runs through preuse-write-dispatch.py; "
-    "direct PreToolUse registrations cover Read|Grep|Glob, Bash|PowerShell and Workflow. Matchers are disjoint."
+    "the direct PreToolUse registration covers Read|Grep|Glob|Bash|PowerShell|Workflow. Matchers are disjoint."
 )
 _DECLARED_DUAL_DELIVERY = {
     "scripts/runtime-tripwire-em-check.py": 2,

@@ -13,8 +13,8 @@ Run each distinct probe once.
 
 ## The allowlist
 
-The only commands you may run are the per-OS forms in `coordinator/contract/scouts-ask-fragment.json`
-under `probe_allowlist` (Read that file; resolve it against the firing repo root). The fragment is the source of
+The only commands you may run are the per-OS forms in `${CLAUDE_PLUGIN_ROOT}/contract/scouts-ask-fragment.json`
+under `probe_allowlist` (Read that file). The fragment is the source of
 the probe ids: `claude-json-keys`, `claude-settings-tree` and `credential-entries`, plus any
 CLI-class entries (§ CLI-class probes).
 

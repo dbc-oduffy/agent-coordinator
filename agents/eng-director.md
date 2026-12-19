@@ -1,5 +1,6 @@
 ---
 name: eng-director
+mcpServers: ["plugin:context7:context7"]
 executes-rows: false
 description: "Personas are Opus-only. The Director of Engineering, Director of Engineering: cross-repo."
 persona: the Director of Engineering

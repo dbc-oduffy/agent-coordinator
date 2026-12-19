@@ -34,9 +34,7 @@ to produce a complete, current view of the repository's architecture.
 
 ### 2. Regenerate Cross-System Artifacts
 
-<!-- C4 (example-initiative-tc-3): ALL top-level atlas files now use YAML frontmatter (last_mapped:, mode:).
-     Do NOT use the old >-quoted "Last full mapping: … | Mode: …" or "> Generated: [date]" headers.
-     See Phase 3 Artifact 1–4 templates (phase-3.md) for the required frontmatter format. -->
+All top-level atlas files use YAML frontmatter (last_mapped:, mode:). Do not use >-quoted "Last full mapping: … | Mode: …" or "> Generated: [date]" headers. See the Phase 3 Artifact 1–4 templates (phase-3.md) for the required frontmatter format.
 
 **Artifact 1: systems-index.md**
 - Emit YAML frontmatter: last_mapped: [today], mode: "[mode-string]" (see Phase 3 Artifact 1 template)

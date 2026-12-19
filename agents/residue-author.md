@@ -1,5 +1,6 @@
 ---
 name: residue-author
+mcpServers: []
 omitClaudeMd: true
 executes-rows: false
 description: "/mise-prep residue; never decides scope."

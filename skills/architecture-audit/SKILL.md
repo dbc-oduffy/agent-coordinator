@@ -60,8 +60,6 @@ wiki.
 
 <!-- engine-gap: field=dispatch.review_tier producer=unknown memo=2026-08-27-agent-klabauter-em-doe-unmarked-obligations-and-four-lost-markers.md -->
 
-<!-- Pre-digestion uses the shared templates in `${CLAUDE_PLUGIN_ROOT}/pipelines/deep-architecture-survey/agent-prompts.md`; the Phase-2 (Audit) H2 anchors (`## System Narrative`, `## Information Flow Diagram`, `## Boundary Catalog`, `## Health Grade`, `## Summary`) must stay verbatim there. Engine extraction and Workflow dispatch deliberately do not apply (wiki). -->
-
 ---
 
 ## Step 3.6: Scaffold the Canonical Audit Record

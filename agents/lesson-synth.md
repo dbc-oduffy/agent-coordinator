@@ -1,5 +1,6 @@
 ---
 name: lesson-synth
+mcpServers: []
 omitClaudeMd: true
 executes-rows: false
 description: "Tool-less synth for lessons-synth payloads."

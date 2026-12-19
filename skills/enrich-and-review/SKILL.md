@@ -14,8 +14,6 @@ Opus reviewers (review § A.3). Every phase below is a manual EM procedure; work
 Never a stage of an engineering ask's one submission or its relay fallback: it serves backlog runs
 and hands-on re-plans.
 
-<!-- Single-sourced at snippets/project-rag-preamble.md; synced by `bin/verify-snippet-sync
-     project-rag-preamble --check/--fix`. Edit the source, never this block. -->
 <!-- BEGIN project-rag-preamble (synced from snippets/project-rag-preamble.md) -->
 
 **Code lookup: project-rag first.** Whenever project-rag's CLI, MCP tools or registry entry is present it is the primary path: engine facts and symbol questions (definitions, callers, members) go to its tools before Grep/Glob; Grep is for literal text. Grep/Read stays available (never a prohibition); a project-rag shortfall is reported to project-rag as a gap, not silently routed around.

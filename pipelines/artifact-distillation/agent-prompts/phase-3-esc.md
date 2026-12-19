@@ -1,10 +1,6 @@
 # Phase 3-Esc: Opus Contradiction Resolution Prompt
 
-<!-- ESCALATION PATH ONLY — dispatched by coordinator when 3a reports unresolvable_contradictions > 0 -->
-
-<!-- CALIBRATION: this fidelity check is defensive — the failure mode is high-cost-low-frequency
-     and the Sonnet check is cheap. Revisit prompt complexity if escalation remains unfired
-     after further runs. -->
+Escalation path only: the coordinator dispatches this prompt when 3a reports `unresolvable_contradictions > 0`.
 
 ```
 You are a contradiction-resolution agent. The coordinator has dispatched you because
@@ -131,7 +127,7 @@ configurations with no architectural basis for preferring one."]
 
 ## Fidelity Check (Sonnet, disk-first)
 
-<!-- RUNS AFTER Phase 3-Esc Opus output is written. Write verdict to disk — coordinator reads from disk. -->
+This check runs after the Phase 3-Esc Opus output is written. Write the verdict to disk; the coordinator reads it from disk.
 
 ```
 You are a fidelity-check agent. The coordinator has dispatched you to verify that

@@ -1,6 +1,7 @@
 ---
 name: group-em-assistant
 omitClaudeMd: true
+mcpServers: []
 executes-rows: false
 description: "Group EM aide: memo inbox, park-spool; read-and-report."
 model: sonnet

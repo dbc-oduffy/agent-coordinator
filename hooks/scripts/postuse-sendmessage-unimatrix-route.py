@@ -110,7 +110,9 @@ def _context(payload: dict) -> str | None:
 def main() -> int:
     try:
         payload = json.loads(sys.stdin.read() or "null")
-        if not isinstance(payload, dict) or payload.get("tool_name") != "SendMessage":
+        if not isinstance(payload, dict) or payload.get("agent_id"):
+            return 0  # EM-only route advisory: a subagent event does no work
+        if payload.get("tool_name") != "SendMessage":
             return 0
         text = _context(payload)
         if text:

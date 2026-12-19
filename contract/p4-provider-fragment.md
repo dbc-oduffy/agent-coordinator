@@ -1,9 +1,6 @@
 # Perforce provider seam — the frontmatter slots a plugin layers first-class Perforce onto
 
-<!-- Purpose: the contract a plugin conforms to when it layers Perforce capability onto the
-     coordinator's second-class floor. Example-game-repo is the first provider (first-class Perforce owner).
-     NOT a place to widen the p4 verb fence, NOT a registry of p4 commands, NOT a submit gate —
-     the gate belongs to the provider's own tool. -->
+This file is the contract a plugin conforms to when it layers Perforce capability onto the coordinator's second-class floor. Example-game-repo is the first provider (first-class Perforce owner). It is not a place to widen the p4 verb fence, not a registry of p4 commands, and not a submit gate; the gate belongs to the provider's own tool.
 
 This is the seam a plugin conforms to when it layers submit, asset checkout, locks, streams, or
 anything Unreal-shaped onto the coordinator's Perforce floor (`coordinator/docs/wiki/portability/perforce-second-class.md`).

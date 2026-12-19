@@ -1,5 +1,6 @@
 ---
 name: staff-eng
+mcpServers: ["project-rag", "plugin:context7:context7"]
 executes-rows: false
 description: "Personas are Opus-only. The Staff Engineer: staff-engineer review of code, plans, docs."
 persona: the Staff Engineer

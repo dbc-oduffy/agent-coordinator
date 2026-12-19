@@ -1,6 +1,7 @@
 ---
 name: research-scout
 omitClaudeMd: true
+mcpServers: ["project-rag"]
 executes-rows: false
 description: "Web-research scout: scope queries, sources."
 model: haiku

@@ -9,7 +9,7 @@ stages:
     phase: Preflight
     # lean-exempt: notebooklm MCP
     agent_type: coordinator:lean-notebooklm-preflight
-    model: sonnet
+    model: haiku
     effort: low
     template: preflight-prompt-template.md
     web_caller: false

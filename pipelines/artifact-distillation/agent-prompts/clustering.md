@@ -53,10 +53,7 @@ reply, STOP and call Write instead. Clustering output must live on disk, not in 
 
 ### Topic Clusters
 
-<!-- Nugget IDs column carries Phase 1 canonical id: values verbatim (batch-N-M hyphen format,
-     e.g. b3-007). NOT slash-reformatted or re-keyed. This is the authoritative reference for
-     all downstream phases; type-prefixed K-/D-/A- IDs are a derived view for the Decision Nuggets
-     table human readability only. -->
+The Nugget IDs column carries the Phase 1 canonical `id:` values verbatim (batch-N-M hyphen format, e.g. b3-007), never slash-reformatted or re-keyed. It is the authoritative reference for all downstream phases; type-prefixed K-/D-/A- IDs are a derived view for the Decision Nuggets table's human readability only.
 
 | System Tag | Nugget IDs | Source Batches | Nugget Count |
 |-----------|-----------|---------------|-------------|
@@ -64,9 +61,7 @@ reply, STOP and call Write instead. Clustering output must live on disk, not in 
 
 ### Decision Nuggets
 
-<!-- Decision ID (D-001 etc.) is a derived sequential label for human readability in this table
-     only. The canonical reference is the Phase 1 id: (batch-N-M format) carried in the Nugget
-     IDs column of the Topic Clusters table above. -->
+The Decision ID (D-001 etc.) is a derived sequential label for human readability in this table only. The canonical reference is the Phase 1 `id:` (batch-N-M format) carried in the Nugget IDs column of the Topic Clusters table above.
 
 | Decision ID | Source | Date | Related System |
 |------------|--------|------|---------------|

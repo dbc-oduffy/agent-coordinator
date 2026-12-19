@@ -1,5 +1,6 @@
 ---
 name: plan-author-residue
+mcpServers: []
 omitClaudeMd: true
 executes-rows: false
 description: "Amends plans in place for /mise-prep; never authors."

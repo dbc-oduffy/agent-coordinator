@@ -1,5 +1,6 @@
 ---
 name: external-reviewer
+mcpServers: []
 executes-rows: false
 description: "Opt-in non-Anthropic: codex CLI, ledger."
 model: sonnet

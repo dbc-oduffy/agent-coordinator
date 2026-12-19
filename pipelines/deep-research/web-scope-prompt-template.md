@@ -46,4 +46,6 @@ assignment has an objective, a source guide and boundaries versus its peers.
 
 - Do not ask the operator anything; decide from the sizing and state assumptions in the file.
 - Do not search the web or write any file other than the scope.
-- Reply with the scope path and the topic letters, comma-separated.
+- Return `{scopePath, topics}`: `scopePath` is the scope file path, `topics` the array of topic
+  letters, one lowercase single letter per row of the topic table (each matches `^[a-z]$`). The
+  run spawns one specialist per returned letter.

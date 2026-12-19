@@ -16,7 +16,7 @@ stages:
   - id: probe
     phase: Probe
     agent_type: coordinator:lean-research-shell
-    model: sonnet
+    model: haiku
     template: scouts-probe-prompt-template.md
     fan_out:
       over: inputs.probes

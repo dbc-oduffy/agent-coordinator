@@ -1,6 +1,7 @@
 ---
 name: spike-worker
 omitClaudeMd: true
+mcpServers: ["project-rag"]
 executes-rows: false
 description: "Spike: web research, scratch-dir probes, viable/not-viable."
 model: sonnet

@@ -4,6 +4,14 @@ All notable changes to agent-coordinator are documented here.
 
 ## [Unreleased]
 
+## [0.1.10] — 2026-12-19
+
+- Bulk CPU work (python scripts and modules, pytest, ruff, mypy, tsc, jest, npm/cargo test and build) launched through Bash or PowerShell runs at lowered priority (`nice -n 10`, or BelowNormal on PowerShell); Unreal builds and compilers stay at Normal.
+- Fewer hook processes per tool call: the PreToolUse matcher covers only tools that have a handler.
+- The web research pipeline sizes its specialist fan-out from the topics the scope stage returns.
+- Agents declare the MCP servers they use.
+- The engine-ask stub says to check the ask spool before resubmitting when its hook gave no output.
+
 ## [0.1.9] — 2026-12-18
 
 - `/spinoff` starts from a PM's request in prose; the skill no longer refuses a model-invoked call (its PM-authorization gate still applies).

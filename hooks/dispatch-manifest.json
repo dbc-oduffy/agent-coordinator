@@ -52,9 +52,7 @@
     {"matcher": "Agent|Workflow", "door_op": "hooks.nudge_em_agent_dispatch", "flags": ["quiet", "pass_2", "advisory"], "timeout": 5},
     {"matcher": "Bash|mcp__.*example-game-repo.*", "door_op": "hooks.guard_editor_python_direct", "flags": [], "timeout": 10},
     {"matcher": "Read|Grep|Glob", "door_op": "hooks.preuse_search_dispatch", "flags": ["quiet", "pass_2", "advisory"], "timeout": 5},
-    {"matcher": "Read|Grep|Glob", "script": "em-presubmit-advisory.py", "flags": [], "timeout": 5},
-    {"matcher": "Bash|PowerShell", "script": "em-presubmit-advisory.py", "flags": [], "timeout": 5},
-    {"matcher": "Workflow", "script": "em-presubmit-advisory.py", "flags": [], "timeout": 5},
+    {"matcher": "Read|Grep|Glob|Bash|PowerShell|Workflow", "script": "em-presubmit-advisory.py", "flags": [], "timeout": 5},
     {"matcher": "Read|Grep|Bash|Workflow", "door_op": "hooks.em_submit_injection", "flags": ["advisory"], "timeout": 5},
     {"matcher": "Grep|Glob", "script": "preuse-search-rag-hint.py", "flags": [], "timeout": 5},
     {"matcher": "WebSearch|WebFetch|Workflow|mcp__project-rag__.*|mcp__project_rag__.*", "script": "guard-corpus-first.py", "flags": [], "timeout": 5},
@@ -73,7 +71,8 @@
     {"matcher": "EnterWorktree|ExitWorktree", "script": "block-worktree-tool.py", "flags": [], "timeout": 5},
     {"matcher": "AskUserQuestion", "door_op": "hooks.nudge_autonomous_askuserquestion", "flags": ["quiet", "pass_2", "advisory"], "timeout": 5},
     {"matcher": "TaskList|TaskGet|TaskOutput|ListAgents|ReadNotifications", "door_op": "hooks.flag_em_poll_in_flight", "flags": ["quiet", "pass_2", "advisory"], "timeout": 5},
-    {"matcher": "TaskStop", "door_op": "hooks.taskstop_reaper", "flags": ["quiet", "pass_2", "advisory"], "timeout": 5}
+    {"matcher": "TaskStop", "door_op": "hooks.taskstop_reaper", "flags": ["quiet", "pass_2", "advisory"], "timeout": 5},
+    {"matcher": "Bash|PowerShell", "script": "preuse-bash-bulk-cpu-priority.py", "flags": [], "timeout": 5}
   ],
   "PostToolUse": [
     {"matcher": "", "script": "postuse-subagent-compaction-warning.py", "flags": [], "timeout": 5},

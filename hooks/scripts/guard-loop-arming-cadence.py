@@ -165,6 +165,8 @@ def decide(payload: object) -> Optional[dict]:
     """The hook output for a payload, or None to stay silent."""
     if not isinstance(payload, dict):
         return None
+    if payload.get("agent_id"):
+        return None  # EM-only guard: a subagent event does no work
     tool = payload.get("tool_name")
     if tool == "Skill":
         return decide_skill(payload)

@@ -180,15 +180,40 @@ def _branch_and_upstream(repo_root: Path) -> "tuple[Optional[str], Optional[str]
     return lines[0], lines[1], None
 
 
+#: Attempts at the HEAD-vs-upstream `rev-list` before a round refuses. A transient
+#: lock or timeout under a pegged CPU cleared within a minute; the backoff schedule
+#: (`attempt * _AHEAD_BEHIND_BACKOFF_SECS`) totals 9s across the 3 attempts.
+_AHEAD_BEHIND_ATTEMPTS = 3
+_AHEAD_BEHIND_BACKOFF_SECS = 3.0
+
+
 def _ahead_behind(
     repo_root: Path, upstream: str
 ) -> "tuple[Optional[int], Optional[int], Optional[str]]":
-    proc = _git(
-        repo_root,
-        ["rev-list", "--left-right", "--count", "HEAD..." + upstream],
-    )
+    """`(ahead, behind, None)`, or `(None, None, reason)` after `_AHEAD_BEHIND_ATTEMPTS`
+    failed compares. The reason starts `could not compare HEAD with <upstream>` and then
+    names the git command, its exit code (`-1` timeout, `127` never ran) and its stderr."""
+    args = ["rev-list", "--left-right", "--count", "HEAD..." + upstream]
+    proc = _git(repo_root, args)
+    attempts = 1
+    while proc.returncode != 0 and attempts < _AHEAD_BEHIND_ATTEMPTS:
+        time.sleep(_AHEAD_BEHIND_BACKOFF_SECS * attempts)
+        proc = _git(repo_root, args)
+        attempts += 1
     if proc.returncode != 0:
-        return None, None, _last_line(proc.stderr, "could not compare HEAD with " + upstream)
+        stderr = " | ".join(line.strip() for line in (proc.stderr or "").strip().splitlines()[-5:]) or "<empty>"
+        return None, None, (
+            "could not compare HEAD with {0}: git -C {1} --no-optional-locks {2} -> exit {3}{4}, "
+            "stderr: {5} [after {6} attempt(s)]".format(
+                upstream,
+                repo_root,
+                " ".join(args),
+                proc.returncode,
+                " (timed out)" if proc.timed_out else "",
+                stderr,
+                attempts,
+            )
+        )
     parts = proc.stdout.split()
     if len(parts) != 2:
         return None, None, "unparseable rev-list output: {0!r}".format(proc.stdout)
@@ -585,9 +610,33 @@ def fetch_dest_upstream(
     )
 
 
+def _tracked_porcelain(repo_root: Path) -> GitResult:
+    """`status --porcelain` of tracked files, counting content changes only.
+
+    trap: `status` reports a stat-dirty entry whose bytes check in to the indexed blob (a fast-forward
+    that rewrote files, an eol-normalised copy) as ` M`; `--no-optional-locks` never refreshes it.
+    Those paths are refreshed in-process (hash-verified, never a stage) and the status is re-read."""
+    status = _git(repo_root, ["status", "--porcelain", "--untracked-files=no"])
+    if status.returncode != 0:
+        return status
+    unstaged = [
+        line[3:].strip() for line in status.stdout.splitlines() if line[1:2] == "M" and '"' not in line[3:]
+    ]
+    if not unstaged:
+        return status
+    try:
+        from coordinator_core.git.commit import refresh_stat_in_process
+
+        if not refresh_stat_in_process(repo_root, unstaged):
+            return status
+    except Exception:  # noqa: BLE001 -- an unrefreshable index keeps the first reading
+        return status
+    return _git(repo_root, ["status", "--porcelain", "--untracked-files=no"])
+
+
 def dest_dirty_tracked(repo_root: Path) -> List[str]:
     """Tracked paths with uncommitted changes in `repo_root` (read-only; untracked files ignored)."""
-    status = _git(Path(repo_root), ["status", "--porcelain", "--untracked-files=no"])
+    status = _tracked_porcelain(Path(repo_root))
     return [line[3:] for line in status.stdout.splitlines() if line.strip()]
 
 
@@ -955,7 +1004,7 @@ def fast_forward_consumer(
             )
             return RefreshResult(repo_root, ok=False, reason=reason, branch=branch)
 
-        status = _git(repo_root, ["status", "--porcelain", "--untracked-files=no"])
+        status = _tracked_porcelain(repo_root)
         dirty_count, ignored_dirty = _dirt_split(status.stdout, ignore_dirty)
         dirty = dirty_count > 0
 

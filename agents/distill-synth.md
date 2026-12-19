@@ -1,5 +1,6 @@
 ---
 name: distill-synth
+mcpServers: []
 omitClaudeMd: true
 executes-rows: false
 description: "Tool-less synth for distill-harvest batches."

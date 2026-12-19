@@ -24,6 +24,7 @@
     {"event": "PreToolUse", "matcher": "Bash|PowerShell", "script": "guard-recursive-grep-repo-root.py", "kind": "pending-port", "reason": "Bash guard on recursive grep at a repo root; needs a hooks.* door op."},
     {"event": "PreToolUse", "matcher": "Bash|PowerShell", "script": "guard-runaway-spawn.py", "kind": "cannot", "reason": "Gates launches of the engine's own processes (coordinator-invoke, coordinator_core -m) and resolves the engine root itself; hosting it in the warm engine would make the engine gate its own spawns."},
     {"event": "PreToolUse", "matcher": "Bash|PowerShell", "script": "guard-self-clone-into-repo.py", "kind": "pending-port", "reason": "Bash guard on self-clone into a repo; needs a hooks.* door op."},
+    {"event": "PreToolUse", "matcher": "Bash|PowerShell", "script": "preuse-bash-bulk-cpu-priority.py", "kind": "pending-port", "reason": "In-process bulk-CPU priority rewrite of the Bash command; needs a hooks.* door op."},
     {"event": "PreToolUse", "matcher": "Bash|PowerShell|Write|Edit|MultiEdit|NotebookEdit", "script": "guard-home-root-write.py", "kind": "pending-port", "reason": "Write guard on home-root paths; needs a hooks.* door op."},
     {"event": "PreToolUse", "matcher": "EnterWorktree|ExitWorktree", "script": "block-worktree-tool.py", "kind": "pending-port", "reason": "Advise-and-record worktree guard (file append, git-root walk); its docstring states no incapacity, so it needs a hooks.* door op."},
     {"event": "PreToolUse", "matcher": "Grep", "script": "guard-grep-tool-scope.py", "kind": "pending-port", "reason": "Grep tool scope guard; needs a hooks.* door op."},
@@ -53,8 +54,6 @@
     {"event": "UserPromptExpansion", "matcher": "*", "script": "userpromptexpansion-dispatch.py", "kind": "pending-port", "reason": "Prompt-expansion fan-in; needs a hooks.* door op."},
     {"event": "UserPromptSubmit", "matcher": "*", "script": "runtime-tripwire-em-check.py", "kind": "pending-port", "reason": "EM runtime tripwire check on prompt submit; needs a hooks.* door op."},
     {"event": "UserPromptSubmit", "matcher": "*", "script": "em-engine-nag.py", "kind": "cannot", "reason": "Advisory-only context nudge whose whole purpose is to steer a hand-doing EM toward the engine; routing it through a warm-engine door op would be circular, and it must fire independent of any engine process being up."},
-    {"event": "PreToolUse", "matcher": "Read|Grep|Glob", "script": "em-presubmit-advisory.py", "kind": "cannot", "reason": "Local probe telemetry write; it must count independent of any engine process being up, so it cannot route through a warm-engine door op."},
-    {"event": "PreToolUse", "matcher": "Bash|PowerShell", "script": "em-presubmit-advisory.py", "kind": "cannot", "reason": "Local probe telemetry write; it must count independent of any engine process being up, so it cannot route through a warm-engine door op."},
-    {"event": "PreToolUse", "matcher": "Workflow", "script": "em-presubmit-advisory.py", "kind": "cannot", "reason": "Local probe telemetry write; it must count independent of any engine process being up, so it cannot route through a warm-engine door op."}
+    {"event": "PreToolUse", "matcher": "Read|Grep|Glob|Bash|PowerShell|Workflow", "script": "em-presubmit-advisory.py", "kind": "cannot", "reason": "Local probe telemetry write; it must count independent of any engine process being up, so it cannot route through a warm-engine door op."}
   ]
 }

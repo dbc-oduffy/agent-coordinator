@@ -1,5 +1,6 @@
 ---
 name: exit-criterion-judge
+mcpServers: []
 omitClaudeMd: true
 executes-rows: false
 description: "Terminal judge: prime exit criterion met?"
