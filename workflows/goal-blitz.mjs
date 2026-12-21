@@ -1,5 +1,5 @@
 /*
- * goal-blitz: one batched goal-setting run. Spec: coordinator/skills/goal-blitz/SKILL.md.
+ * Spec: coordinator/skills/goal-blitz/SKILL.md.
  * NOT a goal store writer, NOT the ratifier, NOT an EM-gated wave (A-BLITZ-WAVE-THAT-GATES-ON-THE-EM-IS-NOT-A-BLITZ).
  *
  * args: repoRoot, trailDir, provisionSidecarCli (ABSOLUTE, REQUIRED), interactionMode (hands-on|pm|ceo),
@@ -213,9 +213,9 @@ and handoff this brief names or that you read or write. A \`## PM direction\` se
 handoff, or a \`requirement_register\` row in a sizing, absent from your first read and not written by
 you, was added after dispatch: it is binding. Apply it over this brief and name it in your return.`
 
-const PROVISION_CLI_RULE = `Get your findings sidecar path by running this EXACT resolved invocation; never construct one by hand:
+const PROVISION_CLI_RULE = (type) => `Get your findings sidecar path by running exactly this; never construct one by hand:
 
-    ${PROVISION_SIDECAR_CLI} --type review-findings --agent-type apm
+    ${PROVISION_SIDECAR_CLI} --type review-findings --agent-type ${type}
 
 Return the path it prints verbatim as \`sidecarPath\`. On failure, report it and stop.`
 
@@ -295,7 +295,7 @@ ${TRAIL_RULE(draftPathFor(seedId))}`,
 Draft under review: ${drafted.draftPath}
 
 Write your full critique to the trail path below only; your findings sidecar carries findings, never the critique text. Do not edit the draft.
-${PROVISION_CLI_RULE}
+${PROVISION_CLI_RULE('coordinator:apm')}
 ${REPO_ROOT_RULE}
 ${TRAIL_RULE(critiquePathFor(seedId))}`,
     { model: 'sonnet', effort: 'low', agentType: 'coordinator:lean-editor',
@@ -312,7 +312,7 @@ ${TRAIL_RULE(critiquePathFor(seedId))}`,
     ueCritique = await trackAgent(`staff-game-dev:critique:${seedId}`, agent(
       `You are the Unreal Engine critic of one goal-blitz draft. Read ${drafted.draftPath}; judge only its engine-facing
 key results: feasible, measurable and perceptible within their period. Do not edit the draft.
-${PROVISION_CLI_RULE}
+${PROVISION_CLI_RULE('game-dev:staff-game-dev')}
 ${REPO_ROOT_RULE}
 ${TRAIL_RULE(critiquePathFor(seedId).replace(/\.md$/, '-ue.md'))}`,
       { effort: 'low', agentType: 'game-dev:staff-game-dev',

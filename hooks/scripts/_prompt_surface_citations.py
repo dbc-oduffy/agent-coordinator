@@ -267,7 +267,7 @@ def _literal_sentinel_spans(line: str) -> "list[tuple[int, int]]":
             spans.append((match.start(), match.end()))
     return spans
 
-_WIKI_CITATION = re.compile(r"docs/wiki/([A-Za-z0-9_\-]+\.md)")
+_WIKI_CITATION = re.compile(r"docs/wiki/((?:[A-Za-z0-9_\-]+/)*[A-Za-z0-9_\-]+\.md)")
 
 #: A de-prefixed citation of a real wiki page — `writing-plans.md`, `` `writing-plans.md` ``,
 #: `writing-plans.md:51`, or the partial-prefix form `wiki/writing-plans.md` (missing `docs/`).
@@ -724,7 +724,10 @@ def _classify_line(line: str, line_no: int, fingerprint: str) -> list:
     if SEED_WIKIS:
         for m in _WIKI_CITATION.finditer(line):
             name = m.group(1)
-            if name not in SEED_WIKIS and name not in _CONSUMING_REPO_CONVENTION_FILES:
+            if (
+                name not in SEED_WIKIS
+                and name.rsplit("/", 1)[-1] not in _CONSUMING_REPO_CONVENTION_FILES
+            ):
                 found.append(
                     Violation(
                         line_no,

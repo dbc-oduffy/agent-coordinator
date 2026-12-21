@@ -179,8 +179,7 @@ For each of the eight areas, mark the plan **Silent**, **Addressed**, or **N/A**
 
 This is the checklist only. A Silent cell is a finding in your sidecar; it never blocks anything.
 
-A major against a default-path outcome settled by a disclosure without a G-EM scope ruling stays open; it needs a fix row. See `coordinator/docs/wiki/reviewer-pipeline/default-path-major-gets-fix-row.md`.
-
+A major against a default-path outcome settled by a disclosure without a G-EM scope ruling stays open; it needs a fix row.
 ## Findings format
 
 One entry per finding: severity, the plan passage quoted verbatim (with heading or row id), the defect, and the smallest fix the EM could apply. Start with a one-paragraph Summary; no agreeable openers.

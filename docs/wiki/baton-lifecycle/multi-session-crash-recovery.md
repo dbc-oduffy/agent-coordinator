@@ -143,8 +143,8 @@ see `concurrent-em-hazards.md`.
   (zero work written — just re-pickup the memo/task).
 - **Sibling repos: the live Group EM authors the baton into THEIR `state/handoffs/`, and commits it
   there.** A recovering session that is not the Group EM hands the slate to the live Group EM. With
-  no live Group EM, or with the setting off, start a session in the affected repo using the same
-  `--plugin-dir`; that repo's EM authors its own baton. Same
+  no live Group EM, or with the setting off, the PM may direct a session started in the affected repo
+  with the same `--plugin-dir`; that repo's EM authors its own baton. Same
   `kind: recovery` shape as your own repo's, scaffolded the same way — run `coordinator-doc-new`
   with the sibling repo as cwd so its own conventions apply. Commit scoped to that one new file:
   `state/handoffs/<file>`, never `git add -A`, never a peer's dirty hunks, never a sweep of the
@@ -158,6 +158,12 @@ see `concurrent-em-hazards.md`.
   in no start ceremony, and waits on a relay while the crash-dirty tree loses its attribution to the
   next blanket safety commit. Send one only as a courtesy notification, after the baton is committed,
   and only if the receiving EM is live.
+  **"Seed a recovery baton" means write and commit it, never pick it up.** A seed-only request ends
+  at the committed baton: report its path, commit SHA and carried holds. Opening or resuming a
+  session, `/pickup`, and resuming the work are separate acts, each needing its own PM direction.
+  Only the receiving repo's own EM, or a session the PM names for that exact baton, may claim it
+  (the surviving owner runs `/handoff`); check a committed claim against the live session
+  identity before honouring it.
   Lead every baton for a repo with uncommitted work at risk with a **dirty-tree preservation /
   commit-scoping warning**, and point at the governing handoffs, plans, and SHAs already on *their*
   disk.
@@ -178,10 +184,10 @@ garbage (0-byte files with mangled names from a botched heredoc/redirect).
 
 Before authoring a recovery handoff (or re-doing the in-flight work) for a crashed session, reconcile its baton against what actually happened on disk while it was down. Two independent things can be true at once for a single pre-crash handoff:
 
-- **Closed-by-drift** — its items were all closed or superseded by concurrent commits landing after it was written. A 2-day-old handoff's whole slate was overtaken by 100+ concurrent commits.
-- **Co-consumed by a peer** — a concurrent session independently `/pickup`'d the SAME baton (skipping the claim-lock is what let it), and its work turned out *complementary*, not duplicated — the peer even credited this session's SHAs in its memo action.
+- **Closed-by-drift** — concurrent commits after it was written closed or superseded all its items.
+- **Co-consumed by a peer** — a concurrent session `/pickup`'d the SAME baton (skipping the claim-lock) and its work was *complementary*, not duplicated.
 
-So the reconcile step is: `git log --all` for peer commits touching the handoff's surfaces, **and read the peer's successor handoff**, before assuming either duplication or lost work. Re-doing work a peer already shipped (or authoring a recovery handoff for a slate that drifted closed) is the failure this check prevents.
+So: `git log --all` for peer commits touching the handoff's surfaces, **and read the peer's successor handoff**, before assuming duplication or lost work. This prevents re-doing shipped work.
 
 ### `cs` claim liveness is recency-only and false-positives for up to 30 minutes after a hard crash
 
@@ -191,12 +197,10 @@ dead session's claim looks indistinguishable from a live one inside that window.
 PM-confirmed crash, `cs_clear_claim_if_dead` will REFUSE to clear it, because it trusts the
 registry's own recency signal rather than the PM's ground truth.
 
-Takeover in that case is a deliberate manual step, not a bug workaround: `rm` the claim
-directories by hand and re-claim via `cs_claim_*`, justified by (a) PM-confirmed crash as
-ground truth and (b) independently verified staleness of the registration — idle mtime, a gone
-PID, no partial writes from any dispatched executor. Document the discrepancy between what the
-PM knows and what the tool reports in the recovery runbook/handoff, rather than treating the
-tool's answer as authoritative over the PM's.
+Takeover is a deliberate manual step: `rm` the claim directories by hand and re-claim via
+`cs_claim_*`, justified by (a) the PM-confirmed crash and (b) independently verified staleness
+(idle mtime, a gone PID, no partial writes from any dispatched executor). Record the discrepancy
+between the PM's word and the tool's report in the recovery handoff; the PM's word wins.
 
 ### the Game Dev Reviewer rotation across a crash/compaction breaks wsc auto-resolution
 

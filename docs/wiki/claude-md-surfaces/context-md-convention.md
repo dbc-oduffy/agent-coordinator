@@ -2,7 +2,7 @@
 
 Defines the `CONTEXT.md` domain-glossary convention adopted for the agent-coordinator system.
 
-> **Source:** Adopted from mattpocock's `CONTEXT.md` pattern (audit doc formerly at `docs/wiki/opensource/2026-04-29-mattpocock-skills-audit.md` § High-value borrows #1 — vanished substrate, see § Reference below). Adapted for the agent-coordinator system with the producer/consumer split as load-bearing doctrine.
+> **Source:** Adopted from mattpocock's `CONTEXT.md` pattern. Adapted for the agent-coordinator system with the producer/consumer split as load-bearing doctrine.
 
 ---
 
@@ -131,5 +131,4 @@ This variant is documented here so a future session has a paved path. No skill c
 
 - Proof-of-concept: this repo's own root `CONTEXT.md` (the agent-coordinator repo's own glossary — the store of record; `~/.claude/CONTEXT.md` is a superseded fossil, not a live copy)
 - Coordinator doctrine: `DIRECTORY.md` (this repo's directory-level map, one row per top-level dir — `coordinator/CLAUDE.md` § Documentation and Knowledge System is retired and no single successor section restates the full key-files list; `DIRECTORY.md` does not fully replace what was lost, only the directory layer of it)
-- Inspiration audit: originally cited as `docs/wiki/opensource/2026-04-29-mattpocock-skills-audit.md` § High-value borrows #1 — that file does not exist under `docs/wiki/` or `coordinator/docs/wiki/`, or anywhere else in this repo; the audit is vanished substrate with no live successor, not a path typo
 - Producer skills: `coordinator:brainstorming`, `coordinator:plan`

@@ -55,7 +55,7 @@ means the class is wrong.
 - `--sizing <path>` — a sizing carrying a `research` block (`value_class`, `appetite`, `sources[]`, `depth`, `targets[]`); resolves to scouts, corpus or unblock per the class and appetite
 - `--ask "<question>"` — a bare ask; runs `scouts` with no sizing object. Repeatable: every `--ask` is one question
 - `--target web|repo=PATH|local=PROBE` — repeatable; binds to the `--ask` before it, and several on one question mix them. `web` is the default; `repo` takes a path (absolute for another checkout); `local` takes an allowlisted probe id
-- `--permanence working|permanent` — where the output may go; omission means `working` (never served); engine flag pending
+- `--permanence working|permanent` — where the output may go; omission means `working` (never served)
 - `--split | --combine` — one scout per question (default), or one scout over all questions
 
 Contract (cap, grammar, probe allowlist, close params): `coordinator/contract/scouts-ask-fragment.md`.

@@ -8,7 +8,7 @@ relates_to:
   - docs/wiki/addon-protocol/corpus-band-protocol.md
   - docs/wiki/addon-protocol.md
   - docs/wiki/addon-protocol/cross-corpus-class-addon-contract.md
-  - docs/wiki/codebase-judgment/typed-surface-over-text-pattern.md
+  - project-rag:docs/wiki/codebase-judgment/typed-surface-over-text-pattern.md
 ---
 
 

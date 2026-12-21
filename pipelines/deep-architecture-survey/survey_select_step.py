@@ -14,7 +14,7 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
-from typing import Protocol, Sequence
+from typing import Iterator, Protocol, Sequence
 
 import yaml
 
@@ -166,7 +166,7 @@ def _read_git_objects(git: GitReader, refs: list[str]) -> list[tuple[str, bytes]
     return results
 
 
-def read_plans(git: GitReader, events: list):
+def read_plans(git: GitReader, events: list) -> Iterator[tuple]:
     for offset in range(0, len(events), PLAN_BATCH_SIZE):
         batch = events[offset:offset + PLAN_BATCH_SIZE]
         revisions = [f"{commit}^" if status == "D" else commit for _, status, commit, _ in batch]

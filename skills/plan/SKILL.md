@@ -49,7 +49,7 @@ _Condition: body drafted and saved to the scaffold's path; the inbound sizing ro
 
 `DELIVERY-MEANS-IT-RAN-END-TO-END` (`wiki/planning/wiring-table.md`): a plan with a runtime seam declares `wiring:` (wired, not_built, blocked, off_route; `built_path`, `runs_evidence`, `consumes`, `produces`); each `produces` names its consumer and the delivering row's `acceptance:` the LIVE-PATH RUN command, else the plan is refused.
 
-For late rows, follow [A-LATE-PLAN-ROW-CHECKS-OPEN-ROWS-AND-DECLARES-DEPENDS-ON](../../docs/wiki/coordinator-tripwires/a-late-plan-row-checks-open-rows-and-declares-depends-on.md).
+For late rows (`A-LATE-PLAN-ROW-CHECKS-OPEN-ROWS-AND-DECLARES-DEPENDS-ON`): `stamp` an open row that already registers the requirement instead of adding one; a new row declares `depends_on` (`chunk`, `gate_kind`) on every row editing a path it writes.
 
 **The plan file MUST be produced and committed via `scaffold-plan`, not hand-authored.**
 

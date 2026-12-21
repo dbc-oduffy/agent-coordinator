@@ -83,7 +83,7 @@ SCRIPT_APPLIABLE = ("discard", "dedupe", "wiki-append", "wiki-new")
 CODE_EDIT_VERDICTS = ("agent-prompt-edit", "hook-edit", "script-edit", "snippet-sync-update",
                       "project-structural")
 # A wiki-new page under this prefix joins the rule-class register in the target repo; elsewhere it gets no row.
-REGISTER_REL = "state/audits/2026-09-06-doctrine-rule-class-register.yaml"
+REGISTER_REL = "state/audits/2026-09-06-doctrine-rule-class-register"
 REGISTER_UNIVERSE = "coordinator/docs/wiki/"
 HANDBACK_VERDICTS = ("universal", "doe-escalation", "direction-call", "malformed")
 REQUIRED_FIELDS = ("created", "title", "body", "status", "scope", "from_repo")
@@ -425,6 +425,20 @@ def _scratch_root_module() -> ModuleType:
     spec = importlib.util.spec_from_file_location("_lessons_scratch_root", _SCRATCH_ROOT_MODULE)
     if spec is None or spec.loader is None:
         raise DriverError("scratch-root-unloadable", str(_SCRATCH_ROOT_MODULE))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+_REGISTER_MODULE = Path(__file__).resolve().parents[2] / "hooks" / "scripts" / "_rule_class_register.py"
+
+
+def _register_module() -> ModuleType:
+    """The register shard module, loaded by path from this plugin's own hooks/scripts."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("_lessons_rule_class_register", _REGISTER_MODULE)
+    if spec is None or spec.loader is None:
+        raise DriverError("register-module-unloadable", str(_REGISTER_MODULE))
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod
@@ -973,8 +987,8 @@ def _nearest_index(repo: Path, page: Path) -> Optional[Path]:
 def _register_insert(text: str, row_id: str, rel: str) -> Optional[str]:
     """The register text with one classified row for `rel` appended under `rows:` and `counts:` refreshed.
 
-    Text-level on purpose: the register is a 26k-line file that a yaml round-trip would rewrite.
-    None when the register has no `counts:` block or already carries a row for the file.
+    `text` is one shard. Text-level on purpose: a yaml round-trip would rewrite every row.
+    None when the shard has no `counts:` block or already carries a row for the file.
     """
     nl = "\r\n" if "\r\n" in text else "\n"
     marks = list(re.finditer(r"^counts:[ \t]*\r?$", text, re.M))
@@ -1022,13 +1036,23 @@ def _apply_wiki_new(repo: Path, src: Path, doc: dict, row: dict, target: str, dr
         return False, "wiki-new-empty-body"
     register = repo / REGISTER_REL
     row_id = "rcr-" + hashlib.sha1(f"{rel}\0".encode("utf-8")).hexdigest()[:8]
-    reg_old: Optional[str] = None
+    shard: Optional[Path] = None
+    reg_old: Optional[str] = None  # None with a shard set: this call creates the shard
     reg_new: Optional[str] = None
     try:
         idx_old = index.read_bytes().decode("utf-8")
-        if register.is_file() and rel.startswith(REGISTER_UNIVERSE):
-            reg_old = register.read_bytes().decode("utf-8")
-            reg_new = _register_insert(reg_old, row_id, rel)
+        reg_mod = _register_module()
+        if (register / reg_mod.HEADER_NAME).is_file() and rel.startswith(REGISTER_UNIVERSE):
+            try:
+                shard = register / reg_mod.shard_name(rel)
+            except ValueError:
+                return False, "wiki-new-register-unwritable"
+            if shard.is_file():
+                reg_old = shard.read_bytes().decode("utf-8")
+                base = reg_old
+            else:
+                base = reg_mod.empty_shard("\r\n" if "\r\n" in idx_old else "\n")
+            reg_new = _register_insert(base, row_id, rel)
             if reg_new is None:
                 return False, "wiki-new-register-unwritable"
     except (OSError, UnicodeDecodeError):
@@ -1047,15 +1071,18 @@ def _apply_wiki_new(repo: Path, src: Path, doc: dict, row: dict, target: str, dr
                 made.append(d)
             dest.write_bytes((f"# {title}{nl}{nl}{body}{nl}").encode("utf-8"))
             index.write_bytes((idx_new).encode("utf-8"))
-            if reg_new is not None:
-                register.write_bytes((reg_new).encode("utf-8"))
+            if shard is not None and reg_new is not None:
+                shard.write_bytes((reg_new).encode("utf-8"))
             _archive_row(repo, src, {"disposition": "wiki-new", "covered_by": rel,
                                      "closed_reason": str(row.get("evidence") or "triage verdict"),
                                      "closed_by": "learn-lessons-triage"}, _month())
         except (OSError, ValueError):
             index.write_bytes((idx_old).encode("utf-8"))
-            if reg_old is not None:
-                register.write_bytes((reg_old).encode("utf-8"))
+            if shard is not None:
+                if reg_old is not None:
+                    shard.write_bytes((reg_old).encode("utf-8"))
+                else:
+                    shard.unlink(missing_ok=True)
             dest.unlink(missing_ok=True)
             for d in reversed(made):
                 try:

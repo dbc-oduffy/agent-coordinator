@@ -8,6 +8,8 @@ For every novel direct PM ask requiring work, including confident XS, sizing-onl
 
 A prompt that is only an explicit skill invocation (`$<name>`, `/<name>` or `coordinator:<name>`, with or without arguments) is not a new PM ask: run that skill by reading its `SKILL.md` and never submit it to `engine_ask.submit`.
 
+An ask that is only a peer message, status check, escalation or memo is not an engine ask: send it directly. Mixed ask: engine for the work, direct for the message.
+
 At the repo root, serialize the PM's words VERBATIM in `ask`, `ask_source: pm`, and your native `session_id` from `$CODEX_SESSION_ID` in Bash or `$env:CODEX_SESSION_ID` in PowerShell. Use `json.dumps` in Python or `ConvertTo-Json -Compress` in PowerShell to prepare one JSON argument. Run once.
 
 `coordinator-invoke engine_ask.submit "$WARP_ASK_JSON"` in Bash, or `coordinator-invoke engine_ask.submit $WarpAskJson` in PowerShell.

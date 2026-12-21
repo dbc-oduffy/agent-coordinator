@@ -8,17 +8,20 @@ plus ``notify_once``) -- fail OPEN, never a deny and never exit 2 on its own acc
 """
 from __future__ import annotations
 
-import hashlib
 import json
 import os
 import re
 import sys
-import tempfile
 import time
 from pathlib import Path
+from types import ModuleType
 
 _SCRIPTS_DIR = str(Path(__file__).resolve().parent)
 _HOOKS_DIR = str(Path(__file__).resolve().parent.parent)
+
+if _SCRIPTS_DIR not in sys.path:
+    sys.path.insert(0, _SCRIPTS_DIR)
+from _light_stdlib import sha1 as _sha1, sha256 as _sha256, temp_dir as _temp_dir  # noqa: E402
 
 try:
     from _hook_notice import notify_once
@@ -28,7 +31,7 @@ except ImportError:  # trap: a mirror lacking _hook_notice must still fail open,
         """No-op stand-in when the notice module is absent."""
 
 
-def _forwarder():
+def _forwarder() -> ModuleType:
     """The forwarder module, imported by path so its engine-root resolution is reused, not copied."""
     if _HOOKS_DIR not in sys.path:
         sys.path.insert(0, _HOOKS_DIR)
@@ -90,8 +93,8 @@ def _gradient_state_path(event: dict) -> Path | None:
     sid = event.get("session_id")
     if not isinstance(sid, str) or not sid.strip():
         return None
-    base = os.environ.get("COORDINATOR_EM_NAG_STATE_DIR") or str(Path(tempfile.gettempdir()) / "coordinator-em-nag-gradient")
-    key = hashlib.sha256(("%s\0%s" % (sid, event.get("cwd") or "")).encode("utf-8", "replace")).hexdigest()[:32]
+    base = os.environ.get("COORDINATOR_EM_NAG_STATE_DIR") or str(Path(_temp_dir()) / "coordinator-em-nag-gradient")
+    key = _sha256(("%s\0%s" % (sid, event.get("cwd") or "")).encode("utf-8", "replace")).hexdigest()[:32]
     return Path(base) / (key + ".json")
 
 
@@ -410,7 +413,7 @@ def _engine_token(root: Path) -> str | None:
     head = (pkg / "_engine_source_head").read_bytes()
     if not head:
         return None
-    live = hashlib.sha1(b"engine-stamp:" + head).hexdigest()[:16]
+    live = _sha1(b"engine-stamp:" + head).hexdigest()[:16]
     successor, _, superseded = os.environ.get(_HANDOVER_TOKEN_ENV, "").partition(":")
     return successor if successor and live == superseded else live
 
@@ -431,7 +434,7 @@ def _discover_backend(fwd, clone_root) -> tuple | None:
             return None
         root = Path(engine_root)
         token = _engine_token(root)
-        svc = base / "coordinator" / "warm" / hashlib.sha1(str(root.resolve()).encode("utf-8")).hexdigest()[:16]
+        svc = base / "coordinator" / "warm" / _sha1(str(root.resolve()).encode("utf-8")).hexdigest()[:16]
         record = json.loads((svc / "warm-http.json").read_text(encoding="utf-8"))
         if not isinstance(record, dict) or token is None:
             return None

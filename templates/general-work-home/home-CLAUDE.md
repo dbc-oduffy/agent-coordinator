@@ -25,8 +25,11 @@ A path or file listed in `.git/info/exclude` is never staged, and never quoted i
 ## Working across the box
 
 Errand work is done by hand, anywhere on the box: no sizing, engine-ask or XS budget applies here.
-The boundary is a git-tracked repo other than this folder. A change inside one belongs to that
-repo's EM: send it as a memo (`cross-repo-memo`) and keep working. Reading any repo is fine.
+You may edit and commit in any local repo checkout; no PM assent, memo or hand-off is needed first.
+Commit by scoped pathspec only: no `git add -A`/`.`, `commit -a`, destructive git ops or reverting
+others' hunks, and never leave that repo's tests red. Push or PR to a non-owned remote, force-push,
+history rewrite, p4 submit/shelve, mail and release stay limited for every session. A memo to that
+repo's EM (`cross-repo-memo`) is an option, never a requirement. Reading any repo is fine.
 The repo registry (`repos.*`, read with `machine-local`) is the authority on which repos exist
 and where; never hardcode a path. List it with `machine-local keys | grep '^repos\.'` (PowerShell: `machine-local keys | Select-String '^repos\.'`) and read one
-with `machine-local get repos.<key>`. If the work belongs to one of those repos, route it there.
+with `machine-local get repos.<key>`.

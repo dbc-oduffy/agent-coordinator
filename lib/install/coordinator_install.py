@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Forward the published compatibility entry to the paired engine installer."""
 
 import os

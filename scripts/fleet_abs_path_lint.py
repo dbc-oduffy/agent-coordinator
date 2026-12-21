@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Fleet absolute-path lint CLI: grade every registered repo against the seeded gate, or adopt it in one.
 
 No arguments: for each `repos.*` registry key present on this box, report whether the repo carries the

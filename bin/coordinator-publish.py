@@ -177,6 +177,9 @@ def _target_source_dirs(own_bin: Path, args: argparse.Namespace) -> list[tuple[s
     cmd = [sys.executable, str(gate), "list-targets", "--percolate-root", root, "--source-dirs"]
     if args.target:
         cmd += ["--target", args.target]
+    ref = args.commit or args.source_ref
+    if ref:
+        cmd += ["--source-ref", ref]
     done = subprocess.run(cmd, capture_output=True, text=True, **flags)
     if done.returncode != 0:
         return []

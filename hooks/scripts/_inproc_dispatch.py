@@ -19,7 +19,6 @@ import json
 import os
 import re
 import runpy
-import subprocess
 import sys
 import threading
 from dataclasses import dataclass, field
@@ -267,6 +266,7 @@ def spawn_detached(script: Path | str, stdin_bytes: bytes, timeout: float | int 
     ``timeout`` seconds (none: unbounded); never waited on, never raises."""
     if str(SCRIPTS_DIR) not in sys.path:
         sys.path.insert(0, str(SCRIPTS_DIR))
+    import subprocess  # noqa: PLC0415
     from _win_portability import no_console_spawn_kwargs  # noqa: PLC0415
 
     spawn_kwargs = no_console_spawn_kwargs()

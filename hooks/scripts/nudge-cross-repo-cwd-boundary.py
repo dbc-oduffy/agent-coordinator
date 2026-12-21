@@ -55,6 +55,13 @@ cross-repo commit grant survives in either direction; a cross-repo commit needs
 per-session PM assent obtained at execution dispatch; when held, scoped commits only --
 never `git add -A`/`.`/`commit -a`, no destructive git ops, never leave the sibling's
 tests red.
+
+EXEMPT SESSIONS: when the session's launch root (CLAUDE_PROJECT_DIR; else either endpoint)
+is the general-work root or the Group EM home, the emitted text says commits need no assent
+and the guardrails and publishing limits still apply. The roots are read in-process from
+the same registry keys `_general_work.resolve_root` and `_gem_home.resolve_home` read, through
+`_engine_root`, not those modules (their spawn sites would break this hook's spawn budget); any
+failure keeps the assent text above. No subprocess is spawned.
 """
 
 from __future__ import annotations
@@ -88,6 +95,61 @@ _REMEDIATION = (
     "only, never `git add -A`/`.`/`commit -a`; no destructive git ops; never leave "
     "the sibling's tests red."
 )
+
+
+_EXEMPT_REMEDIATION = (
+    "[cross-repo boundary] this session just crossed into or out of the agent-klabauter "
+    "sibling repo. A general-work or Group EM session needs no PM assent to commit "
+    "here. The guardrails and publishing limits still apply: scoped commits only, "
+    "never `git add -A`/`.`/`commit -a`; no destructive git ops; never leave the "
+    "sibling's tests red; no push or PR to a non-owned remote."
+)
+
+
+def _under(path: str, root: str) -> bool:
+    p = os.path.normcase(os.path.realpath(path))
+    r = os.path.normcase(os.path.realpath(root))
+    return p == r or p.startswith(r.rstrip(os.sep) + os.sep)
+
+
+def _is_exempt_session(old_cwd: str, new_cwd: str) -> bool:
+    """True when the session's launch root is the general-work root or the Group EM home.
+
+    The root is CLAUDE_PROJECT_DIR; when unset, either endpoint is tested, because on the
+    way out of the sibling `old_cwd` is the sibling itself. The two homes are read from the
+    registry in-process, as `_general_work.resolve_root` and `_gem_home.resolve_home` read
+    them, without importing either: both carry spawn sites this hook's budget excludes. Any
+    failure answers False."""
+    try:
+        import _engine_root
+
+        reg = _engine_root._settings_home_registry_dir()
+
+        def value(key: str) -> str:
+            return _engine_root._registry_value(reg, key) or ""
+
+        general_work = value("coordinator.general_work_root") or value("repos.general_work")
+        gem_home = (
+            value("coordinator.group_em_home")
+            or value("coordinator.general_work_home")
+            or os.path.join(str(_engine_root._settings_home()), "group-em")
+        )
+        project_dir = os.environ.get("CLAUDE_PROJECT_DIR")
+        for root in [project_dir] if project_dir else [old_cwd, new_cwd]:
+            if gem_home and _under(root, gem_home):
+                return True
+            if general_work and _under(root, general_work):
+                cur = os.path.realpath(root)
+                stop = os.path.normcase(os.path.realpath(general_work))
+                while os.path.normcase(cur) != stop and os.path.dirname(cur) != cur:
+                    if os.path.exists(os.path.join(cur, ".git")):
+                        break
+                    cur = os.path.dirname(cur)
+                else:
+                    return True
+        return False
+    except Exception:
+        return False
 
 
 def _norm(path: str) -> str:
@@ -148,7 +210,9 @@ def main() -> int:
     envelope = {
         "hookSpecificOutput": {
             "hookEventName": "CwdChanged",
-            "additionalContext": _REMEDIATION,
+            "additionalContext": _EXEMPT_REMEDIATION
+            if _is_exempt_session(old_cwd, new_cwd)
+            else _REMEDIATION,
         }
     }
     try:

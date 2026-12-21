@@ -459,6 +459,8 @@ A verification step that reuses the same flawed assumption the fix was built on 
 
 **Rule:** the verification oracle must be independent of the fix's reasoning — a different read path, a different tool, a measured side-effect, or a real reproduction. When you cannot construct an independent oracle, say so explicitly and treat the verification as provisional. Composes with the P0/P1 verification gate (read the cited code, don't trust the paraphrase) and the general rule that two reads sharing one channel are not two independent reads.
 
+**Pair each high-risk claim with one observation that would disprove it,** taken on the build under test. For visual or physical behaviour, watch the real-time clip with its event track: a passing counter, scoreboard or hero frame can hide a visible failure. For a performance claim, record idle, first hit, sustained load and recovery on the target workload early.
+
 ## A Nullable-Input Gate Self-Skips in Production Until a Caller Supplies the Input
 
 A gate guarded on an optional/nullable argument (`if payload is not None: validate(payload)`) silently self-skips on every production call that doesn't supply the argument — and unit tests that always pass the argument never catch it. The gate reads protective; in production it is a no-op until some future caller happens to populate the input.

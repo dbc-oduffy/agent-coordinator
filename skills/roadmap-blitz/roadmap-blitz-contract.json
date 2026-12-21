@@ -16,7 +16,7 @@
     "approval": {"verdict": "approved", "approver": "pm", "utterance": "The approver's verbatim words approving or declining the roadmap.", "recorded_at": "2026-10-02T18:00:00Z"},
     "pluginAgentsAvailable": true,
     "pluginRoot": "/abs/path/to/coordinator-plugin-root",
-    "provisionSidecarCli": "/abs/path/to/coordinator-doc-new"
+    "provisionSidecarCli": "/abs/path/to/provision-sidecar"
   },
   "approval": {
     "verdict": "approved",

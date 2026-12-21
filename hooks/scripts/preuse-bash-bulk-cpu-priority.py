@@ -16,7 +16,6 @@ from __future__ import annotations
 
 import json
 import re
-import shutil
 import sys
 
 NICE_PREFIX = "nice -n 10 "
@@ -158,6 +157,8 @@ def rewrite(tool: str, command: str) -> str | None:
         return None
     if tool == "PowerShell":
         return PS_PREFIX + command
+    import shutil
+
     if shutil.which("nice") is None:
         return None
     return command[:at] + NICE_PREFIX + command[at:]

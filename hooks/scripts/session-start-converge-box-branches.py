@@ -1,9 +1,9 @@
 """SessionStart async leg: start `_converge_box_branches.py` detached, at most once per 4 h per box.
 
-The trigger for cross-box convergence of coordinator-content-repo's per-box day branches (see that script).
-Every box loads its hooks from its own coordinator-content-repo checkout, so any session starting anywhere keeps
+The trigger for cross-box convergence of the doctrine source's per-box day branches (see that script).
+Every box loads its hooks from its own doctrine-source checkout, so any session starting anywhere keeps
 every box branch merged with every other one. Reads only the checkout's origin URL; the job works
-in its own bare mirror. No-op when the hooks are not loaded from a coordinator-content-repo git checkout (an
+in its own bare mirror. No-op when the hooks are not loaded from a doctrine-source git checkout (an
 installed plugin copy) or when COORDINATOR_BOX_CONVERGE=0. Fails open everywhere.
 """
 from __future__ import annotations
@@ -23,10 +23,12 @@ if str(_HOOKS_DIR) not in sys.path:
 THROTTLE_S = 4 * 3600
 REPO_ROOT = _HOOKS_DIR.parents[2]
 JOB = _HOOKS_DIR / "_converge_box_branches.py"
-REPO_NAME = "DoE-claude"
+SENTINEL = ".coordinator-dev-repo"  # Tracked at the doctrine source's root; never published.
 
 
 def _origin_url(repo: Path) -> Optional[str]:
+    if not (repo / SENTINEL).is_file():
+        return None
     from _win_portability import no_console_spawn_kwargs
 
     try:
@@ -35,8 +37,7 @@ def _origin_url(repo: Path) -> Optional[str]:
                              **no_console_spawn_kwargs()).stdout.strip()
     except (OSError, subprocess.SubprocessError):
         return None
-    tail = url.rstrip("/").rsplit("/", 1)[-1].rsplit(":", 1)[-1].removesuffix(".git")
-    return url if tail == REPO_NAME else None
+    return url or None
 
 
 def _stamp_path() -> Path:

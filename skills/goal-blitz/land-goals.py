@@ -442,7 +442,7 @@ def main(argv=None, run=_run) -> int:
     ap.add_argument("--repo-root", required=True, help="ABSOLUTE repo root")
     ap.add_argument("--trail-dir", required=True, help="ABSOLUTE trail dir holding the drafts and ratification.json")
     ap.add_argument("--engine-root", help="engine checkout (default: $COORDINATOR_ENGINE_ROOT)")
-    ap.add_argument("--doc-new-cli", help="ABSOLUTE coordinator-doc-new path (the fire's provisionSidecarCli)")
+    ap.add_argument("--doc-new-cli", help="ABSOLUTE coordinator-doc-new path")
     ap.add_argument("--no-commit", action="store_true", help="list the written paths instead of committing")
     args = ap.parse_args(argv)
 

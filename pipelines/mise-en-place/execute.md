@@ -23,8 +23,7 @@ a committed withhold record; the hook's advisory on that path is expected and is
 
 **Limit deaths.** An executor reply opening "You've hit your … limit" (plus `tool_uses=0`) is a usage-limit death, not
 a chunk failure and not a halt. Do not route the plan out or re-dispatch by hand: wait for the
-reset, then resume with `resumeFromRunId` (same session) or `--resume-from` (new session). `coordinator/docs/wiki/skills-corpus/usage-limit-pause.md`.
-
+reset, then resume with `resumeFromRunId` (same session) or `--resume-from` (new session).
 **Classifier-blocked residue.** When the auto-mode classifier denies an executor's revert of its
 own mistaken files, the EM does not revert them in its place. Leave the
 paths out of every commit, record them as residue in the continuance or tail record, and file a

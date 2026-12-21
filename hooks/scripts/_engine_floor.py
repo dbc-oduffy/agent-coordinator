@@ -26,9 +26,7 @@ from __future__ import annotations
 import json
 import os
 import re
-import subprocess
 import sys
-import tempfile
 from pathlib import Path
 from typing import NamedTuple, Optional
 
@@ -206,6 +204,8 @@ def _cache_load(path: Path) -> dict:
 def _cache_store(path: Path, key: str, verdict: str) -> None:
     """Atomic update (temp file + os.replace): concurrent hook processes share
     the cache. A failed write is dropped; the next call just re-asks git."""
+    import tempfile
+
     tmp_name = None
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -248,6 +248,8 @@ def _git_env() -> dict:
 def decide_ancestry(engine_root: str, floor: str, stamp: str) -> str:
     """Is `floor` an ancestor of `stamp`? clean (rc 0) | behind (rc 1) | undecided
     (any other rc, timeout or spawn failure). Spawns one `git merge-base`; never raises."""
+    import subprocess
+
     try:
         proc = subprocess.run(
             ["git", "-C", str(engine_root), "merge-base", "--is-ancestor", floor, stamp],

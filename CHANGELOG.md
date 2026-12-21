@@ -4,6 +4,19 @@ All notable changes to agent-coordinator are documented here.
 
 ## [Unreleased]
 
+## [0.1.12] — 2026-12-21
+
+- 43 more wiki pages ship, and shipped text no longer links to wiki pages that do not.
+- Workers are no longer told to run `baseline-export`, which refuses every commit.
+
+## [0.1.11] — 2026-12-21
+
+- The resident HTTP hook forwarder is retired.
+- A general-work EM and a Group EM may commit in any local checkout. Publishing limits stay.
+- A peer message is sent directly, not submitted as an engine ask.
+- Hold an engine run with `run.hold`.
+- `completion-receipt` 1.2.0 and `plan-tasks` 3.28.0 add optional fields.
+
 ## [0.1.10] — 2026-12-19
 
 - Bulk CPU work (python scripts and modules, pytest, ruff, mypy, tsc, jest, npm/cargo test and build) launched through Bash or PowerShell runs at lowered priority (`nice -n 10`, or BelowNormal on PowerShell); Unreal builds and compilers stay at Normal.

@@ -5,7 +5,7 @@ contract_version: "1.0.0"
 
 # repo-setup lane contract
 
-A lane is a **pre-answered round-trip set**, not a preset (`coordinator/docs/wiki/coordinator-tripwires/a-lane-is-not-a-preset.md`): all five `round_trip` rows answered as `round_trip_directives[]` (`step_id`, `value`, `resolves`), differing from every other lane in at least one value. Lanes: `new-project.yaml`, `add-existing-project.yaml` (Phase 1.5 `ratify`), `add-repo.yaml` (`published-artifact` (b); `p1.classification-branch-b-stop` halts).
+A lane is a **pre-answered round-trip set**, not a preset (a recommendation alone does not answer a `round_trip` point: an unattended consumer halts on any `judgment_points` entry): all five `round_trip` rows answered as `round_trip_directives[]` (`step_id`, `value`, `resolves`), differing from every other lane in at least one value. Lanes: `new-project.yaml`, `add-existing-project.yaml` (Phase 1.5 `ratify`), `add-repo.yaml` (`published-artifact` (b); `p1.classification-branch-b-stop` halts).
 
 `round_trip`: `p1.repo-classification-ask`, `p15.ratification-ask`, `p2.ask-project-name`, `p2.ask-project-type`, `p2.ask-workstreams`.
 

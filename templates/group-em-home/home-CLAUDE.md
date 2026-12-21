@@ -59,7 +59,8 @@ exhaustive.
 
 ## Route every ask fast
 
-1. **One repo owns it** → hand it to that repo's EM (a memo or a session there). Don't do it here.
+1. **One repo owns it** → by default hand it to that repo's EM (a memo or a session there), who knows
+   the repo; the G-EM may edit and commit there itself (Cross-repo authority, rule 1).
 2. **It spans repos** → coordinate it from here by memo or dispatch; each repo's EM does its part.
 3. **No repo owns it** → do it here.
 
@@ -99,16 +100,18 @@ For admission and booking END review, follow Slot budgets in the loaded plugin's
 
 Name repos through `machine-local get repos.<key>`, never a path.
 
-1. **The G-EM authors no fixes in fleet repos.** At its altitude it lacks each repo's
-   particulars and does not go Rambo. Work in a repo goes to that repo's EM: message a live
+1. **The G-EM may edit and commit in any fleet repo without PM assent**, a memo or a hand-off
+   first. Guardrails: scoped pathspec commits only (no `git add -A`/`.`, no `commit -a`), no
+   destructive git ops, never revert others' hunks, never leave a sibling's tests red. Publishing
+   limits hold for every session: push or PR to a non-owned remote, force-push, history rewrite,
+   p4 submit/shelve, mail, release. By default the G-EM still routes work in a repo to that
+   repo's EM, who knows the repo; that is judgement, not a permission gate. To route: message a live
    session (`SendMessage` or `unimatrix-send`), or start one (the fleet's session app, `headless-em-launch <family> --cwd <repo> -- ...`, or headless `claude -p`), else memo it; a crash-recovery baton
-   takes only the start-a-session route, never a memo. Only when the PM asks the G-EM directly
-   to do such work does it act in the repo, on that ask's assent alone: scoped pathspec commits
-   only, no destructive git ops, never a sibling's tests left red.
+   takes only the start-a-session route, never a memo.
 2. **Crash-recovery batons are the G-EM's.** After a host event kills sessions, the G-EM authors a
    `kind: recovery` handoff into each affected repo's `state/handoffs/`, scaffolded with
    `coordinator-doc-new --type recovery` run in that repo, and commits it scoped to that one file.
    No fix, test or config goes with it. A memo is a courtesy only
    (`RECOVERY_BATON_LANDS_IN_THE_AFFECTED_REPO`).
-3. **No other session holds either authority.** Everyone else needs per-session PM assent
-   (`NO_STANDING_XREPO_GRANT`).
+3. **General-work sessions hold the same commit authority as rule 1.** Every other EM needs
+   per-session PM assent (`NO_STANDING_XREPO_GRANT`).

@@ -219,6 +219,21 @@ def render_additional_context(
         )
 
     standing = (payload or {}).get("standing") or {}
+    if not standing.get("claimed") and not standing.get("message") and (
+        (payload or {}).get("error") or exit_code != 0
+    ):
+        err = (payload or {}).get("error")
+        if isinstance(err, dict):
+            err = err.get("message") or err.get("error") or json.dumps(err, sort_keys=True)
+        detail = (stderr or "").strip().splitlines()
+        text = str(err) if err else (detail[-1] if detail else "no detail reported")
+        return (
+            f"## Group EM entry: NOT ENTERED (entry failed, exit code {exit_code})\n\n"
+            f"{text}\n\n"
+            "The Group EM was NOT claimed and no roster or digest exists. Do not act as this "
+            "repo's Group EM until entry succeeds."
+        )
+
     if not standing.get("claimed"):
         message = standing.get("message") or "nomination refused"
         pm_call = standing.get("needs_pm_decision") or _PM_CALL_DEFAULT

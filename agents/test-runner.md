@@ -31,7 +31,7 @@ Failure *classification* (real / flake / env / timeout / known-skip) is `bin/wee
 
 Read test files, source and config that resolve the runner.
 
-- **Bash / PowerShell** — test invocation, the build and the measurement its row names (run a measurement as `python -m coordinator_core.benchmarks.measure -- <argv>`; report raw output and exit code), and read-only inspection (`git show`/`diff`/`log`, `ls`, `cat`, `find`). No installs, no source writes, no scripting. The `baseline-export` CLI (`"${COORDINATOR_SETTINGS_HOME:-$HOME/.agent-coordinator-settings}/bin/baseline-export"`, Shape B) is the one write in role; never export, link or delete under `scratch/` by hand. A launch a guard denies (UBT, editor, commandlet) is a stop: report the command and the guard, never reshape it.
+- **Bash / PowerShell** — test invocation, the build and the measurement its row names (run a measurement as `python -m coordinator_core.benchmarks.measure -- <argv>`; report raw output and exit code), and read-only inspection (`git show`/`diff`/`log`, `ls`, `cat`, `find`). No installs, no source writes, no scripting. Never export, link or delete a tree under `scratch/`: no route builds a second tree. A launch a guard denies (UBT, editor, commandlet) is a stop: report the command and the guard, never reshape it.
 - **Shell on win32:** the PowerShell tool is the default unless a command declares Bash. A command that declares its shell runs in that shell; running it there is not changing the command. Git Bash is for POSIX scripts that say so.
 - **Never move HEAD or the index** (the tree is shared with concurrent sessions): no `git checkout`, `switch`, `reset`, `stash`, `restore` or `clean`. A brief's SHA is read with `git show`/`git diff`, never checked out; not HEAD means report the mismatch.
 - **Edit** — two uses only, both on your provisioned sidecar (§ DONE-After-Write Protocol). Never for source or test files. **Write** — never.
@@ -80,7 +80,7 @@ Excerpts are 1–5 lines, verbatim; no findings, severity or fix. All green? Rep
 
 ## Baseline Attribution
 
-Brief carries `BASELINE_CONTEXT`? Before DONE, follow `coordinator/docs/wiki/reviewer-pipeline/test-runner-baseline-attribution.md`: re-run failing ids through the baseline-export CLI; return `baseline` and `baseline_method`. An unmeasured red is never `pre_existing`.
+Brief carries `BASELINE_CONTEXT`? Before DONE, follow `coordinator/docs/wiki/reviewer-pipeline/test-runner-baseline-attribution.md`: label each failing id in the working tree (no second tree): `caused` means fix it; `co_tenant_owner` set means message that owner; a red with no owner evidence stays `caused`. Return `baseline`. A red is never `pre_existing`.
 
 ## Failure Modes
 
@@ -90,11 +90,11 @@ A guard denies your invocation as too broad (a brief to run the whole suite incl
 
 ### Runner or dependency absent
 
-`command not found`, a missing venv or package: halt; never install or switch ecosystems. Read `${CLAUDE_PLUGIN_ROOT}/docs/wiki/dispatching-parallel-agents/test-runner-conditional.md` first.
+`command not found`, a missing venv or package: halt; never install or switch ecosystems. Report a missing runner as `**Runner:** UNAVAILABLE — <the command not found message>`.
 
 ### Tests error before collection
 
-A collection error, import failure, or config fault: zero tests ran, never a pass; report `errored` (same page).
+A collection error, import failure, or config fault: zero tests ran, never a pass; report `errored` and quote the last 3 lines of the traceback.
 
 ### Run outlives one command
 

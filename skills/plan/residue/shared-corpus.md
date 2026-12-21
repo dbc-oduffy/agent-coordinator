@@ -43,6 +43,6 @@ Cutting an item from the complete problem set MUST become a spine row with a clo
 - _A chunk authoring a handoff, spinoff, or workstream-complete artifact?_ — grep the drafted chunk headings/bodies for authoring verbs against those three artifact names → **Reject the chunk:** it launders the PM gate through plan approval. Use commit-and-stop or `/workday-complete`.
 - _Plan brief contains code blocks the executor will consume?_ — a fenced-block lint: every fenced block in the chunk body must carry a `TEMPLATE` (adapts) or `VERBATIM` (copies as-is) marker comment directly above it. Unmarked pseudocode-shaped bash gets faithfully transcribed into broken shell.
 
-→ **Do not ask the PM whether to proceed to whichever terminal the route selected.** Review altitude by lane: `coordinator/docs/wiki/skills-corpus/plan-residue.md` § Review altitude by lane.
+→ **Do not ask the PM whether to proceed to whichever terminal the route selected.** Review altitude: the plan route has a named Opus persona; an accepted XL adds a Sonnet `plan-reviewer` first. The `spec-dispatch` pre-dispatch `plan-reviewer` pass does not replace `code-reviewer`: its mandatory scoped `code-reviewer` pass over the executor's diff still binds.
 
 **The light terminal:** (1) and a reduced (2) run; (3)–(5) are replaced by cross-plan-scan-then-dispatch.

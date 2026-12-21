@@ -91,3 +91,7 @@ outcome checks read-only and avoid repeated polls, retries, target changes or se
 For Codex footer and workflow verification, see [codex-status.md](codex-status.md) and **Status line parity** in the Codex install guide linked from `INSTALL.md`.
 For Agy status line, `ConversationService` and workflow verification, see [agy-status.md](agy-status.md) and **Status line parity** in `install/agy.md`.
 For launching a non-Claude EM and engine-ask mechanics, non-Claude EM skills routes, fleet-peer host notes, submit rules and launch commands, see [launching-non-claude-em.md](launching-non-claude-em.md).
+
+## Consulting a peer
+
+A consult is opt-in, never blocks, silent when no peer is live: never a deliverable, a gate, or the only reviewer of record. Top model for plans, mid-tier for code; verify each claim; cite it as peer input (vendor, tier).

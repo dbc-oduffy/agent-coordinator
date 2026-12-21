@@ -17,7 +17,7 @@ this module exists to close off.
 INPUTS this module reasons over -- both are DATA it reads, never a module
 it imports for behaviour:
   - the doctrine rule-class register's `rows:`
-    (`state/audits/2026-09-06-doctrine-rule-class-register.yaml`), each a
+    (the `rows-*.yaml` shards under `state/audits/2026-09-06-doctrine-rule-class-register/`), each a
     dict with at least `id` and `disposition`;
   - the emitted per-story omission register's `rows:`
     (`state/audits/2026-09-07-environment-story-omission-register.yaml`),

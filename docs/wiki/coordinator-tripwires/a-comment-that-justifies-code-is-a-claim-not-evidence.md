@@ -1,0 +1,9 @@
+## A-COMMENT-THAT-JUSTIFIES-CODE-IS-A-CLAIM-NOT-EVIDENCE
+
+**Tell:** an executor adds a comment explaining why its choice is fine, and the reviewer reads the comment and passes the choice; or a review cites a commit message, plan or sidecar as proof that code is correct.
+
+**Rule:** agent work traces to its plan and commit: a run's commit carries one `Governed-By` trailer per plan or sizing file that governs it, and `coordinator-invoke governed_by.ledger` lists those trailers for a path. So a code comment is presumed unjustified. Authoring types (`coordinator:executor`, `general-purpose`, `coordinator:family-stage-runner`) are injected `comment-justification-author` at SubagentStart: no comment restating code, task or rationale; docstrings one line; a kept comment opens with one closed-set tag (`trap:`, `invariant:`, `external-constraint:`) and says why it cannot live in the plan or commit, since free-prose justification is the same escape hatch. Code reviewers are injected `comment-justification-reviewer`: justifying prose anywhere (comments, commits, plans, sidecars) is a claim to verify, never evidence; judge the code as written, check each tag is true, and delete or rewrite an untagged, falsely tagged or plan-belonging agent comment. Commit messages are not linted. The engine's advisory write guard `nudge_executor_added_comment` (`coordinator_core/write_guards/`, auto-discovered) warns an executor-type subagent of each untagged comment its Write/Edit adds, and the land check raises agent-added comments as a major finding, on agent-authored commits only (Session-Id or Co-Authored-By trailer, never author name). A new code-authoring or code-reviewing type, plugin-qualified types included, gets the matching block in its `contract_blocks:` row.
+
+Source: `coordinator/snippets/comment-justification-author.md`, `coordinator/snippets/comment-justification-reviewer.md`.
+
+Greppable token: `A-COMMENT-THAT-JUSTIFIES-CODE-IS-A-CLAIM-NOT-EVIDENCE`.

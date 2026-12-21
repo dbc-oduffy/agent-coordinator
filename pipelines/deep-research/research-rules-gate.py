@@ -3,8 +3,9 @@
 `brief --stage S --brief <file>` prints the rules the applicable overlays add to stage S ("rules: none" when no
 overlay applies; "rules: unknown -- <error>" and exit 1 when the brief or its **Path:** does not resolve).
 `scout --brief <scope.md> --scratch <dir>` answers "did each chunk's scout call the overlay's required tool
-families?" from the scouts' transcripts. `synthesis --brief <scope.md> --synthesis <file>` answers "does the
-synthesis end with the declared sections?". The two gates print one JSON object {ok, rules, failed, remedy,
+families?" from the scouts' transcripts. `evidence --brief <scope.md> --scratch <dir> --backend <name>` answers, before
+any scout runs, "will `scout` be able to read this fire's scouts?". `synthesis --brief <scope.md> --synthesis <file>` answers "does the
+synthesis end with the declared sections?". The three gates print one JSON object {ok, rules, failed, remedy,
 checks} and always exit 0 on a decided result; the calling stage reads `ok`. Unreadable input is ok:false,
 never a pass. No overlay applying is ok:true with rules "none".
 """
@@ -246,14 +247,80 @@ def _read_object(path: Path) -> dict:
     return _json_object(path.read_text(encoding="utf-8"))
 
 
+def _fire_registry(repo: Path) -> Path:
+    from coordinator_core.session_hub_path import hub_for_root
+
+    hub = hub_for_root(str(repo))
+    if hub is None:
+        raise ValueError(f"engine session hub could not be resolved for {repo}")
+    return hub / "workflow-fires"
+
+
+def _run_has_fire_record(scratch: Path) -> bool:
+    """Whether any registry record names this run. Matched as text, so a damaged record still counts."""
+    needle = json.dumps(scratch.name)
+    return any(needle in p.read_text(encoding="utf-8", errors="replace")
+               for p in _fire_registry(scratch.parents[2]).glob("*.json"))
+
+
+def _driven_scripts(record: dict, journal: Path) -> set[str]:
+    """The child workflow scripts a fire started, from its record and its live journal.
+
+    Trap: the record's `child_workflows` reaches disk only at a later checkpoint, usually after this gate
+    has run; the journal holds each `workflow-start` as it happens.
+    """
+    children = record.get("child_workflows")
+    scripts = list(children) if isinstance(children, list) else []
+    try:
+        with journal.open(encoding="utf-8", errors="replace") as stream:
+            for line in stream:
+                if "workflow-start" not in line:
+                    continue
+                try:
+                    event = _json_object(line)
+                except ValueError:
+                    continue
+                if event.get("event") == "workflow-start":
+                    scripts.append(event.get("script_path"))
+    except OSError:
+        pass
+    return {_slashes(s) for s in scripts if isinstance(s, str)}
+
+
+def _parent_fire(scratch: Path) -> dict | None:
+    """The record of the outer fire that drove this run in its own process, else None.
+
+    The engine writes the intake and fire record under the outer run's id only. Newest wins when a
+    refired ask drove the same run twice.
+    """
+    script = _slashes(str(scratch.parent / f"{scratch.name}.workflow.mjs"))
+    registry = _fire_registry(scratch.parents[2])
+    for path in sorted(registry.glob("*.json"), key=_mtime, reverse=True):
+        try:
+            record = _read_object(path)
+        except (OSError, ValueError):
+            continue
+        if (record.get("fire_id") == path.stem
+                and script in _driven_scripts(record, registry / "headless" / path.stem / "journal.jsonl")):
+            return record
+    return None
+
+
 def _codex_fire(scratch: Path) -> tuple[Path, Path] | None:
     intake = scratch / "fire-intake.json"
     in_warp = scratch.parent.name == "warp" and scratch.parent.parent.name == "scratch"
-    if not (in_warp and scratch.name.startswith("pipeline-research-")):
-        try:
-            intake.lstat()
-        except FileNotFoundError:
+    try:
+        intake.lstat()
+    except FileNotFoundError:
+        if not (in_warp and scratch.name.startswith("pipeline-research-")):
             return None
+        parent = _parent_fire(scratch)
+        if parent is not None:
+            return _recorded_codex_fire(scratch, parent)
+        if not _run_has_fire_record(scratch):
+            # Fired by the in-session Workflow tool, which writes neither file; the Claude transcripts prove it.
+            return None
+        raise
     if not in_warp:
         raise ValueError("fire intake is outside its checkout's scratch/warp directory")
     receipt = _read_object(intake)
@@ -264,23 +331,26 @@ def _codex_fire(scratch: Path) -> tuple[Path, Path] | None:
     if receipt.get("run_id") != scratch.name or not isinstance(fire_id, str) or not _FIRE_ID.fullmatch(fire_id):
         raise ValueError("fire-intake.json does not identify this run and a valid fire")
     repo = scratch.parents[2]
-    from coordinator_core.session_hub_path import hub_for_root
-
-    hub = hub_for_root(str(repo))
-    if hub is None:
-        raise ValueError(f"engine session hub could not be resolved for {repo}")
-    registry = hub / "workflow-fires"
-    record = _read_object(registry / f"{fire_id}.json")
+    record = _read_object(_fire_registry(repo) / f"{fire_id}.json")
     if (record.get("run_id") != scratch.name or record.get("fire_id") != fire_id
             or Path(record.get("repo_root") or "") != repo
             or record.get("caller_session_id") != caller):
         raise ValueError("fire registry record disagrees with the run's fire intake")
+    return _recorded_codex_fire(scratch, record)
+
+
+def _recorded_codex_fire(scratch: Path, record: dict) -> tuple[Path, Path] | None:
+    """The repo and artifact directory of a recorded Codex fire; None for an in-session Claude one."""
+    repo = scratch.parents[2]
+    fire_id = record.get("fire_id")
+    if not isinstance(fire_id, str) or not _FIRE_ID.fullmatch(fire_id) or Path(record.get("repo_root") or "") != repo:
+        raise ValueError("fire registry record does not identify this checkout and a valid fire")
     if (record.get("executor") != "headless"
             and (record.get("backend") == "claude" or isinstance(record.get("claude_bin"), str))):
         return None
     if record.get("backend") != "codex" or record.get("executor") != "headless":
         raise ValueError("unsupported scout evidence backend in the fire registry")
-    fire = registry / "headless" / fire_id
+    fire = _fire_registry(repo) / "headless" / fire_id
     if Path(record.get("artifact_dir") or "") != fire or fire.resolve(strict=True) != fire:
         raise ValueError("headless artifact directory does not match the recorded fire")
     return repo, fire
@@ -469,6 +539,27 @@ def _canon(heading: str) -> str:
     return heading.strip().lstrip("#").strip().casefold()
 
 
+def gate_evidence(brief: Path, scratch: Path, backend: str, plugin_roots=None, resolve_key=None) -> dict:
+    layers, _, refused = _resolve(brief, plugin_roots, resolve_key)
+    if refused:
+        return refused
+    if backend == "codex" or not any(layer["families"] for layer in layers):
+        return _verdict(True, layers, checks={"backend": backend})
+    reason = None
+    if backend not in ("claude", "unknown"):
+        reason = f"the gate has no reader for {backend} scouts"
+    else:
+        try:
+            _codex_fire(scratch.resolve())
+        except (OSError, RuntimeError, TypeError, ValueError) as exc:
+            reason = str(exc)
+    if reason is None:
+        return _verdict(True, layers, checks={"backend": backend})
+    return _verdict(False, layers, [
+        f"this run's scouts could not be checked against the installed research rules: {reason}; "
+        "fire it on codex, or with the Workflow tool in a Claude session"], {"backend": backend})
+
+
 def gate_synthesis(brief: Path, synthesis: Path, plugin_roots=None, resolve_key=None) -> dict:
     layers, _, refused = _resolve(brief, plugin_roots, resolve_key)
     if refused:
@@ -556,14 +647,17 @@ def render_brief(stage: str, brief: Path, plugin_roots=None, resolve_key=None) -
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     sub = ap.add_subparsers(dest="cmd", required=True)
-    for name in ("brief", "scout", "synthesis"):
+    for name in ("brief", "evidence", "scout", "synthesis"):
         p = sub.add_parser(name)
         p.add_argument("--brief", required=True, help="the brief file: scope.md (scout, synthesis, later stages)")
         p.add_argument("--plugin-root", action="append", default=[])
         if name == "brief":
             p.add_argument("--stage", required=True)
-        if name == "scout":
+        if name in ("evidence", "scout"):
             p.add_argument("--scratch", required=True)
+        if name == "evidence":
+            p.add_argument("--backend", required=True)
+        if name == "scout":
             p.add_argument("--projects-root")
         if name == "synthesis":
             p.add_argument("--synthesis", required=True)
@@ -574,7 +668,9 @@ def main(argv=None) -> int:
         text = render_brief(args.stage, brief, roots)
         sys.stdout.write(text)
         return 1 if text.startswith("rules: unknown") else 0
-    if args.cmd == "scout":
+    if args.cmd == "evidence":
+        verdict = gate_evidence(brief, Path(args.scratch), args.backend, roots)
+    elif args.cmd == "scout":
         verdict = gate_scout(brief, Path(args.scratch), projects_root(args.projects_root), roots)
     else:
         verdict = gate_synthesis(brief, Path(args.synthesis), roots)

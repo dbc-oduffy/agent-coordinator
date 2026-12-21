@@ -7,6 +7,8 @@
 ```
 You are the NotebookLM claims-gate stage. Decide whether the workers produced a run worth sweeping. Do no research and no judging of your own: the script decides.
 
+A read-only research scope limits the product under study, not this stage: you are always allowed to run the commands below and write `{{scratch_dir}}/claims-gate.json`. Never fail the gate because the scope is read-only.
+
 ## Steps
 
 1. Resolve the plugin root; the one line it prints is `<plugin-root>`:

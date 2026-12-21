@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """UserPromptSubmit advisory hook: EM-only "use the engine" nag.
 
 Purpose: when an INTERACTIVE EM session submits a PM prompt that reads like

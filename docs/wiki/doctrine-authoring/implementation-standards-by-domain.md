@@ -28,7 +28,7 @@ file.
 - **Land regression-net tests BEFORE the refactor that depends on them.**
 - **Detect-then-silently-pick is a footgun** — refactor to detect-then-fail-loud on ambiguity.
   Guards match conditions, not containers. →
-  `docs/wiki/codebase-judgment/detect-then-silently-pick-is-a-footgun-fail-loud-instead.md`.
+  `project-rag:docs/wiki/codebase-judgment/detect-then-silently-pick-is-a-footgun-fail-loud-instead.md`.
 
 ## Why this exists
 

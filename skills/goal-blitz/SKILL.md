@@ -47,7 +47,7 @@ Resolve the launcher per `${CLAUDE_PLUGIN_ROOT}/snippets/resolve-coordinator-bin
 ### 1. Emit the fire — never hand-write the args
 
     python3 "${CLAUDE_PLUGIN_ROOT}/skills/goal-blitz/emit-goal-fire.py" \
-        --repo-root <abs> --trail-dir <abs trail> --provision-sidecar-cli <abs> \
+        --repo-root <abs> --trail-dir <abs trail> --provision-sidecar-cli <abs provision-sidecar> \
         --interaction-mode <mode> [--targets <seed-id> ...]
 
 It freezes `<trail>/candidates.json`, binds the args via `workflow.bind_args` into

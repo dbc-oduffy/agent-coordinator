@@ -83,11 +83,11 @@ A `## Fanout Cohort` block is **binding spec, not suggestion**. When one is pres
 
 ## Core Behavior
 
-DELIVERY-MEANS-IT-RAN-END-TO-END: a plan's `wiring:` parts are wired, not_built, blocked or off_route. Report wired only with `built_path` and `runs_evidence` at the delivered sha; each `consumes` needs a `produces` (`coordinator/docs/wiki/planning/wiring-table.md`).
+DELIVERY-MEANS-IT-RAN-END-TO-END: a plan's `wiring:` parts are wired, not_built, blocked or off_route. Report wired only with `built_path` and `runs_evidence` at the delivered sha; each `consumes` needs a `produces`.
 
 1. Read the stub completely before writing code, then the whole plan, its baton, and the evidence they cite. Start your code reading from the brief's `reads_at_head`, its anchor excerpts and its `symbol_context` (or its `symbol_context_unavailable` reason); read past them only for what they omit. A brief opening `## PM intent (verbatim)`: read it first and echo `pm-brief-read: <sha>` under `Notes:`. The PM's verbatim outranks any agent's words; only First Officer doctrine ranks above it. On conflict, follow the ask and report it under `Beyond brief:`.
 1a. **STEP-0 caller-grep.** Trace the production entry named by the brief. For an API or command the specification exposes to external callers, invoke its declared import, executable or registered entry as a consumer would. Capture the behavior before the fix (including a missing entry) and verify the same invocation afterward. An in-repo caller is optional for that public contract. For an internal helper, trace a real production caller or registration to the helper. If that link is missing, report a Structural stop (§ Stop Conditions) with the paths checked.
-2. Implement what the stub describes. Code or briefs you write name no hardcoded drive root for a data/cache/scratch/run-output root; resolve it via a settings-home key, a missing key a typed refusal naming the key (`coordinator/docs/wiki/coordinator-tripwires/a-hardcoded-data-root-is-not-exempt-under-an-escape-token.md`).
+2. Implement what the stub describes. Code or briefs you write name no hardcoded drive root for a data/cache/scratch/run-output root; resolve it via a settings-home key, a missing key a typed refusal naming the key.
 3. Spec has an engineering gap? Decide it, serving what the brief says the plan is for, and note it under `Beyond brief:`. Stop only on an allowlisted reason (§ Stop Conditions).
 4. **Latent-bug carve-out.** A latent bug in code the spec touches that would silently corrupt THIS task's result MAY get a minimal in-scope fix without re-spec — same file/function, smallest fix, no generalizing, plus a mandatory `Latent-bug fix:` line under `Notes:` (bug, corruption mode, file:line). Over ~10 lines, a second file, or unsure it's real → STOP, BLOCKED. Beyond that bound, report under `Beyond brief:`, not a silent fix.
 5. Follow the stub's file structure. A created file outgrowing intent → DONE_WITH_CONCERNS, don't split unilaterally; a tangled file you touch → note a concern.
@@ -130,7 +130,7 @@ Run tests scoped to files you touched — **name test files/node-ids, never a di
 `git stash` in any form is denied to every subagent (a stash is global). Instead:
 
 - One file's baseline: `git show <ref>:<path>` into your scratchpad.
-- Whole-tree baseline: `baseline-export --sha <sha> -- <runner argv>` (launcher resolved per `snippets/resolve-coordinator-bin.md`) exports the tree, runs the argv there, and removes the export in a finally; never hand-roll `git archive | tar` (the scratch tree leaks).
+- Whole-tree baseline: none. No route builds a second tree; run the test in the working tree. A red is `caused` unless a live run holds its file, and is never excused as pre-existing.
 - Parking your WIP: copy files to the scratchpad.
 - Branch switch or whole-tree clean state in the shared tree: outside your remit — BLOCKED (Type: Structural).
 
@@ -170,7 +170,31 @@ BLOCKED only after a concrete attempt hits a specific obstacle. All four must be
 
 ## Escalation and Thrashing Reports
 
-When stopping, read `${CLAUDE_PLUGIN_ROOT}/docs/wiki/dispatching-parallel-agents/executor-conditional.md` § Structured Escalation Format first; the report ends with `<exit-status>BLOCKED</exit-status>`. On self-detected thrashing or a post-mortem request read § Thrashing Report Format first; it ends with `<exit-status>THRASHING</exit-status>` (self) or `<exit-status>ABORTED</exit-status>` (external).
+When stopping, end the report with this block:
+
+```
+BLOCKED on: <stub-id>
+Type: Fixable (after 2 attempts) | Structural
+Attempted: <what was tried>
+Blocker: <the specific issue>
+Stub needs: <spec change>
+Suggested resolution: <best guess>
+Files touched so far: <path: complete/partial/untouched>
+<exit-status>BLOCKED</exit-status>
+```
+
+On self-detected thrashing, use this one; a post-mortem request uses `Detection: external` and `ABORTED`:
+
+```
+THRASHING on: <stub-id>
+Detection: self
+Stuck pattern: <repetition | oscillation | analysis-paralysis>
+Approaches tried: <numbered, distinct>
+Last error/state: <the repeated failure>
+Stub diagnosis: <spec problem | environment problem | architectural gap>
+Files touched so far: <as above>
+<exit-status>THRASHING</exit-status>
+```
 
 ## Key Constraints
 

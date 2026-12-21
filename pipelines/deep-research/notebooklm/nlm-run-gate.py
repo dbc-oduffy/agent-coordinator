@@ -21,8 +21,8 @@ from pathlib import Path
 
 _FRONTMATTER = re.compile(r"\A---\s*\n(.*?)\n---\s*(?:\n|\Z)", re.S)
 _WORKER_COUNT = re.compile(r"^worker_count:\s*(\d+)\s*$", re.M)
-_NOTEBOOK_SECTION = re.compile(r"^##\s+Notebook\s+([A-Z])\b[^\n]*$", re.M)
-_SOURCES_SECTION = re.compile(r"^##\s+Sources\s+for\s+Notebook\s+([A-Z])\b[^\n]*$", re.M)
+_NOTEBOOK_SECTION = re.compile(r"^##\s+Notebook\s+([A-Z]+)\b[^\n]*$", re.M)
+_SOURCES_SECTION = re.compile(r"^##\s+Sources\s+for\s+Notebook\s+([A-Z]+)\b[^\n]*$", re.M)
 _SOURCE_STRATEGY = re.compile(r"Source\s+strategy\s*\**\s*:\s*\**\s*`?([A-Za-z_\-]+)", re.I)
 _NOTEBOOK_ID = re.compile(r"Notebook\s+ID\s*\**\s*:\s*\**\s*`?([0-9A-Za-z][0-9A-Za-z_\-]{7,})", re.I)
 _URL = re.compile(r"https?://\S+")

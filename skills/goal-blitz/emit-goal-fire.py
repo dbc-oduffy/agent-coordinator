@@ -146,7 +146,13 @@ def write_fire_receipt(fire: Path) -> str | None:
         _engine_root.place_engine_root_on_path(root)
         from coordinator_core.ops.dispatch_emit.op import _write_emission_receipt
 
-        return _write_emission_receipt(fire, None, {})
+        params = {}
+        for key in ("CLAUDE_SESSION_ID", "CLAUDE_CODE_SESSION_ID"):
+            value = os.environ.get(key)
+            if isinstance(value, str) and value:
+                params["session_id"] = value
+                break
+        return _write_emission_receipt(fire, None, params)
     except Exception as exc:  # noqa: BLE001 -- the receipt never fails the emit
         print(f"WARNING: could not write emission receipt for {fire.name}: {exc}", file=sys.stderr)
         return None
@@ -159,11 +165,25 @@ def _abs_dir(value: str) -> Path:
     return p
 
 
+def _provision_sidecar_cli(value: str) -> Path:
+    p = _abs_dir(value)
+    stem = p.name.lower()
+    for ext in (".exe", ".cmd", ".py"):
+        if stem.endswith(ext):
+            stem = stem[: -len(ext)]
+            break
+    if stem != "provision-sidecar":
+        raise argparse.ArgumentTypeError(
+            f"must be the provision-sidecar CLI, got {p.name!r} (not coordinator-doc-new or another CLI): {value}"
+        )
+    return p
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--repo-root", required=True, type=_abs_dir)
     ap.add_argument("--trail-dir", required=True, type=_abs_dir)
-    ap.add_argument("--provision-sidecar-cli", required=True, type=_abs_dir)
+    ap.add_argument("--provision-sidecar-cli", required=True, type=_provision_sidecar_cli)
     ap.add_argument("--interaction-mode", required=True, choices=MODES)
     ap.add_argument("--plugin-root", type=_abs_dir, default=Path(__file__).resolve().parents[2])
     ap.add_argument("--coordinator-invoke", type=_abs_dir, default=None)

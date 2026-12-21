@@ -8,6 +8,8 @@ The full skill catalog is the plugin's `skills/` directory (the seeded block nam
 
 A prompt that is only an explicit skill invocation (`$<name>`, `/<name>` or `coordinator:<name>`, with or without arguments) is not a new PM ask: run that skill as above and never submit it to `engine_ask.submit`.
 
+An ask that is only a peer message, status check, escalation or memo is not an engine ask: send it directly. Mixed ask: engine for the work, direct for the message.
+
 On Agy, lazy MCP tools in `<mcp_servers>` have no `ToolSearch`: call `read_file("<appDataDir>/mcp/<server>/<tool>.json")` first, then `call_mcp_tool(ServerName, ToolName, Arguments)`.
 
 ## Fleet peers by host
@@ -46,7 +48,7 @@ A Codex EM's submit params take `session_id` from `$CODEX_SESSION_ID` in Bash or
 
 A headless Agy EM launches with `headless-em-launch agy --cwd <repo> -- -p "<prompt>"` (Windows: `--prepare-only`), which grants
 hash-guarded `--add-dir` roots (`<repo>`, `~/.coordinator`, `<machine lock root>`, and `agy-plugin` skills), prepends `<settings-home>/bin` to `PATH`, and defaults to `--dangerously-skip-permissions` (an explicit `--mode` or `--sandbox` from the caller replaces it, never stacks).
-Both headless and interactive Agy EMs omit `session_id`, `caller`, and `backend` from `.coordinator-local/em-submit.json` (zero env or peer-list probes; never pass `<user_information>` `Conversation ID` under `headless-em-launch agy`, since `engine_ask_submit.py` resolves `COORDINATOR_SESSION_ID` via the headless-EM grant or the interactive `external_registry` row automatically).
+Both headless and interactive Agy EMs omit `session_id`, `caller`, and `backend` from `.coordinator-local/em-submit.json` (zero env or peer-list probes; never pass `<user_information>` `Conversation ID` under `headless-em-launch agy`, since `engine_ask_submit.py` resolves `COORDINATOR_SESSION_ID` via the headless-EM grant or the interactive `host_session_registry` row automatically).
 On Agy, peer-doctrine and standing doctrine load once via static install seeds (`~/.gemini/GEMINI.md` and `agy-plugin` rules); `PreInvocation` drains one-shot stashed advisories without re-injecting the EM role body per turn, and bounded `WORKER ROLE` / `omitClaudeMd: true` lean agents carry zero EM-doctrine re-injection.
 
 A headless Muse EM launches with `headless-em-launch muse --cwd <repo> -- "<prompt>"`, prepending `exec --contributor-mode off --model <em model> --reasoning-effort <em effort>` and binding `--workspace <repo>` and `--session-id` to the `$COORDINATOR_SESSION_ID` grant, with `--trust-workspace --approval-mode never --json` and the sandbox kept (caller flags win; never `--yolo` for an EM launch). Source: `coordinator/bin/headless-em-launch.py` muse argv builder.

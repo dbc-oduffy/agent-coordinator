@@ -275,7 +275,7 @@ to raise `AddonCatalogInvalidVerdict` at `aggregate_at_boot()` time —
 
 Addons may NOT extend the palette. If a genuinely new failure shape needs a
 new verdict, that's a host-side `ENVELOPE_VERSION` bump (per
-`docs/wiki/codebase-judgment/verdict-palette-reuse-before-add.md`) coordinated
+`project-rag:docs/wiki/codebase-judgment/verdict-palette-reuse-before-add.md`) coordinated
 with the host team. Until the bump ships, addons relabel to the closest
 existing verdict (semantic match preferred over exact-string match).
 

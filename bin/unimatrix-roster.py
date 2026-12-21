@@ -373,8 +373,8 @@ def _pending_leg_records(legs):
 
     Trap: this runs once per listed row, and a listing's far-duplicate scan makes that once per row
     pair, so an uncached read of every leg file per call spun the router and roster at ~25 MB/s on a
-    309-file agy-legs dir. One scandir per call; a file is re-parsed only when its (mtime, size)
-    changes. Only `.json` records are read: the `.log` files beside them are never records."""
+    309-file agy-legs dir. One scandir per call; a file is re-parsed when its stamp
+    changes or it was last read before it settled (`_record_settled`). Only `.json` records are read: the `.log` files beside them are never records."""
     try:
         entries = sorted((e for e in os.scandir(legs) if e.name.endswith(".json")), key=lambda e: e.name)
     except OSError:
@@ -387,15 +387,16 @@ def _pending_leg_records(legs):
             st = e.stat()
         except OSError:
             continue
-        key = (st.st_mtime_ns, st.st_size)
+        # DirEntry.stat() carries no file id on Windows
+        key, settled = (st.st_mtime_ns, st.st_size), _record_settled(st)
         hit = _LEG_RECORDS.get(path)
-        if hit is None or hit[0] != key:
+        if hit is None or hit[0] != key or not hit[2]:
             try:
                 with open(path, encoding="utf-8") as fh:
                     rec = json.load(fh)
             except (OSError, ValueError):
                 rec = None
-            hit = (key, rec)
+            hit = (key, rec, settled)
             _LEG_RECORDS[path] = hit
         rec = hit[1]
         conv = rec.get("conversation") if isinstance(rec, dict) else None
@@ -1032,19 +1033,53 @@ def stop_requested(own_proc_start) -> bool:
 
 def clear_stop(pid) -> None:
     """Remove `pid`'s stop request and supervisor stamp; absent files are fine."""
-    for path in (stop_request_path(pid), delivery_settings_home() / "unimatrix" / f"supervisor-{pid}.json"):
+    for path in (stop_request_path(pid), repull_request_path(pid),
+                 delivery_settings_home() / "unimatrix" / f"supervisor-{pid}.json"):
         try:
             os.remove(path)
         except OSError:
             pass
 
 
+def repull_request_path(pid) -> Path:
+    return delivery_settings_home() / "unimatrix" / f"repull-{pid}.json"
+
+
+def request_repull(pid, proc_start_value) -> None:
+    """Ask the roster supervisor identified by (pid, procStart) to run one mirror pass now; inert to any other process.
+
+    The supervisor removes the request when that pass ends, so a vanished file is the acknowledgement."""
+    path = repull_request_path(pid)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    write_json_atomic(str(path), {"pid": pid, "procStart": proc_start_value, "requestedAt": time.time()})
+
+
+def repull_pending(pid, proc_start_value) -> bool:
+    """True while `request_repull` for exactly (pid, procStart) has not been acknowledged."""
+    try:
+        with open(repull_request_path(pid), encoding="utf-8") as fh:
+            return json.load(fh).get("procStart") == proc_start_value
+    except (OSError, ValueError, AttributeError):
+        return False
+
+
+def clear_repull(pid) -> None:
+    try:
+        os.remove(repull_request_path(pid))
+    except OSError:
+        pass
+
+
 def wait_or_stop(seconds, own_proc_start, sleep=None) -> bool:
-    """Sleep `seconds` in STOP_POLL_SECONDS slices; True as soon as a stop is requested for this process."""
+    """Sleep `seconds` in STOP_POLL_SECONDS slices; True as soon as a stop is requested for this process.
+
+    A pending repull request ends the wait early with False, so the poll loop runs its mirror pass now."""
     sleep = sleep or time.sleep
     for _ in range(max(1, round(seconds / STOP_POLL_SECONDS))):
         if stop_requested(own_proc_start):
             return True
+        if repull_pending(os.getpid(), own_proc_start):
+            return False
         sleep(STOP_POLL_SECONDS)
     return stop_requested(own_proc_start)
 
@@ -1678,19 +1713,26 @@ def unmirror(pid):
 
 _SESSION_JSON = {}
 _SESSION_JSON_MAX = 4096
+RECORD_SETTLE_NS = 2_000_000_000  # above any file clock tick
 _SHARING_RETRY_ATTEMPTS = 5
 _SHARING_RETRY_SLEEP = 0.02
 
 
+def _record_settled(st) -> bool:
+    """False while a record is so fresh that a same-length rewrite could keep its mtime: its parse is not reusable."""
+    return time.time_ns() - st.st_mtime_ns > RECORD_SETTLE_NS
+
+
 def read_session_json(path) -> object:
-    """Parsed JSON of a registry file, re-read only when its mtime or size changed: an idle poll reads no byte.
+    """Parsed JSON of a registry file, re-read when its file id, mtime or size changed or it was last read before it
+    settled (`_record_settled`): an idle poll reads no byte.
 
     A Windows sharing violation (winerror 32/33) is retried a bounded number of times; every other error raises
     unchanged, as does a violation that outlasts the retries. Callers treat the result as read-only."""
     st = os.stat(path)
-    stamp = (st.st_mtime_ns, st.st_size)
+    stamp, settled = (st.st_ino, st.st_mtime_ns, st.st_size), _record_settled(st)
     hit = _SESSION_JSON.get(path)
-    if hit and hit[0] == stamp:
+    if hit and hit[0] == stamp and hit[2]:
         return hit[1]
     for attempt in range(_SHARING_RETRY_ATTEMPTS):
         try:
@@ -1703,7 +1745,7 @@ def read_session_json(path) -> object:
             time.sleep(_SHARING_RETRY_SLEEP)
     if len(_SESSION_JSON) >= _SESSION_JSON_MAX:
         _SESSION_JSON.clear()
-    _SESSION_JSON[path] = (stamp, data)
+    _SESSION_JSON[path] = (stamp, data, settled)
     return data
 
 
@@ -1952,8 +1994,11 @@ def muse_session_registered(entry) -> bool:
     sid = entry.get("sessionId")
     if entry.get("vendor") or not isinstance(sid, str) or not re.fullmatch(r"[0-9A-Za-z][0-9A-Za-z._-]{0,127}", sid):
         return False
+    path = delivery_settings_home() / "host-sessions" / "muse" / f"{sid}.json"
+    if not path.is_file():  # a stat, not an open: nearly every session has no Muse record, and a scan asks per record
+        return False
     try:
-        row = json.loads((delivery_settings_home() / "host-sessions" / "muse" / f"{sid}.json").read_text(encoding="utf-8"))
+        row = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return False
     return isinstance(row, dict) and row.get("provider") == "muse" and row.get("session_id") == sid
@@ -1990,8 +2035,16 @@ def session_identity(entry, box=None) -> dict:
     return out
 
 
-def mirror_identity(entry, remote):
+def mirror_identity(entry, remote) -> dict:
     out = session_identity(entry, stable_label(remote))
+    if out.get("vendor") == "grok":
+        # A Grok listener lives on its own box; this box's verdict about it is never evidence, so only the far entry's own stamp is carried.
+        out.pop("canReceive", None)
+        out.pop("receiveReason", None)
+        if isinstance(entry.get("canReceive"), bool):
+            out["canReceive"] = entry["canReceive"]
+            if isinstance(entry.get("receiveReason"), str):
+                out["receiveReason"] = entry["receiveReason"]
     if entry.get("pidDomain"):
         out["farPidDomain"] = entry["pidDomain"]
     return out
@@ -2176,6 +2229,12 @@ def rename_live_mirror(pid, sock, row, cfg, say, scan=None, adopt_restart=False)
             continue
         if d.get(field) != value:
             updates[field] = value
+    state_dropped = False
+    if identity.get("vendor") == "grok":
+        for field in ("canReceive", "receiveReason"):
+            if field not in identity and field in d:
+                d.pop(field)
+                state_dropped = True
     left_pending = "leg_mode" in d and "leg_mode" not in identity  # promoted to live: the stamp must not outlive it
     if left_pending:
         d.pop("leg_mode")
@@ -2221,7 +2280,7 @@ def rename_live_mirror(pid, sock, row, cfg, say, scan=None, adopt_restart=False)
         role_dropped = d.pop(role.ROLE_FIELD, None) is not None
     elif d.get(role.ROLE_FIELD) != far_role:
         updates[role.ROLE_FIELD] = far_role
-    if updates or left_pending or role_dropped or projection_cleared:
+    if updates or left_pending or role_dropped or projection_cleared or state_dropped:
         d.update(updates)
         write_json_atomic(path, d)
         if left_pending or set(updates) != {FAR_SEEN_FIELD}:
@@ -2705,7 +2764,10 @@ def _serve(cfg) -> None:
             if verdict is not None:
                 link = guarded(say, "link-state note", note_link, link, verdict, cfg.remote, why, say, link_path,
                                default=link)
-            if _now() >= next_fetch:
+            repulling = own_start is not None and repull_pending(os.getpid(), own_start)
+            if repulling:
+                _DIALS.pop(cfg.remote, None)
+            if repulling or _now() >= next_fetch:
                 try:
                     fetched = fetch_roster(cfg.remote, cfg.key, cfg.tunnel_remote)
                     rows = far_rows(fetched, cfg.remote, skip, say, keep=bridges.keys() | shared.keys())
@@ -2733,6 +2795,8 @@ def _serve(cfg) -> None:
                     guarded(say, "reap", reap_orphaned_mirrors, cfg.remote, say, unbacked=True,
                             keep={b.pid for b in bridges.values()})
                     guarded(say, "agy reap", reap_unbacked_agy_faces, say)
+            if repulling:
+                clear_repull(os.getpid())
             guarded(say, "agy child reap", reap_child_agy_legs, say)
             if own_start is None:
                 time.sleep(POLL_SECONDS)

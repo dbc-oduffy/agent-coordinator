@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Read-only check that a box registered the coordinator with Muse Code, Mistral Vibe or Agy.
 
 Run `python setup/check_host_integration.py --host muse|mistral|agy [--home DIR]` from the package root

@@ -108,4 +108,4 @@ Then step 4: `close-out-and-stamp "$ARGUMENTS"` stamps `status: implemented` and
 
 Stop only for: **external trust surface change**; **plan-invalidating substrate change** (`/plan`); **scope explosion** (≥3× anticipated size — `/plan`); **unauthorized irreversible action required** (destructive op, force-push, cross-repo code write, credential write); **discovery the plan would ship something unauthorized**. Everything else is an EM decision: record `Tried:/Failed:` in the plan; surface a recommendation, not a question (`execute-plan-residue.md` § Phase 5 stop-condition detail).
 
-**Usage-limit advisory** (a pause): dispatch nothing new, let in-flight agents land, commit scoped, hand off, stop (`A-DRIVER-PAST-ITS-USAGE-THRESHOLD-FIRES-NOTHING-NEW`, `usage-limit-pause.md`).
+**Usage-limit advisory** (95% of the 5-hour window or 98% of the 7-day window; `usage_pause`): dispatch nothing new, let in-flight agents land, commit scoped, hand off, stop (`A-DRIVER-PAST-ITS-USAGE-THRESHOLD-FIRES-NOTHING-NEW`).

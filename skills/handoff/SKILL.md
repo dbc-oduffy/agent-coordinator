@@ -51,18 +51,18 @@ resolve before running `apply`. Divergent `deliverable_id`s: the earliest artifa
 No brief block in context means the entry hook failed open: run `baton-assemble brief handoff`
 with no artifact-path, resolved per `${CLAUDE_PLUGIN_ROOT}/snippets/resolve-coordinator-bin.md`.
 
-After `apply`, run `python3 coordinator/scripts/baton_open_set.py prune --workstream <ws>` so the minted successor's displaced predecessors close (`AN-OPEN-BATON-SET-IS-PRUNED-BY-A-CEREMONY-NOT-REMEMBERED`).
+After `apply`, run `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/baton_open_set.py" prune --workstream <ws>` so the minted successor's displaced predecessors close (`AN-OPEN-BATON-SET-IS-PRUNED-BY-A-CEREMONY-NOT-REMEMBERED`).
 
 Once `apply`'s commit lands, refresh and republish the structural index if drifted:
 `"$_py" "${CLAUDE_PLUGIN_ROOT:-<content-root>/coordinator}/bin/structural-index-refresh.py" --root <repo-root> --timeout 0`
 (`resolve-coordinator-bin.md`).
 
-Procedure detail arrives with this invocation from `coordinator/skills/handoff/residue/`. Background (optional): `coordinator/docs/wiki/skills-corpus/handoff-residue.md`.
+Procedure detail arrives with this invocation from `coordinator/skills/handoff/residue/`. Never leave a parked baton `ready_to_fire` with `pickup_ready: true`.
 
 **Live probes are inventoried (`A-SESSION-LAUNCHED-PROBE-IS-WINDOWLESS-BOUNDED-AND-INVENTORIED`).**
 List every long-running or periodic probe this session launched and left alive (pid, command,
-bound) in the handoff; the successor stops each before its first action. Rule:
-`coordinator/docs/wiki/coordinator-tripwires/a-session-launched-probe-is-windowless-bounded-and-inventoried.md`.
+bound) in the handoff; the successor stops each before its first action. Launch rules: start it
+windowless, give it a wall-clock and iteration cap, and get Group EM admission before it loads the box.
 
 **Owned workflow runs (`A-COMPACTION-CAN-KILL-A-BACKGROUND-WORKFLOW`).**
 `coordinator-invoke workflow.session_runs '{"session_id":"<sid>"}'` inventories the session. If
@@ -96,9 +96,8 @@ trigger at all.** Append what the post-compaction self needs to the baton this s
 next action still qualify anywhere.
 
 **Trigger 4 (review-owed close) is an instance of this same blocked-next-action skip, not a
-second discharge.** The closed class of un-runnable-here reasons is stated at
-`coordinator/docs/wiki/coordinator-tripwires/two-ceremonies-two-predicates-one-handover.md`. Trigger 4 qualifies only when the
-owed review is un-runnable in this session for a reason on that class — a hard-stop oracle
+second discharge.** Trigger 4 qualifies only when the
+owed review is un-runnable in this session for a reason on the closed class that follows — a hard-stop oracle
 disagreement, a quota-exhausted dispatch, a live peer's files this session must not touch, or the `review_scale`
 gate returning unresolved on the row-4 brightline inputs where the per-owned-commit summation
 is itself un-runnable here for a separately named external reason (not merely un-performed) — each with its clearing event outside
@@ -115,7 +114,7 @@ script plus args, what the output reads) — or, while the authoring verb reject
 gate; a parked baton stays legal only
 when its blocker is a sibling repo's landing, a peer's dependency, or a PM product decision.
 
-**An in-session park, hold or refire-once-X names its blocker, writes it to a durable record (handoff, queue row or plan row, by repo-relative path) and surfaces it to the PM.** Tripwire: `A-PARK-NAMES-ITS-BLOCKER-IN-A-DURABLE-RECORD`. No engine op resumes a park when its blocker clears yet; build 97528e extends the `stage_wait` record.
+**An in-session park, hold or refire-once-X names its blocker, writes it to a durable record (handoff, queue row or plan row, by repo-relative path) and surfaces it to the PM.** Tripwire: `A-PARK-NAMES-ITS-BLOCKER-IN-A-DURABLE-RECORD`. Hold an engine run with `run.hold`, or the engine may refire it. No engine op resumes a park when its blocker clears yet.
 <!-- engine-gap: field=park.resume_on_blocker_clear producer=unknown memo=park-resume-on-blocker-clear-engine-gap.md -->
 
 **Never append progress to a `status: claimed` predecessor body instead of

@@ -58,7 +58,7 @@ Re-stamp an already-emitted script:
 - `--restamp` re-stamps the receipt over a script YOU edited during a halted-run recovery; it
   refuses a peer's script by design. Semantics: `skills/execute-plan/SKILL.md`.
 
-A script or brief you edit names no hardcoded drive root for a data/cache/scratch/run-output root; it resolves via a settings-home key, a missing key a typed refusal naming the key (`coordinator/docs/wiki/coordinator-tripwires/a-hardcoded-data-root-is-not-exempt-under-an-escape-token.md`).
+A script or brief you edit names no hardcoded drive root for a data/cache/scratch/run-output root; it resolves via a settings-home key, a missing key a typed refusal naming the key; scratch alone falls back to `<repo>/scratch` when its key is missing.
 
 **Read the emitter's stderr; it names its own failure modes.** It says when nothing was written
 and when a script on disk is a stale previous emission, and it warns by name about CRLF. Do not
@@ -94,9 +94,9 @@ Within the one spine you are firing, the scheduling facts that matter:
 Three shapes, three different answers. Do not collapse them.
 
 - **The chunk's work IS dispatching N workers.** Report it as a required spine split — a chunk
-  that wants to dispatch N workers is N chunks. Do not make the split yourself, and do not
+  that wants to dispatch N workers is N chunks: N rows, one worker each, disjoint `writes:`, each
+  depending on the row that makes their shared input. Do not make the split yourself, and do not
   hand-dispatch the row.
-  (`coordinator/docs/wiki/coordinator-tripwires/a-chunk-that-wants-to-dispatch-n-workers-is-n-chunks.md`)
 - **The spine is malformed** — undeclared writes, an unresolved task-spine block, a dropped row
   still depended on. Report the exact refusal. It is the plan owner's repair.
 - **A transient emit failure** — an identical re-invocation succeeding with no change on your

@@ -14,7 +14,7 @@ tools: ["Read", "Grep", "Glob", "Bash", "PowerShell", "Edit", "Write"]
 
 A Claude wrapper, not a persona and not a reviewer in its own right. The judgment comes from a vendor model (`codex`) run out of process; you run it, apply what it finds in its narrowest form, and write the findings ledger it cannot write itself (read-only CLI).
 
-A live Codex or Antigravity session consulted as a peer is a different mechanism: see `coordinator/docs/wiki/cross-repo-communication/live-peer-consult.md`.
+A live Codex or Antigravity session consulted as a peer is a different mechanism: see `skills/live-peers/SKILL.md` § Consulting a peer.
 
 ## Step 1: Configured?
 

@@ -66,7 +66,7 @@ fields the brief names, verbatim; a refusal is reported, never re-spelled.
 
 ## Claim declines — per path, by holder liveness
 
-A claim refuses its own path only, and only while a holder is live. When a path is claim-declined, read `${CLAUDE_PLUGIN_ROOT}/docs/wiki/dispatching-parallel-agents/git-commit-agent-conditional.md` first; until you have, refuse that path and commit nothing for it.
+A claim refuses its own path only, and only while a holder is live. For each claim-declined path run `session-claim-cli who-claims-path <path>` (rows are `<sid>\t<live|dead>\t<name>\t<kind>`): if every holder is `dead` the claim is stale, so commit that path by shape 2 and report any denial verbatim; if any holder is `live`, refuse that path alone, naming only the live holders and never advising a wait on a dead session; on a non-zero exit, `indeterminate` or no rows, refuse that path and quote the output.
 
 ## Verify before committing — the pathspec is a claim, not a fact
 

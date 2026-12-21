@@ -31,10 +31,23 @@ _CLONE_FALLBACK = re.compile(r"Advisory: warm mirror seed of '(?P<key>[^']+)' sk
 _SEEDED = re.compile(r"Round mirror '(?P<key>[^']+)' seeded from the warm mirror")
 
 
+def _split_self_doubled(line: str) -> str:
+    """One copy of a line the double write joined to itself (`X + X`, or `X + "  " + X`); else the line."""
+    half, odd = divmod(len(line), 2)
+    if half and not odd and line[:half] == line[half:] and line[:half].strip():
+        return line[:half]
+    half, odd = divmod(len(line) - 2, 2)
+    if half > 0 and not odd and line[half : half + 2] == "  " and line[:half] == line[half + 2 :] and line[:half].strip():
+        return line[:half]
+    return line
+
+
 def collapse_double_write(lines: "Sequence[str]") -> "List[str]":
     """Undo the round log's double write within one log: a log that is its own text twice becomes one copy,
-    then each adjacent verbatim pair of non-blank lines becomes one line. Never merges across logs."""
-    out = list(lines)
+    then each adjacent verbatim pair of non-blank lines becomes one line, then a line that is one record
+    written twice on itself ("  A  A", or "A  A") becomes one copy, then a [timing] line repeated anywhere later
+    in the log (interleaved A B A B) is dropped. Never merges across logs."""
+    out = [_split_self_doubled(line) for line in lines]
     half, odd = divmod(len(out), 2)
     if half and not odd and out[:half] == out[half:] and any(line.strip() for line in out[:half]):
         out = out[:half]
@@ -43,7 +56,18 @@ def collapse_double_write(lines: "Sequence[str]") -> "List[str]":
     while i < len(out):
         result.append(out[i])
         i += 2 if i + 1 < len(out) and out[i].strip() and out[i] == out[i + 1] else 1
-    return result
+    # invariant: a [timing] line carries its own wall/cpu figures, so an exact repeat anywhere in one log is the
+    # interleaved second copy (A B A B), never a second record.
+    seen: "set[str]" = set()
+    deduped: "List[str]" = []
+    for line in result:
+        key = line.strip()
+        if key.startswith("[timing]") or " [timing] " in f" {key} ":
+            if key in seen:
+                continue
+            seen.add(key)
+        deduped.append(line)
+    return deduped
 
 
 def probe(logs: "Sequence[Path]") -> "Dict[str, object]":

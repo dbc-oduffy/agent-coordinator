@@ -3,7 +3,7 @@
 A domain that keeps a documentation corpus declares it in the repo. The generic corpus-first guard
 reads the declaration and advises, never denies: web retrieval on a declared topic gets the entry point
 as PreToolUse `additionalContext` until the declared corpus was searched for it and came back empty,
-and a corpus search that names no declared band gets the remedy. DoE
+and a corpus search that names no declared band gets the remedy. The plugin
 holds no domain literal; bands, doc hosts, topic terms and remedy text come only from the
 declaration. A repo with no declaration, or a malformed one, gets no guidance.
 

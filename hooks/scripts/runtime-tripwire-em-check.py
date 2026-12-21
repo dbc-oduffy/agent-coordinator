@@ -357,11 +357,6 @@ except Exception:
 
     def _warn_engine_divergence(where: str) -> str:
         return "unresolved"
-try:
-    from _message_envelope import resolve_wiki_citation  # noqa: E402
-except Exception:
-    def resolve_wiki_citation(text: str) -> str:
-        return text
 
 # Armed once at module import, not just at the mint call site below --
 # `_arm_lazy_ops()` sets an in-process `sys` attribute read by
@@ -679,20 +674,11 @@ def _push_failure_verdict(git_root: str) -> tuple[dict | None, str | None]:
     return result, None
 
 
-# Trailing reference line every AUTO-PUSH-MID-SESSION-DETECT advisory carries,
-# regardless of which of the five op verdicts (or the pre-op fallback path)
-# produced it.
-_PUSH_FAILURE_REFERENCE_LINE = (
-    resolve_wiki_citation("Reference: docs/wiki/coordinator-tripwires/tripwire-registry/auto-push-mid-session-detector-auto-push-mid-session-detect.md")
-)
-
-
 def _render_push_failure_verdict(
     verdict_result: dict, n_new: int, branch: str, last_line: str
 ) -> str | None:
     verdict = verdict_result.get("verdict")
     evidence = verdict_result.get("evidence") or {}
-    ref = _PUSH_FAILURE_REFERENCE_LINE
 
     header = (
         "{n} push failure(s) landed in .git/push-failures.log on `{branch}` "
@@ -704,8 +690,7 @@ def _render_push_failure_verdict(
             "AUTO-PUSH mid-session note — " + header +
             "the branch is currently in sync with its upstream — the "
             "failure was real when written and has since been superseded "
-            "(most likely a peer reconciled and pushed); nothing to push.\n"
-            + ref
+            "(most likely a peer reconciled and pushed); nothing to push."
         )
 
     if verdict == "simple_lag":
@@ -722,14 +707,14 @@ def _render_push_failure_verdict(
                 "--is-ancestor <your-sha> @{u}` per commit you care about. Do NOT "
                 "retry a bare `git push`; it is what just failed, and it will keep "
                 "failing while the branch is behind. A merge/rebase here rewrites "
-                "or overwrites commits that may be a live peer's.\n" + ref
+                "or overwrites commits that may be a live peer's."
             )
         return (
             "AUTO-PUSH MID-SESSION FAILURE — " + header +
             f"clean index, {ahead} ahead / 0 behind upstream — the branch is "
             "strictly ahead, so `git push` should fast-forward cleanly. Whether "
             "the unpushed commits are yours or a peer's, pushing insures them "
-            "all.\n" + ref
+            "all."
         )
 
     if verdict == "half_applied_merge":
@@ -742,7 +727,7 @@ def _render_push_failure_verdict(
             f"staged, {staged_unstaged_overlap} overlap with local "
             "modifications — this reads as our own half-applied merge, not "
             "a peer's WIP: git reset (mixed), scoped-commit the blockers, "
-            "re-merge.\n" + ref
+            "re-merge."
         )
 
     if verdict == "peer_staged":
@@ -754,7 +739,7 @@ def _render_push_failure_verdict(
             f"{staged_count} file(s) staged, only {staged_incoming_overlap} "
             f"of {incoming_count} incoming file(s) overlap — reads as "
             "another session's work-in-progress, not our own merge: stand "
-            "off, touch nothing.\n" + ref
+            "off, touch nothing."
         )
 
     if verdict == "indeterminate":
@@ -777,7 +762,7 @@ def _render_push_failure_verdict(
             f"state is indeterminate ({why}) — naming the state and "
             "stopping here; do not run a recovery command on a guess, a "
             "fast route out of a stuck merge destroys work if the "
-            "peer-staged reading is true.\n" + ref
+            "peer-staged reading is true."
         )
 
     return None
@@ -827,11 +812,6 @@ def _render_push_failure_verdict(
 # unwritable cursor there causes the same alarm to re-fire on the next
 # call instead of degrading to None, not a false alarm but a repeating one.
 # ---------------------------------------------------------------------------
-
-_HOOKS_JSON_STALE_REFERENCE_LINE = (
-    resolve_wiki_citation("Reference: docs/wiki/coordinator-tripwires/related.md")
-)
-
 
 def _hooks_json_path(git_root: str) -> str:
     """Path to the plugin's own hooks.json, relative to the repo root."""
@@ -915,7 +895,7 @@ def _check_hooks_json_staleness(git_root: str, session_id: str, common_dir: str)
         "observation this session makes about a changed matcher — e.g. \"I edited the "
         "guard and it still doesn't block\" — is INVALID until a fresh session starts: "
         "restart before trusting it, or a working guard reads as inert and gets "
-        "\"fixed\" twice.\n" + _HOOKS_JSON_STALE_REFERENCE_LINE
+        "\"fixed\" twice."
     )
 
 
@@ -970,8 +950,7 @@ def _check_push_failures(git_root: str, session_id: str) -> tuple[str | None, An
     at 10:30Z; auto-push then failed ~20 consecutive times between 10:50Z and
     11:10Z (non-fast-forward, branch diverged from a peer machine). Nothing
     surfaced it in-session -- the EM found it only by manually `cat`-ing the
-    log while investigating something unrelated. Registered:
-    `docs/wiki/coordinator-tripwires/tripwire-registry/auto-push-mid-session-detector-auto-push-mid-session-detect.md`.
+    log while investigating something unrelated.
 
     Predicate (deliberately NOT "the log has lines" -- see module docstring
     Design-constraints discussion in the originating plan report): the log is
@@ -1185,9 +1164,7 @@ def _check_push_failures(git_root: str, session_id: str) -> tuple[str | None, An
             "  {last}\n"
         ).format(
             n=n_new, branch=branch, last=last_line
-        ) + contract_note + resolve_wiki_citation(
-            "Reference: docs/wiki/coordinator-tripwires/tripwire-registry/auto-push-mid-session-detector-auto-push-mid-session-detect.md"
-        )
+        ).rstrip("\n") + contract_note.rstrip("\n")
         return text, _advance_cursor
 
     text = (
@@ -1200,9 +1177,7 @@ def _check_push_failures(git_root: str, session_id: str) -> tuple[str | None, An
         "`git push`, or read the full log for the failure class.\n"
     ).format(
         n=n_new, branch=branch, last=last_line
-    ) + contract_note + resolve_wiki_citation(
-        "Reference: docs/wiki/coordinator-tripwires/tripwire-registry/auto-push-mid-session-detector-auto-push-mid-session-detect.md"
-    )
+    ).rstrip("\n") + contract_note.rstrip("\n")
     return text, _advance_cursor
 
 
@@ -1322,8 +1297,7 @@ def _format_zero_tool_use_records(records: list) -> str:
         + "\n\nClassify it, don't dismiss it. Either a text-only fabricated "
         "deliverable — verify on disk before trusting it — or an agent you "
         "deliberately told not to use tools (probe / pure-judgment call), "
-        "where zero is correct and needs no verification.\n"
-        + resolve_wiki_citation("Reference: docs/wiki/coordinator-tripwires/tripwire-registry/zero-tool-use-subagent-detector-zero-tool-use-detect.md")
+        "where zero is correct and needs no verification."
     )
 
 

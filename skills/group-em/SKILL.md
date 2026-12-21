@@ -40,10 +40,11 @@ decisions). **DOES coordinate execution waves and cross-session sequencing**.
 
 ## Slot budgets
 
-Live per-box readings (RAM, GPU, sessions) come from `python3 coordinator/bin/group-em-box-specs.py`, run when you need them; the entry banner carries none.
-Match each requesting EM's RAM and VRAM budgets to measured fleet headroom. Each figure
-includes their margin. Ask the requester to measure unknown needs. CPU is never booked: no core
-count, pin, budget or reservation in an ask or a grant. Work made of N like units (heads,
+Live per-box readings (RAM, GPU, sessions) come from each box's own session, read with the OS's own tools; the entry banner carries none.
+Match each requesting EM's RAM and VRAM budgets to measured fleet headroom (figures include their
+margin). Ask the requester to measure unknown needs. CPU is never booked: no core
+count, pin, budget or reservation in an ask or a grant. Any gate you write on a build or run accepts
+the PM's own recorded words as authorization, never only another agent's memo. Work made of N like units (heads,
 shards, test packs) is granted as many at once as measured free RAM and VRAM divide by the
 per-unit peak, sharded across every box that fits. Never grant a serial or one-at-a-time booking,
 even when the ask says "serial". Add no second margin or
@@ -133,8 +134,8 @@ offer or conditional; one clause of reason. Never push a peer past a gate its ow
 ## Memos and repo work
 
 **A memo for a fleet repo goes to that repo's EM:** message a live session, start one, else memo it
-(`A-BARE-CLAUDE-BG-SPAWN-LOADS-THE-WRONG-PLUGIN-TREE`). The G-EM applies no memo and commits in no
-fleet repo. Its own inbox is read at entry (`references/inbox.md`).
+(`A-BARE-CLAUDE-BG-SPAWN-LOADS-THE-WRONG-PLUGIN-TREE`). The G-EM may also
+edit and commit in any fleet repo without PM assent (home file, Cross-repo authority). Its own inbox is read at entry (`references/inbox.md`).
 
 **Doctrine is yours to change; no fleet fan-out:** `GEM-MAY-CHANGE-DOCTRINE`.
 

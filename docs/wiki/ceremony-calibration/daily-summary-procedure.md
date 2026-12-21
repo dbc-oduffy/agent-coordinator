@@ -52,11 +52,10 @@ exit 0 on success, 1 on git failure.
 - **Frontmatter** is the Rollup Frontmatter Standard below. `commits` and `covered_tip_sha` come
   from `git log --no-merges` over the day window; `covered_tip_sha` is the newest commit in that
   window, `none` when the window is empty. Never hand-type it.
-- For catch-up across boxes, fetch the participating branches and pass one `--ref <tip>` per
-  branch, including `HEAD` when it carries local work. The summary derives commits and file
-  statistics from the same deduplicated history and records the resolved tips as
-  `covered_ref_tips`. Reuse a peer's summary when its recorded coverage accounts for the intended
-  day. An existing file still requires explicit `--force` to overwrite.
+- For catch-up across boxes, `git fetch`, then pass `--all-refs`: every fetched branch, less the
+  commits other machines' summaries for that day already cover (named in the report's `reused`).
+  When nothing is left it writes no file. `--ref <tip>` (repeatable) covers named branches only.
+  Resolved tips are recorded as `covered_ref_tips`. An existing file still requires `--force`.
 - **Work Completed** is residue-first (§ Source Discipline): one line per that day's
   `archive/completed/` entry (title, nature, its SHAs), then the commits no entry claims, grouped
   by subject prefix with short SHAs. A mechanical assertion that every day entry appears in the

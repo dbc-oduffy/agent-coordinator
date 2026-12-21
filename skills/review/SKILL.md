@@ -35,7 +35,7 @@ No producer automates reviewer selection yet:
 - **Effort is PM-gated:** no level unless the PM named it.
 - **the Director of Engineering:** cross-team/consumer-leak signal → standalone primary (director-altitude posture in brief), skip the Staff Engineer.
 - `--reviewers "a,b"` skips auto-detection ("PM-directed review: [a] then [b]."). One reviewer suffices unless a second would likely *contradict*.
-- **Peer lens (opt-in, EM-run):** a live peer of another model family may be an additional reviewer, never a persona or gate; silent when none is live ([docs/wiki/cross-repo-communication/live-peer-consult.md § Peer lens in pipelines](../../docs/wiki/cross-repo-communication/live-peer-consult.md#peer-lens-in-pipelines)).
+- **Peer lens (opt-in, EM-run):** a live peer of another model family may be an additional reviewer, never a persona or gate; silent when none is live ([Consulting a peer](../live-peers/SKILL.md#consulting-a-peer)).
 - **Family binding (opt-in):** a brief naming `coordinator/pipelines/stage-family-binding.yaml` runs review stages via `coordinator:family-stage-runner`.
 
 **Persist findings on the pre-provisioned sidecar** (`state/subagent-share/<session>/<provision_key>.md`) via **Edit**, never a Bash redirect.
@@ -68,4 +68,4 @@ No producer automates reviewer selection yet:
 
 ## Cross-reference exit
 
-The execution-authorization gate comes from `review-assemble brief`. `/review` writes `reviewer:` + `status: reviewed`; then the EM owns the dispatch-gate graph (`coordinator:execute-plan` Phase 1.5). Background: `coordinator/docs/wiki/skills-corpus/review-residue.md`.
+The execution-authorization gate comes from `review-assemble brief`. `/review` writes `reviewer:` + `status: reviewed`; then the EM owns the dispatch-gate graph (`coordinator:execute-plan` Phase 1.5). Compute the grouping digest mechanically (sha256 over the membership set), never by hand.

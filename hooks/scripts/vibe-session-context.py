@@ -1,6 +1,6 @@
 """Vibe context adapter: the shared EM payload always, the peer-doctrine block only where the install-time seed is absent.
 
-A library the agent-klabauter Vibe host legs call. `$VIBE_HOME/AGENTS.md` carries the managed
+A library the engine's Vibe host legs call. `$VIBE_HOME/AGENTS.md` carries the managed
 peer-doctrine block when `unimatrix-install` has run, so a non-EM role is not handed it again.
 """
 from __future__ import annotations

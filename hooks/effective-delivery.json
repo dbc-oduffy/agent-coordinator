@@ -1582,11 +1582,6 @@
             "tool_names": []
           },
           {
-            "id": "sessionstart_ensure_http_forwarder",
-            "script": "scripts/sessionstart-ensure-http-forwarder.py",
-            "tool_names": []
-          },
-          {
             "id": "session_start_write_plugin_root_breadcrumb",
             "script": "scripts/session-start-write-plugin-root-breadcrumb.py",
             "tool_names": []

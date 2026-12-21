@@ -33,7 +33,7 @@ looking for:
 - Chunk bodies or the task spine (the `- id: C…` list of what will be built).
 - Any other plan section describing *how* the work will be done.
 
-A falsifier derived from the ACs measures the ACs and passes against inert code. Derive only from
+A falsifier derived from the ACs measures the ACs and passes against inert code: all-PASS ACs and a green suite show only that the diff compiled and ran; delivery is a falsifier delta, a baseline recorded FAIL before the change and the same measurement re-run at close-out showing it moved. Derive only from
 the criterion's own words and the PM's verbatim promise. A stray AC, chunk body, or spine fragment in your context: do not read
 past it — flag it as contamination and derive from the statement alone.
 
@@ -104,7 +104,7 @@ Assert a POSITIVE success token from the operation itself (committed SHA, expect
 sentinel it writes). No exception is not success — a caught timeout, discarded result, or defaulted
 `getattr` reads as a pass.
 
-A perf target must name an exact figure with a PASS band, never a bare inequality. See `coordinator/docs/wiki/coordinator-tripwires/a-perf-target-stated-as-an-inequality-is-satisfied-by-every-partial-result.md`.
+A perf target must name an exact figure with a PASS band, never a bare inequality. A bare inequality is met by every partial result, so a chain of honest progress reports never has to hit the target, and no falsifier can build an observation against it; call a measured lower bound a floor only if you name the removals that produced it, because where you stopped removing things is not a floor.
 
 ## Structured Output Contract
 

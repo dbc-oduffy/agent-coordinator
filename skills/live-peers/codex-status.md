@@ -1,7 +1,7 @@
 # Inspect a Coordinator workflow from Codex
 
 Run from the submitting repository with the returned fire ID.
-If you only have a session ID, use the [repository run inventory](../../docs/wiki/non-claude-workers/codex-status.md#check-a-workflow-while-codex-is-open) in the DoE checkout to recover the run ID and recorded stage. Get the executor's fire ID from the submit receipt.
+If you only have a session ID, use the [repository run inventory](../../docs/wiki/non-claude-workers/codex-status.md#check-a-workflow-while-codex-is-open) in the doctrine checkout to recover the run ID and recorded stage. Get the executor's fire ID from the submit receipt.
 
 Use the [exact-fire status commands](../../docs/wiki/non-claude-workers/codex-status.md#read-an-exact-fire)
 for macOS, Linux or PowerShell. Keep stdout when the launcher exits nonzero. A terminal

@@ -43,13 +43,14 @@ Before authoring, run the injected `record-corpus-consultation` block for prior 
 Use native Read, Glob or Grep to inspect files. The pipeline form below is
 for commands recorded in census rows. Do not run a shell pipeline to inspect a file.
 
-- Problem paragraph first; file scope; tests touched (no suite tier).
+- Problem paragraph first; file scope; `## Test surface` with the bare `pytest` command (no suite tier).
 - `docs/research` writes go to `docs/research/<topic>/<date>-<slug>/` (`synthesis.md` and its run children), never a flat top-level file; plan-spine-check flags the rest.
 - ACs true/false against the tree, calling the user-facing default invocation the PM described,
   never non-default arguments; an **Anti-scope**. Every PM done-clause is copied verbatim into a
   spine row's `acceptance:`, an executable check through the real entry point at default
   arguments; no plan-level-only exit criterion.
-- For atomic visibility, define legal reader states first, including removals on replacement. Pause between writes, read through an independent consumer during the pause, then read after completion. If one public operation promises a multi-read snapshot, publish between its reads and verify both see the same version.
+- For atomic visibility, define legal reader states first (removals on replacement included). Pause between writes, read through an independent consumer, then read after completion. A multi-read snapshot operation publishes between its reads; verify both see one version.
+- A PM ruling limiting configuration ("only these models") gets one run-wide enforcement point and a test failing when any stage breaks it.
 - A plan delivering a PM method-step register row by another mechanism than the step's carries a
   `deviation:` entry routed to the APM or PM; a plan chained on another plan re-checks each inherited
   method-step premise against the register row (`coordinator/docs/wiki/planning/requirement-register.md` § Method steps).
@@ -85,9 +86,8 @@ for commands recorded in census rows. Do not run a shell pipeline to inspect a f
   agent definition's frontmatter (`coordinator/agents/<name>.md`; `coordinator:executor` is sonnet):
   a differing value is refused (`agent-type-undispatchable`). Pick the agent type that carries the
   tier you need; never override a pinned type's model. Size chunks to amortise each executor
-  spawn's ~9% orientation: merge neighbouring
-  same-wave executor rows whose estimated work falls below the spawn-tax floor (under 60s or 30k
-  tokens) into one chunk, disjoint writes included, unless the rows are parallel by design, marked
+  spawn's ~9% orientation: merge same-wave neighbouring executor rows under the spawn-tax floor
+  (60s or 30k tokens) into one chunk, disjoint writes included, unless marked
   `disjoint_parallel: true` on the row. plan-spine-check flags such sets (`micro-chunk-siblings`).
 - `census:` takes `coordinator_core.roadmap.census.ALLOWED_FORM`:
   "one pipeline of read-only commands (grep, rg, find, ls, wc, sed, awk, jq, git <read>, ...) joined by | && || ; -- `python <script>` / `python -m <module>` only when the target is a literal git-tracked file of this repo (no $VAR, no glob, no untracked or site-packages target); no `python -c`, no `$( )` or backticks, no `for`/`while` loops, no redirect except to /dev/null; a loop over N things is N census entries, or one `grep -c`/`find | wc -l` over all of them".
@@ -97,7 +97,7 @@ for commands recorded in census rows. Do not run a shell pipeline to inspect a f
   hand-written `<plan>.evidence.yaml` is never read.
 - A user-facing capability includes its nav entry and page, else a PM-quoting Anti-scope line
   (`A-CAPABILITY-UNREACHABLE-FROM-THE-UI-IS-NOT-DELIVERED`); each is a `capabilities:` entry, `[]` if none.
-- DELIVERY-MEANS-IT-RAN-END-TO-END: a plan with a runtime seam (code, hook, op, prompt or script something else calls) declares `wiring:` parts (wired, not_built, blocked or off_route); wired needs `built_path` and `runs_evidence`; each `produces` names its consumer, a part that `consumes` it (its caller path in the delivering row's body), and each `consumes` needs a `produces`; `consumes_external` only for a verified seam. The delivering row's `acceptance:` carries the LIVE-PATH RUN: the exact command through the live entry point and its expected output, on the installed build, not a fixture, a test or an inner function. A sizing whose exit criterion says `UNWIRED: no entry point or runnable check named` obliges you to name both; unable to, return `blocked`, never a plan. `wiring: []` claims no runtime seam, its reason in the body (`coordinator/docs/wiki/planning/wiring-table.md`).
+- DELIVERY-MEANS-IT-RAN-END-TO-END: a plan with a runtime seam (code, hook, op, prompt or script something else calls) declares `wiring:` parts (wired, not_built, blocked or off_route); wired needs `built_path` and `runs_evidence`; each `produces` names its consumer (its caller path in the delivering row's body) shown reading it by a test or run, and each `consumes` needs a `produces`; `consumes_external` only for a verified seam. The delivering row's `acceptance:` carries the LIVE-PATH RUN: the exact command through the live entry point and its expected output, on the installed build, not a fixture, a test or an inner function. An exit criterion `UNWIRED: no entry point or runnable check named` obliges you to name both, else return `blocked`. `wiring: []` claims no runtime seam, its reason in the body (`coordinator/docs/wiki/planning/wiring-table.md`).
 - A row no brief text or register row asks for carries `authorization` (cited PM/APM signoff)
   or `{source: em-inferred, rationale}`.
 - The sizing's `standing_rulings` (PM rulings in force the ask bears on) are an input; a row departing from one carries a
@@ -201,8 +201,8 @@ with `id`, `title`, `change_kind`, `surface`, `writes`, `disposition: open` and 
 - `deliverable_id` is copied from the baton record exactly: it is the only edge `roadmap.plan_gate`
   resolves a plan through, and a fabricated id looks connected and links to nothing.
 - `status: draft` is correct; only the landing, on a ready verdict, advances it.
-- Body: the problem in one paragraph; file scope; acceptance criteria each checkable true or false
-  against the tree; the test surface; an explicit Anti-scope.
+- Body: one-paragraph problem; file scope; acceptance criteria checkable true or false
+  against the tree; an Anti-scope.
 
 ### Judgment resolve
 
@@ -228,9 +228,8 @@ resolve or re-ask a second time.
 
 Write no attribution (reviewer names, finding numbers) into the plan.
 
-A reviewer major against a default-path outcome (what the default call yields, no non-default parameter or hand-built fixture) is settled by a fix row; a departure from a mandatory PM outcome needs a cited, scope-matched PM decision; the G-EM can relay it. Detail: `coordinator/docs/wiki/reviewer-pipeline/default-path-major-gets-fix-row.md`.
-
-A plan row or brief you write names no hardcoded drive root for a data/cache/scratch/run-output root; it names a settings-home key, a missing key a typed refusal naming the key (`coordinator/docs/wiki/coordinator-tripwires/a-hardcoded-data-root-is-not-exempt-under-an-escape-token.md`).
+A reviewer major against a default-path outcome (what the default call yields, no non-default parameter or hand-built fixture) is settled by a fix row; a departure from a mandatory PM outcome needs a cited, scope-matched PM decision; the G-EM can relay it.
+A plan row or brief you write names no hardcoded drive root for a data/cache/scratch/run-output root; it names a settings-home key, a missing key a typed refusal naming the key; scratch alone falls back to `<repo>/scratch` when its key is missing.
 
 ## Bounds
 

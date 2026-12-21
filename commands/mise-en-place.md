@@ -267,8 +267,8 @@ run the full Phase 6 tail, take CONTINUANCE.
 
 **Stop when the usage-limit advisory has fired.** Fire nothing new, let in-flight fires land, run
 the Phase 6 tail and take CONTINUANCE with the reset time in the baton's next steps. An
-agent's rate-limit error is recovered; the account advisory ends the run. See
-`coordinator/docs/wiki/skills-corpus/usage-limit-pause.md`,
+agent's rate-limit error is recovered; the account advisory ends the run. It fires at 95% of the
+5-hour window or 98% of the 7-day window (thresholds in `usage_pause`),
 `A-DRIVER-PAST-ITS-USAGE-THRESHOLD-FIRES-NOTHING-NEW`.
 
 | Situation | Action |

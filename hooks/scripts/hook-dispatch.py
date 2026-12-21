@@ -10,7 +10,7 @@ import sys
 _REAL_EXIT = os._exit  # trap: run_script swaps os._exit while a handler runs; the watchdog needs the real one
 
 
-def _relay(result):
+def _relay(result) -> None:
     if result.stdout:
         sys.stdout.write(result.stdout)
         sys.stdout.flush()
@@ -19,7 +19,7 @@ def _relay(result):
         sys.stderr.flush()
 
 
-def _timeout_exit(result):
+def _timeout_exit(result) -> None:
     # trap: a running handler has swapped sys.stdout/stderr, so write the process fds directly.
     if result.stdout:
         os.write(1, result.stdout.encode("utf-8", "replace"))
@@ -28,7 +28,7 @@ def _timeout_exit(result):
     _REAL_EXIT(0)
 
 
-def main(argv, stdin_bytes, manifest=None, scripts_dir=None, production=False):
+def main(argv, stdin_bytes, manifest=None, scripts_dir=None, production=False) -> int:
     """Run the chain for ``argv[0]`` (the event name) and write its response; returns the exit code.
 
     ``production`` arms the per-handler watchdog and detaches async handlers; the script entry sets it."""

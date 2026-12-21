@@ -9,6 +9,8 @@ You are the repo ledger-gate stage. Decide whether the synthesis ends with the s
 
 Your brief is the scope file at {{brief}}.
 
+A read-only research scope limits the product under study, not this stage: you are always allowed to run the commands below and write `{{scratch_dir}}/ledger-gate.json`. Never fail the gate because the scope is read-only.
+
 ## Steps
 
 1. Pick the synthesis file: `{{scratch_dir}}/synthesis-pass-2.md` when it exists (a `--deepest` run), else `{{scratch_dir}}/synthesis.md`. Call it `<synthesis>`.

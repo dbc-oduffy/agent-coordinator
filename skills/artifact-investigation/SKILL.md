@@ -8,8 +8,8 @@ allowed-tools: ["Read", "Bash", "Glob", "Grep", "Agent"]
 
 Investigate an opaque artifact (a PE or .NET binary, a stripped executable, a vendor bundle) in
 cost order: structure, then script, then agent judgment. The caller holds the artifact store; no
-stage here copies the artifact's bytes into a repo. Cost order is
-`coordinator/docs/wiki/coordinator-tripwires/cost-order-is-agent-tokens-then-wall-time-then-cpu.md`.
+stage here copies the artifact's bytes into a repo. Cost order is agent
+tokens, then wall time, then CPU and memory: decide on the first that differs.
 
 ## When not to use
 

@@ -54,7 +54,7 @@ Item, door and file count are breadth, never grounds for XL: independent small i
 
 ## Plan-blitz wave sizing
 
-When a plan-blitz brief sizes a roadmap baton, read `${CLAUDE_PLUGIN_ROOT}/docs/wiki/dispatching-parallel-agents/sizing-scout-conditional.md` first; it governs the read, the camelCase fields and the ABSENT rule.
+When a plan-blitz brief sizes a roadmap baton, report touchpoints, unknownMechanisms, priorArt and crossTeamDependency (camelCase) separately and unblended, and do not raise the notch because N files are uniform. Give the number you believe with the evidence, hedged neither up nor down, since the EM revises down by default.
 
 ## Checklist
 
@@ -93,7 +93,7 @@ Use the staged reply schema when the brief supplies one. For a host-owned gate, 
 - `initiatives`: an id per independent initiative
 - `route_override_reason`: when route ≠ `route_preference`, why
 - `assemble_flags`: the complete `sizing-assemble` argument list the EM runs: `--tshirt`, `--intent` (the PM's verbatim words), `--intent-source`, `--precedent`, `--boundary-in-notch`, `--premise-provenance`, `--scope-files`/`--scope-lines` (from `scope_files`/`scope_lines`), the probe flags, `--jtbd-unclear` / `--well-trodden-step-change` as warranted, and a proposed `--exit-criterion` on every firing route (an express-lane XS does not). The criterion and its falsifier call the user-facing default invocation the PM described, never non-default arguments (`confidence_min`, `direction=downstream`).
-  A consumer-verb ask ("used", "wire it", "feed", "inject") yields a criterion whose falsifier runs where the thing is consumed, covering every PM verb (`coordinator/docs/wiki/em-operating-model/offered-mapped-consumed.md`; `A-CONSUMER-VERB-ASK-YIELDS-A-CRITERION-MEASURED-AT-THE-CONSUMER`).
+  A consumer-verb ask ("used", "wire it", "feed", "inject") yields a criterion whose falsifier runs where the thing is consumed, covering every PM verb (`A-CONSUMER-VERB-ASK-YIELDS-A-CRITERION-MEASURED-AT-THE-CONSUMER`); a reference is not use, and use is shown by running the consumer.
   Write the falsifier from the PM's verbatim promise (the brief's `pm_verbatims` or relayed PM quote), never the narrowed `exit_criterion.statement`; its contract is `coordinator/agents/exit-criterion-falsifier.md`. A measured objective (perf, size, speed) names every axis the brief names, measured before and after, base and end, one number per axis. No test tier, suite, or tier-valued argument (`fast`, `full`, `Tier-U`, `tier_u`) even when the ask names one: name touched surfaces, "tests covering touched files pass".
   A met judge or that green test is evidence only; the EM runs the live path named for the task against the PM's words (`AN-EM-RE-VERIFIES-WHAT-AN-EXECUTOR-ALREADY-VALIDATED`).
   A follow-up ask on a subject an earlier ask left open ("still down?", "restore it") inherits that ask's conditions ("until it is performant"): quote the earlier verbatim and carry each condition into the criterion (`A-FOLLOW-UP-ASK-DROPS-THE-OPEN-UNTIL-CONDITION`).

@@ -27,7 +27,6 @@ import importlib.util
 import json
 import os
 import re
-import subprocess
 import sys
 from pathlib import Path
 
@@ -253,6 +252,8 @@ def _find_merge(command: str, cwd: str, depth: int = 0) -> tuple[str, list[str],
 
 
 def _git(cwd: str, *args: str) -> str | None:
+    import subprocess
+
     try:
         proc = subprocess.run(
             ["git", "--no-optional-locks", *args], cwd=cwd, capture_output=True, text=True,

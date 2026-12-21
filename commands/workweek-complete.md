@@ -137,7 +137,7 @@ Resolve from the spine's directives in one pass; advisory rows never block:
 
 ## Step 5b: Metric Breach Query
 
-`EVERY-PROJECT-CARRIES-A-METRIC-REGISTER`: per `coordinator/docs/wiki/planning/metric-register.md`, run the breach query (`project_metric_runs`) for each metric in `state/metrics/*/register.jsonl`; `SendMessage` each red to the owning EM and list it in the summary. Advisory.
+`EVERY-PROJECT-CARRIES-A-METRIC-REGISTER`: run the breach query (`project_metric_runs`) for each metric in `state/metrics/*/register.jsonl`; `SendMessage` each red to the owning EM and list it in the summary. A null breach is "unknown", an empty register is "no metrics registered", and neither is green. Advisory.
 
 ## Step 6: Housekeeping
 
@@ -277,7 +277,7 @@ reclassifications.
 `coordinator/docs/wiki/install-playbook-rationale/versioning-convention.md`, if present, is authority. Fallback: Major = breaking change
 in any `Decisions:` field; Minor = new feature/command; Patch = fixes/docs/refactors only.
 
-The weekly coordinator-plugin-triple anchor is plugin version, marketplace metadata version and latest bundle CHANGELOG section. The engine is not an anchor here. It bumps per-publish, never on this weekly clock (see `coordinator/docs/wiki/release-and-distribution/release-cadence-and-currency-notification.md` § Engine anchor).
+The weekly coordinator-plugin-triple anchor is plugin version, marketplace metadata version and latest bundle CHANGELOG section. The engine is not an anchor here. It bumps per-publish, never on this weekly clock.
 
 **PM gate:** propose vX.Y.Z with one-line rationale; update release-notes filename and
 HEADER.md `Prior week released:`.

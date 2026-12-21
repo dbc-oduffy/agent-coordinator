@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """check-derived-artifact-inputs -- refuse a committed derived artifact whose inputs are not declared by sha in a durable store.
 
 Manifest: `derived-artifacts.yaml` at the repo root, JSON (a valid YAML subset): `derived_globs` (repo-relative

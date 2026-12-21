@@ -183,9 +183,7 @@ the check that produced it. *Behind?* → load the module, or diff against its o
 *Absent?* → search, with a positive control matching something known-present. *Unreachable?* →
 construct the reachable case. *Broken?* → run it. A pattern search answers only *does this
 spelling appear*. Diverging verb and instrument means strong evidence for a different claim, not
-weak evidence for this one. Why:
-`coordinator/docs/wiki/coordinator-tripwires/the-instrument-must-match-the-claims-verb.md`.
-
+weak evidence for this one.
 ---
 
 ## NEEDS_COORDINATOR Format

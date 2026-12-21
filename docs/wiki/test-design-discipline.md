@@ -113,7 +113,7 @@ Corollaries: subagents get exactly one rung — Tier T. A dispatch brief must ne
 1. **Selection by blast radius.** A small change runs *focused* tests (touched modules' own tests) + *impact-based* selection (tests plausibly affected) — NOT the full suite. The everyday runner is the impact subset — Tier T (or Tier F for the EM at a cadence point), never Tier U.
 2. **Full/regression suite = cadence points only** (`/workweek-complete`, `/merging-to-main` — see § The Three Implicit-Grant Ceremonies above; `/workday-complete` holds the same implicit grant but its own test step is `fast_test_cmd`, Tier F only, with no Tier-U invocation on its path today) — explicitly NOT per-change or pre-commit, and explicitly NOT `/workstream-complete` (cheap and test-free by PM decision) or `/validate` (resolves `fast_test_cmd`; when the resolved command is scoped it is Tier F and now requires a live session-scoped grant before `/validate` invokes it — absent that grant `/validate` refuses, and `/validate` itself never writes one; where the resolved command is unscoped and the repo has not declared `fast_tier_unscoped_reason`, `/validate` refuses rather than running the full tier ungated. Either refusal names the same exits: scope the command, declare the unscoped reason (unscoped case only), ask the PM for a session grant, or use a granted ceremony — see § Tier F grant gating). N=0 at those gates is unchanged; this changes *when* the full run fires, not the pass bar. The full run is Tier U: EM-invoked, grant-gated, never a subagent action.
 3. **Commits are quick-saves — never test-gated.** Running the fast tier "before committing" is a non-sequitur on a shared review-buffer branch — commits there are quick-saves, not release gates. Save freely.
-4. **Cap parallelism at three quarters of the physical cores, more when the box is idle.** The worker count is COMPUTED at invocation (root `conftest.py`, `_worker_cap`): the floor is `max(1, physical*3//4)`; cores left idle by the 1-minute load raise it, two always stay free. A run without `-n` distributes by default; a one-file run gets at most 4 workers; `-n 0`, `--pdb`, `--trace`, `-s`, `--collect-only` and node-id-only runs stay in-process. A repo without that hook passes `-n <N>`. It is NOT a static `addopts` literal (pytest-xdist has no percentage/expression syntax; only integer literals are valid as static `addopts` values on a shared concurrent-EM box — `-n auto` uses 100% of cores and is antisocial here). Never let `-n auto` be the *effective* worker count on a shared box — always pass `-n <N>` explicitly at invocation (the CLI value overrides `addopts`).
+4. **Cap parallelism at the cores the box has idle.** The worker count is COMPUTED at invocation (root `conftest.py`, `_worker_cap`): the physical cores minus the 1-minute load, two always kept free, down to one on a busy box; where no load average exists (Windows) it is `max(1, physical*3//4)`. The machine-local key `test.xdist_workers` lowers it further. A run without `-n` distributes by default at lowered CPU priority; a run naming only files gets at most `max(4, files)` workers; `-n 0`, `--pdb`, `--trace`, `-s`, `--collect-only` and node-id-only runs stay in-process. A repo without that hook passes `-n <N>`. It is NOT a static `addopts` literal (pytest-xdist has no percentage/expression syntax; only integer literals are valid as static `addopts` values on a shared concurrent-EM box — `-n auto` uses 100% of cores and is antisocial here). Never let `-n auto` be the *effective* worker count on a shared box — always pass `-n <N>` explicitly at invocation (the CLI value overrides `addopts`).
 
 See the "Targeted tests during fix-loops" bullet (~§95) for the fix-loop/gate split; §97 for why going sequential is the wrong lever; `concurrent-em-hazards.md` (~line 384, "full-suite spins during concurrent EM activity are unstable signal") for the shared-box rationale.
 
@@ -438,7 +438,7 @@ cp "$src" "$case_dir/$(basename "$src")"
 
  Default `pytest` (or jest, or `node --test`) MUST run only fast unit tests. Any test that shells out to a real script, does heavy `importlib`, hits real network or non-tmpfs filesystem, or sleeps > 100ms requires an explicit `@pytest.mark.slow` / `@pytest.mark.integration` (or framework equivalent) AND a default-exclusion mechanism (`addopts = "-m 'not slow'"`, jest `testPathIgnorePatterns`, node:test `{ skip: process.env.FAST === '1' }`).
 
-**Empirical anchor.** A cross-repo sweep found 200+ unmarked offenders across 10 sibling repos. One repo alone shipped 86 unmarked tests where `tests/install/**` and `tests/integration/**` drive real installer / venv / doctor / pip-resolver subprocesses — realistic floor is **minutes** on a clean `pytest` invocation. Another shipped 39 files (~290 fns) including a `time.sleep(31)` synthetic-timeout self-test. Initial premise blamed a third repo's install suite (estimated ~10h from a per-test cost times the test count) but empirical measurement showed the real suite runs in 41.6s — the per-test setup-script invocation uses early-exit flags, not full installs. Lesson: docstring-promised timings are author intent, not measured truth — verify with `--durations=20` before trusting.
+**Empirical anchor.** A cross-repo sweep found 200+ unmarked offenders across 10 repos; docstring-promised timings are author intent, not measured truth, so verify with `--durations=20`.
 
 **Threshold heuristic.** Any test > 1 s wall-clock, or any test whose body invokes:
 
@@ -468,21 +468,16 @@ markers = [
 ]
 ```
 
-```js
-// jest.config.js
-module.exports = {
-  testPathIgnorePatterns: ["<rootDir>/tests/integration/", "<rootDir>/tests/scripts/", "<rootDir>/tests/e2e/"],
-};
-```
-
-```js
-// node:test
-test('script syntax is valid', { skip: process.env.FAST === '1' ? 'FAST mode' : false }, async () => { ... });
-```
-
 **Adjacent (Item 24).** Heavy-boot CLIs warrant unit-shape integration tests, not subprocess shape. When a test shells out to a CLI just to assert its argparse surface, the right refactor is import-and-call. Marker placement is the cheap reversible fix; refactor is the real fix.
 
-**Authorial intent ≠ measured truth.** Verify with `pytest --durations=20`, jest `--logHeapUsage --verbose`, or framework equivalent before trusting a docstring claim about a test's runtime.
+### The fast tier (`fast_test_cmd`) is a pure in-memory core
+
+`fast_test_cmd` runs a fixed, deterministic set of pure in-memory tests (domain logic, schemas, architectural boundaries, smoke-critical gates), never a diff-scoped `related`/`--changed` query over an uncategorized suite: that fans out to every DB, emulator, browser and corpus test a shared-module edit reaches, and runs almost nothing on a docs-only commit. One repo's change-driven tier held the machine-wide suite mutex for 40+ minutes; recategorized into a fixed core it ran 231 files in 5.8s.
+
+- **Pure:** no DB or emulator harness, `jsdom`, `child_process`, or corpus-wide disk walk.
+- **Short per-test timeout:** one shared constant (5s in the reference repo); no per-test override above it.
+- **One tier each:** every test is in exactly one of fast or full, from one shared glob list; the full tier excludes exactly the fast list, so an unfiltered run neither drops nor repeats a file.
+- **Guard test:** a test inside the fast tier enforces all three (disjoint and exhaustive partition, config wiring, purity and timeout scan).
 
 ## 31. Tests Must Assert Positively, Not Just Survive
 

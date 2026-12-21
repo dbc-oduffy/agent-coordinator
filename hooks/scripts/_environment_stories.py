@@ -26,30 +26,29 @@ is where a reader needs that caveat.
 
 HOW `rule_ids` IS DERIVED -- the accounting surface, never parsed from prose
 -----------------------------------------------------------------------------
-Source: `state/audits/2026-09-06-doctrine-rule-class-register.yaml` (1,830
-rows; see its own `counts` block at end of file).
+Source: the register's `rows-*.yaml` shards under
+`state/audits/2026-09-06-doctrine-rule-class-register/`. Row totals live in
+each shard's `counts:` block; `python3 coordinator/hooks/scripts/_rule_class_register.py check`
+prints the current totals and verifies them.
 
 RULE-BEARING, for this module's purpose, is exactly the register's own
-`rule_rows` disposition set -- the six values its `counts` block sums to
-`rule_rows` (1,209): `binds` (395), `premise-false-but-binds` (420),
-`genuinely-inapplicable` (309), `cannot-name-a-party` (1),
-`owned-by-cloudem-06` (70), `engine-plane` (14). NOT rule-bearing, for this
-purpose: `no-environment-scoped-premise` (606) and `not-rule-bearing` (14)
--- both are FILE-LEVEL rows (`rule: null`, per the register's own row
+`rule_rows` disposition set: `binds`, `premise-false-but-binds`,
+`genuinely-inapplicable`, `cannot-name-a-party`, `owned-by-cloudem-06` and
+`engine-plane`. NOT rule-bearing, for this purpose:
+`no-environment-scoped-premise` and `not-rule-bearing` (and `excluded`)
+-- the first two are FILE-LEVEL rows (`rule: null`, per the register's own row
 schema comment: "`null` for a file-level disposition row"); they record
 "this file has no environment-scoped rule to point at" (or no rule at
 all), not a rule, so neither carries an id that belongs in a
-rule-accounting set. Arithmetic check, against the register's own numbers,
-not recomputed independently: 606 + 14 + 1 excluded = 621 non-rule-bearing;
-1,209 + 621 = 1,830 = `rows_total`.
+rule-accounting set.
 
 `EPHEMERAL_CLOUD_VM_STORY.rule_ids` = ALL rule-bearing ids UNION
 `CORE_RULE_IDS`. Every rule stays in the story; nothing is omitted today.
 
-That is 1,209 register ids IN the story, plus the 2 `CORE_RULE_IDS` members
+The 2 `CORE_RULE_IDS` members
 (`naked-python-mandate`, `cross-repo-write-gating` -- NOT register ids;
 every register id is `rcr-<8 hex>`, so there is no collision to resolve)
-= 1,211 total members of `EPHEMERAL_CLOUD_VM_STORY.rule_ids`.
+are added to the register ids in `EPHEMERAL_CLOUD_VM_STORY.rule_ids`.
 
 WHY NOTHING IS OMITTED, given the register marks 309 rows
 `genuinely-inapplicable`. That disposition makes a rule a CANDIDATE for
@@ -85,10 +84,10 @@ brightline (`docs/decisions/DR-344-the-brightline-process-budget-for-
 Agent-klabauter.md`) on every session start, for every session, forever. So the id
 set below is a CHECKED-IN CONSTANT, derived once at build time by the
 generator in this module's own `if __name__ == "__main__":` block below.
-That generator is a stdlib-only LINE SCAN over the register's
+That generator is a stdlib-only LINE SCAN over each shard's
 `"- id: rcr-<hex>"` / `"  disposition: <value>"` row pairs -- not a YAML
 parse -- because the register's own header pins the two lines as 1:1 per
-row (verified: 1,830 of each, in file order, no row missing either), and
+row (`_rule_class_register.py check` verifies it), and
 this generator is dev-time tooling, never the shipped surface, so avoiding
 a third-party YAML dependency costs nothing here it would cost the
 resolver.
@@ -97,7 +96,7 @@ Regenerate with (from the repo root):
 
     python coordinator/hooks/scripts/_environment_stories.py
 
-which reads `state/audits/2026-09-06-doctrine-rule-class-register.yaml`,
+which reads the shards under `state/audits/2026-09-06-doctrine-rule-class-register/`,
 recomputes the set above, and prints a ready-to-paste Python literal
 (sorted, one row's id per emitted token) for
 `_EPHEMERAL_CLOUD_VM_REGISTER_RULE_IDS` below -- diff the output against
@@ -155,10 +154,10 @@ EPHEMERAL_CLOUD_VM_PROSE = "\n\n".join(
     )
 )
 
-# Derived from `state/audits/2026-09-06-doctrine-rule-class-register.yaml`
+# Derived from the shards under `state/audits/2026-09-06-doctrine-rule-class-register/`
 # at build time -- see "WHY A BUILT CONSTANT, NOT A RUNTIME READ" above.
 # Regenerate with: python coordinator/hooks/scripts/_environment_stories.py
-# 1,309 ids: EVERY rule-bearing row id, `genuinely-inapplicable` included --
+# 1,298 ids: EVERY rule-bearing row id, `genuinely-inapplicable` included --
 # see the module docstring on why nothing is omitted while no
 # enforcement-verdict artifact exists. `CORE_RULE_IDS` is unioned in separately, below, not
 # baked in here, so this constant stays a pure function of the register.
@@ -170,7 +169,7 @@ _EPHEMERAL_CLOUD_VM_REGISTER_RULE_IDS: frozenset[str] = frozenset(
         'rcr-035e219a', 'rcr-038866b5', 'rcr-03e2d256', 'rcr-040ef3bc', 'rcr-041f48cc', 'rcr-0437292e',
         'rcr-04e95999', 'rcr-04fd0c6f', 'rcr-050db803', 'rcr-0519552e', 'rcr-05279dc1', 'rcr-056f1f83',
         'rcr-057105f0', 'rcr-05782ddf', 'rcr-05c670e8', 'rcr-05ffeb10', 'rcr-0604a17c', 'rcr-06328a30',
-        'rcr-06619a8b', 'rcr-066c8ef9', 'rcr-06898af1', 'rcr-0698a7ef', 'rcr-06c47f73', 'rcr-06f8b04c',
+        'rcr-06619a8b', 'rcr-066c8ef9', 'rcr-06898af1', 'rcr-0693b2aa', 'rcr-0698a7ef', 'rcr-06c47f73', 'rcr-06f8b04c',
         'rcr-0790e8fb', 'rcr-07d79754', 'rcr-083b854a', 'rcr-08659881', 'rcr-08af544c', 'rcr-08c01689',
         'rcr-08c55bdb', 'rcr-091246d7', 'rcr-091a7bf4', 'rcr-09659f63', 'rcr-0a08044b', 'rcr-0a1e5e06',
         'rcr-0a23869b', 'rcr-0b7315fa', 'rcr-0bc067d1', 'rcr-0bc0c624', 'rcr-0c00a7c8', 'rcr-0c2975f8',
@@ -213,10 +212,9 @@ _EPHEMERAL_CLOUD_VM_REGISTER_RULE_IDS: frozenset[str] = frozenset(
         'rcr-336e37fb', 'rcr-3372cc0d', 'rcr-33ac8a31', 'rcr-33e6c7c9', 'rcr-34704852', 'rcr-34a86ce9',
         'rcr-34ad14a4', 'rcr-34c02263', 'rcr-34f0ee67', 'rcr-3521d4e2', 'rcr-35272de4', 'rcr-353173d3',
         'rcr-357b7d05', 'rcr-359a03e8', 'rcr-35d238d2', 'rcr-35e9d1db', 'rcr-3640c40c', 'rcr-36921420',
-        'rcr-36f9f9c4', 'rcr-375cbce9', 'rcr-3798894d', 'rcr-37c1b36f', 'rcr-37e2a5df', 'rcr-37f89e8d',
-        'rcr-3813ab0d', 'rcr-381c01fe', 'rcr-381f8e89', 'rcr-382f9cf5', 'rcr-38418730', 'rcr-388e6ff6',
+        'rcr-36f9f9c4', 'rcr-375cbce9', 'rcr-3798894d', 'rcr-37c1b36f', 'rcr-37e2a5df', 'rcr-3813ab0d', 'rcr-381c01fe', 'rcr-381f8e89', 'rcr-382f9cf5', 'rcr-38418730', 'rcr-388e6ff6',
         'rcr-38bf7d11', 'rcr-38c0dc7d', 'rcr-38d5ad49', 'rcr-38fa4513', 'rcr-3950ff40', 'rcr-3996899c',
-        'rcr-39b7d31a', 'rcr-39c397b8', 'rcr-39d5108c', 'rcr-39f8f467', 'rcr-3a20ebab', 'rcr-3a417e37',
+        'rcr-39b7d31a', 'rcr-39c397b8', 'rcr-39f8f467', 'rcr-3a20ebab', 'rcr-3a417e37',
         'rcr-3a97ffe1', 'rcr-3ae81080', 'rcr-3af79185', 'rcr-3b1a0194', 'rcr-3b57b7a9', 'rcr-3b57e242',
         'rcr-3b63bc6c', 'rcr-3b6ff9e9', 'rcr-3b8d9e73', 'rcr-3c1dbe19', 'rcr-3c33fd42', 'rcr-3c34b2c3',
         'rcr-3cac55a4', 'rcr-3cb70fba', 'rcr-3d1ef1ec', 'rcr-3d501b5f', 'rcr-3d53a789', 'rcr-3d65572c',
@@ -226,7 +224,7 @@ _EPHEMERAL_CLOUD_VM_REGISTER_RULE_IDS: frozenset[str] = frozenset(
         'rcr-413650df', 'rcr-4168eaa5', 'rcr-418e4082', 'rcr-41c32845', 'rcr-42221c03', 'rcr-425b5963',
         'rcr-428a52f8', 'rcr-42bbfb27', 'rcr-42bfe333', 'rcr-433c017e', 'rcr-435ec828', 'rcr-43621f93',
         'rcr-43d16fb1', 'rcr-43d45b71', 'rcr-43decbc4', 'rcr-4424ecff', 'rcr-44c036ed', 'rcr-44ecc79a',
-        'rcr-44f97643', 'rcr-450012ce', 'rcr-451d862c', 'rcr-456d30a9', 'rcr-459939e7', 'rcr-45b85098',
+        'rcr-450012ce', 'rcr-451d862c', 'rcr-456d30a9', 'rcr-459939e7', 'rcr-45b85098',
         'rcr-45ddf87c', 'rcr-45e739b3', 'rcr-466624d4', 'rcr-46f1c76b', 'rcr-46ff96bd', 'rcr-471032a6',
         'rcr-4730e693', 'rcr-476949c0', 'rcr-47c2c26c', 'rcr-47c79850', 'rcr-48337876', 'rcr-48559baa',
         'rcr-48889164', 'rcr-48a7a07c', 'rcr-48aef468', 'rcr-48d5d96c', 'rcr-48d82bf7', 'rcr-48d8f6fc',
@@ -242,7 +240,7 @@ _EPHEMERAL_CLOUD_VM_REGISTER_RULE_IDS: frozenset[str] = frozenset(
         'rcr-540e9479', 'rcr-547b21c5', 'rcr-54b7195c', 'rcr-54e74cc3', 'rcr-5509771a', 'rcr-5532b517',
         'rcr-5535493b', 'rcr-555a207f', 'rcr-55e18518', 'rcr-56144803', 'rcr-56325656', 'rcr-56431a27',
         'rcr-56537103', 'rcr-566178b5', 'rcr-5696ff2c', 'rcr-5697c0ed', 'rcr-56a3297e', 'rcr-56c15404',
-        'rcr-56cb76a2', 'rcr-570191d3', 'rcr-57497cac', 'rcr-5755e282', 'rcr-57802d09', 'rcr-57906331',
+        'rcr-56cb76a2', 'rcr-57497cac', 'rcr-5755e282', 'rcr-57802d09', 'rcr-57906331',
         'rcr-57b632eb', 'rcr-57ef436a', 'rcr-58096dcc', 'rcr-581616bb', 'rcr-58b49549', 'rcr-58c796ec',
         'rcr-58dc59ef', 'rcr-590bf1ec', 'rcr-59228614', 'rcr-593f85d9', 'rcr-594bf207', 'rcr-5996883a',
         'rcr-599b31fa', 'rcr-5a2212ad', 'rcr-5ab67f8e', 'rcr-5aebfab0', 'rcr-5aec647c', 'rcr-5b9f31cd',
@@ -284,7 +282,7 @@ _EPHEMERAL_CLOUD_VM_REGISTER_RULE_IDS: frozenset[str] = frozenset(
         'rcr-8224fa4f', 'rcr-82ef562f', 'rcr-83182d0d', 'rcr-8324cd55', 'rcr-83531486', 'rcr-83786cae',
         'rcr-83cdf6a3', 'rcr-83cf50b0', 'rcr-83e0a982', 'rcr-83fb1ea6', 'rcr-842096ee', 'rcr-84219753',
         'rcr-845859f1', 'rcr-8475dbff', 'rcr-84a08171', 'rcr-84ad1917', 'rcr-84e18c92', 'rcr-855bb643',
-        'rcr-85ae6c06', 'rcr-85b3e223', 'rcr-85bc2d74', 'rcr-85bc39cd', 'rcr-85e5a6aa', 'rcr-86af42cf',
+        'rcr-85b3e223', 'rcr-85bc2d74', 'rcr-85bc39cd', 'rcr-85e5a6aa', 'rcr-86af42cf',
         'rcr-87899f5f', 'rcr-87b4b861', 'rcr-87cbc4ba', 'rcr-88022a50', 'rcr-882bf835', 'rcr-884f8536',
         'rcr-8868ecd6', 'rcr-8889206a', 'rcr-888a6357', 'rcr-88a084a7', 'rcr-88b75fcc', 'rcr-8906640d',
         'rcr-89553592', 'rcr-89a02409', 'rcr-89b8d8b9', 'rcr-89d9c1e6', 'rcr-89f5aec5', 'rcr-8a483016',
@@ -296,12 +294,12 @@ _EPHEMERAL_CLOUD_VM_REGISTER_RULE_IDS: frozenset[str] = frozenset(
         'rcr-8f700a8f', 'rcr-8fa133eb', 'rcr-8ff89791', 'rcr-9015cdda', 'rcr-9042d4bc', 'rcr-9048dc14',
         'rcr-9098cf69', 'rcr-909cbac8', 'rcr-90c5a906', 'rcr-90e4da66', 'rcr-90f3f931', 'rcr-90fcffcc',
         'rcr-911b27b9', 'rcr-919e6cfe', 'rcr-91a5a519', 'rcr-91ae151e', 'rcr-91b479d2', 'rcr-91bbb023',
-        'rcr-91edf5f2', 'rcr-922826c6', 'rcr-927091f6', 'rcr-9273c95c', 'rcr-92d7db84', 'rcr-92e7fe7b',
+        'rcr-91edf5f2', 'rcr-922826c6', 'rcr-927091f6', 'rcr-9273c95c', 'rcr-92d7db84', 'rcr-92e7fe7b', 'rcr-92f55149',
         'rcr-92ff63b8', 'rcr-9302e5f9', 'rcr-933443a6', 'rcr-937e8d17', 'rcr-93d39222', 'rcr-93fbd13d',
         'rcr-9414169e', 'rcr-9428f55a', 'rcr-9432f867', 'rcr-94603528', 'rcr-94bf7488', 'rcr-94c24bd6',
         'rcr-9513ed26', 'rcr-9540bbce', 'rcr-95c0539b', 'rcr-95cf4f0a', 'rcr-95eb936a', 'rcr-9627634e',
         'rcr-96981c2e', 'rcr-97319b73', 'rcr-973cfb44', 'rcr-9761fde0', 'rcr-97a5a251', 'rcr-97d39ba2',
-        'rcr-98251450', 'rcr-98ac3594', 'rcr-98dbbbeb', 'rcr-98f1b35e', 'rcr-98fb3bc6', 'rcr-9991130b',
+        'rcr-98251450', 'rcr-98ac3594', 'rcr-98dbbbeb', 'rcr-98fb3bc6', 'rcr-9991130b',
         'rcr-99bc0985', 'rcr-99be447d', 'rcr-9a025fc9', 'rcr-9a45df20', 'rcr-9a5c039a', 'rcr-9a636262',
         'rcr-9aa6792b', 'rcr-9ac62cb2', 'rcr-9ac6a91b', 'rcr-9ad2389c', 'rcr-9af2bd39', 'rcr-9b5a9a8a',
         'rcr-9bf33c10', 'rcr-9c062f1d', 'rcr-9c2c4df0', 'rcr-9c3b0d0c', 'rcr-9c48d395', 'rcr-9cb14710',
@@ -322,7 +320,7 @@ _EPHEMERAL_CLOUD_VM_REGISTER_RULE_IDS: frozenset[str] = frozenset(
         'rcr-afda570e', 'rcr-affa5f09', 'rcr-b00ee8b1', 'rcr-b0413bc7', 'rcr-b042a659', 'rcr-b063b1b5',
         'rcr-b0748264', 'rcr-b07b4a37', 'rcr-b08e5bcd', 'rcr-b0b534de', 'rcr-b18b90b6', 'rcr-b1e3d6c0',
         'rcr-b224d167', 'rcr-b22ab158', 'rcr-b2f1b999', 'rcr-b37a5e8b', 'rcr-b3f242c1', 'rcr-b4166b1b',
-        'rcr-b41ed755', 'rcr-b434f433', 'rcr-b445d0f7', 'rcr-b496e41d', 'rcr-b5e0385c', 'rcr-b5f78d9b',
+        'rcr-b41ed755', 'rcr-b434f433', 'rcr-b445d0f7', 'rcr-b496e41d', 'rcr-b527a572', 'rcr-b5e0385c', 'rcr-b5f78d9b',
         'rcr-b60dd3e0', 'rcr-b6556431', 'rcr-b687efdd', 'rcr-b69dfedf', 'rcr-b6c40fd3', 'rcr-b743752e',
         'rcr-b74c7f49', 'rcr-b74dd31d', 'rcr-b798d952', 'rcr-b8242795', 'rcr-b83042ad', 'rcr-b8ad109c',
         'rcr-b8ee3d26', 'rcr-b90b0057', 'rcr-b99a9be5', 'rcr-b9d70efd', 'rcr-ba0a750b', 'rcr-ba49bd9f',
@@ -334,12 +332,12 @@ _EPHEMERAL_CLOUD_VM_REGISTER_RULE_IDS: frozenset[str] = frozenset(
         'rcr-c1ddf8f6', 'rcr-c1e485bd', 'rcr-c245e0fe', 'rcr-c271a3f2', 'rcr-c2b0e808', 'rcr-c2dd241d',
         'rcr-c39d72a5', 'rcr-c3ab58fc', 'rcr-c3aec00e', 'rcr-c3b6fb20', 'rcr-c3b77ae8', 'rcr-c45c326a',
         'rcr-c46722c4', 'rcr-c46de77a', 'rcr-c46e9593', 'rcr-c47e2b78', 'rcr-c487871c', 'rcr-c4be886e',
-        'rcr-c4e834f8', 'rcr-c55684cc', 'rcr-c5793120', 'rcr-c5a874c9', 'rcr-c638806c', 'rcr-c6b87a15',
+        'rcr-c4e834f8', 'rcr-c5793120', 'rcr-c5a874c9', 'rcr-c638806c', 'rcr-c6b87a15',
         'rcr-c6c45b7b', 'rcr-c6d36b22', 'rcr-c70a840a', 'rcr-c77a80fe', 'rcr-c80163f0', 'rcr-c869ffaa',
         'rcr-c8a1c32c', 'rcr-c8ab4dc5', 'rcr-c8d8039c', 'rcr-c96b8dc7', 'rcr-c97f943a', 'rcr-c984265f',
         'rcr-c98fac22', 'rcr-c994977a', 'rcr-c9fc2ae5', 'rcr-ca676131', 'rcr-caaf2fca', 'rcr-cb0953fd',
         'rcr-cb0b2840', 'rcr-cb4093af', 'rcr-cb4db54c', 'rcr-cb7d4056', 'rcr-cba217b1', 'rcr-cbabe3db',
-        'rcr-cbe25110', 'rcr-cbec4da3', 'rcr-cbf7cd28', 'rcr-cc2ae19a', 'rcr-cc385977', 'rcr-cc602d63',
+        'rcr-cbe25110', 'rcr-cbec4da3', 'rcr-cbf7cd28', 'rcr-cc2ae19a', 'rcr-cc602d63',
         'rcr-ccc99ea4', 'rcr-cccaabbb', 'rcr-cd0ac742', 'rcr-cd40df77', 'rcr-cd53dd60', 'rcr-cdaf1105',
         'rcr-ced9f362', 'rcr-cede0d7b', 'rcr-cf13d8b2', 'rcr-cf7c4faa', 'rcr-cf9ba1b3', 'rcr-cfd891c0',
         'rcr-d07ad850', 'rcr-d0bc579c', 'rcr-d0ccb3e7', 'rcr-d1047aa8', 'rcr-d112eaf6', 'rcr-d1ab71aa',
@@ -347,20 +345,20 @@ _EPHEMERAL_CLOUD_VM_REGISTER_RULE_IDS: frozenset[str] = frozenset(
         'rcr-d3cd9f30', 'rcr-d3eaedb7', 'rcr-d411f437', 'rcr-d44aadf1', 'rcr-d45107b0', 'rcr-d4567556',
         'rcr-d457a507', 'rcr-d4ac991c', 'rcr-d52d9617', 'rcr-d5fc52d9', 'rcr-d6256d3a', 'rcr-d6401183',
         'rcr-d69b18db', 'rcr-d6a4aef6', 'rcr-d6b29933', 'rcr-d7311789', 'rcr-d73c847a', 'rcr-d78fcee3',
-        'rcr-d84a264d', 'rcr-d854fa30', 'rcr-d87a988e', 'rcr-d8a56ebe', 'rcr-d93e0ca7', 'rcr-d9b4f0ee',
+        'rcr-d84a264d', 'rcr-d87a988e', 'rcr-d8a56ebe', 'rcr-d93e0ca7', 'rcr-d9b4f0ee',
         'rcr-d9c46d61', 'rcr-d9e8b695', 'rcr-d9ede284', 'rcr-da0d38dd', 'rcr-da180a0c', 'rcr-da1b7b94', 'rcr-da53c0b6',
         'rcr-da76aa8c', 'rcr-da8a0f7e', 'rcr-daa4999c', 'rcr-dab241ac', 'rcr-dad24a96', 'rcr-dae0b9d4',
         'rcr-db15f0d3', 'rcr-db2714ab', 'rcr-db661201', 'rcr-db78d093', 'rcr-dbe7a4b8', 'rcr-dc172a26',
         'rcr-dc1c423f', 'rcr-dc53ca76', 'rcr-dc57ef8b', 'rcr-dc65370b', 'rcr-dc6ecb2a', 'rcr-dc8c2efd',
-        'rcr-dcf5f317', 'rcr-dd1b3000', 'rcr-dd3c1397', 'rcr-dd635bd9', 'rcr-dd8d4d51', 'rcr-de24cfa2',
+        'rcr-dcf5f317', 'rcr-dd1b3000', 'rcr-dd3c1397', 'rcr-dd5fa598', 'rcr-dd635bd9', 'rcr-dd8d4d51',
         'rcr-de2b676d', 'rcr-dea5d482', 'rcr-df329752', 'rcr-dfd28cde', 'rcr-dfd33e2b', 'rcr-dfd8deac',
         'rcr-dfe02859', 'rcr-dfe05371', 'rcr-dffc93da', 'rcr-e00db91f', 'rcr-e0313700', 'rcr-e05191fa',
         'rcr-e0a5dd64', 'rcr-e0a7c6b4', 'rcr-e0b37f17', 'rcr-e0e28391', 'rcr-e1c5fa51', 'rcr-e1fb33ec',
         'rcr-e248c52c', 'rcr-e251e8ac', 'rcr-e28db7c3', 'rcr-e28e457b', 'rcr-e29076de', 'rcr-e291cbdc',
         'rcr-e2ce8426', 'rcr-e2f3d080', 'rcr-e36a54e4', 'rcr-e38d8c0d', 'rcr-e3bc63c0', 'rcr-e3c00593',
-        'rcr-e3fdc1fb', 'rcr-e402b03c', 'rcr-e42d1c56', 'rcr-e459ae26', 'rcr-e4b10c36', 'rcr-e4eaac64',
-        'rcr-e5491ac6', 'rcr-e5c32cfc', 'rcr-e5e860c2', 'rcr-e60267ca', 'rcr-e6341699', 'rcr-e6dc9baa',
-        'rcr-e7694f16', 'rcr-e76f6725', 'rcr-e78230f7', 'rcr-e7f88c2f', 'rcr-e87e64df', 'rcr-e8946235',
+        'rcr-e402b03c', 'rcr-e42d1c56', 'rcr-e459ae26', 'rcr-e4b10c36', 'rcr-e4eaac64',
+        'rcr-e5c32cfc', 'rcr-e5e860c2', 'rcr-e60267ca', 'rcr-e6341699', 'rcr-e6dc9baa',
+        'rcr-e76f6725', 'rcr-e78230f7', 'rcr-e7f88c2f', 'rcr-e87e64df', 'rcr-e8946235',
         'rcr-e8b4c7d9', 'rcr-e8b9149d', 'rcr-e8f6fa44', 'rcr-e93610be', 'rcr-e95d536f', 'rcr-e9779849',
         'rcr-e97876d2', 'rcr-e987600e', 'rcr-e9c4df7a', 'rcr-e9fe0595', 'rcr-ea49088b', 'rcr-ea679893',
         'rcr-ea9937df', 'rcr-ead308c9', 'rcr-ead44b61', 'rcr-eada8ee4', 'rcr-eb815483', 'rcr-eb876c93',
@@ -371,11 +369,11 @@ _EPHEMERAL_CLOUD_VM_REGISTER_RULE_IDS: frozenset[str] = frozenset(
         'rcr-f09eab1c', 'rcr-f0b96cac', 'rcr-f0babf02', 'rcr-f0f76aee', 'rcr-f1294a52', 'rcr-f1563c6a',
         'rcr-f1605399', 'rcr-f1794fdf', 'rcr-f190e453', 'rcr-f1cb5897', 'rcr-f1fabf88', 'rcr-f1fca7d0',
         'rcr-f2271d4a', 'rcr-f22c201f', 'rcr-f2905646', 'rcr-f2d24427', 'rcr-f337d330', 'rcr-f36d471a',
-        'rcr-f3b4f275', 'rcr-f3cabb81', 'rcr-f440e546', 'rcr-f47f805b', 'rcr-f487a3a7', 'rcr-f4ac8ec6',
+        'rcr-f3b4f275', 'rcr-f440e546', 'rcr-f47f805b', 'rcr-f487a3a7', 'rcr-f4ac8ec6',
         'rcr-f4bdf57d', 'rcr-f5538e08', 'rcr-f58424c5', 'rcr-f58b5d24', 'rcr-f61e5eb3', 'rcr-f62330b4',
-        'rcr-f634b138', 'rcr-f6798de0', 'rcr-f67f9db2', 'rcr-f70dd605', 'rcr-f7196b9b', 'rcr-f739b3d8',
+        'rcr-f6798de0', 'rcr-f67f9db2', 'rcr-f70dd605', 'rcr-f7196b9b', 'rcr-f739b3d8',
         'rcr-f7863a0c', 'rcr-f78f692a', 'rcr-f7b94a76', 'rcr-f7cdfbd5', 'rcr-f82ffd46', 'rcr-f8719582',
-        'rcr-f87adc16', 'rcr-f8843235', 'rcr-f88802d4', 'rcr-f8c1cb04', 'rcr-f8f05e00', 'rcr-f8fc7bdd',
+        'rcr-f87adc16', 'rcr-f8843235', 'rcr-f8c1cb04', 'rcr-f8f05e00', 'rcr-f8fc7bdd',
         'rcr-f9185f8a', 'rcr-fa15c566', 'rcr-fa253419', 'rcr-fa38f1b6', 'rcr-fa3dc601', 'rcr-fa47f8b7',
         'rcr-fa9bd59f', 'rcr-fad707e3', 'rcr-fb160811', 'rcr-fb6cdefa', 'rcr-fba42fe3', 'rcr-fbaa3f2f',
         'rcr-fbcfa583', 'rcr-fbd2aeb3', 'rcr-fc3e0621', 'rcr-fc503ced', 'rcr-fc8c4c55', 'rcr-fca1257a',
@@ -501,18 +499,21 @@ def _derive_register_rule_ids(
     # __main__ needs it on.
     from _environment_story_omission_ledger import RULE_BEARING_DISPOSITIONS
 
+    from _rule_class_register import shard_paths
+
     rule_bearing_not_omitted: set[str] = set()
-    current_id = None
-    with open(register_path, "r", encoding="utf-8") as handle:
-        for line in handle:
-            if line.startswith("- id: rcr-"):
-                current_id = line[len("- id: "):].strip()
-                continue
-            if line.startswith("  disposition: ") and current_id is not None:
-                disposition = line[len("  disposition: "):].strip()
-                if disposition in RULE_BEARING_DISPOSITIONS:
-                    rule_bearing_not_omitted.add(current_id)
-                current_id = None
+    for shard in shard_paths(register_path):
+        current_id = None
+        with open(shard, "r", encoding="utf-8") as handle:
+            for line in handle:
+                if line.startswith("- id: rcr-"):
+                    current_id = line[len("- id: "):].strip()
+                    continue
+                if line.startswith("  disposition: ") and current_id is not None:
+                    disposition = line[len("  disposition: "):].strip()
+                    if disposition in RULE_BEARING_DISPOSITIONS:
+                        rule_bearing_not_omitted.add(current_id)
+                    current_id = None
     return frozenset(rule_bearing_not_omitted - (omitted_ids or frozenset()))
 
 
@@ -585,7 +586,7 @@ if __name__ == "__main__":
         _repo_root,
         "state",
         "audits",
-        "2026-09-06-doctrine-rule-class-register.yaml",
+        "2026-09-06-doctrine-rule-class-register",
     )
     _ledger_path = os.path.join(
         _repo_root,

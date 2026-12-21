@@ -20,7 +20,7 @@ runs the tail and renders the briefing. The EM runs neither leg's steps by hand:
 is a memo to the engine, never a line added here.
 
 **Between `launch` and the rendered briefing the EM does not stop.** Only the run's own exit codes
-halt it (`coordinator/docs/wiki/coordinator-tripwires/a-ceremony-run-halts-only-on-its-own-exit-code.md`).
+halt it.
 Narrating the remaining steps instead of running them is the failure this command exists to prevent.
 
 ## Launch
@@ -40,7 +40,7 @@ Route on its exit code and print the receipt either way:
 - **3** — a run is already in flight. Finish it: `workday-start-run finish --run-id <id>` with the
   id the receipt names. If the workflow's agents never ran, run the 0-branch steps first.
 - **4** — the workflow template is missing. Resolve `${CLAUDE_PLUGIN_ROOT}` before calling it absent
-  (`coordinator/docs/wiki/coordinator-tripwires/a-missing-workflow-script-is-an-unresolved-plugin-root.md`),
+  (the plugin root is `coordinator/` in a source checkout and the repo root in an installed plugin),
   then report the receipt and the path it names.
 - **5** — a gate failed. Render the receipt; its Failed section names the step, and the failure is
   already filed.
@@ -84,16 +84,17 @@ FALLBACK ONLY, when the seed failed and staleness persists past a daemon cycle: 
 (`work/<box>/<date>`) run the structural-index refresh (`structural-index-refresh`,
 `snippets/resolve-coordinator-bin.md`, launched windowless), only after
 `box-memory-snapshot.py --admit-peak <GiB>` admits; HOLD (exit 4) means skip and report. Say so
-loudly in the briefing. It never starts embedding work; a re-embed is a human ask. `/workweek-start` chains here
-(`coordinator/docs/wiki/coordinator-tripwires/a-branch-owner-builds-the-index-and-no-trigger-embeds.md`,
-`coordinator/docs/wiki/coordinator-tripwires/a-reindex-is-a-staleness-flag-never-an-agent-trigger.md`).
+loudly in the briefing. It never starts embedding work; a re-embed is a human ask. A non-owner box
+builds its own index only when the owner box has been unreachable for over 6 h and the newest
+published bundle is missing or more than 50 commits behind its HEAD; otherwise it serves stale and
+shows the lag. Staleness is reported, never acted on. `/workweek-start` chains here.
 
 ## Adopt a klabauter push (this box only)
 
 If the copies banner reads `engine-mirror currency=behind origin by N`, this box's agent-klabauter
 trails origin/candidate (the cached probe; run no new one). Adopt it now: `git pull --ff-only` in
 `repos.agent_klabauter`, then `python scripts/setup.py`. Live sessions are no reason to wait; drain
-only in-flight legs. Never drive another box (`coordinator/docs/wiki/coordinator-tripwires/a-box-adopts-an-engine-push-on-its-own-terms.md`).
+only in-flight legs. Never drive another box.
 
 ## What This Does NOT Do
 

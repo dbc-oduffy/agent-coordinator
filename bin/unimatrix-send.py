@@ -316,11 +316,12 @@ def enqueue_state(outcome) -> str:
 
     No row, a failed row flagged unconfirmed (the ssh leg broke after the write may have happened), or a
     failed row whose far router found no native receipt in the leg's reply (the leg may have taken it), is
-    `unknown`; any other failed row is a refusal or a pre-write failure, so `not_handed`."""
+    `unknown`; any other failed row is a refusal or a pre-write failure, so `not_handed`. An ok row
+    marked unconfirmed (a mirror-socket write, which no far relay acked) is `unknown` too."""
     if outcome is None:
         return "unknown"
     if outcome.get("ok"):
-        return "handed"
+        return "unknown" if outcome.get("unconfirmed") is True else "handed"
     error = str(outcome.get("error", ""))
     if NO_NATIVE_RECEIPT in error or _core_module("delivery_reason").delivery_unconfirmed(
         error, marked=bool(outcome.get("unconfirmed")), legacy_relay=True,
@@ -370,9 +371,10 @@ def _idle_queued_line(to, resp) -> "str | None":
     """The sender line for a queued receipt whose recipient has no running turn, else None.
 
     Receipt keys: `idle: true` (no running turn) and `woke: {"woke": bool, "pid" | "reason"}` set by the
-    adapter that queued the mail. A Grok queued receipt (`delivers_on: next-prompt`) with neither key reads as
-    idle and not woken. A woken recipient reads `<Vendor> woken (pid N)`; any other idle one says it will not
-    wake until its next turn, so the sender knows to ask for a nudge."""
+    adapter that queued the mail. A woken recipient reads `<Vendor> woken (pid N)`. A Grok queued receipt
+    (`delivers_on: next-prompt`) reads `waiting`: a live session (no `idle` key) shows it at the end of its
+    turn, and only an idle one that was not woken tells the sender to ask for a nudge. Any other idle
+    recipient says it will not wake until its next turn."""
     grok_queue = resp.get("delivers_on") == "next-prompt" and not (_muse_target(resp) or _MUSE_ROUTE.match(to or ""))
     if resp.get("idle") is not True and not grok_queue:
         return None
@@ -383,8 +385,13 @@ def _idle_queued_line(to, resp) -> "str | None":
         pid = woke.get("pid")
         return f"queued for {to}: {mid}; {str(vendor).capitalize()} woken" + (f" (pid {pid})" if pid is not None else "")
     custody = resp.get("custody") if isinstance(resp.get("custody"), str) and resp["custody"] else ""
-    return (f"queued for {to}: {mid}; queued, this session will not wake until its next turn (ask for a nudge)"
-            + (f" [custody {custody}]" if custody else ""))
+    if grok_queue and resp.get("idle") is not True:
+        words = "waiting, it will appear after the session's next tool call or when its turn ends"
+    elif grok_queue:
+        words = "waiting, this session is not running and was not woken (ask for a nudge)"
+    else:
+        words = "queued, this session will not wake until its next turn (ask for a nudge)"
+    return f"queued for {to}: {mid}; {words}" + (f" [custody {custody}]" if custody else "")
 
 
 def _muse_state(resp, outcome=None) -> str:
@@ -466,7 +473,11 @@ def held_line(to, resp, callers=None) -> str:
                    for k, v in sorted(every.items()) if str(v).startswith(_LATE_OUTCOME_PREFIX))
     if when:
         when += f"; stays tracked to the {_router().INFLIGHT_AGE_BOUND_S}s inflight bound, a late echo reads delivered"
-    return f"held for {to}: {resp.get('pending', 0)} pending, oldest {_age(resp.get('oldest_age_s') or 0)}{when}{failed}{late}"
+    woke = resp.get("woke") if isinstance(resp.get("woke"), dict) else {}
+    waking = "waking, " if woke.get("woke") is True else ""
+    mid = next((resp[k] for k in ("msg_id", "resent") if isinstance(resp.get(k), str) and resp[k]), None)
+    tag = f"; msg_id {mid}" if mid else ""
+    return f"{waking}held for {to}: {resp.get('pending', 0)} pending, oldest {_age(resp.get('oldest_age_s') or 0)}{when}{failed}{late}{tag}"
 
 
 def _undelivered(pending) -> "tuple[int, float, int]":
@@ -604,6 +615,21 @@ def _grok_queued_only(name, row, owner) -> bool:
     if row.get("vendor") != "grok" or row.get("this_box") is not True or row.get("box") != owner:
         return False
     return _sibling("unimatrix-roster.py", "unimatrix_roster_send").grok_name_listening(name) is False
+
+
+def _far_grok_cell(name, row, owner, local, peers, entries) -> str:
+    """`ready` / `queued-only` for a Grok row another box owns, from the receive state its own box stamped on the mirror entry; '' when the entry carries none.
+
+    invariant: a far row with no stamped state is never given one."""
+    if (row.get("vendor") != "grok" or row.get("this_box") is not False or row.get("mirror_only") is True
+            or name in peers or owner in ("", "-", local)):
+        return ""
+    entry = next((e for e in entries() if e.get("name") == name), {})
+    if entry.get("canReceive") is True:
+        return "ready"
+    if entry.get("canReceive") is False and entry.get("receiveReason") == "no_listener":
+        return "queued-only"
+    return ""
 
 
 def _held_overdue_cell(pending) -> str:
@@ -746,6 +772,11 @@ def _alive_cell(row) -> str:
         return "-"
     if vendor == "agy" and row.get("this_box") is True:
         return _agy_alive(name)
+    if vendor == "grok" and row.get("this_box") is False:
+        try:
+            return _far_alive(name, vendor, row.get("box"))
+        except Exception:
+            return "unknown"
     if vendor in _ALIVE_PROBES or vendor in _ROW_TARGET_PROBE_VENDORS:
         try:
             if row.get("this_box") is False:
@@ -763,24 +794,56 @@ def _yes_no(flag):
     return "-" if not isinstance(flag, bool) else "yes" if flag else "no"
 
 
+_IP_HOSTS_WAIT_SECONDS = 1.0
+_IP_HOSTS_TTL_SECONDS = 60.0
+_ip_hosts_memo = None
+
+
+def _resolve_hosts(hosts, wait_seconds):
+    """host -> its ip literals, for the names that answer within `wait_seconds` in all; a slow name is left out.
+
+    trap: `getaddrinfo` has no timeout and waits 5-30 s on a powered-off box, so each name gets a daemon thread."""
+    import socket
+    import threading
+
+    found = {}
+
+    def look(host):
+        try:
+            found[host] = [info[4][0].split("%", 1)[0].lower()
+                           for info in socket.getaddrinfo(host, None, type=socket.SOCK_STREAM)]
+        except (OSError, UnicodeError):
+            pass
+
+    threads = [threading.Thread(target=look, args=(host,), daemon=True) for host in dict.fromkeys(hosts)]
+    for thread in threads:
+        thread.start()
+    deadline = time.monotonic() + wait_seconds
+    for thread in threads:
+        thread.join(max(0.0, deadline - time.monotonic()))
+    return dict(found)
+
+
 def _member_ip_hosts():
     """ip literal -> member host name, from the verified membership; {} when membership is unusable.
 
-    Only called when a listed row's box stamp is an IP, so the common listing resolves nothing."""
-    import socket
+    Only called when a listed row's box stamp is an IP, so the common listing resolves nothing. Held for
+    `_IP_HOSTS_TTL_SECONDS`, because a listing asks once per row."""
+    global _ip_hosts_memo
+    if _ip_hosts_memo is not None and time.monotonic() - _ip_hosts_memo[0] < _IP_HOSTS_TTL_SECONDS:
+        return _ip_hosts_memo[1]
     try:
         roster = _sibling("unimatrix-roster.py", "unimatrix_roster_send")
         mem = _sibling("unimatrix-membership.py", "unimatrix_membership_send")
-        members = mem.verified_members(roster.settings_home())
+        hosts = [m["host"] for m in mem.verified_members(roster.settings_home())]
     except Exception:
         return {}
+    resolved = _resolve_hosts(hosts, _IP_HOSTS_WAIT_SECONDS)
     out = {}
-    for m in members:
-        try:
-            for info in socket.getaddrinfo(m["host"], None, type=socket.SOCK_STREAM):
-                out.setdefault(info[4][0].split("%", 1)[0].lower(), m["host"])
-        except (OSError, UnicodeError):
-            continue
+    for host in hosts:
+        for ip in resolved.get(host, ()):
+            out.setdefault(ip, host)
+    _ip_hosts_memo = (time.monotonic(), out)
     return out
 
 
@@ -913,6 +976,23 @@ def _relay_route() -> str:
     if target:
         return f"{_launcher()} --to {target} '<message>'"
     return f"{_launcher()} --gem"
+
+
+REPULL_TIMEOUT_SECONDS = 40
+
+
+def _resend_after_repull(r, ctl, req, miss) -> dict:
+    """`miss` when no mirror re-pull could be asked, else the reply to `req` sent once more after the router had the roster supervisors re-pull their mirrors.
+
+    The re-pull is the router's `sync-mirrors` op with `repull`; a refusal or an unreachable router never turns a miss into a fault."""
+    try:
+        r.request_line(ctl, {"op": "sync-mirrors", "repull": True}, REPULL_TIMEOUT_SECONDS)
+    except (OSError, ValueError):
+        return miss
+    try:
+        return r.request_line(ctl, req)
+    except OSError:
+        return miss
 
 
 def _typed_off_box_miss(r, ctl, to, error) -> str:
@@ -1210,7 +1290,7 @@ def _print_status(msg_id) -> int:
         box = attempt["box"]
         state = attempt["state"]
         outcome = {
-            "handed": f"handed to {box}",
+            "handed": f"handed to {box}; no app receipt",
             "queued": f"queued on {box}, not seen",
             "not_handed": "failed",
             "unknown": "delivery unconfirmed",
@@ -1381,6 +1461,7 @@ def _list_agents(r, ctl) -> int:
         roster[k] for k in ("agents", "owners", "shown", "peers", "pend", "local", "entries"))
     reachable = roster["reachable"]
     router_lists_agents = roster["router_lists_agents"]
+    far_grok = {name: _far_grok_cell(name, agents[name], owners[name], local, peers, entries) for name in reachable}
     _print_rows([(shown[name], owners[name],
                   _yes_no(agents[name].get("this_box")) if owners[name] == agents[name].get("box", "-")
                   else _yes_no(False),
@@ -1392,6 +1473,7 @@ def _list_agents(r, ctl) -> int:
                   else "unreachable" if _listed_unreachable(name, agents[name], owners[name], local, peers, entries)
                   else "queued-only" if name in peers and _grok_queued_only(name, agents[name], owners[name])
                   else (_held_overdue_cell(pend.get(name)) or "ready") if name in peers
+                  else far_grok[name] if far_grok[name]
                   else "unregistered" if router_lists_agents and not agents[name]
                   else "mirror-only" if agents[name].get("mirror_only") is True else "session",
                   _alive_cell({**agents[name], "name": name}),
@@ -1549,10 +1631,10 @@ def _route_rank(entry) -> int:
     return 2 if entry.get("unimatrixMirror") is True else 1 if entry.get("unimatrixRemote") else 0
 
 
-def superseded_route_warning(to, entries) -> str:
-    """A warning line when `to` names a route to a session that a better live route also reaches, else ''.
+def superseded_live_route(to, entries) -> str:
+    """The name of the better live route when `to` names a route to a session that one also reaches, else ''.
 
-    The better route is the session's own entry, else its direct far entry, else a mirror; ties warn nothing.
+    The better route is the session's own entry, else its direct far entry, else a mirror; ties name nothing.
     `entries` is one `_session_entries()` snapshot."""
     mine = next((e for e in entries if e.get("name") == to and e.get("sessionId")), None)
     if mine is None:
@@ -1561,20 +1643,34 @@ def superseded_route_warning(to, entries) -> str:
               and _route_rank(e) < _route_rank(mine)]
     if not rivals:
         return ""
-    live = min(rivals, key=lambda e: (_route_rank(e), str(e.get("name"))))["name"]
-    return f"warning: {to} is a superseded route to session {str(mine['sessionId'])[:8]}; its live route is {live}"
+    return str(min(rivals, key=lambda e: (_route_rank(e), str(e.get("name"))))["name"])
 
 
 def _send_one_reply(r, ctl, to, text, seen, sender_from="", *, engine_notice=False) -> int:
-    """The send itself: prints the receipt line and appends the router's reply to `seen`; `sender_from` names an anonymous cli sender so replies reach its inbox."""
+    """The send itself, once, by the live route when `to` is superseded; prints the receipt line and appends the router's reply to `seen`; `sender_from` names an anonymous cli sender so replies reach its inbox.
+
+    invariant: a superseded name is never sent to; an accepted send adds one `sent once` line, a refused or unconfirmed one a stderr note."""
+    typed = to
+    live = superseded_live_route(to, _session_entries())
+    took: dict = {}
+    rc = _send_one_reply_to(r, ctl, live or to, text, seen, sender_from, engine_notice=engine_notice, took=took)
+    if live:
+        if took.get("accepted"):
+            print(f"sent once, by the live route {live}; {typed} is a superseded route to the same session, do not resend")
+        else:
+            print(f"{typed} is superseded by {live}, the live route to the same session", file=sys.stderr)
+    return rc
+
+
+def _send_one_reply_to(r, ctl, to, text, seen, sender_from="", *, engine_notice=False, took=None) -> int:
+    """`_send_one_reply` for the resolved route `to`; sets `took["accepted"]` when the router took the reply."""
+    took = {} if took is None else took
     started = time.time() - 1  # one second of slack: the bridge stamps `at` on its own clock read, after ours
     # Resolved before the send: a misrouted mirror is unmirrored by the roster sync while the bridge
     # records its FAILED row, so a lookup after the router's reply finds no mirror and reads success.
     to_mirror_name = _mirror_name(to)
     # trap: a send the router folds may unmirror the roster entry; the snapshot keeps it findable after the reply.
     before_send = _session_entries() if not to_mirror_name else []
-    if superseded := superseded_route_warning(to, before_send or _session_entries()):
-        print(superseded, file=sys.stderr)
     if engine_notice:
         req = {"op": "send", "to": to, "text": text, "as": "agent-klabauter-engine", "engine_notice": True}
     else:
@@ -1602,6 +1698,10 @@ def _send_one_reply(r, ctl, to, text, seen, sender_from="", *, engine_notice=Fal
     except OSError as e:
         return _print_unreachable(e, ctl)
     seen.append(resp)
+    if not resp.get("ok") and resp.get("miss") is True:
+        resp = _resend_after_repull(r, ctl, req, resp)
+        if resp is not seen[-1]:
+            seen.append(resp)
     if not resp.get("ok"):
         error = str(resp.get("error", "failed"))
         if _core_module("delivery_reason").delivery_unconfirmed(
@@ -1654,8 +1754,10 @@ def _send_one_reply(r, ctl, to, text, seen, sender_from="", *, engine_notice=Fal
             print(_sender_line("queued", to, resp) + note)
         else:
             print(f"queued for {to}: {resp.get('msg_id') or 'awaiting consumption'}{note}")
+        took["accepted"] = True
     elif resp.get("injected") is True:
         print(f"queued for {to}: {resp.get('msg_id')}")
+        took["accepted"] = True
     elif resp.get("held") is True:
         print(held_line(to, resp, _caller_names(req)))
         if route := _earlier_route_line(resp, _caller_names(req)):
@@ -1664,6 +1766,7 @@ def _send_one_reply(r, ctl, to, text, seen, sender_from="", *, engine_notice=Fal
         print(f"user_message_chunk {resp.get('session_id')}")
     elif resp.get("reply"):
         print(resp["reply"])
+        took["accepted"] = True
     elif resp.get("written") is True or resp.get("msg_id"):
         resolved = resp.get("resolved_to")
         shown = resolved if isinstance(resolved, str) and resolved else to
@@ -1718,9 +1821,10 @@ def _send_one_reply(r, ctl, to, text, seen, sender_from="", *, engine_notice=Fal
                   + (f" ({_muse_state(resp)})" if resp.get("delivery_state") not in ("delivered-native", "queued-until-next-turn") else "")
                   + _advisory_note(outcome))
         elif resp.get("channel") == "agent-inbox":
-            print(_sender_line("queued", shown, resp) + _advisory_note(outcome))
+            print(_sender_line("queued", shown, resp) + "; waiting, not yet shown to the session" + _advisory_note(outcome))
         else:
             print(f"sent to {shown}" + _reached_note(resp) + _advisory_note(outcome))
+        took["accepted"] = True
     else:
         print(f"unconfirmed: router gave no delivery receipt for {to}; the message may have reached it, "
               "check before resending", file=sys.stderr)

@@ -1,6 +1,6 @@
 """Muse context adapter: the shared EM payload always, the peer-doctrine block only where the install-time seed is absent.
 
-A library the agent-klabauter Muse host legs call. The seed is `<muse home>/AGENTS.md`, where
+A library the engine's Muse host legs call. The seed is `<muse home>/AGENTS.md`, where
 `unimatrix-install` writes it; the muse home is `$XDG_CONFIG_HOME/muse`, else `~/.config/muse`.
 """
 from __future__ import annotations

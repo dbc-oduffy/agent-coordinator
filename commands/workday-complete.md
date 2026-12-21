@@ -69,7 +69,7 @@ one report line, never the plugin-cache copy (it cannot resolve the engine check
 
 **The register stall check:** `coordinator-invoke requirement_register.stall_report '{"today":"<today>"}'` (settings-home forwarder); render findings in the wrap report under `### Register stall check`, omitted when empty.
 
-**Step 4a: project-rag usage reading.** Run `project-rag-usage-count.py --indexed-only --since-hours 24` (settings-home `bin/`) and replace the `Latest reading:` line under `## Readings` in `coordinator/docs/wiki/coordinator-tripwires/an-agent-told-to-prefer-project-rag-must-hold-its-tools.md` with the dated result; report it in one line. Script absent or failing: say so, leave the line.
+**Step 4a: project-rag usage reading.** Only when `project-rag-usage-count.py` is in the settings-home `bin/` and `git grep -l "^Latest reading:" -- coordinator/docs/wiki` names exactly one file: run `project-rag-usage-count.py --indexed-only --since-hours 24`, replace that file's `Latest reading:` line with the dated result and report it in one line. Otherwise skip the step silently, printing nothing. If the script runs and fails, say so and leave the line.
 
 **Step 4b: Structural index.** Read-only: report the staleness from `.structural-index/refresh-last.json` (and the Step 4 staleness survey) in one line; the next `/workday-start` refreshes it. Never run a refresh here (`A-REINDEX-IS-A-STALENESS-FLAG-NEVER-AN-AGENT-TRIGGER`).
 
@@ -167,7 +167,7 @@ or DROP per path, delete, re-run to confirm exit 0 (wiki).
 
 ## Step 9b-metrics: Metric Breach Query
 
-`EVERY-PROJECT-CARRIES-A-METRIC-REGISTER`: per `coordinator/docs/wiki/planning/metric-register.md`, run the breach query (`project_metric_runs`) for each metric in `state/metrics/*/register.jsonl`; `SendMessage` each red to the owning EM and list it in the summary. Advisory; skip under `$ONLY_MODE=1` or catch-up.
+`EVERY-PROJECT-CARRIES-A-METRIC-REGISTER`: run the breach query (`project_metric_runs`) for each metric in `state/metrics/*/register.jsonl`; `SendMessage` each red to the owning EM and list it in the summary. A null breach is "unknown", an empty register is "no metrics registered", and neither is green. Advisory; skip under `$ONLY_MODE=1` or catch-up.
 
 ## Step 8a: Scratch Purge
 

@@ -333,9 +333,48 @@ def _missing_target_entry_guidance(target: str, all_rows: List[List[str]]) -> Li
     return ["registered: " + ", ".join(known)]
 
 
+def _nearest_existing_dir(path: Path) -> Path:
+    """`path`, or its nearest existing parent (a directory only the named commit has is absent on disk)."""
+    while not path.is_dir() and path != path.parent:
+        path = path.parent
+    return path
+
+
+def _commit_for(directory: Path, ref: str) -> Optional[str]:
+    """The commit `ref` names in the repo holding `directory`, else that repo's HEAD; None outside git."""
+    _bootstrap_engine()
+    from coordinator_core.git.run import run_git  # noqa: PLC0415
+
+    cwd = str(_nearest_existing_dir(directory))
+    for candidate in (ref, "HEAD"):
+        done = run_git(["--no-optional-locks", "rev-parse", "--verify", "--quiet", f"{candidate}^{{commit}}"], cwd=cwd)
+        if done.returncode == 0 and done.stdout.strip():
+            return done.stdout.strip()
+    return None
+
+
+def _ignore_file_present(source_dir: Path, ref: Optional[str]) -> bool:
+    """`.percolate-ignore` under `source_dir`: on disk without a ref, else tracked at the ref's commit in the
+    source repo (its HEAD when it lacks the ref). A source directory only that commit has still resolves."""
+    if not ref:
+        return (source_dir / ".percolate-ignore").is_file()
+    commit = _commit_for(source_dir, ref)
+    if commit is None:
+        return (source_dir / ".percolate-ignore").is_file()
+    from coordinator_core.git.run import run_git  # noqa: PLC0415
+
+    parent = _nearest_existing_dir(source_dir)
+    prefix = source_dir.relative_to(parent).as_posix() if source_dir != parent else ""
+    path = f"{prefix}/.percolate-ignore" if prefix else ".percolate-ignore"
+    done = run_git(["--no-optional-locks", "cat-file", "-e", f"{commit}:./{path}"], cwd=str(parent))
+    return done.returncode == 0
+
+
 @contextlib.contextmanager
 def _portable_at_ref(setup_dir: Path, ref: Optional[str]) -> Iterator[Optional[Path]]:
-    """`setup/publish-targets.portable` as committed at `ref`; None without a ref or when unreadable there.
+    """`setup/publish-targets.portable` as committed at `ref`, in the repo that owns `setup_dir`; None only
+    without a ref or outside git. A setup repo that lacks `ref` is read at its own HEAD; a commit that lacks
+    the file raises `TargetsError`, never a read of the working copy.
 
     invariant: publish.py reads the row set at `--source-ref`
     (`_committed_portable_targets_file`); a gate reading the working copy
@@ -347,15 +386,19 @@ def _portable_at_ref(setup_dir: Path, ref: Optional[str]) -> Iterator[Optional[P
 
     _bootstrap_engine()
     from coordinator_core.git.run import run_git  # noqa: PLC0415
+    from percolate.targets import TargetsError  # noqa: PLC0415
 
+    commit = _commit_for(setup_dir, ref)
+    if commit is None:
+        yield None
+        return
     result = run_git(
-        ["--no-optional-locks", "show", f"{ref}:./publish-targets.portable"],
+        ["--no-optional-locks", "show", f"{commit}:./publish-targets.portable"],
         cwd=str(setup_dir),
         binary=True,
     )
     if result.returncode != 0:
-        yield None
-        return
+        raise TargetsError(f"publish-targets.portable is not in {setup_dir} at commit {commit}", 1)
     with tempfile.TemporaryDirectory(prefix="percolate-gate-ref-") as tmp:
         portable = Path(tmp) / "publish-targets.portable"
         portable.write_bytes(result.stdout_bytes)
@@ -371,12 +414,9 @@ def _cmd_branch0_gate(args: argparse.Namespace) -> int:
     reasons: List[str] = []
     source_dir: Optional[Path] = None
 
-    with _portable_at_ref(setup_dir, args.source_ref) as portable:
-        try:
+    try:
+        with _portable_at_ref(setup_dir, args.source_ref) as portable:
             rows = load_targets(setup_dir, target_filter=target, portable_targets_file=portable)
-        except TargetsError:
-            reasons.append("MISSING_TARGETS")
-        else:
             match = next(
                 (row.split("|") for row in rows if row.split("|", 1)[0] == target), None
             )
@@ -392,8 +432,10 @@ def _cmd_branch0_gate(args: argparse.Namespace) -> int:
                 reasons.extend(_missing_target_entry_guidance(target, all_rows))
             else:
                 source_dir = Path(match[2])
-                if not (source_dir / ".percolate-ignore").is_file():
+                if not _ignore_file_present(source_dir, args.source_ref):
                     reasons.append("MISSING_IGNORE")
+    except TargetsError:
+        reasons.append("MISSING_TARGETS")
 
     if reasons:
         for reason in reasons:

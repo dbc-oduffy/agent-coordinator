@@ -13,6 +13,7 @@ Contract: gem-cockpit-contract.md.
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -107,7 +108,7 @@ def _inside_checkout(root: Path) -> str | None:
     (a root holding `.git`) containing it refuses; a `repos.*` root equal to the root (its own
     registration) or one that is not a checkout (a drive root) does not."""
     target = _gem_home._norm(root)
-    cur = Path(os.path.realpath(str(root)))
+    cur = Path(_gem_home._real(root))
     for anc in cur.parents:
         if (anc / ".git").exists():
             return str(anc)
@@ -145,7 +146,7 @@ def is_general_work(cwd) -> bool:
     if not _gem_home._under(cwd, root):
         return False
     stop = _gem_home._norm(root)
-    cur = Path(os.path.realpath(str(cwd)))
+    cur = Path(_gem_home._real(cwd))
     while _gem_home._norm(cur) != stop:
         if (cur / ".git").exists():
             return False
@@ -370,6 +371,40 @@ def _retire_no_ceremony(current: str, template_text: str) -> str:
     return current[:old[0]] + body + current[old[1]:]
 
 
+_ACROSS_HEADING = "## Working across the box"
+_OLD_BOUNDARY = (
+    "The boundary is a git-tracked repo other than this folder. A change inside one belongs to that "
+    "repo's EM: send it as a memo (`cross-repo-memo`) and keep working. Reading any repo is fine."
+)
+_OLD_BOUNDARY_RE = re.compile(r"\s+".join(re.escape(w) for w in _OLD_BOUNDARY.split()))
+_NEW_BOUNDARY_RE = re.compile(r"You may edit and commit in any local repo checkout.*?Reading any repo is fine\.", re.S)
+_OLD_ROUTE_RE = re.compile(r"\s+If the work belongs to one of those repos,\s+route it there\.")
+
+
+def _migrate_cross_repo_boundary(current: str, template_text: str, path: Path) -> str:
+    """Swap the old sibling-repo boundary sentences inside the `## Working across the box` section for
+    the template's commit-permission wording and drop the closing route-it-there sentence; sentences
+    are matched modulo whitespace, so every shipped layout of the section migrates and all other text
+    stays byte-identical. A section holding neither the old nor the new wording was rewritten by its
+    owner: it is left as is and one stderr line names `path`. Idempotent; no section or no template
+    wording comes back unchanged."""
+    span = _section(current, _ACROSS_HEADING)
+    tpl_span = _section(template_text, _ACROSS_HEADING)
+    if span is None or tpl_span is None:
+        return current
+    new = _NEW_BOUNDARY_RE.search(template_text[tpl_span[0]:tpl_span[1]])
+    if new is None:
+        return current
+    body = current[span[0]:span[1]]
+    if _OLD_BOUNDARY_RE.search(body):
+        body = _OLD_BOUNDARY_RE.sub(lambda _m: new.group(0), body, count=1)
+    elif not _NEW_BOUNDARY_RE.search(body):
+        print(f"general-work root: {path} has a rewritten '{_ACROSS_HEADING}' section; left untouched", file=sys.stderr)
+        return current
+    body = _OLD_ROUTE_RE.sub("", body)
+    return current[:span[0]] + body + current[span[1]:]
+
+
 def _pin_identity(root: Path) -> None:
     """Pin `coordinator.general_work_root` and `repos.general_work` to `root` when each is unset; a
     set value is never overwritten."""
@@ -496,7 +531,8 @@ def ensure_root(template: Path | None = None) -> Path:
     `_migrate_legacy_file`), converge the full coordinator-repo tree (the canonical-structure
     eager `state/` dirs, `docs/plans`, `archive/`, `tasks/`, `coordinator.local.md`, the canonical
     `.gitignore` block, `state/orientation_cache.md`) and AGENTS.md when absent, retire a
-    `## No ceremony here` section, strip a legacy generated-repos fence from AGENTS.md (committed
+    `## No ceremony here` section, migrate the old sibling-repo boundary wording in `## Working
+    across the box` (see `_migrate_cross_repo_boundary`), strip a legacy generated-repos fence from AGENTS.md (committed
     alone), put an unborn HEAD on `main`, and commit only those seed paths by explicit pathspec
     (excluded or ignored paths are skipped, never forced). The per-box repo list is never written:
     AGENTS.md points at the machine-local registry. A repeat call with unchanged content adds no
@@ -520,6 +556,7 @@ def ensure_root(template: Path | None = None) -> Path:
         current = stripped
         if tpl_text is not None:
             current = _retire_no_ceremony(current, tpl_text)
+            current = _migrate_cross_repo_boundary(current, tpl_text, seed)
     elif tpl_text is not None:
         current = tpl_text
     else:

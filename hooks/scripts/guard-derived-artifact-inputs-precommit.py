@@ -57,8 +57,8 @@ def run_check(check: Path = _CHECK) -> int:
     if proc.returncode == 1:
         print(
             f"{_TAG} refused: a staged derived artifact does not declare its inputs by sha in a "
-            "durable store with a reproduction test. See "
-            "coordinator/docs/wiki/doctrine-authoring/derived-artifact-inputs-gate.md.",
+            "durable store with a reproduction test. Fix: "
+            "add the entry to derived-artifacts.yaml, pin each input by sha, name the reproduction test.",
             file=sys.stderr,
         )
         return 1

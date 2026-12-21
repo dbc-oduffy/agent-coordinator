@@ -4,6 +4,7 @@
   "max_files": 2,
   "max_lines": 30,
   "guard_phrase": "the only one: call engine-ask",
+  "snippet_rule": "Before discovery or hand-work, submit PM words verbatim",
   "stop_action": "engine-ask",
   "posture": "default-path",
   "snippet": "coordinator/snippets/agent-role-em.md"

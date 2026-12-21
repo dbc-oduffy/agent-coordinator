@@ -113,7 +113,7 @@ neither stage can run inside it. Why: `coordinator/docs/wiki/em-operating-model/
    which HAS a settings-home launcher — Shape W shown, Shape A/B on a POSIX host:
    `& "$env:COORDINATOR_SETTINGS_HOME\bin\check-doctrine-citations.exe" --corpus docs/architecture`
    If default trees are unresolved, rerun with `--no-default-trees`, explicit `--tree` roots for
-   `content_root` (the DoE checkout), `doe_coordinator` (its plugin directory) and
+   `content_root` (the doctrine checkout), `doe_coordinator` (its plugin directory) and
    `agent-klabauter` (the stamped serving checkout), and `--plugin-root` set to the resolved plugin directory.
    Record exit status and every listed unresolvable/ambiguous citation for Phase 5's report — a
    non-zero exit means the run does not report clean.
@@ -147,7 +147,7 @@ Out of scope for every agent here: `gh pr create/merge`, `git push origin main`,
    path.
 5. Atomic commit, two scoped calls, never `git add -A`:
    `git add -- docs/architecture/ state/health-ledger.md`
-   A survey write is not attestation (`coordinator/docs/wiki/coordinator-tripwires/a-survey-write-is-not-an-attestation.md`):
+   A survey write is not attestation:
    `"${COORDINATOR_SETTINGS_HOME:-$HOME/.agent-coordinator-settings}/bin/check-survey-attestation" --repo-root .` (PowerShell: `& "$env:COORDINATOR_SETTINGS_HOME\bin\check-survey-attestation.exe"`, same arguments) must exit 0
    (exit 1 lists pages; exit 2 is could-not-check). It diffs the worktree against `HEAD`. A listed
    page means this run wrote or bumped the audit clock: restore a modified page's `last_attested`

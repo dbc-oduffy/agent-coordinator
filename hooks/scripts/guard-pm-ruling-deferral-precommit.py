@@ -56,8 +56,8 @@ def run_check(check: Path = _CHECK) -> int:
         return 0
     if proc.returncode == 1:
         print(
-            f"{_TAG} refused: an added line defers to the PM and names no ask. See "
-            "coordinator/docs/wiki/doctrine-authoring/pm-ruling-gate.md.",
+            f"{_TAG} refused: an added line defers to the PM and names no ask. Fix: "
+            "name the ask the PM was given, or remove the deferral.",
             file=sys.stderr,
         )
         return 1

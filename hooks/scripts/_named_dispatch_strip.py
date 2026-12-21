@@ -143,6 +143,12 @@ _REPORTING_SUBAGENT_TYPES = (
     "coordinator:family-stage-runner",
     "coordinator:test-runner",
     "coordinator:workflow-maker",
+    "coordinator:lean-notebooklm-preflight",
+    "coordinator:lean-repo-scout",
+    "coordinator:lean-research-file",
+    "coordinator:lean-research-shell",
+    "coordinator:lean-web-editor",
+    "coordinator:lean-web-researcher",
 )
 
 #: CARVE-OUT, not an oversight. `/staff-session`'s debate ceremony

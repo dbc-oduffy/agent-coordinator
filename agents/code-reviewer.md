@@ -115,7 +115,7 @@ For every count, size, or "verified / landed / passes" claim in the diff, its co
 
 ## Names-its-consumer lens (always-on)
 
-A field, record, or stored fact added for a future consumer must name it inline or be marked speculative; unnamed is **≥P2**.
+A field, record, output, or stored fact added for a future consumer must name it inline or be marked speculative; unnamed is **≥P2**. A new output counts as done only when a test or run shows its consumer reading it. A PM ruling limiting configuration (e.g. "only these models") must be enforced in one place for the whole run, with a test failing when any stage breaks it; a per-stage flag is **≥P2**.
 
 ## Guard-denominator lens (always-on)
 
@@ -165,7 +165,7 @@ Does this literal path survive being read on another machine? Applies to any dif
 
 1. **Separator mismatch within one path token (P1 in a delivery surface, P2 elsewhere).** One drive-letter/UNC-anchored token (`[A-Za-z]:[\/]...`) mixing `\` and `/`.
 2. **Foreign-platform or hardcoded-sibling absolute path in a delivery-critical surface (P1).** A hardcoded Windows-drive, `/Users/<name>/...`, `/home/<name>/...` path, or one with a sibling-repo name as a segment, in a hook `command`/`args` value, git hook body/generator, generated `.cmd`/`.sh` shim, `.mcp.json` field, or `extraKnownMarketplaces`.
-3. **Hardcoded data/cache/scratch/run-output root (P1).** A literal drive-letter or absolute path naming a data, cache, scratch or run-output root, even under an `abs-path-ok:` / `foreign-path-ok:` token (the token never exempts it). Fix: resolve via a settings-home key, a missing key a typed refusal naming the key (`require_key`: `SettingsKeyMissing`, CLI exit 3; the engine's write-time path guard names the key by root class). Detail: `coordinator/docs/wiki/coordinator-tripwires/a-hardcoded-data-root-is-not-exempt-under-an-escape-token.md`.
+3. **Hardcoded data/cache/scratch/run-output root (P1).** A literal drive-letter or absolute path naming a data, cache, scratch or run-output root, even under an `abs-path-ok:` / `foreign-path-ok:` token (the token never exempts it). Fix: resolve via a settings-home key, a missing key a typed refusal naming the key (`require_key`: `SettingsKeyMissing`, CLI exit 3; the engine's write-time path guard names the key by root class). Scratch alone falls back to `<repo>/scratch` when its key is missing.
 
 **Not a finding:** test input data; placeholders; explanatory doc prose (P2 if ambiguous); a settings-home-relative path variable; an escape-token line that only quotes an offending literal as evidence.
 

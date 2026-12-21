@@ -2,7 +2,7 @@
 name: bug-blitz
 description: "Submit a bug-blitz as one Workflow call."
 allowed-tools: ["Agent", "Read", "Write", "Edit", "Bash", "Grep", "Glob", "Skill", "TaskCreate", "TaskUpdate", "TaskGet", "TaskList"]
-argument-hint: "[--targets=<red-set dir|failing-tests file|backlog>] [--appetite=hunt|standard|sweep] [--max=N] [--budget-tokens=N]"
+argument-hint: "[--targets=<red-set|backlog|failing-tests: ids|path>] [--appetite=hunt|standard|sweep] [--max=N] [--budget-tokens=N]"
 ---
 
 # Bug Blitz — Grind the Bug Backlog and the Test Suite
@@ -29,7 +29,7 @@ restate it.
 
 ## Arguments
 
-`--targets=<red-set dir | failing-tests file | backlog>` — the submission's `targets` arg (required;
+`--targets=<red-set | backlog | failing-tests: <node ids> | path>` — the submission's `targets` arg (required;
 `backlog` when none is named and no evidence exists). `--appetite=hunt|standard|sweep` (default `standard`) — passed through to the engine; its
 meaning is the profile's `appetite` block. `standard` stops at 40 agent calls and its `where`
 excludes P3: name `sweep` for a large TF set. `--max=N` → `--limit N`. `--budget-tokens=N` — passed through as `budget_tokens`; a run with none carries the default budget of
@@ -97,7 +97,7 @@ suite → skip to a one-line all-clear, no commit. Not reachable under decline.
 
 Submit — one call, the whole run:
 
-`Workflow({name: "coordinator:bug-blitz", args: {targets: "<red-set dir | failing-tests file | state/bug-backlog>", appetite?, limit?, budget_tokens?}})`
+`Workflow({name: "coordinator:bug-blitz", args: {targets: "red-set | backlog | failing-tests: <node ids> | <path>", appetite?, limit?, budget_tokens?}})`
 
 The engine's PreToolUse hook parses the targets, mints one `TF-*` row per failing test file, emits
 the grind and fires it. Never parse, mint or emit by hand; a stub return of `halted: true` means the
@@ -154,8 +154,9 @@ review for a hands-off grind: the gap is documented, not closed.
 The `j-bug-blitz-commit-readiness` hold
 is the engine's pre-commit precondition, not a review gate; never claim in-run reviewer coverage,
 never hand-apply findings, write no `state/review-trail/` record. BLOCKED under `/autonomous`:
-halt, fixes left uncommitted
-(`coordinator/docs/wiki/bug-blitz-residue/bug-blitz-review-gate.md`).
+halt, fixes left uncommitted.
+Review is routed, not run here because a run-scoped review is too coarse: a chain-scoped,
+partitioned review finds what one pass over the whole diff misses.
 
 Re-run the suite (mandatory if any fix dispatched, only if Tier-U was granted). All clear → PASS.
 **Disposition splits on whether the failure was already red at baseline:** a pre-existing failure
@@ -188,8 +189,8 @@ early stop; never fabricate a test command; never weaken an assertion; `git reve
 reset`) for a self-inflicted regression on a pushed branch.
 
 **Usage-limit advisory.** On the usage-limit advisory, finish the item in hand, open no next
-item, then run Phase 4 (archive and report) and stop. See
-`coordinator/docs/wiki/skills-corpus/usage-limit-pause.md`; token
+item, then run Phase 4 (archive and report) and stop. It fires at 95% of the 5-hour window or
+98% of the 7-day window (thresholds in `usage_pause`); token
 `A-DRIVER-PAST-ITS-USAGE-THRESHOLD-FIRES-NOTHING-NEW`.
 
 `/workstream-start` advocates this command on backlog depth and, independently of it, on a **red-suite predicate** — a non-empty delta in `state/test-red/<machine>.yaml` against the acknowledged baseline, never bare redness. Both arrive here as the same emitted grind.

@@ -7,7 +7,7 @@ order: 6
 
 **Check 4 — Sufficiency (does the spine reach the prime exit criterion?)** _(independent of Checks 1, 2, 2b, and 3)_
 
-If every chunk executes perfectly, does the falsifier go green? Estimate the distance the spine closes against the baseline-to-target distance the prime exit criterion demands (not divergence, `coordinator/docs/wiki/coordinator-tripwires/a-green-plan-is-not-a-delivered-plan.md`: right direction, wrong size). Verdict is one of `sufficient` / `insufficient` / `cannot-tell` — always stated:
+If every chunk executes perfectly, does the falsifier go green? Estimate the distance the spine closes against the baseline-to-target distance the prime exit criterion demands (not divergence: right direction, wrong size). Verdict is one of `sufficient` / `insufficient` / `cannot-tell` — always stated:
 
 - `sufficient`: the spine's delivered magnitude closes the baseline-to-target distance.
 - `insufficient`: name the shortfall in the criterion's own units, e.g. "closes ~15 of the ~205 required."

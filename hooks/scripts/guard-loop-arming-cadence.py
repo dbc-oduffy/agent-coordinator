@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """PreToolUse guard: a loop arms at the default cadence, never below the floor (stdlib only, fail-open).
 
 Matcher `Skill|CronCreate|ScheduleWakeup`. A `loop` Skill call with a missing or sub-floor

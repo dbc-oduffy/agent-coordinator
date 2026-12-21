@@ -3333,7 +3333,8 @@ test('synth brief: states the op contract, forbids tool use, and carries the dec
     "no_ops_reason: 'nothing-new-vs-page'",
     "'all-nuggets-duplicate'",
     "'insufficient-substance'",
-    'finalize scaffolds its title and nav',
+    'finalize scaffolds it from the section ops',
+    'When needs_page_title is true and you return ops, include page_title',
     'A DECISION nugget is an ordinary nugget: land it as an op',
     'Payload:',
   ]) assert.ok(brief.includes(rule), `brief lacks: ${rule}`);

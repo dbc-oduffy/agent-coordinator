@@ -18,7 +18,7 @@ blobs inherited from the other parent are not judged again; the real index is ne
 A failure while building the copy falls back to the real index (the stricter reading).
 
 An unresolvable engine root exits 1. An engine that does not yet ship the entry point
-warns on stderr naming it and exits 0 (the live check waits on agent-klabauter run 65adb0), so
+warns on stderr naming it and exits 0, so
 the wiring never refuses a valid commit; once present, the gate's own exit code is propagated. The registry's
 `override_env` (COORDINATOR_OVERRIDE_PRECOMMIT_STATE_SIZE) is honored by the hook
 body around this wrapper, not here.
@@ -38,6 +38,16 @@ if str(_SCRIPTS) not in sys.path:
     sys.path.insert(0, str(_SCRIPTS))
 
 from _win_portability import no_console_spawn_kwargs, noninteractive_git_env  # noqa: E402
+
+def _temp_dir_or_none() -> str | None:
+    """The coordinator temp root for the merge-index copy, or None (system default) when it does not resolve."""
+    try:
+        from _coordinator_temp import coordinator_temp_root
+
+        return str(coordinator_temp_root("state-size-precommit"))
+    except Exception:
+        return None
+
 
 _GATE_NAME = "coordinator-precommit-state-blob-check"
 _TAG = "[state-size-precommit-guard]"
@@ -115,7 +125,7 @@ def _filtered_index_copy() -> str | None:
         ]
         if not inherited:
             return None
-        fd, tmp = tempfile.mkstemp(prefix="state-size-index-")
+        fd, tmp = tempfile.mkstemp(prefix="state-size-index-", dir=_temp_dir_or_none())
         os.close(fd)
         try:
             shutil.copyfile(_active_index_path(), tmp)

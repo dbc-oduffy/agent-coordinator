@@ -7,7 +7,7 @@ Tripwire token: CORPUS-FIRST-GUARD. Registered once in hooks.json on
 
 Legs, each judged only on a topic the repo's declaration claims (`_corpus_first.is_declared_topic`):
   - WEB: WebSearch query; WebFetch url + prompt; a `*research` Workflow whose args carry a web
-    target; an Agent of type lean-web or research-scout whose prompt is on topic. Guided with the
+    target; an Agent of type lean-web, research-scout or the built-in web-fetch whose prompt is on topic. Guided with the
     declaration's entry point unless this session recorded an empty declared-band query sharing a
     content token with the lookup.
   - CORPUS: project_semantic_search, project_rag_blended_query, project_band_search naming no
@@ -32,10 +32,9 @@ if str(_SCRIPTS_DIR) not in sys.path:
 import _corpus_first as _cf  # noqa: E402
 
 GUARD_ID = "guard-corpus-first"
-WEB_AGENT_TYPES = frozenset({"lean-web", "research-scout"})
+WEB_AGENT_TYPES = frozenset({"lean-web", "research-scout", "web-fetch"})
 QUERY_KEYS = ("query", "question", "q", "text")
 CLIP = 120
-_WIKI_ANCHOR = "coordinator/docs/wiki/coordinator-tripwires/tripwire-registry/corpus-first-guard.md"
 _WEB_TARGET_RE = re.compile(r"\bweb\b|WebSearch|WebFetch|https?://", re.IGNORECASE)
 
 
@@ -129,7 +128,7 @@ def main() -> int:
         from _protected_act import advise_and_record
 
         advise_and_record(GUARD_ID, text, "PreToolUse")
-        emit(compose(text, anchor=_WIKI_ANCHOR), CHANNEL_ADDITIONAL_CONTEXT)
+        emit(compose(text), CHANNEL_ADDITIONAL_CONTEXT)
     except Exception as exc:
         sys.stderr.write(f"guard-corpus-first fail-open: {type(exc).__name__}: {exc}\n")
     return 0

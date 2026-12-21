@@ -111,28 +111,6 @@ REGISTRY: Tuple[StartGuard, ...] = (
     StartGuard("session_start_register_published_engine",
                "session-start-register-published-engine.py",
                frozenset({"startup", "resume", "clear", "compact", "fork"})),
-    # LIFECYCLE OWNER FOR THE http FORWARDER, folded here rather than given its
-    # own registration. Its module docstring said "NOT REGISTERED HERE ... the
-    # DR's own Consequences section defers that wiring to a later chunk" -- this
-    # is that chunk (C10). Left unregistered it was inert: the resident forwarder
-    # on this box was started once by hand and nothing revived it.
-    #
-    # THIS IS LOAD-BEARING THE MOMENT ANY ENTRY IS type: "http". A dead forwarder
-    # is not a deny, it is a CONNECTION REFUSAL at the harness -- a transport
-    # error, which the http path FAILS OPEN on. Every guard behind that transport
-    # then goes silently inert fleet-wide, which is a worse shape than the outage
-    # 084654c8b reverted: an outage announces itself, a silent disarm does not.
-    #
-    # All five sources deliberately. The forwarder is a MACHINE-WIDE resident, so
-    # the session that finds it missing is whichever one starts next -- there is
-    # no reason that should be a `startup` in particular, and narrowing this set
-    # would leave a box whose sessions all resume/fork with no forwarder at all.
-    # Costs nothing on the overwhelmingly common path: the guard probe-binds,
-    # loses to the incumbent, and treats losing as success (its own "ENSURE, NOT
-    # SPAWN-BLINDLY" contract). Async and never-waits, per its own "NEVER WAIT".
-    StartGuard("sessionstart_ensure_http_forwarder",
-               "sessionstart-ensure-http-forwarder.py",
-               frozenset({"startup", "resume", "clear", "compact", "fork"})),
     # PLUGIN-ROOT BREADCRUMB -- see `session-start-write-plugin-root-breadcrumb.py`'s own
     # module docstring for what this is and why it exists.
     #
@@ -179,7 +157,7 @@ REGISTRY: Tuple[StartGuard, ...] = (
     # waits on it, so sweep_boot's budget is untouched.
     StartGuard("session_start_index_freshness", "session-start-index-freshness.py",
                frozenset({"startup", "resume"})),
-    # Cross-box convergence of coordinator-content-repo's per-box day branches; detached, 4 h stamp, never waits.
+    # Cross-box convergence of the doctrine source's per-box day branches; detached, 4 h stamp, never waits.
     StartGuard("session_start_converge_box_branches", "session-start-converge-box-branches.py",
                frozenset({"startup", "resume", "compact"})),
     # LAST, so the cheap self-heals above never wait behind it. No per-leg timer: the 45 s registration timeout bounds it.

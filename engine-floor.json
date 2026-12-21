@@ -3,12 +3,12 @@
     {
       "repo": "agent-klabauter",
       "version": "0.1.0",
-      "min_engine_sha": "6ce3530b1d1a328bf7c7c7dcbf71ec0568ce69fb"
+      "min_engine_sha": "4e66a77603fdf46202395198fcbb9aa3b91ae353"
     }
   ],
   "source": "agent-klabauter",
   "bumped_by": "DoE EM",
   "bumped_when": {
-    "agent-klabauter": "Coordinator 0.1.6 candidate pairs with the published engine stamped from Agent-Klabauter aad221090118fbda536e4e370c8d2647f25b3bae."
+    "agent-klabauter": "The repo research manifest uses the fire_check stage key, which engines before this one refuse."
   }
 }

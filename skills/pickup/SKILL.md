@@ -27,8 +27,8 @@ After reconciliation, apply [Notes](#notes) before dispatching or executing a di
 
 **On arriving at a parked baton** run `coordinator-invoke baton.awaiting_gate_recheck '{}'`. `machine_condition_met` true: route the seed or clear the gate. Otherwise, if `parked_days` shows the holder sat too long, send its `memo_draft` (correct `--to` when `holder_source` is not `field`); the op sends no memo.
 
-**A park, hold or refire-once-X names its blocker in a durable record (repo-relative path) and surfaces it to the PM** (`A-PARK-NAMES-ITS-BLOCKER-IN-A-DURABLE-RECORD`).
-**A halt is diagnosed, then cleared in-run or by the EM:** blocker, evidence, a reproduction command and a clearing action; a failing test gets a fix leg, a late revision a replan in place, otherwise refire, `workflow.revise` or the one-executor route. It reaches the PM only when its clearing action is a PM decision, never by count or time; an undiagnosed ask is never a wait (`A-PM-ASK-CARRIES-ONE-HALT-BUDGET-ACROSS-ITS-RUNS`). <!-- engine-gap: field=halted.diagnosis producer=unknown memo=pm-ask-halt-budget-engine-gap.md -->
+**A park, hold or refire-once-X names its blocker in a durable record (repo-relative path) and surfaces it to the PM; an engine run is held only by `run.hold`** (`A-PARK-NAMES-ITS-BLOCKER-IN-A-DURABLE-RECORD`).
+**A halt is diagnosed, then cleared in-run or by the EM:** blocker, evidence, a reproduction command and a clearing action; a failing test gets a fix leg, a late revision a replan in place, otherwise refire, `workflow.revise` or the one-executor route. It reaches the PM only when its clearing action is a PM decision, never by count or time; an undiagnosed ask is never a wait (`A-PM-ASK-CARRIES-ONE-HALT-BUDGET-ACROSS-ITS-RUNS`). <!-- engine-gap: field=halted.diagnosis producer=unknown memo=2026-12-19-coordinator-content-repo-em-halt-diagnosis-and-refactor-floor-unenforced.md -->
 <!-- engine-gap: field=park.resume_on_blocker_clear producer=unknown memo=park-resume-on-blocker-clear-engine-gap.md -->
 
 **Reconcile before executing anything.** Per-item evidence is a candidate, never a verdict; a changed target/scope/AC on a stamped-authorization mismatch surfaces to the PM.
@@ -36,7 +36,7 @@ After reconciliation, apply [Notes](#notes) before dispatching or executing a di
 - **A claimed failure count is hypothesis**: classify CLASS (collection vs runtime) and dep-TIER first.
 - **An aged baton can be superseded under another slug**: topic-search every branch and the archive first.
 - **A cited surface already changed on disk may be a crashed peer's landed work**: read its commit history (all branches) before re-implementing.
-- **A dissolved gate is not a cleared one** ([Spinoff handoffs](../../docs/wiki/baton-lifecycle/spinoff-handoffs.md) § Awaiting_gate aging); an anti-scope constraint decays — re-verify its witness (`spinoff-handoffs.md` § Pickup-side premise check).
+- **A dissolved gate is not a cleared one** ([Spinoff handoffs](../../docs/wiki/baton-lifecycle/spinoff-handoffs.md) § Awaiting_gate aging); an anti-scope constraint decays — re-verify its witness (there, § Pickup-side premise check).
 - **A baton item with no live owner is mine**, never "waiting on others" (`A-BATON-ITEM-WITHOUT-A-LIVE-OWNER-IS-MINE`).
 - **An absence under `<path>` is evidence only if `<path>` still hosts that artifact class.**
 - **Before handing up**, read `pm_turns` and PM-ruling DRs; a matching order is engineering-class (`A-STANDING-PM-ORDER-IS-ENGINEERING-CLASS-NEVER-HANDED-UP`).

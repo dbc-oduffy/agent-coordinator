@@ -32,13 +32,23 @@ Intermediate/
 .project-rag-corpus-artifacts/
 .project-rag-corpus-store/
 
-# engine run state: only the files another box reads are tracked; the engine prunes the rest on retention
-state/warp/**
+# >>> state/warp run artifacts (managed by coordinator setup; synced in place)
+state/warp/*
 !state/warp/*/
-!state/warp/*/halted.json
-!state/warp/*/manifest.json
+state/warp/*/*
+!state/warp/*/run.json
+!state/warp/*/requirements.md
+!state/warp/*/pm-intent.md
+!state/warp/*/ask.md
+!state/warp/*/relayed-ask.md
 !state/warp/*/kept.json
+!state/warp/*/withheld-own-delta.json
 !state/warp/*/returns.json
+!state/warp/*/run-outcome.json
+!state/warp/*/manifest.json
+!state/warp/*/halted*
+!state/warp/*/landed*
+# <<< state/warp run artifacts
 
 # Tool caches (clangd writes .cache/clangd); machine state, never authored
 .cache/

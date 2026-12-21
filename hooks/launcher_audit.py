@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import sys
 from pathlib import Path
 
@@ -74,7 +75,7 @@ def resolve_exec_python3(
         raise ValueError(f"unsupported platform_kind: {platform_kind!r}")
 
     if is_exec_fn is None:
-        is_exec_fn = (lambda p: True) if platform_kind == "windows" else (lambda p: os.access(p, os.X_OK))
+        is_exec_fn = (lambda p: True) if platform_kind == "windows" else (lambda p: shutil.which(str(p)) is not None)
 
     sep = ";" if platform_kind == "windows" else ":"
     skipped_decoys: list[str] = []

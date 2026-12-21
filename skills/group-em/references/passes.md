@@ -25,7 +25,7 @@ coordinator_core.group_em.idle_report --repo-root <root> --group-em-session-id <
 
 **Ledger rows can arrive from the engine plane** via
 `state/subagent-share/<sid>/obligations-inbound.jsonl`; this plane is the ledger's sole writer.
-Contract: `coordinator/docs/wiki/cross-repo-communication/obligations-inbound-intake.md`.
+Contract: the "Obligations-inbound intake" comment block in `hooks/scripts/_next_move_ledger.py`.
 Tripwire: `A-SECOND-WRITER-TO-A-REWRITTEN-FILE-LOSES-ROWS-SILENTLY`.
 
 **Procedure, per invocation:**

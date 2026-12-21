@@ -261,8 +261,7 @@ vectors are behind HEAD, whoever owns its branch, and suggest the embed as one l
 `project_rag_cli.py reindex --incremental` (existing vectors reused) on the fleet embed box
 (`machine-local get fleet.embed_box`; unset = say so, no fallback box). Only an explicit human ask in that
 turn starts it, and then only after `box-memory-snapshot.py --admit-peak <GiB>` admits; HOLD (exit 4) is
-reported, never silently skipped. The UE engine corpus is excluded
-(`coordinator/docs/wiki/coordinator-tripwires/a-branch-owner-builds-the-index-and-no-trigger-embeds.md`).
+reported, never silently skipped. The UE engine corpus is excluded.
 
 After the chained `/workday-start` returns, emit the combined summary below.
 

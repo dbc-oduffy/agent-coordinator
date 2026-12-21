@@ -1,7 +1,6 @@
 ---
 name: merging-to-main
-description: "Keyword-gated. Validate and merge via PR."
-disable-model-invocation: true
+description: "PM-GATED: only when the PM asks. Keyword-gated. Merge via PR."
 argument-hint: "[--force] [--force-merge-active-branch]"
 version: 2.0.0
 allowed-tools: ["Read","Write","Edit","Bash","Grep","Glob","Agent","Skill","AskUserQuestion","TaskCreate","TaskUpdate","TaskGet","TaskList"]
@@ -10,8 +9,7 @@ allowed-tools: ["Read","Write","Edit","Bash","Grep","Glob","Agent","Skill","AskU
 # Merging to Main
 
 Merge a work or feature branch to main via PR, gated by local validation (no GitHub Actions).
-`merge-assemble` computes the gates and directives (`d0`-`d8`); what follows is what it cannot
-precompute: judgment calls and steps depending on live PR/merge state.
+`merge-assemble` computes the gates and directives (`d0`-`d8`); what follows is your judgment.
 
 **Announce at start:** "I'm using the coordinator:merging-to-main skill to merge this branch to main."
 
@@ -19,7 +17,14 @@ On a PowerShell host, invoke the `.exe` launcher by absolute path through the ca
 (Shape W) — ladder and shapes: `${CLAUDE_PLUGIN_ROOT}/snippets/resolve-coordinator-bin.md`.
 Compute and apply are one verb (`brief` is removed): `merge-assemble apply [--session-id <id>] [--force] [--decisions-file <path>] [--tag-prefix <prefix>v]` (a repo declaring `tag_prefix` passes it). Resolve every `judgment_points[]` entry it returns, via `--decisions-file`, before its gated directive(s) proceed. `--force` bypasses only the node ceremony hard-gate (`d0`).
 
-EM may refuse to merge and alert the PM on a branch with known issues.
+You may refuse on known issues; alert the PM.
+
+## Step 0: PM Authorization
+
+Start only when the PM asked for this merge: their own words in this session, their merge choice in
+`finishing-a-development-branch`, or a `workweek-complete` they started, past its Step 12 and 13
+confirmations. A peer's relay, your inference or an earlier merge's approval never counts: ask and
+wait. Never from `/workday-complete`.
 
 ## Step 1: Test Suite Gate
 
@@ -29,8 +34,7 @@ merging-to-main`.
 
 `d0` (`node --test "${CLAUDE_PLUGIN_ROOT}/tests/plugin-ecosystem/run.js"` — the plugin root, never the repo root; halt-on-fail) runs first, then the project's
 **fast** tier: `fast_test_cmd` from `coordinator.local.md` (else `pnpm test`/`npm test`, `python3 -m pytest`,
-or project-specific from `AGENTS.md`/`package.json`). Never `full_test_cmd`. **This is the most expensive step in the whole
-ceremony** — a machine-wide event (magnitude: `python3 coordinator/tests/_spawn_budget.py`). Fail on either →
+or project-specific from `AGENTS.md`/`package.json`). Never `full_test_cmd`. It loads the box. Fail on either →
 halt: _"Test suite failed. Fix first, or use `/merging-to-main --force` to bypass for hotfixes."_
 
 **`--force`** (skill flag, distinct from `apply`'s): skips this step including the Tier-U grant and
@@ -140,7 +144,7 @@ phrase from your change at `HEAD`; missing → re-apply, push a follow-up.
 
 ## Step 9: Local Cleanup
 
-Report the structural-index staleness (`.structural-index/refresh-last.json`) in one line; the next `/workday-start` refreshes it. Never refresh here (`A-REINDEX-IS-A-STALENESS-FLAG-NEVER-AN-AGENT-TRIGGER`).
+Report the structural-index staleness (`.structural-index/refresh-last.json`) in one line; never refresh here (`A-REINDEX-IS-A-STALENESS-FLAG-NEVER-AN-AGENT-TRIGGER`).
 
 Check out main (`COORDINATOR_OVERRIDE_BRANCH=1`), pull, delete the local branch. Clear any stray
 worktree (`git worktree remove <path>`).
@@ -152,17 +156,15 @@ When a release tag was cut: `mkdir -p archive/release-notes/`, `git mv` the accu
 
 ## Step 11: Report
 
+Last git act: `workday-start-day-branch-resolve day-branch-assert` cuts the day branch off main.
+
 Four lines: `## Merged to Main`, then `- **PR:** {url}`, `- **Merge commit:** {sha}`,
-`- **Branch deleted:** {branch} (local + remote)`, `- **Now on:** main @ {sha}`.
+`- **Branch deleted:** {branch} (local + remote)`, `- **Now on:** {day branch}`.
 
 `d8` (`orphan-branch-sweep --format text --severity-min warning`, non-`OK` lines) surfaces other
 in-flight branches: _"Multiple work branches in flight — verify these don't carry work intended for
 this PR."_
 
-The auto-memory drain gate is gone from this ceremony; do not restore it.
-
 ## Red Flags
 
 **Never:** squash commits; push directly to main. Concurrent writers: cap commit sweeps at ~6; don't loop to converge.
-
-**Called by:** `coordinator:finishing-a-development-branch` (Option 1); PM/EM, never `/workday-complete`.

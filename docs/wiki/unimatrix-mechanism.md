@@ -152,7 +152,7 @@ so the registration shows in the UI.
   `PreInvocation` `injectSteps`; unloadable-guard fallback is fail-open `allow` with `"guard did not run"`,
   never `force_ask`). `PreInvocation` (`unimatrix-agy-hook-pretool.py --event PreInvocation`) is
   wired by `unimatrix-install.py` in `config/hooks.json` under the agy profile directory to drain both stashed advisories and queued peer messages into the next model invocation via `injectSteps`, without rewriting `run_command`.
-  `SessionStart` (`unimatrix-agy-hook-sessionstart.py`) registers root conversations in `external_registry` (`provider: agy`) and starts a `pending` leg: agy's SessionStart env
+  `SessionStart` (`unimatrix-agy-hook-sessionstart.py`) registers root conversations in `host_session_registry` (`provider: agy`) and starts a `pending` leg: agy's SessionStart env
   carries only the conversation id, so the leg has no token. It binds its endpoint, records the
   language-server address found from the agy pid's loopback listeners (`lsof` on POSIX; `iphlpapi` on Windows)
   and ancestor PID (`libproc` on macOS, `/proc` on Linux, snapshot on Windows),
@@ -177,7 +177,7 @@ so the registration shows in the UI.
   `unimatrix-peer-grok.py`, using spawn-free `_unimatrix/proc.py` `parent_pid` — `libproc` on macOS,
   zero `ps` spawns), and delivers each message as one
   write to that session's agent inbox. Delivery does not resume `grok -p` and does not type into the TUI. The listener's receipt returns to the
-  sender. Grok `external_registry`/`agent_role` parity and the macOS headless/SSH `osascript` guard in
+  sender. Grok `host_session_registry`/`agent_role` parity and the macOS headless/SSH `osascript` guard in
   `unimatrix-membership.py` are implemented in the engine.
   Install path: the install guide's "Grok host" section.
 - **Muse** receives messages through the installed `UserPromptSubmit` hook. When the
@@ -216,18 +216,17 @@ already reported success (observed: ssh exit 255 `Too many authentication failur
 undelivered). Mirrors are not dropped and no liveness probe was added.
 
 `SendMessage` to a mirror succeeds once the local bridge has the message, whatever the far leg
-does. The bridge counts a send delivered only when the far relay replies `ok` with the sha256 of
+does. The bridge counts a send handed to the far relay only when the far relay replies `ok` with the sha256 of
 that exact line; a refusal, a nonzero ssh exit, or a missing or mismatched digest
 (`unconfirmed: no far receipt for this line`) is a failure, and the bridge writes a
 delivery-failure notice (target and error) into the sender's inbox through the return leg's `write_local`, and records the send in
 `<settings home>/unimatrix/deliveries.jsonl` (last 100), each row carrying the line's sha256
-`digest`. `unimatrix-bridge.py status` prints recent sends as `delivered` or `FAILED` (tolerating `relay-in` rows in `deliveries.jsonl` that carry `at` without `ts`).
+`digest`. `unimatrix-bridge.py status` prints recent sends as `handed to`, `queued, not seen` or `FAILED` (tolerating `relay-in` rows in `deliveries.jsonl` that carry `at` without `ts`).
 `unimatrix-send.py` to a mirror reports the bridge's recorded outcome, or `unconfirmed` when none
 lands in time; check before resending. The mirror stays on the roster; there is no probe, retry or
 queue.
 
-`delivered` means the far relay flushed the line to the session's socket and recorded its
-receipt.
+A send is in one of four observed states: `handed to` (the router or relay accepted it), `queued, not seen` (it sits in the peer's inbox or spool), `seen at hook` (the receiver's own drain wrote a receipt) and `replied` (a reply row cites the id). Only a receiver-written row in `<settings home>/unimatrix/seen.jsonl` (one line per drained id: msg_id, family, session, at; read locally) proves `seen at hook`; a far-box receipt is not carried back, so a cross-box send reads `handed to` or `queued, not seen` until a reply cites the id.
 `unimatrix-doctor confirm <mirror-name>` asks the far relay for its receipt of the last
 delivery's digest: `CONFIRMED` (exit 0) or `UNCONFIRMED` with the reason (exit 1). A far relay
 without `receipts` mode prints `UNCONFIRMED: the far relay lacks receipts; upgrade it` (exit 1).

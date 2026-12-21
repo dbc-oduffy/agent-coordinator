@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """PreToolUse telemetry hook: EM probes made before the turn's engine submission.
 
 Purpose: in an interactive EM task turn that has not yet reached the engine, count each

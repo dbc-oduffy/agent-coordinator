@@ -379,13 +379,13 @@ Fix: a branch guard was added at the top of the sweep block. If the current bran
 
 This failure mode is not hookable at the PreToolUse layer (the script runs at SessionStart, not from a Bash tool call). The guard lives in the script itself.
 
-## Cross-box convergence (coordinator-content-repo)
+## Cross-box convergence
 
 Every box loads doctrine from its own day branch, and the only inbound flow to that branch was
 `origin/main`, which moves only on a PM merge. So a fix landed on one box reached no other box
 (a box that never merged `origin/main` lacks the statusline and hook-dispatcher fixes another box landed).
 The async SessionStart leg `session-start-converge-box-branches.py` now starts
-`_converge_box_branches.py` detached, at most once per 4 h per box, from a coordinator-content-repo git
+`_converge_box_branches.py` detached, at most once per 4 h per box, from a doctrine-source git
 checkout. In a bare mirror under the settings home it folds every day-shaped
 `<owner>/<box>/<date>` branch committed in the last 7 days, plus `origin/main`, into one
 integration commit, then moves each box's latest branch to it: fast-forward where the box has

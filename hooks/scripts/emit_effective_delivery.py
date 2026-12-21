@@ -219,7 +219,7 @@ _DUAL_DELIVERY_REASONS = {
 _DUAL_DELIVERY_REASONS["scripts/watchdog-undischarged-next-move.py"] = (
     "TWO EVENTS, ONE SCRIPT, per its own module docstring: directly registered on "
     "PostToolUse(Skill|Agent) to OPEN and DISCHARGE ledger obligations, and carried by "
-    "stop-dispatch.py for the one-shot Stop read that surfaces whatever is still "
+    "stop-dispatch.py for the one-shot Stop-event read that surfaces whatever is still "
     "undischarged. main() branches on payload shape. Removing either leg breaks the "
     "ledger -- emission without a read, or a read with nothing recorded."
 )

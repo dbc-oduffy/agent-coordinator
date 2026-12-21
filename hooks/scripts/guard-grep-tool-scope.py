@@ -32,9 +32,9 @@ def main() -> int:
             "permissionDecision": "deny",
             "permissionDecisionReason": (
                 "[guard] DENY-GREP-TOOL-SCOPE: non-scoped Grep target "
-                f"({classification}) is box poison. Use project-rag for discovery "
-                "or supply a scoped file or subpath. A file-type glob does not "
-                "lift this denial."
+                f"({classification}) is box poison. Use the project index "
+                "(`project_symbol`, `project_semantic_search`) for discovery or supply "
+                "a scoped file or subpath. A file-type glob does not lift this denial."
             ),
         }}))
     except Exception:

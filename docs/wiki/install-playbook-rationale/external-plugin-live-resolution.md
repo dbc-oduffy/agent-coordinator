@@ -65,14 +65,19 @@ to cached), **#38699** (`CLAUDE_PLUGIN_ROOT` inconsistent between hooks and agen
 - **Two-store investigation (mechanism 3 of spinoff): SOLVED** — registry is `known_marketplaces.json`;
   W0 wrote `settings.json`; this is bug #51806. Directory + git-URL marketplaces both byte-copy → do
   not deliver live in-place edit.
-- **`--plugin-dir` (NEW candidate, not in original spike): PASS for skills/agents, FAIL for hooks —
-  runtime-confirmed 2026-07-04.** This is the officially-supported path to the maximalist shape and
-  closes the Director of Engineering F9's self-modification gap for skills/agents (source lives externally, resolved live
-  in-place, coordinator can edit its own live-resolving source). **Costs:** (1) launch must always
-  pass the flag (wrapper/alias); (2) **plugin-declared hooks do not fire** (#38699) — a coordinator
-  delivered purely via `--plugin-dir` would lose its SessionStart/PreToolUse hook surface. Any
-  maximalist adoption (W4/W5/W6.4) must solve the hook leg separately (e.g. hooks registered via
-  `settings.json` rather than plugin-declared, or a hybrid where hooks stay in `~/.claude`).
+- **`--plugin-dir`: PASS for skills, agents and hooks** (hooks: § Hook REGISTRATION staleness). It is
+  the officially-supported path to the maximalist shape: source lives externally, resolves live
+  in-place, and the coordinator can edit its own live-resolving source. **Cost:** launch must always
+  pass the flag (wrapper/alias).
+
+### A box launched with `--plugin-dir`
+
+The plugin root a session loaded is recorded in `<settings home>/plugin-roots/<session_id>.json` as
+`{"plugin_root": ...}`, written at SessionStart by `session-start-write-plugin-root-breadcrumb.py`
+from the loading hook's own root. Other plugins' hooks read that record by the session id in their
+payload and never the plugin cache: the cache keeps old versions whose agent definitions differ from
+the live ones. On such a box disable the marketplace copy of the plugin (`enabledPlugins`) and
+remove its old cache versions.
 
 ## Runtime confirmation test — EXECUTED 2026-07-04 (fresh boot with `--plugin-dir`)
 

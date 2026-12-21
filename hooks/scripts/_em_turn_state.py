@@ -11,9 +11,7 @@ import json
 import os
 import re
 import sys
-import tempfile
 import time
-import uuid
 from pathlib import Path
 
 STATE_NAME = "em-turn-state.json"
@@ -42,7 +40,7 @@ def _write_state(hub, session_id: str, state: dict) -> bool:
     try:
         sdir = _session_dir(hub, session_id)
         sdir.mkdir(parents=True, exist_ok=True)
-        tmp = sdir / f"{STATE_NAME}.{uuid.uuid4().hex}.tmp"
+        tmp = sdir / f"{STATE_NAME}.{os.urandom(16).hex()}.tmp"
         tmp.write_text(json.dumps(state), encoding="utf-8")
         os.replace(tmp, sdir / STATE_NAME)
         return True
@@ -62,7 +60,7 @@ def _reap_markers(sdir: Path, keep_turn_id: str) -> None:
 
 def open_turn(hub, session_id: str, task: bool) -> bool:
     """Start a new turn: fresh turn_id, unsubmitted, earlier turns' markers reaped. True when persisted."""
-    turn_id = uuid.uuid4().hex
+    turn_id = os.urandom(16).hex()
     ok = _write_state(hub, session_id, {"turn_id": turn_id, "task": bool(task), "submitted": False})
     if ok:
         _reap_markers(_session_dir(hub, session_id), turn_id)
@@ -129,7 +127,9 @@ def _hub_index_dir() -> Path:
     if override:
         return Path(override)
     uid = os.getuid() if hasattr(os, "getuid") else 0
-    return Path(tempfile.gettempdir()) / f"coordinator-em-probe-hubs-{uid}"
+    from _light_stdlib import temp_dir
+
+    return Path(temp_dir()) / f"coordinator-em-probe-hubs-{uid}"
 
 
 def _private_index_dir() -> Path | None:

@@ -23,13 +23,33 @@ stages:
     template: repo-scope-prompt-template.md
     produces_brief: true
     output: "{{scratch_dir}}/scope.md"
+  - id: evidence-check
+    phase: Scope
+    agent_type: coordinator:lean-research-shell
+    model: haiku
+    effort: low
+    template: repo-evidence-check-prompt-template.md
+    fire_check: true
+    halts_unless: ok
+    depends_on: [scope]
+    schema:
+      type: object
+      required: [ok]
+      properties:
+        ok:
+          type: boolean
+        remedy:
+          type: array
+          items:
+            type: string
+    output: "{{scratch_dir}}/evidence-check.json"
   - id: prior-art
     phase: Scope
     agent_type: coordinator:prior-art-checker
     model: sonnet
     template: prior-art-prompt-template.md
     optional: true
-    depends_on: [scope]
+    depends_on: [scope, evidence-check]
     output: "{{scratch_dir}}/prior-art-check.md"
   - id: scout-haiku
     phase: Scouts

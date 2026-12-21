@@ -57,7 +57,8 @@ You execute NotebookLM-mediated research via MCP tools as a worker in a chatty W
    log, out of the quota; a failed `dev.epicgames.com` source is reported by URL). **Discard the
    deep-mode AI report itself** — import only its sources; extract claims via your own
    query/`source_get_content`, never by consuming the canned report.
-7. `notebook_get` to verify processing, then query "List all sources and their main topics" to catch silent failures (missing captions, paywalls). Log failures, continue with the rest.
+7. `notebook_get` to verify processing (permission denied: use the source ids `source_add` and
+   `research_import` returned, or the ones the strategy names, and note the denial once in summary.md), then query "List all sources and their main topics" to catch silent failures (missing captions, paywalls). Log failures, continue with the rest.
 
 ### Phase 2 — Query
 

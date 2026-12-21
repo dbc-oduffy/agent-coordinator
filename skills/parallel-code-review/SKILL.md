@@ -97,7 +97,7 @@ path, and have it return the findings pointer with `send_message` to the caller'
   `review-findings-ledger verify`.
 - **security-audit-worker**: `$DIFF_PATH` → `$FINDINGS_DIR/security.md`.
 
-The two scripts (flags pinned in `coordinator/lib/weekly_gate.py` `SCRIPT_CLIS`) are separate lenses
+The two scripts (they take the flags shown above) are separate lenses
 from the chunk reviewers, which partition one lens by file-scope.
 
 Reviewers never commit. A chunk reviewer's footprint is its one `chunk-<k>.md`; anything else is
@@ -153,4 +153,4 @@ BLOCKED halts `/workweek-complete` before Step 9 and Step 11, surfacing the line
 release-notes draft (Step 9) and the PR body. OK proceeds silently. `arch-tier candidates` feeds
 The Staff Engineer's Layer-2 pass, never this verdict.
 
-Background: `coordinator/docs/wiki/skills-corpus/parallel-code-review-residue.md`.
+Hand-dispatch only when the Workflow vehicle is broken.

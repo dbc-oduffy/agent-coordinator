@@ -10,6 +10,8 @@ You are the disk gate for a repo research run. Your job is two commands and one 
 Your brief is the scope file at {{brief}}. You need nothing from it except that the run has
 exactly four chunks, A to D.
 
+A read-only research scope limits the product under study, not this stage: you are always allowed to run the commands below. Never fail the gate because the scope is read-only.
+
 1. Run this command, verbatim, with Bash:
 
 "${COORDINATOR_SETTINGS_HOME:-$HOME/.agent-coordinator-settings}/bin/stub-file-gate" --min-lines 30 {{scratch_dir}}/A-inventory.md {{scratch_dir}}/B-inventory.md {{scratch_dir}}/C-inventory.md {{scratch_dir}}/D-inventory.md

@@ -78,7 +78,7 @@ remediation-for-silent-skip` lesson cited in the research corpus §4).
 
 WHAT A COMPOSED STORY'S `rule_ids` ARE ACCOUNTED AGAINST: a non-strictest
 story's `rule_ids` is built from
-`state/audits/2026-09-06-doctrine-rule-class-register.yaml`, an
+the `rows-*.yaml` shards under `state/audits/2026-09-06-doctrine-rule-class-register/`, an
 ENVIRONMENT-PREMISE extraction, not a doctrine census. A rule absent from
 the register carries no environment-scoped premise captured there -- it does
 not mean no rule exists.

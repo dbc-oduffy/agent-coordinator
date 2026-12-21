@@ -91,7 +91,7 @@ fire its `Workflow` line, then `terminal_commit_cli`; expect `close.kind` `xs-s-
 
 - `next_wave.batons` is empty, or `--waves` exhausted.
 - A wave lands zero `approved`, `execution_ready` and `closed` — it opened nothing. Report and stop. **Zero `approved` alone is not the test:** an all-S ready set approves nothing and still advances (`AN-ALL-S-WAVE-APPROVES-NOTHING-AND-STILL-ADVANCES`). The test is WAVE-level: sum the three lanes across every fire at this `waveIndex`. **Only a FINISHED wave counts**; **never land an unfinished fire** — resume it, or re-emit and re-fire, closing a finished XS with `archive-stamp-cli ship-handoff <path> --sha <sha> --archive` (`AN-UNFINISHED-WAVE-IS-NOT-A-WAVE-THAT-OPENED-NOTHING`).
-- The usage-limit advisory has fired — land the current wave, then stop with the reset time (`coordinator/docs/wiki/skills-corpus/usage-limit-pause.md`, `A-DRIVER-PAST-ITS-USAGE-THRESHOLD-FIRES-NOTHING-NEW`).
+- The usage-limit advisory (95% of the 5-hour window or 98% of the 7-day window; `usage_pause`) has fired — land the wave, then stop with the reset time (`A-DRIVER-PAST-ITS-USAGE-THRESHOLD-FIRES-NOTHING-NEW`).
 - `refused[]` is non-empty — report and stop.
 - `land-wave` exits 4 (still `errored`) — report each `opError` verbatim, stop.
 - `surfacedToPm` is non-empty — each is `pm_only`; **never re-queue one.** `adjudicated` entries are APM-closed and never PM-facing; report them by count. The driver escalates rather than decides.

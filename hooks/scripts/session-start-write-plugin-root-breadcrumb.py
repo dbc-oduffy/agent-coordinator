@@ -40,14 +40,24 @@ Contract:
             every session in the fleet with a stack trace; a missing breadcrumb only
             degrades its readers to their fallback.
 
+SESSION-KEYED RECORD. Beside the breadcrumb, `<settings home>/plugin-roots/<session_id>.json`
+holds `{"plugin_root": ...}`: this hook's OWN resolved root (`_own_root`), i.e. the plugin tree
+the session actually loaded, which a `--plugin-dir` launch makes differ from the installed
+record. Hooks of other plugins read it by the session id in their own payload. A session id that
+is not a plain id is refused, files older than 14 days are pruned from that folder only, and
+every failure is swallowed like the breadcrumb's.
+
 Idempotence: reads the current value first and writes nothing when it already matches this
 plugin's root, so a healthy box pays one small read per session and returns.
 """
 from __future__ import annotations
 
+import json
 import os
+import re
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 BREADCRUMB_RELATIVE_PATH = ".claude/.coordinator-plugin-root"
@@ -147,13 +157,63 @@ def write_breadcrumb(target: Path, fallback_root: str | None = None) -> str:
     return "written"
 
 
+PLUGIN_ROOTS_DIRNAME = "plugin-roots"
+PLUGIN_ROOTS_MAX_AGE_S = 14 * 24 * 3600
+_PLAIN_SESSION_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,127}")
+
+
+def write_session_plugin_root(session_id: object, folder: Path, root: str | None) -> bool:
+    """Write `<folder>/<session_id>.json` atomically and prune stale files in `folder`.
+    Returns False, writing nothing, for a non-plain session id or an unresolved root."""
+    if not isinstance(session_id, str) or not _PLAIN_SESSION_ID.fullmatch(session_id) or not root:
+        return False
+    folder.mkdir(parents=True, exist_ok=True)
+    cutoff = time.time() - PLUGIN_ROOTS_MAX_AGE_S
+    for entry in folder.iterdir():
+        try:
+            if entry.is_file() and not entry.is_symlink() and entry.stat().st_mtime < cutoff:
+                entry.unlink()
+        except OSError:
+            continue
+    target = folder / f"{session_id}.json"
+    fd, tmp_name = tempfile.mkstemp(dir=str(folder), prefix=target.name + ".")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            json.dump({"plugin_root": root}, fh)
+        os.replace(tmp_name, target)
+    except Exception:
+        try:
+            os.unlink(tmp_name)
+        except OSError:
+            pass
+        raise
+    return True
+
+
+def _write_session_record() -> None:
+    try:
+        payload = json.loads(sys.stdin.read() or "{}")
+    except Exception:
+        return
+    if not isinstance(payload, dict):
+        return
+    from _engine_root import _settings_home
+    write_session_plugin_root(
+        payload.get("session_id"), _settings_home() / PLUGIN_ROOTS_DIRNAME, _own_root()
+    )
+
+
 def main() -> int:
     try:
         target = _breadcrumb_path()
         if target is not None:
             write_breadcrumb(target)
     except Exception:
-        return 0
+        pass
+    try:
+        _write_session_record()
+    except Exception:
+        pass
     return 0
 
 

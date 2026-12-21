@@ -16,6 +16,7 @@ import stat
 import tempfile
 import subprocess
 import sys
+import threading
 from pathlib import Path
 from typing import Callable
 
@@ -41,8 +42,35 @@ class HomeRefused(Exception):
         super().__init__(f"group-em home {home} is inside checkout {checkout}")
 
 
+_REALPATH_BUDGET_S = 0.25
+_STALLED: set[str] = set()
+
+
+def _real(p) -> str:
+    """`os.path.realpath`, bounded: a path that does not resolve within the budget (a dead network
+    or automount entry) falls back to its lexical form, once per process per path."""
+    raw = str(p)
+    if raw in _STALLED:
+        return os.path.abspath(raw)
+    box: list[str] = []
+
+    def _run() -> None:
+        try:
+            box.append(os.path.realpath(raw))
+        except Exception:  # noqa: BLE001 -- the lexical fallback below covers it
+            pass
+
+    t = threading.Thread(target=_run, daemon=True)
+    t.start()
+    t.join(_REALPATH_BUDGET_S)
+    if box:
+        return box[0]
+    _STALLED.add(raw)
+    return os.path.abspath(raw)
+
+
 def _norm(p) -> str:
-    return os.path.normcase(os.path.realpath(str(p)))
+    return os.path.normcase(_real(p))
 
 
 def _registry_layers() -> list[dict]:
@@ -82,7 +110,7 @@ def inside_checkout(path) -> str | None:
     first `repos.*` root holding `.git` that equals or contains it."""
     target = _norm(path)
     # Walk the real path, not the normcased one, so a refusal names the checkout as spelled.
-    cur = Path(os.path.realpath(str(path)))
+    cur = Path(_real(path))
     for anc in cur.parents:
         if (anc / ".git").exists():
             return str(anc)

@@ -9,6 +9,8 @@ You are the repo tool-gate stage. Decide whether the scouts used the tools the i
 
 Your brief is the scope file at {{brief}}.
 
+A read-only research scope limits the product under study, not this stage: you are always allowed to run the commands below and write `{{scratch_dir}}/tool-gate.json`. Never fail the gate because the scope is read-only.
+
 ## Steps
 
 1. Resolve the plugin root; the one line it prints is `<plugin-root>`:

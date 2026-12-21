@@ -1,10 +1,8 @@
 # A cross-repo block opens a conversation
 
 A leg blocked on a sibling repo may not be parked on the word "blocked". It rests only on an
-**addressed, answered exchange**. The three conjuncts below are the whole operative rule. Full
-definition, adversarial cases, and the carrier decision live in the doctrine source repo at
-`coordinator/docs/wiki/cross-repo-communication/cross-repo-block-exchange-predicate.md`, which is fleet-internal and does
-not ship — its absence from an installed or mirrored tree is expected, not a missing page.
+**addressed, answered exchange**. The three conjuncts below are the whole operative rule.
+Refused shortcuts: sending and waiting, an fyi, addressing a repo or mirror instead of a `--list-receivers` id, an undelivered draft, a hand-written reply, an unrelated inbound memo, a bare receipt ack, and prose like "we agreed in session".
 
 ## The three conjuncts
 
