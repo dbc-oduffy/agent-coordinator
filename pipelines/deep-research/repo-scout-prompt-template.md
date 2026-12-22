@@ -52,7 +52,7 @@ never by writing out content you read. `<inv>` is `{{scratch_dir}}/<chunk letter
 
 Confirm the two sizes match before writing to `<inv>`. On a mismatch, stop: leave `<inv>` unwritten and report it
 in your return. Name the copy in your return line. **Never delete or move** any inventory or copy of one;
-re-stubbing is an overwrite in place.
+re-stubbing is an overwrite in place, by step 1 of **Rewriting an existing inventory** (Scratch Directory).
 
 **Recovery run.** If `{{scratch_dir}}/<chunk>-inventory.md` already exists for your chunk letter
 when you start, a previous scout left it missing or short: you are a recovery run. Back it up as above;
@@ -63,6 +63,15 @@ brief's `## Recovery Notes` section (create the section if absent): `chunk <lett
 ## Scratch Directory
 
 **Write each assigned chunk's inventory to:** {{scratch_dir}}/<chunk letter>-inventory.md
+
+**Rewriting an existing inventory** (`<inv>`): change it in place, so the file is never absent.
+
+1. To rewrite an existing `<chunk letter>-inventory.md`, after its backup, use exactly one of the allowed methods.
+   - Allowed: `Write` or `Edit` (Claude) on the same path; apply_patch `*** Update File: <inv>` (Codex) with the whole new body as hunks; POSIX `cat > <inv> <<'EOF'` or `printf ... > <inv>`; PowerShell `Set-Content -LiteralPath <inv>` or `Out-File -LiteralPath <inv>`.
+   - Forbidden on any inventory or `.prev`: apply_patch `*** Delete File`, apply_patch `*** Move to`, `rm`, `del`, `Remove-Item`, `mv`, `Move-Item`, `Rename-Item`, `git rm`, `git mv`.
+
+   Deleting then re-adding (`*** Delete File` then `*** Add File`) is a delete, not an overwrite, and fails the run,
+   even when a byte-exact copy exists.
 
 If the brief's `Comparison` field names a project (comparison mode), apply the next section.
 
@@ -100,6 +109,8 @@ Produce inventory files at the paths above. After writing each inventory, verify
 - `{{scratch_dir}}/<chunk letter>-inventory.md` ← `# Inventory: chunk <chunk letter>\n\n_Entries appended below._\n`
 
 Where an inventory already exists, back it up first (**Inventory backup**: `cp -p` or `Copy-Item -LiteralPath`, sizes match) and only then stub it. The scout gate enforces this, and fails a rewrite that drops entries with no such copy.
+Stub it by step 1 of **Rewriting an existing inventory**: `*** Update File` (Codex), `Write` (Claude), or a shell
+overwrite (`cat > <inv>` / `Set-Content -LiteralPath <inv>`). Never `*** Delete File` then `*** Add File`.
 
 Verify them with `Bash ls -la` on those paths. Only then begin Reading repo files. If a Write fails, retry — do NOT switch to inline output. This probe breaks the TEXT-ONLY hallucination before it can take hold and gives the EM an early disk signal that you are on-protocol.
 

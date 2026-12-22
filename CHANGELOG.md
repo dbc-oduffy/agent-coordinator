@@ -4,6 +4,10 @@ All notable changes to agent-coordinator are documented here.
 
 ## [Unreleased]
 
+## [0.1.19] — 2026-12-22
+
+- The repo research scout, rescout and stub prompts state how to rewrite an existing chunk inventory in place, and forbid deleting, moving or renaming any inventory or `.prev` copy, including apply_patch `*** Delete File` followed by `*** Add File`. The stub prompt also takes a byte-exact `.prev` copy of a short inventory before overwriting it.
+
 ## [0.1.18] — 2026-12-22
 
 - The repo research pipeline's first scout gate halts the run, before any rescout, when a scout broke a rules check or the gate itself failed. Chunks whose inventory is missing or short on disk, or short on the overlay's required tool calls, are rescouted and re-checked at tool-gate. A chunk no scout ever wrote is reported missing, not unbound. The gate's output keeps the check's stdout, checks and remedy.
