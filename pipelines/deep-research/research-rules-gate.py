@@ -17,14 +17,17 @@ inventory its transcripts show overwritten without a `.prev` copy.
 from __future__ import annotations
 
 import argparse
+import ctypes
 import fnmatch
 import hashlib
 import json
 import os
 import re
 import shlex
+import struct
 import sys
 from collections.abc import Callable, Iterator
+from datetime import datetime
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -101,12 +104,21 @@ _CD = re.compile(r"(?:^|[\s;&(])cd\s+" + _TOKEN)
 _SHELL_TARGETS = [
     re.compile(r"(?<![\d&])>>?\s*" + _TOKEN),
     re.compile(r"\btee\s+(?:-a\s+)?" + _TOKEN),
-    re.compile(r"\b(?:cp|mv)\s+(?:-\S+\s+)*[^\s;&|]+\s+" + _TOKEN),
+    re.compile(r"\b(?:cp|mv)\s+(?:-\S+\s+)*(?:\"[^\"\n]*\"|'[^'\n]*'|[^\s;&|]+)\s+" + _TOKEN),
     re.compile(r"\b(?:Set-Content|Add-Content|Out-File)\s+(?:-(?:Path|FilePath|LiteralPath)\s+)?" + _TOKEN, re.I),
-    re.compile(r"\bCopy-Item\b[^\n;|]*?\s-Destination\s+" + _TOKEN, re.I),
-    re.compile(r"\bCopy-Item\s+(?:-(?:Path|LiteralPath)\s+)?(?:\"[^\"]*\"|'[^']*'|[^\s;|\"'-][^\s;|]*)\s+(?!-)"
+    re.compile(r"\b(?:Copy-Item|cpi|cp)\b[^\n;|]*?\s-Destination\s+" + _TOKEN, re.I),
+    re.compile(r"\b(?:Copy-Item|cpi)\s+(?:-(?:Path|LiteralPath)\s+)?(?:\"[^\"]*\"|'[^']*'|[^\s;|\"'-][^\s;|]*)\s+(?!-)"
                + _TOKEN, re.I),
 ]
+# A byte copy: the verb in command position, and only arguments that leave the destination a separate byte copy
+# (no link flags, no third operand, no `-c`: a clone replaces the file, so an overwrite would read as new).
+_COPY_VERB = re.compile(r"(cp|Copy-Item|cpi)(?=[ \t])", re.I)
+_COMMAND_START = re.compile(r"(?:^|[;&|\n({]|\b(?:do|then|else)[ \t])[ \t]*(?:[\w./]*/)?$")
+_COPY_ARG = re.compile(r"""[ \t]+((?:"[^"\n]*"|'[^'\n]*'|\$\([^()\n]*\)|\$\{\w+\}|[^\s;&|<>(),'"{}])+)""")
+_COPY_END = re.compile(r"[ \t\r]*(?:$|[;&|\n)}#]|\d*>)")
+_CP_FLAG = re.compile(r"-[afpvX]+|--(?:(?:archive|force|verbose|preserve(?:=[\w,]+)?))?")
+_PS_PARAMS = {"-path": "source", "-literalpath": "source", "-destination": "destination"}
+_PS_SWITCHES = {"-force", "-passthru", "-verbose", "-confirm:$false"}
 _APPENDING = re.compile(r">>|tee\s+-a\s|Add-Content", re.I)
 _VAR = re.compile(r"\$\{(\w+)\}|\$(\w+)")
 _HEREDOC = re.compile(r"(<<-?[ \t]*(['\"]?)(\w+)\2[^\n]*\n).*?^[ \t]*\3[ \t]*$", re.M | re.S)
@@ -149,26 +161,67 @@ def _unquote(token: str) -> str:
 
 
 def _shell_writes(command: str) -> list[str]:
-    return [path for path, _ in _shell_write_events(command)]
+    return [path for _, path, _, _ in _shell_write_events(command)]
 
 
-def _shell_write_events(command: str) -> list[tuple[str, bool]]:
-    """`(path, appends)` in command order for the paths a shell command writes through a redirect, tee,
-    cp/mv/Copy-Item destination or *-Content/Out-File.
+def _copy_source(command: str, start: int, destination: str) -> "str | None":
+    """The source word of the byte-copy command at `start` writing `destination`, or None when it is not one."""
+    verb = _COPY_VERB.match(command, start)
+    if not verb or not _COMMAND_START.search(command[:start]):
+        return None
+    words, pos = [], verb.end()
+    while not _REDIRECT.match(command, pos) and (arg := _COPY_ARG.match(command, pos)):
+        words.append(arg.group(1))
+        pos = arg.end()
+    if not _COPY_END.match(command, pos):
+        return None
+    named: dict[str, str] = {}
+    positional: list[str] = []
+    rest = iter(words)
+    for word in rest:
+        if word.lower() in _PS_PARAMS:
+            named[_PS_PARAMS[word.lower()]] = next(rest, "")
+        elif word.lower() in _PS_SWITCHES or (verb.group(1) == "cp" and _CP_FLAG.fullmatch(word)):
+            continue
+        elif word.startswith("-"):
+            return None
+        else:
+            positional.append(word)
+    source = named.get("source") or (positional.pop(0) if positional else None)
+    target = named.get("destination") or (positional.pop(0) if positional else None)
+    if positional or not source or not target or not _unquote(target).startswith(_unquote(destination)):
+        return None
+    return _unquote(source)
+
+
+def _shell_write_events(command: str) -> list[tuple[int, str, bool, "str | None"]]:
+    """`(position, path, appends, copy_source)` in command order for the paths a shell command writes through
+    a redirect, tee, cp/mv/Copy-Item destination or *-Content/Out-File. `copy_source` is set only for a
+    byte-copy command (never `mv`).
 
     Trap: scouts write their inventory with `printf > $D/A-inventory.md` and `cat >> ...` far more
     often than with Write, so a gate reading only Write calls finds no scout at all. Simple
     `NAME=value` assignments, `for v in a b; do` loop items and `cd` bases are expanded; anything
     subtler is left unexpanded and simply fails to match.
     """
-    expand = _expander(command)
-    out: list[tuple[str, bool]] = []
+    expand = _expander(command, {name: _unquote(val) for name, val in _PS_ASSIGN.findall(command)})
+    # Heredoc and here-string bodies blanked in place: a copy written there is text, not a command.
+    code = command
+    for pattern in (_HEREDOC, _HERE_STRING):
+        code = pattern.sub(lambda m: " " * len(m.group(0)) if pattern is _HERE_STRING
+                           else m.group(1) + " " * (len(m.group(0)) - len(m.group(1))), code)
+    out: list[tuple[int, str, bool, "str | None"]] = []
     matches = sorted((m for pattern in _SHELL_TARGETS for m in pattern.finditer(command)), key=lambda m: m.start())
     for match in matches:
         head = match.group(0)
         appends = bool(_APPENDING.match(head)) or (head.lower().startswith("out-file")
                                                    and bool(re.match(r"[^\n;|]*-append", command[match.end():], re.I)))
-        out += [(t, appends) for t in expand(_unquote(match.group(1)))]
+        targets = expand(_unquote(match.group(1)))
+        word = _copy_source(code, match.start(), match.group(1))
+        sources: list = expand(word) if word else [None]
+        if len(sources) != len(targets):
+            sources = sources * len(targets) if len(sources) == 1 else [None] * len(targets)
+        out += [(match.start(), t, appends, s) for t, s in zip(targets, sources)]
     return out
 
 
@@ -376,10 +429,10 @@ def chunk_transcript(chunk: str, scratch: Path, transcripts: list[tuple[Path, st
     return writers[-1] if writers else None
 
 
-# An event is `(target, kind, new, old)`: kind is "truncate", "append", "edit", "delete" (removed or
-# moved away) or "read" (new is the whole file as shown, which does not witness its final newline; old
-# is `_TRIMMED` when the harness also trimmed trailing whitespace); new/old are otherwise None when the
-# transcript does not carry the bytes (a shell write or a Codex file change).
+# An event is `(target, kind, new, old)`: kind is "truncate", "append", "edit", "copy" (a byte-copy command;
+# old is its source path), "delete" (removed or moved away) or "read" (new is the whole file as shown, which
+# does not witness its bytes; old is `_TRIMMED` when the harness also trimmed trailing whitespace); new/old
+# are otherwise None when the transcript does not carry the bytes (a shell write or a Codex file change).
 _TRIMMED = "trimmed"
 
 
@@ -451,11 +504,13 @@ def _claude_events(path: Path) -> list[tuple]:
 
 
 def _command_events(command: str) -> list[tuple]:
-    writes = [(t, "append" if a else "truncate", None, None) for t, a in _shell_write_events(command)]
+    writes = [(pos, (t, "copy" if source else "append" if a else "truncate", None, source))
+              for pos, t, a, source in _shell_write_events(command)]
     expand = _expander(command)
-    writes += [(t, "append", None, None) for line in _IN_PLACE.findall(command)
-               for word in re.findall(_TOKEN, line) for t in expand(_unquote(word))]
-    return writes + [(t, "delete", None, None) for t in _shell_removals(command)]
+    writes += [(m.start(), (t, "append", None, None)) for m in _IN_PLACE.finditer(command)
+               for word in re.findall(_TOKEN, m.group(1)) for t in expand(_unquote(word))]
+    events = [event for _, event in sorted(writes, key=lambda w: w[0])]
+    return events + [(t, "delete", None, None) for t in _shell_removals(command)]
 
 
 def _entries(text: str) -> set[str]:
@@ -508,18 +563,18 @@ def _proof_sha(chunk: str, scratch: Path, transcript: Path) -> "str | None":
     return None
 
 
-def _writer_losses(chunk: str, scratch: Path, legs: list[list[tuple]], paths: list[Path], first: int = 0,
-                   carried: bool = False) -> list[tuple[Path, str]]:
+def _writer_losses(chunk: str, scratch: Path, legs: list[list[tuple]], paths: list[Path],
+                   first: int = 0) -> list[tuple[Path, str]]:
     """`(writer, reason)` in order for every writer from index `first` that deleted or moved the inventory,
-    or changed it without its own byte-exact `.prev` of the bytes the writers before it left.
+    or changed it without its own proven byte-exact `.prev` of the bytes the writers before it left.
 
     `legs[i]` are the events of `paths[i]`, oldest first; writers before `first` only supply the preimage.
-    A later writer's copy never clears a loss. With `carried`, a copy whose fidelity cannot be checked
-    is a loss too.
+    A later writer's copy never clears a loss.
     """
     out = []
     for i in range(first, len(legs)):
-        reason = _overwrote_without_prev(chunk, scratch, legs[:i], legs[i], paths[i - 1] if i else None, carried)
+        until = _mtime(paths[i]) if i + 1 < len(legs) else float("inf")
+        reason = _overwrote_without_prev(chunk, scratch, legs[:i], legs[i], paths[:i], until, paths[i])
         if reason:
             out.append((paths[i], reason))
     return out
@@ -529,19 +584,130 @@ def _headline(losses: list[tuple[Path, str]]) -> str:
     return _DELETED if any(reason == _DELETED for _, reason in losses) else losses[0][1]
 
 
-def _lossy_copy(chunk: str, scratch: Path, target: str, new, content, exact: "bool | None", sha) -> "bool | None":
-    """True when the `.prev` written at `target` differs from the known inventory bytes, False when it
-    matches them, None when nothing can be judged.
+def _leaf(target: str) -> str:
+    return target.replace("\\", "/").rsplit("/", 1)[-1]
 
-    `content` is the transcript's text: `exact` False when a read gave it, which does not witness line
-    endings or the final newline, None when trailing whitespace was trimmed too. `sha` is the disk
-    witness used when there is no content. With neither, or no copy to look at, nothing is judged.
-    """
-    if content is None and sha is None:
+
+def _prev_names(events: list[tuple], needles: set[str]) -> set[str]:
+    """Lowercased leaves of the `.prev` paths the events name, as a target or as a copy's source."""
+    return {_leaf(path).lower() for target, kind, _, old in events
+            for path in ((target, old) if kind == "copy" else (target,)) if _names(path, needles)}
+
+
+def _runtime_named(name: str) -> bool:
+    """True when the name was built at run time (`$(date ...)`, `$stamp`), so it is not the name on disk."""
+    return "$" in name or "`" in name
+
+
+_ADDED_TIME = 0x10000000  # macOS ATTR_CMN_ADDEDTIME
+_BIRTH_TIME = 0x800  # Linux STATX_BTIME
+
+
+def _added_time(path: Path) -> "float | None":
+    """macOS: when `path` was added to its directory."""
+    attrs = struct.pack("=HH5I", 5, 0, _ADDED_TIME, 0, 0, 0, 0)
+    out = ctypes.create_string_buffer(32)
+    if ctypes.CDLL(None).getattrlist(os.fsencode(path), attrs, out, len(out), 0):
         return None
-    named = scratch / target.replace("\\", "/").rsplit("/", 1)[-1]
-    # A stamp built by `$(date ...)` is not the name on disk: any matching copy then clears the rule.
-    copies = [named] if named.is_file() else sorted(scratch.glob(f"{chunk}-inventory.prev-*"))
+    _, seconds, nanos = struct.unpack_from("=Iqq", out.raw)
+    return seconds + nanos / 1e9
+
+
+def _statx_birth(path: Path) -> "float | None":
+    """Linux: the filesystem's birth time, None where the libc or filesystem has none."""
+    out = ctypes.create_string_buffer(256)
+    statx = getattr(ctypes.CDLL(None), "statx", None)
+    if statx is None or statx(-100, os.fsencode(path), 0, _BIRTH_TIME, out):  # -100: AT_FDCWD
+        return None
+    if not struct.unpack_from("=I", out.raw)[0] & _BIRTH_TIME:
+        return None
+    seconds, nanos = struct.unpack_from("=qI", out.raw, 80)  # stx_btime
+    return seconds + nanos / 1e9
+
+
+def _born(path: Path) -> float:
+    """When the file at `path` was created, kept across an in-place overwrite; minus infinity when the
+    platform cannot tell, so it never postdates a known time.
+    """
+    # Never mtime, POSIX ctime or macOS st_birthtime: `cp -p` sets or carries each of them.
+    try:
+        if os.name == "nt":
+            stat = path.stat()
+            born = getattr(stat, "st_birthtime", stat.st_ctime)
+        else:
+            born = _added_time(path) if sys.platform == "darwin" else _statx_birth(path)
+    except OSError:
+        born = None
+    return float("-inf") if born is None else born
+
+
+def _started(transcript: Path) -> "float | None":
+    """When the writer of `transcript` started: a Codex `stdout.jsonl` is created at launch and carries no
+    times; otherwise the first timestamped record. None when neither says.
+    """
+    if transcript.name == "stdout.jsonl":
+        return _born(transcript)
+    try:
+        with transcript.open("r", encoding="utf-8", errors="replace") as fh:
+            for line in fh:
+                if '"timestamp"' not in line:
+                    continue
+                try:
+                    stamp = json.loads(line)["timestamp"]
+                    return datetime.fromisoformat(stamp.replace("Z", "+00:00")).timestamp()
+                except (ValueError, KeyError, TypeError, AttributeError):
+                    continue
+    except OSError:
+        pass
+    return None
+
+
+def _created(path: Path, earlier_names: set[str], since: "float | None") -> bool:
+    """True when `path` is a file no earlier event named, born after `since`. An unknown `since` refuses."""
+    return (since is not None and since > float("-inf") and path.is_file()
+            and path.name.lower() not in earlier_names and _born(path) > since)
+
+
+def _own_copies(chunk: str, scratch: Path, target: str, earlier_names: set[str], since: "float | None",
+                until: float) -> list[Path]:
+    """The `.prev` files on disk that `target` names and this writer created.
+
+    A run-time name matches by glob: only files that appeared before `until` (the writer's end, when a
+    later writer exists).
+    """
+    name = _leaf(target)
+    if not _runtime_named(name):
+        named = scratch / name
+        return [named] if _created(named, earlier_names, since) else []
+    found = sorted(scratch.glob(f"{chunk}-inventory.prev-*"))
+    return [p for p in found if _created(p, earlier_names, since) and _born(p) <= until]
+
+
+def _recopied(rest: list[tuple], name: str, inventory: set[str]) -> bool:
+    """True when later events write over the `.prev` called `name` with anything but the same preimage."""
+    if _runtime_named(name):
+        return False
+    changed = False
+    for target, kind, _, old in rest:
+        if kind in ("read", "delete"):
+            continue
+        if _names(target, inventory):
+            changed = True
+        elif _leaf(target).lower() == name.lower():
+            if changed or kind != "copy" or not _covers(old, inventory):
+                return True
+    return False
+
+
+def _lossy_copy(copies: list[Path], new, witness: "str | None", sha) -> "bool | None":
+    """True when no `.prev` in `copies` equals the witnessed preimage byte for byte, False when one does,
+    None when there is no witness or nothing to compare.
+
+    `witness` is text an earlier write call carried; `sha` is a gate proof's digest, used when there is none.
+    `new` stands in for a copy that is no longer on disk.
+    """
+    if witness is None and sha is None:
+        return None
     try:
         found = [p.read_bytes() for p in copies]
     except OSError:
@@ -550,33 +716,40 @@ def _lossy_copy(chunk: str, scratch: Path, target: str, new, content, exact: "bo
         found = [new.encode("utf-8")]
     if not found:
         return None
+    if witness is None:
+        return not any(hashlib.sha256(data).hexdigest() == sha for data in found)
+    return witness.encode("utf-8") not in found
 
-    def lines(text: str) -> str:
-        return text.replace("\r\n", "\n").removesuffix("\n")
 
-    def same(data: bytes) -> bool:
-        if content is None:
-            return hashlib.sha256(data).hexdigest() == sha
-        if exact:
-            return data == content.encode("utf-8")
-        shown = data.decode("utf-8", errors="replace")
-        if exact is None:
-            return lines(shown).rstrip() == lines(content).rstrip()
-        return lines(shown) == lines(content)
-
-    return not any(same(data) for data in found)
+def _rewritten(text: "str | None", kind: str, new, old) -> "str | None":
+    """The inventory text after a write event, None once the transcript no longer carries its bytes."""
+    if kind == "truncate":
+        return new
+    if kind == "edit" and new is not None:
+        if not old and not text:
+            return new
+        if text is not None and old and old in text:
+            return text.replace(old, new)
+    return None
 
 
 def _overwrote_without_prev(chunk: str, scratch: Path, earlier: list[list[tuple]], scored: list[tuple],
-                            last_writer: "Path | None" = None, carried: bool = False) -> "str | None":
+                            earlier_paths: "list[Path] | None" = None,
+                            until: float = float("inf"), own: "Path | None" = None) -> "str | None":
     """Why the scored scout's handling of `<chunk>-inventory.md` fails, or None.
 
-    "deleted": it deleted or moved the inventory. "lossy": its first `.prev` copy differs from the
-    inventory bytes at that point, as shown by the transcripts or by the proof of `last_writer`.
-    `_LOST`: it wrote the inventory before copying it while earlier transcripts, or its own read, show
-    entries there, or it rewrote its own entries away. An earlier write whose bytes are unknown counts
-    as holding entries. `_UNPROVEN` (only with `carried`): such a preimage was copied, but the copy
-    cannot be checked.
+    "deleted": it deleted or moved the inventory. `_LOST`: it wrote the inventory before copying it while
+    earlier transcripts, or its own read, show entries there, or it rewrote its own entries away. An
+    earlier write whose bytes are unknown counts as holding entries.
+
+    Its first `.prev` passes only when proven: a byte-copy command from the inventory, run before this
+    writer's first inventory write, to a path this writer created, or bytes equal to the preimage (the
+    inventory before this writer changed it) as witnessed by an earlier write call or by the proof of the
+    last earlier writer. A read witnesses nothing. "lossy": the bytes differ from that witness. `_UNPROVEN`:
+    no such proof, whether or not the inventory holds entries. A path is this writer's only when no earlier
+    event names it; it is refused when born before the earlier writers' end, or before the start its own
+    transcript `own` shows, and when neither dates the writer. `until` bounds when a run-time-named copy
+    may appear.
     """
     if _removed(chunk, scratch, scored):
         return _DELETED
@@ -584,20 +757,19 @@ def _overwrote_without_prev(chunk: str, scratch: Path, earlier: list[list[tuple]
     copy = _needles(scratch, f"{chunk}-inventory.prev-")
     held: set[str] = set()
     unknown = False
-    content: str | None = None
-    exact = True
+    content: str | None = None  # what is known to be there, reads included
+    witness: str | None = None  # its exact bytes, from write calls only
     touched = False
+    preimage: str | None = None  # `witness` as it stood when this writer first wrote the inventory
 
     def track(kind: str, new, old) -> None:
-        nonlocal content, exact
-        if kind in ("read", "truncate"):
-            content, exact = new, True if kind == "truncate" else None if old == _TRIMMED else False
-        elif kind == "edit" and new is not None and not old and not content:
-            content, exact = new, True
-        elif kind == "edit" and new is not None and content is not None and old and old in content:
-            content = content.replace(old, new)
-        else:
-            content = None
+        nonlocal content, witness
+        if kind == "read":
+            if witness is not None and _entries(new) != _entries(witness):
+                witness = None
+            content = new
+            return
+        content, witness = _rewritten(content, kind, new, old), _rewritten(witness, kind, new, old)
 
     def apply(kind: str, new, old) -> None:
         nonlocal held, unknown
@@ -606,7 +778,7 @@ def _overwrote_without_prev(chunk: str, scratch: Path, earlier: list[list[tuple]
             return
         if kind == "delete":
             held, unknown = set(), False
-        elif kind == "truncate":
+        elif kind in ("truncate", "copy"):
             held, unknown = (set(), True) if new is None else (_entries(new), False)
         elif new is None:
             unknown = True
@@ -621,16 +793,32 @@ def _overwrote_without_prev(chunk: str, scratch: Path, earlier: list[list[tuple]
             if _names(target, inventory):
                 apply(kind, new, old)
     foreign = bool(held) or unknown
-    for target, kind, new, old in scored:
+    earlier_names = {name for events in earlier for name in _prev_names(events, copy)}
+    dates = [_mtime(p) for p in earlier_paths or []]
+    if own and (start := _started(own)) is not None:
+        dates.append(start)
+    since = max(dates, default=None)
+    for i, (target, kind, new, old) in enumerate(scored):
         if kind not in ("read", "delete") and _names(target, copy):
-            sha = None
-            if content is None and not touched and last_writer is not None:
-                sha = _proof_sha(chunk, scratch, last_writer)
-            lossy = _lossy_copy(chunk, scratch, target, new, content, exact, sha)
-            if lossy:
-                return _LOSSY
-            unproven = lossy is None and carried and not touched and (foreign or bool(_entries(content or "")))
-            return _UNPROVEN if unproven else None
+            name = _leaf(target)
+            named = earlier_names | _prev_names(scored[:i], copy)
+            copies = _own_copies(chunk, scratch, target, named, since, until)
+            if kind == "copy" and not touched and not _GLOB.search(old) and _covers(old, inventory):
+                if copies and not _recopied(scored[i + 1:], name, inventory):
+                    return None
+            else:
+                # The write call's own text stands in only for a literal name that left no file behind.
+                gone = (not _runtime_named(name) and name.lower() not in named
+                        and not (scratch / name).exists()
+                        and not any(k == "delete" and _leaf(t) == name for t, k, _, _ in scored[i + 1:]))
+                before = preimage if touched else witness
+                sha = None
+                if before is None and earlier_paths:
+                    sha = _proof_sha(chunk, scratch, earlier_paths[-1])
+                lossy = _lossy_copy(copies, new if gone else None, before, sha)
+                if lossy is not None:
+                    return _LOSSY if lossy else None
+            return _UNPROVEN
         if not _names(target, inventory):
             continue
         if kind != "read" and not touched and (foreign or bool(_entries(content or ""))):
@@ -641,7 +829,8 @@ def _overwrote_without_prev(chunk: str, scratch: Path, earlier: list[list[tuple]
             gone = {e for e in _entries(old) if e not in new}
             if gone and (any(e.startswith("### ") for e in gone) or not _entries(new)):
                 return _LOST
-        touched = touched or kind != "read"
+        if kind != "read" and not touched:
+            touched, preimage = True, witness
         apply(kind, new, old)
     return None
 
@@ -1094,7 +1283,7 @@ def _carried_scouts(
         paths = prior + wrote.get(chunk, [])
         try:
             legs = [_codex_events(p) for p in paths]
-            losses = _writer_losses(chunk, scratch, legs, paths, len(prior), carried=True)
+            losses = _writer_losses(chunk, scratch, legs, paths, len(prior))
         except (OSError, ValueError):
             losses = [(transcript, "transcript unreadable")]
         if losses:
@@ -1154,8 +1343,8 @@ def _claude_transcripts(scratch: Path, projects: Path) -> list[tuple[Path, str]]
 def _lost_without_overlay(
     scratch: Path, projects: Path, run_id: "str | None",
 ) -> "dict[str, tuple[str, list[tuple[Path, str]]]]":
-    """`{chunk: (fire, losses)}` for inventories a scout of this fire lost, lossily copied or deleted, when no
-    tool floor applies.
+    """`{chunk: (fire, losses)}` for inventories a scout of this fire lost, lossily copied, deleted or left an
+    unproven copy of, when no tool floor applies.
 
     No overlay means no scout evidence is owed, so evidence that cannot be read names no chunk.
     """
@@ -1200,6 +1389,9 @@ def _prev_remedy(chunk: str, reason: str) -> str:
     if reason == _LOSSY:
         return (f"Chunk {chunk}: the {chunk}-inventory.prev-<UTC stamp>.md copy is not a byte-exact copy of the "
                 f"inventory; re-scout it, copying with `cp -p` or `Copy-Item -LiteralPath`")
+    if reason == _UNPROVEN:
+        return (f"Chunk {chunk}: the {chunk}-inventory.prev-<UTC stamp>.md copy cannot be proven byte-exact; "
+                f"re-scout it, copying with `cp -p` or `Copy-Item -LiteralPath` to a new .prev file")
     return (f"Chunk {chunk}: {chunk}-inventory.md was overwritten before any "
             f"{chunk}-inventory.prev-<UTC stamp>.md copy; re-scout it, copying the inventory first")
 

@@ -4,6 +4,10 @@ All notable changes to agent-coordinator are documented here.
 
 ## [Unreleased]
 
+## [0.1.17] — 2026-12-22
+
+- The research scout gate fails any inventory `.prev` it cannot prove byte-exact (a witnessed byte copy, or a byte-for-byte compare against witnessed bytes), for current-fire and carried writers alike, and names the chunk, writer and reason. An inventory with no entries is held to the same proof.
+
 ## [0.1.16] — 2026-12-22
 
 - Research scouts back up an inventory with a shell byte copy, check its size, and never delete or move an inventory.
