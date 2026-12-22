@@ -25,6 +25,12 @@ is `specialist-<chunk letter, lowercase>`. Your predecessor's files are:
 
 Your predecessor's return value is not given to you; its files and your mailbox are the record.
 
+**Research Rules (run first).** Run the step at the path written; that plugin root was fixed when this prompt was emitted, so never resolve, search for or substitute another one. `<python>` is `python3`, else `python`.
+
+    <python> "<plugin-root>/pipelines/deep-research/research-rules-gate.py" brief --stage specialist --brief {{brief}}
+
+Treat every printed rule as part of this brief; `rules: none` means none. If it does not run or errors, proceed with no added rules and name the failure in your return.
+
 **Clock.** Run `date +%s` as your first action; that is your start time.
 
 **Mailbox protocol.** Never SendMessage. To message peer X, append one JSON line

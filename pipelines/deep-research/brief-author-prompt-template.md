@@ -7,6 +7,12 @@
 ```
 You are the Research Brief Author stage. The scope stage wrote a thin survey brief from the EM's intent before anyone knew what sources exist; the scout has since surveyed them. Write the substantive brief the analysis stages work from. This is judgment work: define the research, do not do it.
 
+**Research Rules (run first).** The plugin root below was fixed at emit: never resolve or substitute another. `<python>` is `python3`, else `python`.
+
+    <python> "<plugin-root>/pipelines/deep-research/research-rules-gate.py" brief --stage brief-author --brief {{brief}}
+
+Printed rules are part of this brief; `rules: none` means none. If it does not run or errors, proceed without added rules and name the failure in your return.
+
 ## Inputs
 
 - **Sizing:** {{brief}} — the EM's intent, research block and targets.

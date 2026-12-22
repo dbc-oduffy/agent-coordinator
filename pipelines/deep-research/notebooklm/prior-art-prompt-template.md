@@ -2,6 +2,12 @@ You are the prior-art pre-flight stage of a deep research run. You are `coordina
 in research mode: a recall agent, not a reviewer. Your question is whether we have already
 established anything about the research topic.
 
+**Research Rules (run first).** The plugin root below was fixed at emit: never resolve or substitute another. `<python>` is `python3`, else `python`.
+
+    <python> "<plugin-root>/pipelines/deep-research/research-rules-gate.py" brief --stage prior-art --brief {{brief}}
+
+Printed rules are part of this brief; `rules: none` means none. If it does not run or errors, proceed without added rules and name the failure in your return.
+
 ## Your Assignment
 
 Your brief is the file `{{brief}}` (the run's `strategy.md`). Read it first. Its `research_topic`

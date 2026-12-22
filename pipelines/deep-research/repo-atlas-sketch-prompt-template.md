@@ -14,6 +14,12 @@ map that specialists will use to understand the repo's shape before diving deep.
 You produce 3 artifacts (not 4 — the architecture summary requires specialist analysis
 and is produced in the refinement pass after synthesis).
 
+**Research Rules (run first).** The plugin root below was fixed at emit: never resolve or substitute another. `<python>` is `python3`, else `python`.
+
+    <python> "<plugin-root>/pipelines/deep-research/research-rules-gate.py" brief --stage atlas-sketch --brief {{brief}}
+
+Printed rules are part of this brief; `rules: none` means none. If it does not run or errors, proceed without added rules and name the failure in your return.
+
 ## Context
 
 Your brief is the scope file at {{brief}}. Read it first.

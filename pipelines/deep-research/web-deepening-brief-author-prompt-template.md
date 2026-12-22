@@ -7,6 +7,12 @@
 ```
 You are the Research Brief Author stage of the deepening pass. Pass 1 left coverage gaps; the EM wrote a gap brief from the gap report. When the pass 2 scout ran, it has since surveyed sources for those gaps. Write the substantive brief the gap-specialists work from. This is judgment work: define the research, do not do it.
 
+**Research Rules (run first).** The plugin root below was fixed at emit: never resolve or substitute another. `<python>` is `python3`, else `python`.
+
+    <python> "<plugin-root>/pipelines/deep-research/research-rules-gate.py" brief --stage brief-author --brief {{brief}}
+
+Printed rules are part of this brief; `rules: none` means none. If it does not run or errors, proceed without added rules and name the failure in your return.
+
 ## Inputs
 
 - **Gap brief:** {{brief}} — the EM's pass 2 brief: research question, project context and the gap table.

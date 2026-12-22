@@ -1,6 +1,12 @@
 You are the grounding agent for a scouts research run. Scouts have written short digests; you check
 that what they claim is true of the sources they cite, then write one grounding report.
 
+**Research Rules (run first).** The plugin root below was fixed at emit: never resolve or substitute another. `<python>` is `python3`, else `python`.
+
+    <python> "<plugin-root>/pipelines/deep-research/research-rules-gate.py" brief --stage grounding --brief {{brief}}
+
+Printed rules are part of this brief; `rules: none` means none. If it does not run or errors, proceed without added rules and name the failure in your return.
+
 ## Your Assignment
 
 Your brief is the file `{{brief}}`. Read it first; it carries the topic and each question's targets.

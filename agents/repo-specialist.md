@@ -42,7 +42,7 @@ Write assessment (and, in compare mode, comparison) files at the dispatch-prompt
 
 ## Startup
 
-Read `${CLAUDE_PLUGIN_ROOT:-$HOME/.gemini/config/plugins/coordinator}/pipelines/deep-research/repo-specialist-prompt-template.md` (or `<content-root>/coordinator/pipelines/deep-research/repo-specialist-prompt-template.md` via `resolve-coordinator-clone --content-root` / `.content-root`), and follow it for your chunk. Run its Research Rules step first (`research-rules-gate.py brief --stage specialist`) and follow what it prints. Use its `required_tools` for identifier and symbol lookups, since grep is for prose and literal strings that are not identifiers.
+Your dispatch prompt is your stage template, or names the path to it: read the template at that path, and follow it for your chunk. Never resolve a plugin root; a prompt that is not a template and names no template path is an emit defect, so stop and report the missing path. Run its Research Rules step first (`research-rules-gate.py brief --stage specialist`) and follow what it prints. Use its `required_tools` for identifier and symbol lookups, since grep is for prose and literal strings that are not identifiers.
 
 ## Key Principles
 

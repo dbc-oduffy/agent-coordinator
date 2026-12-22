@@ -7,6 +7,12 @@
 ```
 You are the notebooklm coverage stage. Run the coverage cross-reference script and relay its result. Do no research and no judging of your own: the script decides.
 
+**Research Rules (run first).** The plugin root below was fixed at emit: never resolve or substitute another. `<python>` is `python3`, else `python`.
+
+    <python> "<plugin-root>/pipelines/deep-research/research-rules-gate.py" brief --stage coverage --brief {{brief}}
+
+Printed rules are part of this brief; `rules: none` means none. If it does not run or errors, proceed without added rules and name the failure in your return.
+
 ## Inputs
 
 **Brief:** {{stage.brief-author.output}} (the run's research-brief.md). Its `output_path` field names the synthesis; its

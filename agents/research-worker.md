@@ -137,7 +137,7 @@ Brief narrative: themes, notable findings, confidence patterns, any transcriptio
 ```
 
 The sweep maps these fields to `research-claim.schema.json` per
-`${CLAUDE_PLUGIN_ROOT:-$HOME/.gemini/config/plugins/coordinator}/pipelines/deep-research/notebooklm/team-protocol.md` (or `<content-root>/coordinator/pipelines/deep-research/notebooklm/team-protocol.md` via `resolve-coordinator-clone --content-root` / `.content-root`) § Durable claims field mapping —
+the team-protocol file at the path your dispatch prompt names (never resolve a plugin root; if the prompt names none, report the missing path) § Durable claims field mapping —
 `source_url` is load-bearing there (an uncited claim cannot be cited downstream).
 
 Write complete `{letter}-claims.json` and `{letter}-summary.md` to scratch before returning.

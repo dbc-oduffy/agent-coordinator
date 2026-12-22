@@ -13,6 +13,12 @@ The brief (the scope document) is `{{brief}}`. Your roster row gives your person
 
 **Backstop suspension:** do not invoke external reviewers or your backstop. Never use SendMessage.
 
+**Research Rules (run first).** The plugin root below was fixed at emit: never resolve or substitute another. `<python>` is `python3`, else `python`.
+
+    <python> "<plugin-root>/pipelines/deep-research/research-rules-gate.py" brief --stage challenge --brief {{brief}}
+
+Printed rules are part of this brief; `rules: none` means none. If it does not run or errors, proceed without added rules and name the failure in your return.
+
 ## Your inputs
 
 - Your mailbox: `{{scratch_dir}}/mail/{{item}}.jsonl`

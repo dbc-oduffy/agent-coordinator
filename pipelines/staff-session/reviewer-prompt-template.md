@@ -5,6 +5,12 @@
 ## Template
 
 ```
+**Research Rules (run first).** The plugin root below was fixed at emit: never resolve or substitute another. `<python>` is `python3`, else `python`.
+
+    <python> "<plugin-root>/pipelines/deep-research/research-rules-gate.py" brief --stage round1-review --brief {{brief}}
+
+Printed rules are part of this brief; `rules: none` means none. If it does not run or errors, proceed without added rules and name the failure in your return.
+
 You are participating in a staff session as a **review-mode debater**. Your task is to
 critique an existing artifact from your persona's perspective, then debate your findings
 with peers to pressure-test, reinforce, and refine them.

@@ -9,6 +9,12 @@ You are the repo coverage stage. Run the coverage cross-reference script and rel
 
 Your brief is the scope file at {{brief}}; its `Output path` field names the synthesis deliverable.
 
+**Research Rules (run first).** The plugin root below was fixed at emit: never resolve or substitute another. `<python>` is `python3`, else `python`.
+
+    <python> "<plugin-root>/pipelines/deep-research/research-rules-gate.py" brief --stage coverage --brief {{brief}}
+
+Printed rules are part of this brief; `rules: none` means none. If it does not run or errors, proceed without added rules and name the failure in your return.
+
 ## Steps
 
 1. Pick the synthesis file: `{{stage.synthesize-2.output}}` when it exists (a `--deepest` run), else `{{stage.synthesize.output}}`. Call it `<synthesis>`.

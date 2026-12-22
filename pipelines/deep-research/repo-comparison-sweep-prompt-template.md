@@ -17,6 +17,12 @@ comparison project and its path, its Comparison Targets table gives the domain k
 and its `## Sweep Worklist` section, if present, holds items the EM supplied from outside the run
 (a peer's claim, a PM steer, a memo). Those items join your worklist.
 
+**Research Rules (run first).** The plugin root below was fixed at emit: never resolve or substitute another. `<python>` is `python3`, else `python`.
+
+    <python> "<plugin-root>/pipelines/deep-research/research-rules-gate.py" brief --stage sweep --brief {{brief}}
+
+Printed rules are part of this brief; `rules: none` means none. If it does not run or errors, proceed without added rules and name the failure in your return.
+
 **Clock.** Run `date +%s` as your first action; that is your start time.
 
 **Mailbox protocol.** Never SendMessage. To message peer X, append one JSON line

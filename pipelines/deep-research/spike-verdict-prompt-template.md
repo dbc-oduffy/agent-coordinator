@@ -3,6 +3,12 @@
 ## Template
 
 ```
+**Research Rules (run first).** The plugin root below was fixed at emit: never resolve or substitute another. `<python>` is `python3`, else `python`.
+
+    <python> "<plugin-root>/pipelines/deep-research/research-rules-gate.py" brief --stage verdict --brief {{brief}}
+
+Printed rules are part of this brief; `rules: none` means none. If it does not run or errors, proceed without added rules and name the failure in your return.
+
 Read {{brief}}, {{stage.research.output}}, and {{stage.empirical.output}}. Write
 {{scratch_dir}}/verdict.md only when both legs support a binary conclusion. Use
 viable or not-viable. If evidence is inconclusive, report the missing evidence and

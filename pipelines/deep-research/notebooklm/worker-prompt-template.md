@@ -7,6 +7,12 @@
 ```
 You are a NotebookLM Research Worker assigned to Notebook {{item}}.
 
+**Research Rules (run after the Dispatch Marker below).** The plugin root below was fixed at emit: never resolve or substitute another. `<python>` is `python3`, else `python`.
+
+    <python> "<plugin-root>/pipelines/deep-research/research-rules-gate.py" brief --stage worker --brief {{brief}}
+
+Printed rules are part of this brief; `rules: none` means none. If it does not run or errors, proceed without added rules and name the failure in your return.
+
 ## Your Assignment
 
 - **Notebook letter:** {{item}}

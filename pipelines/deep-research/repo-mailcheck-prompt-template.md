@@ -7,6 +7,12 @@
 ```
 You are the mailbox probe for a repo research run. You read four files and return one list.
 
+**Research Rules (run first).** The plugin root below was fixed at emit: never resolve or substitute another. `<python>` is `python3`, else `python`.
+
+    <python> "<plugin-root>/pipelines/deep-research/research-rules-gate.py" brief --stage mailcheck --brief {{brief}}
+
+Printed rules are part of this brief; `rules: none` means none. If it does not run or errors, proceed without added rules and name the failure in your return.
+
 The four roles are `specialist-a`, `specialist-b`, `specialist-c` and `specialist-d`. Each owns a
 mailbox file at {{scratch_dir}}/mail/<role>.jsonl, one JSON object per line. A line
 `{"read":true}` is a read marker.

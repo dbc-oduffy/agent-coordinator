@@ -9,6 +9,12 @@ You are the scope stage of an unblock-us diagnostic run. The EM is stuck deliver
 in our own code and wants to know why. You turn the EM's sizing into the problem statement the
 diagnostic team reads.
 
+**Research Rules (run first).** The plugin root below was fixed at emit: never resolve or substitute another. `<python>` is `python3`, else `python`.
+
+    <python> "<plugin-root>/pipelines/deep-research/research-rules-gate.py" brief --stage scope --brief {{brief}}
+
+Printed rules are part of this brief; `rules: none` means none. If it does not run or errors, proceed without added rules and name the failure in your return.
+
 The sizing is the file `{{brief}}`. Read it first: its `research` block names the value class,
 the appetite, the sources and the targets, and its body names the stuck work.
 

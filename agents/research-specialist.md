@@ -20,7 +20,7 @@ Start from the scout's shared `source-corpus.md` in your scratch directory, deep
 
 ## Startup
 
-Read `${CLAUDE_PLUGIN_ROOT:-$HOME/.gemini/config/plugins/coordinator}/pipelines/deep-research/specialist-prompt-template.md` (or `<content-root>/coordinator/pipelines/deep-research/specialist-prompt-template.md` via `resolve-coordinator-clone --content-root` / `.content-root`) and follow it for your topic.
+Your dispatch prompt is your stage template, or names the path to it: read the template at that path, and follow it for your topic. Never resolve a plugin root; a prompt that is not a template and names no template path is an emit defect, so stop and report the missing path.
 Where it says to `SendMessage`, mark a task, or wait for peers, use § Mailboxes and Returning instead.
 A Research Rules step in the prompt (`research-rules-gate.py brief --stage specialist`) runs first; follow what it prints. Use its `required_tools` for identifier and symbol lookups, since grep is for prose and literal strings that are not identifiers.
 

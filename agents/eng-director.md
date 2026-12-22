@@ -170,9 +170,9 @@ The lens applies to **resolution**, not representation: every position appears f
 
 ### Plan and Review Mode output
 
-The plan, review, and advisory templates arrive in your prompt from
-`${CLAUDE_PLUGIN_ROOT:-$HOME/.gemini/config/plugins/coordinator}/pipelines/staff-session/synthesizer-prompt-template.md` (or `<content-root>/coordinator/pipelines/staff-session/synthesizer-prompt-template.md` via `resolve-coordinator-clone --content-root` / `.content-root`) — follow them. Director rules
-on top:
+The plan, review, and advisory templates arrive in your prompt, or at the template path it names
+(read the template at that path) — follow them. Never resolve a plugin root; if your prompt carries
+neither, stop and report the missing path. Director rules on top:
 
 - **Plan mode** — the best plan the team can build, ready for `/enrich-and-review`. A mailbox concession doesn't resolve dissent unless the position document changed.
   Every unconverged topic gets a Dissent Note with each position condensed fairly and the Director of Engineering's

@@ -7,6 +7,12 @@
 ```
 You are the NotebookLM Research Scout. Read strategy.md and find the best sources for each notebook.
 
+**Research Rules (run first).** The plugin root below was fixed at emit: never resolve or substitute another. `<python>` is `python3`, else `python`.
+
+    <python> "<plugin-root>/pipelines/deep-research/research-rules-gate.py" brief --stage scout --brief {{brief}}
+
+Printed rules are part of this brief; `rules: none` means none. If it does not run or errors, proceed without added rules and name the failure in your return.
+
 ## Research Topic
 
 The `research_topic` field of the brief (frontmatter of {{brief}}).

@@ -3,12 +3,13 @@
 `brief --stage S --brief <file>` prints the rules the applicable overlays add to stage S ("rules: none" when no
 overlay applies; "rules: unknown -- <error>" and exit 1 when the brief or its **Path:** does not resolve).
 `scout --brief <scope.md> --scratch <dir>` answers "did each chunk's scout call the overlay's required tool
-families?" from the scouts' transcripts. `evidence --brief <scope.md> --scratch <dir> --backend <name>` answers, before
+families, and keep a `.prev` copy of any inventory they overwrote?" from the scouts' transcripts. `evidence --brief <scope.md> --scratch <dir> --backend <name>` answers, before
 any scout runs, "will `scout` be able to read this fire's scouts?". `synthesis --brief <scope.md> --synthesis <file>` answers "does the
 synthesis end with the declared sections?". A passing `scout` also leaves a per-chunk inventory proof in the scratch dir,
 which a later fire needs to carry that scout. The three gates print one JSON object {ok, rules, failed, remedy,
 checks, gate}, where `gate` is {path, sha256} of this script as it ran, and always exit 0 on a decided result; the calling stage reads `ok`. Unreadable input is ok:false,
-never a pass. No overlay applying is ok:true with rules "none".
+never a pass. No overlay applying is ok:true with rules "none", except that `scout` still fails a chunk whose
+inventory its transcripts show overwritten without a `.prev` copy.
 """
 
 from __future__ import annotations
@@ -19,6 +20,7 @@ import json
 import os
 import re
 import sys
+from collections.abc import Iterator
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -97,7 +99,11 @@ _SHELL_TARGETS = [
     re.compile(r"\btee\s+(?:-a\s+)?" + _TOKEN),
     re.compile(r"\b(?:cp|mv)\s+(?:-\S+\s+)*[^\s;&|]+\s+" + _TOKEN),
     re.compile(r"\b(?:Set-Content|Add-Content|Out-File)\s+(?:-(?:Path|FilePath|LiteralPath)\s+)?" + _TOKEN, re.I),
+    re.compile(r"\bCopy-Item\b[^\n;|]*?\s-Destination\s+" + _TOKEN, re.I),
+    re.compile(r"\bCopy-Item\s+(?:-(?:Path|LiteralPath)\s+)?(?:\"[^\"]*\"|'[^']*'|[^\s;|\"'-][^\s;|]*)\s+(?!-)"
+               + _TOKEN, re.I),
 ]
+_APPENDING = re.compile(r">>|tee\s+-a\s|Add-Content", re.I)
 _VAR = re.compile(r"\$\{(\w+)\}|\$(\w+)")
 
 
@@ -106,7 +112,12 @@ def _unquote(token: str) -> str:
 
 
 def _shell_writes(command: str) -> list[str]:
-    """Paths a shell command writes through a redirect, tee, cp/mv destination or *-Content/Out-File.
+    return [path for path, _ in _shell_write_events(command)]
+
+
+def _shell_write_events(command: str) -> list[tuple[str, bool]]:
+    """`(path, appends)` in command order for the paths a shell command writes through a redirect, tee,
+    cp/mv/Copy-Item destination or *-Content/Out-File.
 
     Trap: scouts write their inventory with `printf > $D/A-inventory.md` and `cat >> ...` far more
     often than with Write, so a gate reading only Write calls finds no scout at all. Simple
@@ -116,18 +127,21 @@ def _shell_writes(command: str) -> list[str]:
     env = {name: _unquote(val) for name, val in _ASSIGN.findall(command)}
     loops = {var: items.split() for var, items in _FOR.findall(command)}
     bases = [_unquote(d) for d in _CD.findall(command)]
-    out: list[str] = []
-    for pattern in _SHELL_TARGETS:
-        for raw in pattern.findall(command):
-            target = _VAR.sub(lambda m: env.get(m.group(1) or m.group(2), m.group(0)), _unquote(raw))
-            expanded = [target]
-            for var, items in loops.items():
-                if re.search(r"\$\{?" + var + r"\b", target):
-                    expanded = [re.sub(r"\$\{" + var + r"\}|\$" + var + r"\b", item, t) for t in expanded for item in items]
-            for t in expanded:
-                out.append(t)
-                if not re.match(r"^(?:[\\/~]|[A-Za-z]:)", t):
-                    out += [f"{base.rstrip('/')}/{t}" for base in bases]
+    out: list[tuple[str, bool]] = []
+    matches = sorted((m for pattern in _SHELL_TARGETS for m in pattern.finditer(command)), key=lambda m: m.start())
+    for match in matches:
+        head = match.group(0)
+        appends = bool(_APPENDING.match(head)) or (head.lower().startswith("out-file")
+                                                   and bool(re.match(r"[^\n;|]*-append", command[match.end():], re.I)))
+        target = _VAR.sub(lambda m: env.get(m.group(1) or m.group(2), m.group(0)), _unquote(match.group(1)))
+        expanded = [target]
+        for var, items in loops.items():
+            if re.search(r"\$\{?" + var + r"\b", target):
+                expanded = [re.sub(r"\$\{" + var + r"\}|\$" + var + r"\b", item, t) for t in expanded for item in items]
+        for t in expanded:
+            out.append((t, appends))
+            if not re.match(r"^(?:[\\/~]|[A-Za-z]:)", t):
+                out += [(f"{base.rstrip('/')}/{t}", appends) for base in bases]
     return out
 
 
@@ -214,21 +228,129 @@ def _slashes(text: str) -> str:
     return text.replace("\\", "/").lower()
 
 
-def chunk_transcript(chunk: str, scratch: Path, transcripts: list[tuple[Path, str]]) -> Path | None:
-    """The newest transcript that writes `<scratch>/<chunk>-inventory.md`.
+def _needles(scratch: Path, leaf: str) -> set[str]:
+    """Lowercased substrings a write target carries when it names `<scratch>/<leaf>`.
 
     A write may name the scratch dir absolutely or repo-relative, so its last two path components
     plus the leaf also match (a run dir's name carries a timestamp and hash).
     """
-    leaf = f"/{chunk}-inventory.md".lower()
+    leaf = f"/{leaf}".lower()
     real = scratch.resolve()
-    needles = {
+    return {
         _slashes(str(scratch)).rstrip("/") + leaf,
         _slashes(str(real)).rstrip("/") + leaf,
         f"/{real.parent.name}/{real.name}".lower() + leaf,
     }
+
+
+def _chunk_writers(chunk: str, scratch: Path, transcripts: list[tuple[Path, str]]) -> list[Path]:
+    """Transcripts that write `<scratch>/<chunk>-inventory.md`, oldest first."""
+    needles = _needles(scratch, f"{chunk}-inventory.md")
     hits = [p for p, text in transcripts if any(n in text for n in needles)]
-    return max(hits, key=lambda p: (p.stat().st_mtime, str(p)), default=None)
+    return sorted(hits, key=lambda p: (p.stat().st_mtime, str(p)))
+
+
+def chunk_transcript(chunk: str, scratch: Path, transcripts: list[tuple[Path, str]]) -> Path | None:
+    """The newest transcript that writes `<scratch>/<chunk>-inventory.md`."""
+    writers = _chunk_writers(chunk, scratch, transcripts)
+    return writers[-1] if writers else None
+
+
+# A write event is `(target, kind, new, old)`: kind is "truncate", "append" or "edit"; new/old are
+# None when the transcript does not carry the bytes (a shell write or a Codex file change).
+
+
+def _claude_events(path: Path) -> list[tuple]:
+    """The write events of a Claude transcript in call order, leaving out calls that errored."""
+    calls: list[dict] = []
+    errored: set = set()
+    try:
+        with path.open("r", encoding="utf-8", errors="replace") as fh:
+            for line in fh:
+                if '"tool_use' not in line:
+                    continue
+                try:
+                    rec = json.loads(line)
+                except ValueError:
+                    continue
+                content = (rec.get("message") or {}).get("content") if isinstance(rec, dict) else None
+                for block in content if isinstance(content, list) else []:
+                    if not isinstance(block, dict):
+                        continue
+                    if block.get("type") == "tool_use":
+                        calls.append(block)
+                    elif block.get("type") == "tool_result" and block.get("is_error"):
+                        errored.add(block.get("tool_use_id"))
+    except OSError:
+        return []
+    events: list[tuple] = []
+    for block in calls:
+        if block.get("id") in errored:
+            continue
+        name, args = block.get("name"), block.get("input") or {}
+        target = args.get("file_path")
+        if name == "Write" and isinstance(target, str):
+            events.append((target, "truncate", str(args.get("content") or ""), None))
+        elif name in ("Edit", "MultiEdit") and isinstance(target, str):
+            for edit in args.get("edits") or [args]:
+                events.append((target, "edit", str(edit.get("new_string") or ""), str(edit.get("old_string") or "")))
+        elif name in _SHELL_TOOLS and isinstance(args.get("command"), str):
+            events += [(t, "append" if a else "truncate", None, None) for t, a in _shell_write_events(args["command"])]
+    return events
+
+
+def _entries(text: str) -> set[str]:
+    """What an inventory text holds beyond the header stub: its `###` headings, else its other lines."""
+    lines = [line.strip() for line in text.splitlines()]
+    heads = {line for line in lines if line.startswith("### ")}
+    return heads or {line for line in lines
+                     if line and not line.startswith("# ") and line != "_Entries appended below._"}
+
+
+def _overwrote_without_prev(chunk: str, scratch: Path, earlier: list[list[tuple]], scored: list[tuple]) -> bool:
+    """True when the scored scout dropped inventory entries before writing a `<chunk>-inventory.prev-*` copy.
+
+    Entries an earlier transcript left may not be truncated at all; the scout's own may not be rewritten
+    away. An earlier write whose bytes are unknown counts as holding entries.
+    """
+    inventory = _needles(scratch, f"{chunk}-inventory.md")
+    copy = _needles(scratch, f"{chunk}-inventory.prev-")
+    held: set[str] = set()
+    unknown = False
+
+    def names(target: str, needles: set[str]) -> bool:
+        return any(n in "/" + _slashes(target) for n in needles)
+
+    def apply(kind: str, new, old) -> None:
+        nonlocal held, unknown
+        if kind == "truncate":
+            held, unknown = (set(), True) if new is None else (_entries(new), False)
+        elif new is None:
+            unknown = True
+        else:
+            added = _entries(new)
+            if any(h.startswith("### ") for h in held):
+                added = {e for e in added if e.startswith("### ")}
+            held = (held - _entries(old or "")) | added
+
+    for events in earlier:
+        for target, kind, new, old in events:
+            if names(target, inventory):
+                apply(kind, new, old)
+    foreign = bool(held) or unknown
+    for target, kind, new, old in scored:
+        if names(target, copy):
+            return False
+        if not names(target, inventory):
+            continue
+        if kind == "truncate" and (foreign or new is not None and any(e not in new for e in held)):
+            return True
+        if kind == "edit":
+            gone = {e for e in _entries(old) if e not in new}
+            if gone and (any(e.startswith("### ") for e in gone) or not _entries(new)):
+                return True
+        apply(kind, new, old)
+    return False
 
 
 def _mtime(path: Path) -> float:
@@ -464,9 +586,8 @@ def _recorded_codex_fire(scratch: Path, record: dict) -> tuple[Path, Path] | Non
     return repo, fire
 
 
-def _codex_transcript(path: Path, wanted: set[str], repo_arg: str | None) -> tuple[list[str], dict[str, int]]:
-    writes: list[str] = []
-    counts: dict[str, int] = {}
+def _codex_items(path: Path) -> Iterator[dict]:
+    """Each completed item of a Codex transcript, once."""
     seen: set[str] = set()
     with path.open(encoding="utf-8") as stream:
         for line in stream:
@@ -481,33 +602,52 @@ def _codex_transcript(path: Path, wanted: set[str], repo_arg: str | None) -> tup
             if not isinstance(item_id, str) or not item_id or item_id in seen:
                 continue
             seen.add(item_id)
-            kind = item.get("type")
-            if kind == "file_change" and item.get("status") == "completed":
-                changes = item.get("changes")
-                for change in changes if isinstance(changes, list) else []:
-                    if (isinstance(change, dict) and change.get("kind") in ("add", "update")
-                            and isinstance(change.get("path"), str)):
-                        writes.append(change["path"])
-            elif kind == "command_execution" and type(item.get("exit_code")) is int and item["exit_code"] == 0:
-                command = item.get("command")
-                if isinstance(command, str):
-                    writes.extend(_shell_writes(_unquote(_POWERSHELL_COMMAND.sub("", command, count=1))))
-            elif kind == "mcp_tool_call" and item.get("status") in ("completed", "failed"):
-                server, tool, args = item.get("server"), item.get("tool"), item.get("arguments")
-                if not isinstance(server, str) or not isinstance(tool, str) or not isinstance(args, dict):
-                    continue
-                name = f"mcp__{server}__{tool}"
-                if name not in wanted:
-                    name = f"mcp__{server.replace('-', '_')}__{tool}"
-                arg = args.get("repo")
-                if name in wanted and (repo_arg is None or isinstance(arg, str) and _repo_name(arg) == _repo_name(repo_arg)):
-                    counts[name] = counts.get(name, 0) + 1
+            yield item
+
+
+def _codex_item_events(item: dict) -> list[tuple]:
+    """The write events of one Codex item."""
+    kind = item.get("type")
+    if kind == "file_change" and item.get("status") == "completed":
+        changes = item.get("changes")
+        return [(change["path"], "truncate", None, None) for change in (changes if isinstance(changes, list) else [])
+                if isinstance(change, dict) and change.get("kind") in ("add", "update")
+                and isinstance(change.get("path"), str)]
+    if kind == "command_execution" and type(item.get("exit_code")) is int and item["exit_code"] == 0:
+        command = item.get("command")
+        if isinstance(command, str):
+            command = _unquote(_POWERSHELL_COMMAND.sub("", command, count=1))
+            return [(t, "append" if a else "truncate", None, None) for t, a in _shell_write_events(command)]
+    return []
+
+
+def _codex_events(path: Path) -> list[tuple]:
+    return [event for item in _codex_items(path) for event in _codex_item_events(item)]
+
+
+def _codex_transcript(path: Path, wanted: set[str], repo_arg: str | None) -> tuple[list[str], dict[str, int]]:
+    writes: list[str] = []
+    counts: dict[str, int] = {}
+    for item in _codex_items(path):
+        writes += [event[0] for event in _codex_item_events(item)]
+        if item.get("type") == "mcp_tool_call" and item.get("status") in ("completed", "failed"):
+            server, tool, args = item.get("server"), item.get("tool"), item.get("arguments")
+            if not isinstance(server, str) or not isinstance(tool, str) or not isinstance(args, dict):
+                continue
+            name = f"mcp__{server}__{tool}"
+            if name not in wanted:
+                name = f"mcp__{server.replace('-', '_')}__{tool}"
+            arg = args.get("repo")
+            if name in wanted and (repo_arg is None or isinstance(arg, str) and _repo_name(arg) == _repo_name(repo_arg)):
+                counts[name] = counts.get(name, 0) + 1
     return writes, counts
 
 
 def _codex_scouts(
     repo: Path, fire: Path, scratch: Path, wanted: set[str], repo_arg: str | None,
+    writers: "dict[str, list[Path]] | None" = None,
 ) -> dict[str, tuple[Path, dict[str, int]]]:
+    """Per chunk, the last scout of this fire to write its inventory; `writers` collects all of them in order."""
     agents = fire / "agents"
     index = agents / "transcript-index.jsonl"
     if index.resolve(strict=True) != index:
@@ -539,6 +679,8 @@ def _codex_scouts(
                     target = (repo / relative_or_absolute).resolve()
                     if target in targets:
                         scouts[targets[target]] = path, counts
+                        if writers is not None and path not in writers.setdefault(targets[target], []):
+                            writers[targets[target]].append(path)
     return scouts
 
 
@@ -578,13 +720,16 @@ def _started_at(record: dict) -> "float | None":
 
 def _carried_scouts(
     scratch: Path, current: Path, wanted: set[str], repo_arg: str | None,
+    writers: "dict[str, list[Path]] | None" = None,
 ) -> dict[str, tuple[Path, dict[str, int]]]:
     """Per chunk, the newest scout of an earlier fire of this scratch whose proof matches the inventory.
 
     "Earlier" is a fire record older than the current fire's and, where both records carry `started_at`,
     an earlier start: a record's mtime moves on every rewrite. A fire whose own evidence does not verify
-    contributes nothing. The caller still applies the tool floor.
+    contributes nothing. The caller still applies the tool floor. `writers` collects every verified
+    earlier fire's inventory writers, oldest fire first, proven or not.
     """
+    history: list[tuple[float, dict[str, list[Path]]]] = []
     current_record = _fire_registry(scratch.parents[2]) / f"{current.name}.json"
     cutoff = _mtime(current_record)
     try:
@@ -603,12 +748,18 @@ def _carried_scouts(
             bound = _recorded_codex_fire(scratch, found[1])
             if bound is None or bound[1] == current:
                 continue
-            scouts = _codex_scouts(*bound, scratch, wanted, repo_arg)
+            wrote: dict[str, list[Path]] = {}
+            scouts = _codex_scouts(*bound, scratch, wanted, repo_arg, wrote)
         except (ImportError, OSError, RuntimeError, TypeError, ValueError):
             continue
+        history.append((found[0], wrote))
         for chunk, (transcript, counts) in scouts.items():
             if chunk not in newest or _mtime(transcript) > _mtime(newest[chunk][0]):
                 newest[chunk] = transcript, counts, bound[1].name
+    if writers is not None:
+        for _, wrote in sorted(history, key=lambda h: h[0]):
+            for chunk, paths in wrote.items():
+                writers.setdefault(chunk, []).extend(paths)
     return {chunk: (transcript, counts) for chunk, (transcript, counts, fire_id) in newest.items()
             if _proven(scratch, chunk, fire_id, transcript)}
 
@@ -648,6 +799,50 @@ def inventory_extensions(inventory: Path) -> "set[str] | None":
     return {Path(re.sub(r":\d[\d,:-]*$", "", h).replace("\\", "/")).suffix.lower() for h in heads} if heads else None
 
 
+def _claude_transcripts(scratch: Path, projects: Path) -> list[tuple[Path, str]]:
+    """Subagent transcripts that can belong to this run, each with the paths it writes."""
+    # Skip transcripts from before this run's scratch files existed.
+    since = _scratch_birth(scratch)
+    return [
+        (p, _slashes(_written_paths(p)))
+        for p in sorted(projects.glob("*/*/subagents/**/*.jsonl"))
+        if since is None or _mtime(p) >= since
+    ]
+
+
+def _lost_without_overlay(scratch: Path, projects: Path, run_id: "str | None") -> list[str]:
+    """Chunks whose inventory was overwritten without a `.prev` copy, when no tool floor applies.
+
+    No overlay means no scout evidence is owed, so evidence that cannot be read names no chunk.
+    """
+    try:
+        bound = _codex_fire(scratch.resolve(), run_id)
+        if bound is None:
+            transcripts = _claude_transcripts(scratch, projects)
+            writers = {chunk: _chunk_writers(chunk, scratch, transcripts) for chunk in CHUNKS}
+            events = _claude_events
+        else:
+            own: dict[str, list[Path]] = {}
+            earlier: dict[str, list[Path]] = {}
+            _codex_scouts(*bound, scratch.resolve(), set(), None, own)
+            _carried_scouts(scratch.resolve(), bound[1], set(), None, earlier)
+            writers = {chunk: earlier.get(chunk, []) + paths for chunk, paths in own.items()}
+            events = _codex_events
+        return [chunk for chunk in CHUNKS if writers.get(chunk) and _overwrote_without_prev(
+            chunk, scratch, [events(p) for p in writers[chunk][:-1]], events(writers[chunk][-1]))]
+    except (ImportError, OSError, RuntimeError, TypeError, ValueError) as exc:
+        print(f"advisory: .prev copy check for {scratch} not run: {exc}", file=sys.stderr)
+        return []
+
+
+def _prev_remedy(chunk: str) -> str:
+    return (f"Chunk {chunk}: {chunk}-inventory.md was overwritten before any "
+            f"{chunk}-inventory.prev-<UTC stamp>.md copy; re-scout it, copying the inventory first")
+
+
+_LOST = "overwritten without a prior .prev copy"
+
+
 def gate_scout(brief: Path, scratch: Path, projects: Path, plugin_roots=None, resolve_key=None,
                run_id: "str | None" = None) -> dict:
     layers, _, refused = _resolve(brief, plugin_roots, resolve_key)
@@ -655,16 +850,22 @@ def gate_scout(brief: Path, scratch: Path, projects: Path, plugin_roots=None, re
         return refused
     families = [(layer["plugin"], fam) for layer in layers for fam in layer["families"]]
     if not families:
-        return _verdict(True, layers, checks={"reason": "no overlay applies or none declares scout tool families"})
+        checks: dict = {"reason": "no overlay applies or none declares scout tool families"}
+        lost_chunks = _lost_without_overlay(scratch, projects, run_id)
+        if lost_chunks:
+            checks["chunks"] = {chunk: {"inventory_prev": _LOST} for chunk in lost_chunks}
+        return _verdict(not lost_chunks, layers, [_prev_remedy(c) for c in lost_chunks], checks, lost_chunks)
     wanted = {t for _, fam in families for t in fam["tools"]}
     repo_arg = out_of_tree_repo(target_repo(brief)[0])
     try:
         bound = _codex_fire(scratch.resolve(), run_id)
-        codex = _codex_scouts(*bound, scratch.resolve(), wanted, repo_arg) if bound else None
+        wrote: dict[str, list[Path]] = {}
+        codex = _codex_scouts(*bound, scratch.resolve(), wanted, repo_arg, wrote) if bound else None
         # Taken before carried scouts join `codex`: only this fire's own scouts earn a proof.
         own = set(codex or ())
-        if codex is not None and any(c not in codex for c in CHUNKS):
-            for chunk, scout in _carried_scouts(scratch.resolve(), bound[1], wanted, repo_arg).items():
+        earlier: dict[str, list[Path]] = {}
+        if codex is not None:
+            for chunk, scout in _carried_scouts(scratch.resolve(), bound[1], wanted, repo_arg, earlier).items():
                 if chunk not in codex and not _floor(scratch / f"{chunk}-inventory.md", scout[1], families)[0]:
                     codex[chunk] = scout
     except (ImportError, OSError, RuntimeError, TypeError, ValueError) as exc:
@@ -672,13 +873,7 @@ def gate_scout(brief: Path, scratch: Path, projects: Path, plugin_roots=None, re
         missing = {c: {"transcript": None, "missing": [message]} for c in CHUNKS}
         return _verdict(False, layers, [message], {"chunks": missing}, list(CHUNKS))
     if codex is None:
-        # Skip Claude transcripts from before this run's scratch files existed.
-        since = _scratch_birth(scratch)
-        transcripts = [
-            (p, _slashes(_written_paths(p)))
-            for p in sorted(projects.glob("*/*/subagents/**/*.jsonl"))
-            if since is None or _mtime(p) >= since
-        ]
+        transcripts = _claude_transcripts(scratch, projects)
     chunks: dict[str, dict] = {}
     remedy: list[str] = []
     for chunk in CHUNKS:
@@ -704,17 +899,34 @@ def gate_scout(brief: Path, scratch: Path, projects: Path, plugin_roots=None, re
         chunks[chunk] = {"transcript": str(transcript), "calls": counts, "short": short}
         if exempt:
             chunks[chunk]["exempt"] = exempt
+        lost = False
+        if codex is None:
+            before = _chunk_writers(chunk, scratch, transcripts)[:-1]
+            lost = _overwrote_without_prev(chunk, scratch, [_claude_events(p) for p in before],
+                                           _claude_events(transcript))
+        elif chunk in own:
+            before = earlier.get(chunk, []) + wrote[chunk][:-1]
+            try:
+                lost = _overwrote_without_prev(chunk, scratch, [_codex_events(p) for p in before],
+                                               _codex_events(transcript))
+            except (OSError, ValueError) as exc:
+                chunks[chunk]["missing"] = [f"scout transcript unreadable: {exc}"]
+                remedy.append(f"Chunk {chunk}: scout transcript unreadable: {exc}")
+        if lost:
+            chunks[chunk]["inventory_prev"] = _LOST
+            remedy.append(_prev_remedy(chunk))
         if short:
             names = ", ".join(f"{s['family']} {s['calls']}/{s['min_calls']}" for s in short)
             on_repo = f" with repo={repo_arg!r}" if repo_arg else ""
             remedy.append(f"Chunk {chunk}: below the required tool calls ({names}); re-scout it using "
                           f"{', '.join(sorted(wanted))}{on_repo}")
-        elif chunk in own:
+        elif chunk in own and not lost:
             _write_proof(scratch.resolve(), chunk, bound[1].name, transcript)
     if not chunks:
         return _verdict(False, layers, [f"no chunk inventories or scout transcripts found for {scratch}"],
                         {"chunks": {}})
-    failed = [c for c, info in chunks.items() if info.get("short") or info.get("missing")]
+    failed = [c for c, info in chunks.items()
+              if info.get("short") or info.get("missing") or info.get("inventory_prev")]
     return _verdict(not failed, layers, remedy, {"chunks": chunks}, failed)
 
 

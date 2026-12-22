@@ -4,6 +4,11 @@ All notable changes to agent-coordinator are documented here.
 
 ## [Unreleased]
 
+## [0.1.15] — 2026-12-22
+
+- Every research and staff-session stage runs from the plugin root baked into its prompt at emit, and agents no longer resolve one at startup.
+- The research scout gate fails an inventory overwritten without a prior `.prev` copy.
+
 ## [0.1.14] — 2026-12-22
 
 - Research workers run the gate baked into their prompt at emit, never one they resolve at run time.

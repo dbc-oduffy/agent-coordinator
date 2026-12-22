@@ -44,9 +44,9 @@ Treat every printed rule as part of this brief; `rules: none` means none. If the
 **MCP discovery.** On Agy, find the server and tool names in `<mcp_servers>`, read the schema with `read_file("<appDataDir>/mcp/<serverName>/<toolName>.json")`, and invoke `call_mcp_tool(ServerName="<serverName>", ToolName="<toolName>", Arguments={...})`. On Claude and Codex, use ToolSearch if the tool is deferred.
 
 **Recovery run.** If `{{scratch_dir}}/<chunk>-inventory.md` already exists for your chunk letter
-when you start, a previous scout left it missing or short: you are a recovery run. Before overwriting an
-inventory that holds entries beyond the header stub, copy it to
-`{{scratch_dir}}/<chunk>-inventory.prev-<UTC stamp>.md` and name that copy in your return line. Overwrite it,
+when you start, a previous scout left it missing or short: you are a recovery run. Before your first
+write to it, copy it to `{{scratch_dir}}/<chunk>-inventory.prev-<UTC stamp>.md` and name that copy in your
+return line; the scout gate fails a chunk overwritten without that copy. Overwrite it,
 apply the breadth-first scoping below, run to the 8-12 minute ceiling, and append one line to the
 brief's `## Recovery Notes` section (create the section if absent): `chunk <letter>: Sonnet re-run`.
 
@@ -89,7 +89,7 @@ Produce inventory files at the paths above. After writing each inventory, verify
 
 - `{{scratch_dir}}/<chunk letter>-inventory.md` ← `# Inventory: chunk <chunk letter>\n\n_Entries appended below._\n`
 
-Never stub over an inventory that already holds entries: copy it to `{{scratch_dir}}/<chunk letter>-inventory.prev-<UTC stamp>.md` first and name that copy in your return line.
+Where an inventory already exists, copy it to `{{scratch_dir}}/<chunk letter>-inventory.prev-<UTC stamp>.md` before stubbing and name that copy in your return line. The scout gate enforces this, and fails a rewrite that drops entries with no such copy.
 
 Verify them with `Bash ls -la` on those paths. Only then begin Reading repo files. If a Write fails, retry — do NOT switch to inline output. This probe breaks the TEXT-ONLY hallucination before it can take hold and gives the EM an early disk signal that you are on-protocol.
 
