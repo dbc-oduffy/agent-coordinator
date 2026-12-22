@@ -3,10 +3,12 @@
 `brief --stage S --brief <file>` prints the rules the applicable overlays add to stage S ("rules: none" when no
 overlay applies; "rules: unknown -- <error>" and exit 1 when the brief or its **Path:** does not resolve).
 `scout --brief <scope.md> --scratch <dir>` answers "did each chunk's scout call the overlay's required tool
-families, and keep a `.prev` copy of any inventory they overwrote?" from the scouts' transcripts. `evidence --brief <scope.md> --scratch <dir> --backend <name>` answers, before
+families, keep a byte-exact `.prev` copy of any inventory they overwrote, and delete or move no inventory?"
+from the scouts' transcripts. `evidence --brief <scope.md> --scratch <dir> --backend <name>` answers, before
 any scout runs, "will `scout` be able to read this fire's scouts?". `synthesis --brief <scope.md> --synthesis <file>` answers "does the
 synthesis end with the declared sections?". A passing `scout` also leaves a per-chunk inventory proof in the scratch dir,
-which a later fire needs to carry that scout. The three gates print one JSON object {ok, rules, failed, remedy,
+which a later fire needs to carry that scout; it is refused if any writer of that chunk in that fire lost, lossily copied,
+deleted or moved the inventory, or left a copy that cannot be checked. The three gates print one JSON object {ok, rules, failed, remedy,
 checks, gate}, where `gate` is {path, sha256} of this script as it ran, and always exit 0 on a decided result; the calling stage reads `ok`. Unreadable input is ok:false,
 never a pass. No overlay applying is ok:true with rules "none", except that `scout` still fails a chunk whose
 inventory its transcripts show overwritten without a `.prev` copy.
@@ -15,12 +17,14 @@ inventory its transcripts show overwritten without a `.prev` copy.
 from __future__ import annotations
 
 import argparse
+import fnmatch
 import hashlib
 import json
 import os
 import re
+import shlex
 import sys
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -105,6 +109,39 @@ _SHELL_TARGETS = [
 ]
 _APPENDING = re.compile(r">>|tee\s+-a\s|Add-Content", re.I)
 _VAR = re.compile(r"\$\{(\w+)\}|\$(\w+)")
+_HEREDOC = re.compile(r"(<<-?[ \t]*(['\"]?)(\w+)\2[^\n]*\n).*?^[ \t]*\3[ \t]*$", re.M | re.S)
+_HERE_STRING = re.compile(r"@(['\"])\n.*?\n\1@", re.S)
+_REMOVE_VERB = re.compile(
+    r"(?:^|[;&|\n({]|\b(?:do|then|else)[ \t])[ \t]*(?:(?:sudo|command|git)[ \t]+)?(?:[\w./]*/)?"
+    r"(rm|unlink|del|erase|ri|Remove-Item|mv|move|mi|ren|Move-Item|Rename-Item)(?=[ \t])", re.I
+)
+_MOVE_VERBS = {"mv", "move", "mi", "ren", "move-item", "rename-item"}
+_WORD = r"""(?:"[^"\n]*"|'[^'\n]*'|\$\{\w+\}|[^\s;&|<>(),'"{}])+"""
+_REDIRECT = re.compile(r"[ \t]*\d*(?:>>?|<)[ \t]*&?(?:" + _WORD + r")?")
+_ARG = re.compile(r"[ \t]*,?[ \t]*(" + _WORD + r")")
+_PS_ASSIGN = re.compile(r"\$(\w+)[ \t]*=[ \t]*(\"[^\"\n]*\"|'[^'\n]*')")
+# An in-place edit leaves the bytes unknown, so earlier content must not be compared against a copy.
+_IN_PLACE = re.compile(r"\b(?:sed|perl)[ \t]+-\w*i\b([^\n]*)")
+_FIND = re.compile(r"\bfind[ \t]+" + _TOKEN + r"([^\n;|]*)")
+_FIND_NAME = re.compile(r"-i?name[ \t]+" + _TOKEN)
+_FIND_REMOVES = re.compile(r"[ \t]-delete\b|-exec(?:dir)?[ \t]+(?:\S*/)?(?:rm|unlink|mv)\b")
+_XARGS_REMOVE = re.compile(r"\bxargs\b(?:[ \t]+-\S+(?:[ \t]+\{\})?)*[ \t]+(?:\S*/)?(?:rm|unlink|mv)\b")
+_PYTHON = re.compile(r"\b(?:python[\d.]*|py)\b")
+_PY_REMOVALS = (
+    re.compile(r"\b(?:os\.(?:remove|unlink|rename|replace)|shutil\.move)\(\s*r?(['\"])(.+?)\1"),
+    re.compile(r"\bPath\(\s*r?(['\"])(.+?)\1\s*\)\.(?:unlink|rename|replace)\("),
+)
+_GLOB = re.compile(r"[*?\[]")
+# A command that prints one whole file, so its output shows the file's text. `sed -n 1,Np` is one only
+# when the output stops short of N lines.
+_GC_FLAG = r"(?:[ \t]+-(?:Raw|Encoding[ \t]+\w+))*"
+_SHOW_FILE = re.compile(
+    r"(?:cat|(?P<gc>Get-Content)" + _GC_FLAG + r"(?:[ \t]+-(?:LiteralPath|Path))?"
+    r"|sed[ \t]+-n[ \t]+(?P<q>[\"']?)(?:1,(?P<end>\d+|\$))?p(?P=q))"
+    r"[ \t]+(?P<file>" + _TOKEN[1:-1] + r")(?(gc)" + _GC_FLAG + r")", re.I)
+_CUT_OUTPUT = re.compile(r"\d+ (?:tokens|chars|lines) truncated|\[\.\.\. omitted \d+|<persisted-output>")
+_POSIX_WRAPPER = re.compile(r"^(?:\S*/)?(?:ba|z)?sh\s+-l?c\s+")
+_READ_LINE = re.compile(r"\s*(\d+)(?:\t|→)(.*)")
 
 
 def _unquote(token: str) -> str:
@@ -124,30 +161,111 @@ def _shell_write_events(command: str) -> list[tuple[str, bool]]:
     `NAME=value` assignments, `for v in a b; do` loop items and `cd` bases are expanded; anything
     subtler is left unexpanded and simply fails to match.
     """
-    env = {name: _unquote(val) for name, val in _ASSIGN.findall(command)}
-    loops = {var: items.split() for var, items in _FOR.findall(command)}
-    bases = [_unquote(d) for d in _CD.findall(command)]
+    expand = _expander(command)
     out: list[tuple[str, bool]] = []
     matches = sorted((m for pattern in _SHELL_TARGETS for m in pattern.finditer(command)), key=lambda m: m.start())
     for match in matches:
         head = match.group(0)
         appends = bool(_APPENDING.match(head)) or (head.lower().startswith("out-file")
                                                    and bool(re.match(r"[^\n;|]*-append", command[match.end():], re.I)))
-        target = _VAR.sub(lambda m: env.get(m.group(1) or m.group(2), m.group(0)), _unquote(match.group(1)))
+        out += [(t, appends) for t in expand(_unquote(match.group(1)))]
+    return out
+
+
+def _expander(command: str, env: "dict[str, str] | None" = None) -> Callable[[str], list[str]]:
+    """A function giving every path a shell word of `command` may name."""
+    env = {**(env or {}), **{name: _unquote(val) for name, val in _ASSIGN.findall(command)}}
+    loops = {var: items.split() for var, items in _FOR.findall(command)}
+    bases = [_unquote(d) for d in _CD.findall(command)]
+
+    def expand(word: str) -> list[str]:
+        target = _VAR.sub(lambda m: env.get(m.group(1) or m.group(2), m.group(0)), word)
         expanded = [target]
         for var, items in loops.items():
             if re.search(r"\$\{?" + var + r"\b", target):
                 expanded = [re.sub(r"\$\{" + var + r"\}|\$" + var + r"\b", item, t) for t in expanded for item in items]
+        out = []
         for t in expanded:
-            out.append((t, appends))
+            out.append(t)
             if not re.match(r"^(?:[\\/~]|[A-Za-z]:)", t):
-                out += [(f"{base.rstrip('/')}/{t}", appends) for base in bases]
+                out += [f"{base.rstrip('/')}/{t}" for base in bases]
+        return out
+
+    return expand
+
+
+def _shell_removals(command: str) -> list[str]:
+    """The paths or globs a shell command deletes, or moves or renames away.
+
+    Heredoc bodies are not commands, except as the source of a python run.
+    """
+    raw = command
+    command = _HERE_STRING.sub("", _HEREDOC.sub(r"\1", command)).replace("\\\n", " ")
+    expand = _expander(command, {name: _unquote(val) for name, val in _PS_ASSIGN.findall(command)})
+    out: list[str] = []
+    for verb in _REMOVE_VERB.finditer(command):
+        words, pos = [], verb.end()
+        while True:
+            if redirect := _REDIRECT.match(command, pos):
+                pos = redirect.end()
+                continue
+            arg = _ARG.match(command, pos)
+            if arg is None or arg.group(1).startswith("#"):
+                break
+            words.append(arg.group(1).replace('"', "").replace("'", ""))
+            pos = arg.end()
+        sources, destination = [], False
+        for i, word in enumerate(words):
+            if word.lower() == "-destination":
+                destination = True
+            elif not word.startswith("-") and (i == 0 or words[i - 1].lower() != "-destination"):
+                sources.append(word)
+        if verb.group(1).lower() in _MOVE_VERBS and not destination:
+            sources = sources[:-1]
+        out += [path for word in sources for path in expand(word)]
+    words = _indirect_removals(command)
+    if _PYTHON.search(command):
+        words += [m.group(2) for pattern in _PY_REMOVALS for m in pattern.finditer(raw)]
+    return out + [path for word in words for path in expand(word)]
+
+
+def _find_targets(match: re.Match) -> list[str]:
+    base = _unquote(match.group(1)).rstrip("/")
+    names = [_unquote(n) for n in _FIND_NAME.findall(match.group(2))] or ["*"]
+    return [name if base == "." else f"{base}/{name}" for name in names]
+
+
+def _indirect_removals(command: str) -> list[str]:
+    """What `find -delete`/`-exec rm` and `find|ls|echo ... | xargs rm` remove."""
+    out = [t for m in _FIND.finditer(command) if _FIND_REMOVES.search(m.group(2)) for t in _find_targets(m)]
+    for line in re.split(r"[\n;]|&&|\|\|", command):
+        stages = line.split("|")
+        for feeder, stage in zip(stages, stages[1:]):
+            if not _XARGS_REMOVE.search(stage):
+                continue
+            if found := _FIND.search(feeder):
+                out += _find_targets(found)
+            elif listed := re.match(r"\s*(?:ls|echo|printf)\b(.*)", feeder):
+                out += [_unquote(w) for w in re.findall(_TOKEN, listed.group(1)) if not w.startswith("-")]
     return out
+
+
+def _shown_file(command: str, output) -> list[tuple]:
+    """The "read" event of a command that printed one whole file."""
+    match = _SHOW_FILE.fullmatch(command.strip())
+    if not match or not isinstance(output, str) or _CUT_OUTPUT.search(output):
+        return []
+    end = match.group("end")
+    if end and end != "$" and len(output.splitlines()) >= int(end):
+        return []
+    if match.group("gc"):
+        output = output.replace("\r\n", "\n").removesuffix("\n")
+    return [(_unquote(match.group("file")), "read", output, None)]
 
 
 def _written_paths(path: Path) -> str:
     """Every file path the transcript's file-writing calls target, newline-joined: Write/Edit/MultiEdit
-    `file_path`s plus the targets of Bash/PowerShell writes.
+    `file_path`s plus the targets of Bash/PowerShell writes, deletes and moves.
 
     Trap: the scout is the agent that WRITES `<chunk>-inventory.md`. Naming it is not enough: a
     specialist's prompt names the same inventory as its input, and scoring the specialist's calls
@@ -171,7 +289,7 @@ def _written_paths(path: Path) -> str:
                     if block.get("name") in _WRITE_TOOLS and isinstance(args.get("file_path"), str):
                         paths.append(args["file_path"])
                     elif block.get("name") in _SHELL_TOOLS and isinstance(args.get("command"), str):
-                        paths += _shell_writes(args["command"])
+                        paths += _shell_writes(args["command"]) + _shell_removals(args["command"])
     except OSError:
         pass
     return "\n".join(paths)
@@ -246,7 +364,9 @@ def _needles(scratch: Path, leaf: str) -> set[str]:
 def _chunk_writers(chunk: str, scratch: Path, transcripts: list[tuple[Path, str]]) -> list[Path]:
     """Transcripts that write `<scratch>/<chunk>-inventory.md`, oldest first."""
     needles = _needles(scratch, f"{chunk}-inventory.md")
-    hits = [p for p, text in transcripts if any(n in text for n in needles)]
+    hits = [p for p, text in transcripts
+            if any(n in text for n in needles)
+            or any(_GLOB.search(line) and _covers(line, needles) for line in text.split("\n"))]
     return sorted(hits, key=lambda p: (p.stat().st_mtime, str(p)))
 
 
@@ -256,14 +376,34 @@ def chunk_transcript(chunk: str, scratch: Path, transcripts: list[tuple[Path, st
     return writers[-1] if writers else None
 
 
-# A write event is `(target, kind, new, old)`: kind is "truncate", "append" or "edit"; new/old are
-# None when the transcript does not carry the bytes (a shell write or a Codex file change).
+# An event is `(target, kind, new, old)`: kind is "truncate", "append", "edit", "delete" (removed or
+# moved away) or "read" (new is the whole file as shown, which does not witness its final newline; old
+# is `_TRIMMED` when the harness also trimmed trailing whitespace); new/old are otherwise None when the
+# transcript does not carry the bytes (a shell write or a Codex file change).
+_TRIMMED = "trimmed"
+
+
+def _read_text(content) -> "str | None":
+    """The file text a whole-file Read result shows (`cat -n` prefix stripped), else None."""
+    if isinstance(content, list):
+        content = "".join(b.get("text", "") for b in content if isinstance(b, dict) and b.get("type") == "text")
+    if not isinstance(content, str):
+        return None
+    lines = content.split("\n\n<system-reminder>")[0].removesuffix("\n").split("\n")
+    out = []
+    for number, line in enumerate(lines, 1):
+        m = _READ_LINE.fullmatch(line.removesuffix("\r"))
+        if not m or int(m.group(1)) != number:
+            return None
+        out.append(m.group(2))
+    return "\n".join(out)
 
 
 def _claude_events(path: Path) -> list[tuple]:
-    """The write events of a Claude transcript in call order, leaving out calls that errored."""
+    """The events of a Claude transcript in call order, leaving out calls that errored."""
     calls: list[dict] = []
     errored: set = set()
+    results: dict = {}
     try:
         with path.open("r", encoding="utf-8", errors="replace") as fh:
             for line in fh:
@@ -281,6 +421,8 @@ def _claude_events(path: Path) -> list[tuple]:
                         calls.append(block)
                     elif block.get("type") == "tool_result" and block.get("is_error"):
                         errored.add(block.get("tool_use_id"))
+                    elif block.get("type") == "tool_result":
+                        results[block.get("tool_use_id")] = block.get("content")
     except OSError:
         return []
     events: list[tuple] = []
@@ -294,9 +436,26 @@ def _claude_events(path: Path) -> list[tuple]:
         elif name in ("Edit", "MultiEdit") and isinstance(target, str):
             for edit in args.get("edits") or [args]:
                 events.append((target, "edit", str(edit.get("new_string") or ""), str(edit.get("old_string") or "")))
+        elif name == "Read" and isinstance(target, str) and not {"offset", "limit", "pages"} & args.keys():
+            if (text := _read_text(results.get(block.get("id")))) is not None:
+                events.append((target, "read", text, None))
         elif name in _SHELL_TOOLS and isinstance(args.get("command"), str):
-            events += [(t, "append" if a else "truncate", None, None) for t, a in _shell_write_events(args["command"])]
+            output = results.get(block.get("id"))
+            if isinstance(output, list):
+                output = "".join(b.get("text", "") for b in output if isinstance(b, dict) and b.get("type") == "text")
+            if isinstance(output, str):
+                output = output.split("\n\n<system-reminder>")[0]
+            events += [(t, kind, new, _TRIMMED) for t, kind, new, _ in _shown_file(args["command"], output)]
+            events += _command_events(args["command"])
     return events
+
+
+def _command_events(command: str) -> list[tuple]:
+    writes = [(t, "append" if a else "truncate", None, None) for t, a in _shell_write_events(command)]
+    expand = _expander(command)
+    writes += [(t, "append", None, None) for line in _IN_PLACE.findall(command)
+               for word in re.findall(_TOKEN, line) for t in expand(_unquote(word))]
+    return writes + [(t, "delete", None, None) for t in _shell_removals(command)]
 
 
 def _entries(text: str) -> set[str]:
@@ -307,23 +466,147 @@ def _entries(text: str) -> set[str]:
                      if line and not line.startswith("# ") and line != "_Entries appended below._"}
 
 
-def _overwrote_without_prev(chunk: str, scratch: Path, earlier: list[list[tuple]], scored: list[tuple]) -> bool:
-    """True when the scored scout dropped inventory entries before writing a `<chunk>-inventory.prev-*` copy.
+_LOST = "overwritten without a prior .prev copy"
+_LOSSY = "lossy"
+_DELETED = "deleted"
+_UNPROVEN = "preimage-unproven"
+_IN_SESSION = "in-session"
 
-    Entries an earlier transcript left may not be truncated at all; the scout's own may not be rewritten
-    away. An earlier write whose bytes are unknown counts as holding entries.
+
+def _names(target: str, needles: set[str]) -> bool:
+    return any(n in "/" + _slashes(target) for n in needles)
+
+
+def _removed(chunk: str, scratch: Path, events: list[tuple]) -> bool:
+    """True when the events delete or move away `<chunk>-inventory.md` itself."""
+    needles = _needles(scratch, f"{chunk}-inventory.md")
+    return any(kind == "delete" and _covers(target, needles) for target, kind, _, _ in events)
+
+
+def _covers(target: str, needles: set[str]) -> bool:
+    """True when the path or glob `target` names one of the `needles` files itself."""
+    path = "/" + _slashes(target)
+    if not _GLOB.search(path):
+        return path.endswith(tuple(needles))
+    parts = path.split("/")
+    for needle in needles:
+        wanted = needle.lstrip("/").split("/")
+        if len(parts) >= len(wanted) and all(map(fnmatch.fnmatchcase, wanted, parts[-len(wanted):])):
+            return True
+    return False
+
+
+def _proof_sha(chunk: str, scratch: Path, transcript: Path) -> "str | None":
+    """The inventory sha a gate proof recorded for the scout `transcript`, else None."""
+    for path in scratch.resolve().glob(f"{chunk}-scout-proof.*.json"):
+        try:
+            proof = _read_object(path)
+        except (OSError, RuntimeError, ValueError):
+            continue
+        if proof.get("transcript") == str(transcript) and isinstance(proof.get("sha256"), str):
+            return proof["sha256"]
+    return None
+
+
+def _writer_losses(chunk: str, scratch: Path, legs: list[list[tuple]], paths: list[Path], first: int = 0,
+                   carried: bool = False) -> list[tuple[Path, str]]:
+    """`(writer, reason)` in order for every writer from index `first` that deleted or moved the inventory,
+    or changed it without its own byte-exact `.prev` of the bytes the writers before it left.
+
+    `legs[i]` are the events of `paths[i]`, oldest first; writers before `first` only supply the preimage.
+    A later writer's copy never clears a loss. With `carried`, a copy whose fidelity cannot be checked
+    is a loss too.
     """
+    out = []
+    for i in range(first, len(legs)):
+        reason = _overwrote_without_prev(chunk, scratch, legs[:i], legs[i], paths[i - 1] if i else None, carried)
+        if reason:
+            out.append((paths[i], reason))
+    return out
+
+
+def _headline(losses: list[tuple[Path, str]]) -> str:
+    return _DELETED if any(reason == _DELETED for _, reason in losses) else losses[0][1]
+
+
+def _lossy_copy(chunk: str, scratch: Path, target: str, new, content, exact: "bool | None", sha) -> "bool | None":
+    """True when the `.prev` written at `target` differs from the known inventory bytes, False when it
+    matches them, None when nothing can be judged.
+
+    `content` is the transcript's text: `exact` False when a read gave it, which does not witness line
+    endings or the final newline, None when trailing whitespace was trimmed too. `sha` is the disk
+    witness used when there is no content. With neither, or no copy to look at, nothing is judged.
+    """
+    if content is None and sha is None:
+        return None
+    named = scratch / target.replace("\\", "/").rsplit("/", 1)[-1]
+    # A stamp built by `$(date ...)` is not the name on disk: any matching copy then clears the rule.
+    copies = [named] if named.is_file() else sorted(scratch.glob(f"{chunk}-inventory.prev-*"))
+    try:
+        found = [p.read_bytes() for p in copies]
+    except OSError:
+        return None
+    if not found and new is not None:
+        found = [new.encode("utf-8")]
+    if not found:
+        return None
+
+    def lines(text: str) -> str:
+        return text.replace("\r\n", "\n").removesuffix("\n")
+
+    def same(data: bytes) -> bool:
+        if content is None:
+            return hashlib.sha256(data).hexdigest() == sha
+        if exact:
+            return data == content.encode("utf-8")
+        shown = data.decode("utf-8", errors="replace")
+        if exact is None:
+            return lines(shown).rstrip() == lines(content).rstrip()
+        return lines(shown) == lines(content)
+
+    return not any(same(data) for data in found)
+
+
+def _overwrote_without_prev(chunk: str, scratch: Path, earlier: list[list[tuple]], scored: list[tuple],
+                            last_writer: "Path | None" = None, carried: bool = False) -> "str | None":
+    """Why the scored scout's handling of `<chunk>-inventory.md` fails, or None.
+
+    "deleted": it deleted or moved the inventory. "lossy": its first `.prev` copy differs from the
+    inventory bytes at that point, as shown by the transcripts or by the proof of `last_writer`.
+    `_LOST`: it wrote the inventory before copying it while earlier transcripts, or its own read, show
+    entries there, or it rewrote its own entries away. An earlier write whose bytes are unknown counts
+    as holding entries. `_UNPROVEN` (only with `carried`): such a preimage was copied, but the copy
+    cannot be checked.
+    """
+    if _removed(chunk, scratch, scored):
+        return _DELETED
     inventory = _needles(scratch, f"{chunk}-inventory.md")
     copy = _needles(scratch, f"{chunk}-inventory.prev-")
     held: set[str] = set()
     unknown = False
+    content: str | None = None
+    exact = True
+    touched = False
 
-    def names(target: str, needles: set[str]) -> bool:
-        return any(n in "/" + _slashes(target) for n in needles)
+    def track(kind: str, new, old) -> None:
+        nonlocal content, exact
+        if kind in ("read", "truncate"):
+            content, exact = new, True if kind == "truncate" else None if old == _TRIMMED else False
+        elif kind == "edit" and new is not None and not old and not content:
+            content, exact = new, True
+        elif kind == "edit" and new is not None and content is not None and old and old in content:
+            content = content.replace(old, new)
+        else:
+            content = None
 
     def apply(kind: str, new, old) -> None:
         nonlocal held, unknown
-        if kind == "truncate":
+        track(kind, new, old)
+        if kind == "read":
+            return
+        if kind == "delete":
+            held, unknown = set(), False
+        elif kind == "truncate":
             held, unknown = (set(), True) if new is None else (_entries(new), False)
         elif new is None:
             unknown = True
@@ -335,22 +618,32 @@ def _overwrote_without_prev(chunk: str, scratch: Path, earlier: list[list[tuple]
 
     for events in earlier:
         for target, kind, new, old in events:
-            if names(target, inventory):
+            if _names(target, inventory):
                 apply(kind, new, old)
     foreign = bool(held) or unknown
     for target, kind, new, old in scored:
-        if names(target, copy):
-            return False
-        if not names(target, inventory):
+        if kind not in ("read", "delete") and _names(target, copy):
+            sha = None
+            if content is None and not touched and last_writer is not None:
+                sha = _proof_sha(chunk, scratch, last_writer)
+            lossy = _lossy_copy(chunk, scratch, target, new, content, exact, sha)
+            if lossy:
+                return _LOSSY
+            unproven = lossy is None and carried and not touched and (foreign or bool(_entries(content or "")))
+            return _UNPROVEN if unproven else None
+        if not _names(target, inventory):
             continue
-        if kind == "truncate" and (foreign or new is not None and any(e not in new for e in held)):
-            return True
+        if kind != "read" and not touched and (foreign or bool(_entries(content or ""))):
+            return _LOST
+        if kind == "truncate" and new is not None and any(e not in new for e in held):
+            return _LOST
         if kind == "edit":
             gone = {e for e in _entries(old) if e not in new}
             if gone and (any(e.startswith("### ") for e in gone) or not _entries(new)):
-                return True
+                return _LOST
+        touched = touched or kind != "read"
         apply(kind, new, old)
-    return False
+    return None
 
 
 def _mtime(path: Path) -> float:
@@ -606,19 +899,38 @@ def _codex_items(path: Path) -> Iterator[dict]:
 
 
 def _codex_item_events(item: dict) -> list[tuple]:
-    """The write events of one Codex item."""
+    """The write and delete events of one Codex item."""
     kind = item.get("type")
     if kind == "file_change" and item.get("status") == "completed":
         changes = item.get("changes")
-        return [(change["path"], "truncate", None, None) for change in (changes if isinstance(changes, list) else [])
-                if isinstance(change, dict) and change.get("kind") in ("add", "update")
-                and isinstance(change.get("path"), str)]
+        events: list[tuple] = []
+        for change in changes if isinstance(changes, list) else []:
+            if not isinstance(change, dict) or not isinstance(change.get("path"), str):
+                continue
+            path, moved = change["path"], change.get("move_path")
+            if isinstance(moved, str) and moved != path:
+                events += [(path, "delete", None, None), (moved, "truncate", None, None)]
+            elif change.get("kind") in ("add", "update"):
+                events.append((path, "truncate", None, None))
+            elif change.get("kind") == "delete":
+                events.append((path, "delete", None, None))
+        return events
     if kind == "command_execution" and type(item.get("exit_code")) is int and item["exit_code"] == 0:
         command = item.get("command")
         if isinstance(command, str):
-            command = _unquote(_POWERSHELL_COMMAND.sub("", command, count=1))
-            return [(t, "append" if a else "truncate", None, None) for t, a in _shell_write_events(command)]
+            script = _unwrap(command)
+            return _shown_file(script, item.get("aggregated_output")) + _command_events(script)
     return []
+
+
+def _unwrap(command: str) -> str:
+    """The script inside a Codex `pwsh -Command` or `sh -lc` command line."""
+    if _POSIX_WRAPPER.match(command):
+        try:
+            return shlex.split(command)[-1]
+        except ValueError:
+            return command
+    return _unquote(_POWERSHELL_COMMAND.sub("", command, count=1))
 
 
 def _codex_events(path: Path) -> list[tuple]:
@@ -629,7 +941,7 @@ def _codex_transcript(path: Path, wanted: set[str], repo_arg: str | None) -> tup
     writes: list[str] = []
     counts: dict[str, int] = {}
     for item in _codex_items(path):
-        writes += [event[0] for event in _codex_item_events(item)]
+        writes += [event[0] for event in _codex_item_events(item) if event[1] != "read"]
         if item.get("type") == "mcp_tool_call" and item.get("status") in ("completed", "failed"):
             server, tool, args = item.get("server"), item.get("tool"), item.get("arguments")
             if not isinstance(server, str) or not isinstance(tool, str) or not isinstance(args, dict):
@@ -675,12 +987,18 @@ def _codex_scouts(
             writes, counts = _codex_transcript(path, wanted, repo_arg)
             for raw in writes:
                 relative_or_absolute = Path(raw.replace("\\", "/"))
-                if relative_or_absolute.name.lower() in leaves:
-                    target = (repo / relative_or_absolute).resolve()
-                    if target in targets:
-                        scouts[targets[target]] = path, counts
-                        if writers is not None and path not in writers.setdefault(targets[target], []):
-                            writers[targets[target]].append(path)
+                name = relative_or_absolute.name.lower()
+                if _GLOB.search(name):
+                    parent = (repo / relative_or_absolute.parent).resolve()
+                    named = [t for t in targets if t.parent == parent and fnmatch.fnmatchcase(t.name.lower(), name)]
+                elif name in leaves:
+                    named = [t for t in [(repo / relative_or_absolute).resolve()] if t in targets]
+                else:
+                    continue
+                for target in named:
+                    scouts[targets[target]] = path, counts
+                    if writers is not None and path not in writers.setdefault(targets[target], []):
+                        writers[targets[target]].append(path)
     return scouts
 
 
@@ -721,15 +1039,19 @@ def _started_at(record: dict) -> "float | None":
 def _carried_scouts(
     scratch: Path, current: Path, wanted: set[str], repo_arg: str | None,
     writers: "dict[str, list[Path]] | None" = None,
+    refused: "dict[str, tuple[str, list[tuple[Path, str]]]] | None" = None,
 ) -> dict[str, tuple[Path, dict[str, int]]]:
-    """Per chunk, the newest scout of an earlier fire of this scratch whose proof matches the inventory.
+    """Per chunk, the newest scout of an earlier fire of this scratch whose proof matches the inventory,
+    provided every writer of that chunk in that fire passes `_writer_losses`.
 
     "Earlier" is a fire record older than the current fire's and, where both records carry `started_at`,
     an earlier start: a record's mtime moves on every rewrite. A fire whose own evidence does not verify
     contributes nothing. The caller still applies the tool floor. `writers` collects every verified
-    earlier fire's inventory writers, oldest fire first, proven or not.
+    earlier fire's inventory writers, oldest fire first, proven or not; `refused` collects, per chunk,
+    the source fire id and its losses.
     """
-    history: list[tuple[float, dict[str, list[Path]]]] = []
+    history: list[tuple[float, dict[str, list[Path]], str]] = []
+    seen: set[Path] = set()
     current_record = _fire_registry(scratch.parents[2]) / f"{current.name}.json"
     cutoff = _mtime(current_record)
     try:
@@ -746,22 +1068,41 @@ def _carried_scouts(
             if start is not None and current_start is not None and start >= current_start:
                 continue
             bound = _recorded_codex_fire(scratch, found[1])
-            if bound is None or bound[1] == current:
+            if bound is None or bound[1] == current or bound[1] in seen:
                 continue
             wrote: dict[str, list[Path]] = {}
             scouts = _codex_scouts(*bound, scratch, wanted, repo_arg, wrote)
         except (ImportError, OSError, RuntimeError, TypeError, ValueError):
             continue
-        history.append((found[0], wrote))
+        seen.add(bound[1])
+        history.append((found[0], wrote, bound[1].name))
         for chunk, (transcript, counts) in scouts.items():
             if chunk not in newest or _mtime(transcript) > _mtime(newest[chunk][0]):
                 newest[chunk] = transcript, counts, bound[1].name
+    history.sort(key=lambda h: h[0])
     if writers is not None:
-        for _, wrote in sorted(history, key=lambda h: h[0]):
+        for _, wrote, _ in history:
             for chunk, paths in wrote.items():
                 writers.setdefault(chunk, []).extend(paths)
-    return {chunk: (transcript, counts) for chunk, (transcript, counts, fire_id) in newest.items()
-            if _proven(scratch, chunk, fire_id, transcript)}
+    carried: dict[str, tuple[Path, dict[str, int]]] = {}
+    for chunk, (transcript, counts, fire_id) in newest.items():
+        prior: list[Path] = []
+        for _, wrote, source_id in history:
+            if source_id == fire_id:
+                break
+            prior += wrote.get(chunk, [])
+        paths = prior + wrote.get(chunk, [])
+        try:
+            legs = [_codex_events(p) for p in paths]
+            losses = _writer_losses(chunk, scratch, legs, paths, len(prior), carried=True)
+        except (OSError, ValueError):
+            losses = [(transcript, "transcript unreadable")]
+        if losses:
+            if refused is not None:
+                refused[chunk] = fire_id, losses
+        elif _proven(scratch, chunk, fire_id, transcript):
+            carried[chunk] = transcript, counts
+    return carried
 
 
 def _floor(inventory: Path, counts: dict[str, int], families: list) -> tuple[list[dict], dict[str, str]]:
@@ -810,8 +1151,11 @@ def _claude_transcripts(scratch: Path, projects: Path) -> list[tuple[Path, str]]
     ]
 
 
-def _lost_without_overlay(scratch: Path, projects: Path, run_id: "str | None") -> list[str]:
-    """Chunks whose inventory was overwritten without a `.prev` copy, when no tool floor applies.
+def _lost_without_overlay(
+    scratch: Path, projects: Path, run_id: "str | None",
+) -> "dict[str, tuple[str, list[tuple[Path, str]]]]":
+    """`{chunk: (fire, losses)}` for inventories a scout of this fire lost, lossily copied or deleted, when no
+    tool floor applies.
 
     No overlay means no scout evidence is owed, so evidence that cannot be read names no chunk.
     """
@@ -828,19 +1172,36 @@ def _lost_without_overlay(scratch: Path, projects: Path, run_id: "str | None") -
             _carried_scouts(scratch.resolve(), bound[1], set(), None, earlier)
             writers = {chunk: earlier.get(chunk, []) + paths for chunk, paths in own.items()}
             events = _codex_events
-        return [chunk for chunk in CHUNKS if writers.get(chunk) and _overwrote_without_prev(
-            chunk, scratch, [events(p) for p in writers[chunk][:-1]], events(writers[chunk][-1]))]
+        fire = _IN_SESSION if bound is None else bound[1].name
+        lost = {}
+        for chunk in CHUNKS:
+            if not (paths := writers.get(chunk)):
+                continue
+            # Earlier fires' writers supply the preimage only: their losses are judged when their scout is carried.
+            first = 0 if bound is None else len(paths) - len(own[chunk])
+            if losses := _writer_losses(chunk, scratch, [events(p) for p in paths], paths, first):
+                lost[chunk] = fire, losses
+        return lost
     except (ImportError, OSError, RuntimeError, TypeError, ValueError) as exc:
         print(f"advisory: .prev copy check for {scratch} not run: {exc}", file=sys.stderr)
-        return []
+        return {}
 
 
-def _prev_remedy(chunk: str) -> str:
+def _loss_remedies(chunk: str, fire: str, losses: list[tuple[Path, str]]) -> list[str]:
+    again = "a new run" if fire == _IN_SESSION else "a new fire"
+    return [f"{_prev_remedy(chunk, reason)}; do it in {again}, as a later scout does not clear this (fire {fire}, writer {writer}: {reason})"
+            for writer, reason in losses]
+
+
+def _prev_remedy(chunk: str, reason: str) -> str:
+    if reason == _DELETED:
+        return (f"Chunk {chunk}: a scout deleted or moved {chunk}-inventory.md; restore it from its .prev copy and "
+                f"re-scout it, overwriting in place")
+    if reason == _LOSSY:
+        return (f"Chunk {chunk}: the {chunk}-inventory.prev-<UTC stamp>.md copy is not a byte-exact copy of the "
+                f"inventory; re-scout it, copying with `cp -p` or `Copy-Item -LiteralPath`")
     return (f"Chunk {chunk}: {chunk}-inventory.md was overwritten before any "
             f"{chunk}-inventory.prev-<UTC stamp>.md copy; re-scout it, copying the inventory first")
-
-
-_LOST = "overwritten without a prior .prev copy"
 
 
 def gate_scout(brief: Path, scratch: Path, projects: Path, plugin_roots=None, resolve_key=None,
@@ -853,8 +1214,9 @@ def gate_scout(brief: Path, scratch: Path, projects: Path, plugin_roots=None, re
         checks: dict = {"reason": "no overlay applies or none declares scout tool families"}
         lost_chunks = _lost_without_overlay(scratch, projects, run_id)
         if lost_chunks:
-            checks["chunks"] = {chunk: {"inventory_prev": _LOST} for chunk in lost_chunks}
-        return _verdict(not lost_chunks, layers, [_prev_remedy(c) for c in lost_chunks], checks, lost_chunks)
+            checks["chunks"] = {c: {"inventory_prev": _headline(losses)} for c, (_, losses) in lost_chunks.items()}
+        lines = [line for c, (fire, losses) in lost_chunks.items() for line in _loss_remedies(c, fire, losses)]
+        return _verdict(not lost_chunks, layers, lines, checks, list(lost_chunks))
     wanted = {t for _, fam in families for t in fam["tools"]}
     repo_arg = out_of_tree_repo(target_repo(brief)[0])
     try:
@@ -864,8 +1226,10 @@ def gate_scout(brief: Path, scratch: Path, projects: Path, plugin_roots=None, re
         # Taken before carried scouts join `codex`: only this fire's own scouts earn a proof.
         own = set(codex or ())
         earlier: dict[str, list[Path]] = {}
+        refusals: dict[str, tuple[str, list[tuple[Path, str]]]] = {}
         if codex is not None:
-            for chunk, scout in _carried_scouts(scratch.resolve(), bound[1], wanted, repo_arg, earlier).items():
+            carried = _carried_scouts(scratch.resolve(), bound[1], wanted, repo_arg, earlier, refusals)
+            for chunk, scout in carried.items():
                 if chunk not in codex and not _floor(scratch / f"{chunk}-inventory.md", scout[1], families)[0]:
                     codex[chunk] = scout
     except (ImportError, OSError, RuntimeError, TypeError, ValueError) as exc:
@@ -884,6 +1248,21 @@ def gate_scout(brief: Path, scratch: Path, projects: Path, plugin_roots=None, re
                 missing = "inventory is missing" if not inventory.is_file() else "no run-bound scout wrote this inventory"
                 chunks[chunk] = {"transcript": None, "missing": [missing]}
                 remedy.append(f"Chunk {chunk}: {missing}")
+                if chunk in own:
+                    before = earlier.get(chunk, [])
+                    paths = before + wrote[chunk]
+                    try:
+                        losses = _writer_losses(chunk, scratch, [_codex_events(p) for p in paths], paths, len(before))
+                    except (OSError, ValueError):
+                        losses = []
+                    if losses:
+                        chunks[chunk]["inventory_prev"] = _headline(losses)
+                        remedy += _loss_remedies(chunk, bound[1].name, losses)
+                elif chunk in refusals:
+                    fire, losses = refusals[chunk]
+                    chunks[chunk]["inventory_prev"] = _headline(losses)
+                    remedy += [f"Chunk {chunk}: carried scout from fire {fire} refused: writer {writer} {reason}; "
+                               "re-scout it" for writer, reason in losses]
                 continue
         else:
             transcript = chunk_transcript(chunk, scratch, transcripts)
@@ -899,22 +1278,21 @@ def gate_scout(brief: Path, scratch: Path, projects: Path, plugin_roots=None, re
         chunks[chunk] = {"transcript": str(transcript), "calls": counts, "short": short}
         if exempt:
             chunks[chunk]["exempt"] = exempt
-        lost = False
+        lost: list[tuple[Path, str]] = []
         if codex is None:
-            before = _chunk_writers(chunk, scratch, transcripts)[:-1]
-            lost = _overwrote_without_prev(chunk, scratch, [_claude_events(p) for p in before],
-                                           _claude_events(transcript))
+            paths = _chunk_writers(chunk, scratch, transcripts)
+            lost = _writer_losses(chunk, scratch, [_claude_events(p) for p in paths], paths)
         elif chunk in own:
-            before = earlier.get(chunk, []) + wrote[chunk][:-1]
+            before = earlier.get(chunk, [])
+            paths = before + wrote[chunk]
             try:
-                lost = _overwrote_without_prev(chunk, scratch, [_codex_events(p) for p in before],
-                                               _codex_events(transcript))
+                lost = _writer_losses(chunk, scratch, [_codex_events(p) for p in paths], paths, len(before))
             except (OSError, ValueError) as exc:
                 chunks[chunk]["missing"] = [f"scout transcript unreadable: {exc}"]
                 remedy.append(f"Chunk {chunk}: scout transcript unreadable: {exc}")
         if lost:
-            chunks[chunk]["inventory_prev"] = _LOST
-            remedy.append(_prev_remedy(chunk))
+            chunks[chunk]["inventory_prev"] = _headline(lost)
+            remedy += _loss_remedies(chunk, _IN_SESSION if codex is None else bound[1].name, lost)
         if short:
             names = ", ".join(f"{s['family']} {s['calls']}/{s['min_calls']}" for s in short)
             on_repo = f" with repo={repo_arg!r}" if repo_arg else ""

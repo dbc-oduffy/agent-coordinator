@@ -4,6 +4,13 @@ All notable changes to agent-coordinator are documented here.
 
 ## [Unreleased]
 
+## [0.1.16] — 2026-12-22
+
+- Research scouts back up an inventory with a shell byte copy, check its size, and never delete or move an inventory.
+- The research scout gate fails a `.prev` copy that is not byte-exact (when the transcript or a scout proof shows the original), and an inventory a scout deleted or moved.
+- The research scout gate judges every inventory writer on its own: each needs a byte-exact `.prev` of what it overwrites, and a later writer's copy does not clear an earlier loss.
+- An earlier fire's scout proof is carried only if every writer of that chunk in that fire made a byte-exact `.prev` and none deleted or moved the inventory; otherwise the chunk is re-scouted.
+
 ## [0.1.15] — 2026-12-22
 
 - Every research and staff-session stage runs from the plugin root baked into its prompt at emit, and agents no longer resolve one at startup.

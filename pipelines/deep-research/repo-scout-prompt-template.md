@@ -43,10 +43,20 @@ Treat every printed rule as part of this brief; `rules: none` means none. If the
 
 **MCP discovery.** On Agy, find the server and tool names in `<mcp_servers>`, read the schema with `read_file("<appDataDir>/mcp/<serverName>/<toolName>.json")`, and invoke `call_mcp_tool(ServerName="<serverName>", ToolName="<toolName>", Arguments={...})`. On Claude and Codex, use ToolSearch if the tool is deferred.
 
+**Inventory backup.** An existing inventory is backed up by a shell byte copy before your first write to it,
+never by writing out content you read. `<inv>` is `{{scratch_dir}}/<chunk letter>-inventory.md` and `<prev>` is
+`{{scratch_dir}}/<chunk letter>-inventory.prev-<UTC stamp>.md`:
+
+- POSIX: `cp -p <inv> <prev>`, then `wc -c <inv> <prev>`
+- PowerShell: `Copy-Item -LiteralPath <inv> -Destination <prev>`, then `(Get-Item -LiteralPath <inv>).Length` and `(Get-Item -LiteralPath <prev>).Length`
+
+Confirm the two sizes match before writing to `<inv>`. On a mismatch, stop: leave `<inv>` unwritten and report it
+in your return. Name the copy in your return line. **Never delete or move** any inventory or copy of one;
+re-stubbing is an overwrite in place.
+
 **Recovery run.** If `{{scratch_dir}}/<chunk>-inventory.md` already exists for your chunk letter
-when you start, a previous scout left it missing or short: you are a recovery run. Before your first
-write to it, copy it to `{{scratch_dir}}/<chunk>-inventory.prev-<UTC stamp>.md` and name that copy in your
-return line; the scout gate fails a chunk overwritten without that copy. Overwrite it,
+when you start, a previous scout left it missing or short: you are a recovery run. Back it up as above;
+the scout gate fails a chunk overwritten without that copy. Overwrite it,
 apply the breadth-first scoping below, run to the 8-12 minute ceiling, and append one line to the
 brief's `## Recovery Notes` section (create the section if absent): `chunk <letter>: Sonnet re-run`.
 
@@ -89,7 +99,7 @@ Produce inventory files at the paths above. After writing each inventory, verify
 
 - `{{scratch_dir}}/<chunk letter>-inventory.md` ← `# Inventory: chunk <chunk letter>\n\n_Entries appended below._\n`
 
-Where an inventory already exists, copy it to `{{scratch_dir}}/<chunk letter>-inventory.prev-<UTC stamp>.md` before stubbing and name that copy in your return line. The scout gate enforces this, and fails a rewrite that drops entries with no such copy.
+Where an inventory already exists, back it up first (**Inventory backup**: `cp -p` or `Copy-Item -LiteralPath`, sizes match) and only then stub it. The scout gate enforces this, and fails a rewrite that drops entries with no such copy.
 
 Verify them with `Bash ls -la` on those paths. Only then begin Reading repo files. If a Write fails, retry — do NOT switch to inline output. This probe breaks the TEXT-ONLY hallucination before it can take hold and gives the EM an early disk signal that you are on-protocol.
 

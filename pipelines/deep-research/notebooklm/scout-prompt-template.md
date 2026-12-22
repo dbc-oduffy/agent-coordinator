@@ -64,5 +64,7 @@ The `research_topic` field of the brief (frontmatter of {{brief}}).
 - Prioritize YouTube videos (20-90 min, recent, credible channel), then podcasts, then articles
 - Write incrementally — don't wait until the end
 - Do NOT message anyone — your return starts the workers
-- Do NOT modify any project files — only write to sources.md in the scratch directory
+- Do NOT modify any project files — only write to sources.md (and its backup below) in the scratch directory
+- **Before overwriting an existing scratch file** (e.g. sources.md), back it up by a shell byte copy, never by writing out content you read: `cp -p <file> <file>.prev-<UTC stamp>` (POSIX) or `Copy-Item -LiteralPath <file> -Destination <file>.prev-<UTC stamp>` (PowerShell). Confirm the sizes match (`wc -c`, or `(Get-Item -LiteralPath <p>).Length`) before the first write; on a mismatch, stop and report it in your return
+- **Never delete or move** any inventory or other scratch file; re-stubbing is an overwrite in place
 ```

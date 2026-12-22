@@ -1,7 +1,7 @@
 {
   "paths": {
-    ".claude-plugin/marketplace.json": "eccfe5029c28179ac4e22d5f72f15c7ad182cd5e",
-    ".claude-plugin/plugin.json": "f71b71e506d9ba7353f613f4957b6e367f2823d5",
+    ".claude-plugin/marketplace.json": "bcbd47c4230d1c8de3cdb795bf5d0f26e69ab338",
+    ".claude-plugin/plugin.json": "638f60ebb16be5f15a9888c2451f5a449e21ff4a",
     ".codex-plugin/plugin.json": "634553d5152ea3e220ce70559e91ac8f30839a77",
     ".gitattributes": "17f8f89cb42e5aa99a19aa03d41455356c16fd73",
     ".github/.persona-names-allowlist": "b192e993696d101230ee10c2cbe29faed29ea61f",
@@ -35,7 +35,7 @@
     ".gitignore": "31886db36fd93b3817544f094188345777a5e87c",
     ".python-version": "e4fba2183587225f216eeada4c78dfab6b2e65f5",
     "AGENTS.md": "924729c05687c3ad044bc88915a2080cabadbf2d",
-    "CHANGELOG.md": "983bf02acae544bb152442ce2f6126ec1675ebea",
+    "CHANGELOG.md": "e0e8d23ca15dc8b47c4e7b0abfe907308efb2876",
     "CODE_OF_CONDUCT.md": "ba00a30d3950eb141f7ba5c969661e60c2f5c97a",
     "COMMERCIAL.md": "ae3b08842556593aa0fcfd3ecb4092df0d49e135",
     "CONTRIBUTING.md": "9b05e4e4592cfb4a0df1362fe3b6898bb9745cf3",
@@ -2607,7 +2607,7 @@
     "pipelines/deep-research/notebooklm/preflight-prompt-template.md": "9e8bf1983a0c20737b7d4e17b3d37b3227496d3d",
     "pipelines/deep-research/notebooklm/prior-art-prompt-template.md": "b5f03e154594e7fdeb02e4ca4298a363e01f4b07",
     "pipelines/deep-research/notebooklm/scope-prompt-template.md": "6124c5c986b1cdd7b8a67768bf95f197355d1bda",
-    "pipelines/deep-research/notebooklm/scout-prompt-template.md": "c7ce3023600eec3ed6868e3135ad13f6a84163f6",
+    "pipelines/deep-research/notebooklm/scout-prompt-template.md": "467d7325f8367033a3739142bef4b166a66e09a9",
     "pipelines/deep-research/notebooklm/source-gate-prompt-template.md": "08340fb3b758da142604b34c60ac183085595b2d",
     "pipelines/deep-research/notebooklm/sweep-prompt-template.md": "3c68cb0ed3687c02c42858be43344c5d08d08fce",
     "pipelines/deep-research/notebooklm/team-protocol.md": "5e74ffb951244d006e1add034ab6fdfd9425c807",
@@ -2626,7 +2626,7 @@
     "pipelines/deep-research/repo-mailcheck-prompt-template.md": "5ee5c4a32556ddaf1ac7e67905a9eefa8dd5f5d1",
     "pipelines/deep-research/repo-research-internals.md": "b5dfd93731055c4b1e697ccb1012e3eaf2c3de82",
     "pipelines/deep-research/repo-scope-prompt-template.md": "be9f2480b5869d1af76fc7b4edd37827a25ff5d4",
-    "pipelines/deep-research/repo-scout-prompt-template.md": "0a9a5609bbb60efe2d9ef3ee7792ca66838b9098",
+    "pipelines/deep-research/repo-scout-prompt-template.md": "d30a0c32c32b05eee0a90fbcc58b1df64cb1bd39",
     "pipelines/deep-research/repo-scout-recovery-haiku.md": "5f8e80f5efa1b7aeed3b9a1a50bf00bd6a4e8231",
     "pipelines/deep-research/repo-scout-recovery-reasoning.md": "eadba4a41b855349050cabad84f12ca4aed41b1b",
     "pipelines/deep-research/repo-specialist-prompt-template.md": "2a791d2b15066808653f64dc94d25aeff5921666",
@@ -2636,7 +2636,7 @@
     "pipelines/deep-research/repo-team-protocol.md": "bc69f43e9b15e242ecbe564bf658068c71c8c6ab",
     "pipelines/deep-research/repo-tool-gate-prompt-template.md": "b484b04a21b89c68269d946c7bf1d03d2ac0a027",
     "pipelines/deep-research/repo.manifest.yaml": "200d1280b4e37001fa28be1d73fee1f871a8af87",
-    "pipelines/deep-research/research-rules-gate.py": "e522b1b87e710be9948670635338232f3cc1e7a4",
+    "pipelines/deep-research/research-rules-gate.py": "a1e768f7fffe796b9302989ed261579f522ca716",
     "pipelines/deep-research/research_rules_layer.py": "908e91e28ddc55eba8cfbaf1a4ecf6c1fd0e2ae1",
     "pipelines/deep-research/scout-prompt-template.md": "40a25e9e50e86cafd734068cfe0c23fdab26163a",
     "pipelines/deep-research/scouts-grounding-prompt-template.md": "451e07f61d8b8c37c9eaa52e9a88018d751b0bc3",
@@ -3048,5 +3048,5 @@
     "workflows/workday-start.mjs": "cc80cea6d65bc89c3f1af9411acaf032e7ec9d9e"
   },
   "schema": 1,
-  "source_head": "ea5cdffbb92b5ac457cee196b89648205ca59096"
+  "source_head": "2fdd400f8f7a75702078c19702106f7409417f20"
 }
