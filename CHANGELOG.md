@@ -4,6 +4,10 @@ All notable changes to agent-coordinator are documented here.
 
 ## [Unreleased]
 
+## [0.1.18] — 2026-12-22
+
+- The repo research pipeline's first scout gate halts the run, before any rescout, when a scout broke a rules check or the gate itself failed. Chunks whose inventory is missing or short on disk, or short on the overlay's required tool calls, are rescouted and re-checked at tool-gate. A chunk no scout ever wrote is reported missing, not unbound. The gate's output keeps the check's stdout, checks and remedy.
+
 ## [0.1.17] — 2026-12-22
 
 - The research scout gate fails any inventory `.prev` it cannot prove byte-exact (a witnessed byte copy, or a byte-for-byte compare against witnessed bytes), for current-fire and carried writers alike, and names the chunk, writer and reason. An inventory with no entries is held to the same proof.

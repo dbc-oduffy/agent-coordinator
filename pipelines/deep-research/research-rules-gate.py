@@ -1432,6 +1432,8 @@ def gate_scout(brief: Path, scratch: Path, projects: Path, plugin_roots=None, re
         transcripts = _claude_transcripts(scratch, projects)
     chunks: dict[str, dict] = {}
     remedy: list[str] = []
+    # Claude path: chunks with no inventory and no writer. Reported, but failed only when every chunk is one.
+    unwritten: list[str] = []
     for chunk in CHUNKS:
         inventory = scratch / f"{chunk}-inventory.md"
         if codex is not None:
@@ -1459,6 +1461,8 @@ def gate_scout(brief: Path, scratch: Path, projects: Path, plugin_roots=None, re
         else:
             transcript = chunk_transcript(chunk, scratch, transcripts)
             if transcript is None and not inventory.is_file():
+                chunks[chunk] = {"transcript": None, "missing": ["inventory is missing"]}
+                unwritten.append(chunk)
                 continue
             if transcript is not None:
                 counts = _tool_counts(transcript, wanted, repo_arg)
@@ -1492,11 +1496,11 @@ def gate_scout(brief: Path, scratch: Path, projects: Path, plugin_roots=None, re
                           f"{', '.join(sorted(wanted))}{on_repo}")
         elif chunk in own and not lost:
             _write_proof(scratch.resolve(), chunk, bound[1].name, transcript)
-    if not chunks:
+    if len(unwritten) == len(CHUNKS):
         return _verdict(False, layers, [f"no chunk inventories or scout transcripts found for {scratch}"],
-                        {"chunks": {}})
+                        {"chunks": chunks}, unwritten)
     failed = [c for c, info in chunks.items()
-              if info.get("short") or info.get("missing") or info.get("inventory_prev")]
+              if c not in unwritten and (info.get("short") or info.get("missing") or info.get("inventory_prev"))]
     return _verdict(not failed, layers, remedy, {"chunks": chunks}, failed)
 
 

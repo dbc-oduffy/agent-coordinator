@@ -80,15 +80,26 @@ stages:
     model: haiku
     effort: low
     template: repo-gate-prompt-template.md
+    halts_unless: ok
     depends_on: [scout-haiku, scout-sonnet]
     schema:
       type: object
-      required: [failed]
+      required: [ok, failed, remedy, checks, stdout]
       properties:
+        ok:
+          type: boolean
         failed:
           type: array
           items:
             type: string
+        remedy:
+          type: array
+          items:
+            type: string
+        checks:
+          type: object
+        stdout:
+          type: string
     output: "{{scratch_dir}}/gate.json"
   - id: rescout
     phase: Gate
