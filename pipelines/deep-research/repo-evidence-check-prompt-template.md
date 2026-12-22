@@ -11,23 +11,17 @@ Your brief is the scope file at {{brief}}.
 
 ## Steps
 
-1. Resolve the plugin root; the one line it prints is `<plugin-root>`:
-
-   ```bash
-   "${COORDINATOR_SETTINGS_HOME:-${CLAUDE_HOME:-$HOME}/.agent-coordinator-settings}/bin/resolve-coordinator-clone" --content-root
-   ```
-
-   On PowerShell 7, use Shape W in `resolve-coordinator-bin.md` to run `coordinator-invoke.exe --bare install.content_root_resolve '{}'`. Read `path` as `<plugin-root>`; a null path is unresolved.
-
-2. Run the gate script. It prints one JSON object {ok, remedy}:
+1. Run the gate script at the path written below. That plugin root was fixed when this prompt was emitted: never resolve, search for or substitute another one. The script prints one JSON object {ok, remedy, gate}:
 
    ```bash
    <python> "<plugin-root>/pipelines/deep-research/research-rules-gate.py" evidence --brief "{{brief}}" --scratch "{{scratch_dir}}" --backend "{{fire_backend}}"
    ```
 
-   `<python>` is the interpreter resolved per `resolve-coordinator-bin.md` § Portability (`python3`, else `python`). On PowerShell run `python (Join-Path "<plugin-root>" "pipelines\deep-research\research-rules-gate.py") evidence --brief "{{brief}}" --scratch "{{scratch_dir}}" --backend "{{fire_backend}}"` instead.
+   `<python>` is the interpreter resolved per `resolve-coordinator-bin.md` § Portability (`python3`, else `python`).
 
-3. When the resolve step exits non-zero or prints nothing, or the script printed anything other than one JSON object, the gate fails closed: ok is false, remedy is one line naming what happened. For an unresolved root: "unresolved plugin root — resolve-coordinator-clone --content-root failed: <its stderr line>". For a script error: the script's error text as the remedy. Never return ok true unless the script printed ok true.
+2. Check which gate answered. The stage fails closed unless the verdict's `gate.path` equals `<plugin-root>/pipelines/deep-research/research-rules-gate.py` (`\` and `/` are the same separator; on Windows ignore letter case).
+
+3. When the script did not run, printed anything other than one JSON object, or its `gate.path` is missing or names another file, ok is false and remedy is one line naming what happened. For a script that did not run: "unresolved plugin root — no gate ran at <plugin-root>/pipelines/deep-research/research-rules-gate.py: <its stderr line>". For a wrong or missing identity: "gate identity mismatch — expected <plugin-root>/pipelines/deep-research/research-rules-gate.py, verdict gate.path <reported path, or missing>". For a script error: the script's error text as the remedy. Never return ok true unless the script printed ok true.
 
 ## Output
 

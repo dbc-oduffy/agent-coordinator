@@ -11,23 +11,17 @@ A read-only research scope limits the product under study, not this stage: you a
 
 ## Steps
 
-1. Resolve the plugin root; the one line it prints is `<plugin-root>`:
-
-   ```bash
-   "${COORDINATOR_SETTINGS_HOME:-${CLAUDE_HOME:-$HOME}/.agent-coordinator-settings}/bin/resolve-coordinator-clone" --content-root
-   ```
-
-   On PowerShell 7, use Shape W in `resolve-coordinator-bin.md` to run `coordinator-invoke.exe --bare install.content_root_resolve '{}'`. Read `path` as `<plugin-root>`; a null path is unresolved.
-
-2. Run the gate script. It reads every <letter>-dispatch.json marker and <letter>-claims.json in the scratch directory and prints one JSON object {ok, remedy, checks}:
+1. Run the gate script at the path written below. That plugin root was fixed when this prompt was emitted: never resolve, search for or substitute another one. The script reads every <letter>-dispatch.json marker and <letter>-claims.json in the scratch directory and prints one JSON object {ok, remedy, checks, gate}:
 
    ```bash
    <python> "<plugin-root>/pipelines/deep-research/notebooklm/nlm-run-gate.py" claims --strategy "{{stage.brief-author.output}}" --scratch "{{scratch_dir}}"
    ```
 
-   `<python>` is the interpreter resolved per `resolve-coordinator-bin.md` § Portability (`python3`, else `python`). On PowerShell run `python (Join-Path "<plugin-root>" "pipelines\deep-research\notebooklm\nlm-run-gate.py") claims --strategy "{{stage.brief-author.output}}" --scratch "{{scratch_dir}}"` instead.
+   `<python>` is the interpreter resolved per `resolve-coordinator-bin.md` § Portability (`python3`, else `python`).
 
-3. When the resolve step exits non-zero or prints nothing, or the script printed anything other than one JSON object, the gate fails closed: ok is false, remedy is one line naming what happened. For an unresolved root: "unresolved plugin root — resolve-coordinator-clone --content-root failed: <its stderr line>", with checks {"plugin_root": "unresolved"}. For a script error: the script's error text as the remedy. Never return ok true unless the script printed ok true.
+2. Check which gate answered. The stage fails closed unless the verdict's `gate.path` equals `<plugin-root>/pipelines/deep-research/notebooklm/nlm-run-gate.py` (`\` and `/` are the same separator; on Windows ignore letter case).
+
+3. When the script did not run, printed anything other than one JSON object, or its `gate.path` is missing or names another file, ok is false and remedy is one line naming what happened. For a script that did not run: "unresolved plugin root — no gate ran at <plugin-root>/pipelines/deep-research/notebooklm/nlm-run-gate.py: <its stderr line>", with checks {"plugin_root": "unresolved"}. For a wrong or missing identity: "gate identity mismatch — expected <plugin-root>/pipelines/deep-research/notebooklm/nlm-run-gate.py, verdict gate.path <reported path, or missing>". For a script error: the script's error text as the remedy. Never return ok true unless the script printed ok true.
 
 ## Output
 
@@ -35,5 +29,5 @@ A read-only research scope limits the product under study, not this stage: you a
 
 The script's `checks` carry `usable_sources` and `confident_not_found` per notebook and fail a near-empty notebook; add nothing to them.
 
-Write exactly one JSON object {"ok": boolean, "remedy": [string], "checks": object} and return the same object, unchanged from the script's output. Copy the remedy strings verbatim. Do not retry a failing script more than once.
+Write exactly one JSON object {"ok": boolean, "remedy": [string], "checks": object} and return the same object, those three keys unchanged from the script's output. Copy the remedy strings verbatim. Do not retry a failing script more than once.
 ```

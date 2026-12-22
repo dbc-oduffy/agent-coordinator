@@ -12,15 +12,9 @@ You are the Research Brief Author stage. The scope stage wrote a thin survey bri
 - **Sizing:** {{brief}} — the EM's intent, research block and targets.
 - **Survey brief:** {{stage.scope.output}} — topics, broad queries and corpus path written before the survey.
 - **Scout output:** {{stage.scout.output}} — the sources found. Read it fully; it is the ground truth for what can be asked.
-- **Plugin root:** resolve `<plugin-root>` once with the command below, which prints one line, the plugin root.
+- **Plugin root:** `<plugin-root>`, fixed when this prompt was emitted. Read the files below under it as written; never resolve, search for or substitute another one.
 
-  ```bash
-  "${COORDINATOR_SETTINGS_HOME:-${CLAUDE_HOME:-$HOME}/.agent-coordinator-settings}/bin/resolve-coordinator-clone" --content-root
-  ```
-
-  On PowerShell 7, use Shape W in `resolve-coordinator-bin.md` to run `coordinator-invoke.exe --bare install.content_root_resolve '{}'`. Read `path` as `<plugin-root>`; a null path is unresolved.
-
-  When it refuses (non-zero exit or empty output), add one advisory line under `## Brief notes` (`plugin root unresolved; guides unread`) and author from the inputs alone.
+  When that directory does not exist, add one advisory line under `## Brief notes` (`plugin root unresolved; guides unread`) and author from the inputs alone.
 - **Guides:** read the one for the pipeline in hand under `<plugin-root>/pipelines/deep-research/`. The survey brief names `strategy.md` for NotebookLM; otherwise it is web or structured.
   - NotebookLM: `notebooklm/notebooklm-best-practices.md`
   - web or structured: `web-research-prompting-guide.md`

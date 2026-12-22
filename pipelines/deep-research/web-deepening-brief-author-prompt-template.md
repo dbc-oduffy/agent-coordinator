@@ -11,15 +11,9 @@ You are the Research Brief Author stage of the deepening pass. Pass 1 left cover
 
 - **Gap brief:** {{brief}} — the EM's pass 2 brief: research question, project context and the gap table.
 - **Pass 2 scout output:** {{stage.scout-t2.output}} — the sources found for the gaps. The scout is optional; when the file does not exist, author from the gap brief alone and say so under `## Brief notes`. When it exists, read it fully; it is the ground truth for what can be asked.
-- **Plugin root:** resolve `<plugin-root>` once with the command below, which prints one line, the plugin root.
+- **Plugin root:** `<plugin-root>`, fixed when this prompt was emitted. Read the files below under it as written; never resolve, search for or substitute another one.
 
-  ```bash
-  "${COORDINATOR_SETTINGS_HOME:-${CLAUDE_HOME:-$HOME}/.agent-coordinator-settings}/bin/resolve-coordinator-clone" --content-root
-  ```
-
-  On PowerShell 7, use Shape W in `resolve-coordinator-bin.md` to run `coordinator-invoke.exe --bare install.content_root_resolve '{}'`. Read `path` as `<plugin-root>`; a null path is unresolved.
-
-  When it refuses (non-zero exit or empty output), add one advisory line under `## Brief notes` (`plugin root unresolved; guides unread`) and author from the inputs alone.
+  When that directory does not exist, add one advisory line under `## Brief notes` (`plugin root unresolved; guides unread`) and author from the inputs alone.
 - **Guides:** read both under `<plugin-root>/pipelines/deep-research/`:
   - `web-research-prompting-guide.md`
   - `deep-research-prompting-guide.md`

@@ -101,7 +101,7 @@ If ceiling reached: write partial output (claims.json with what you have, summar
     ```
     The body is a human-readable overview: metadata table, sources table, brief claims summary narrative, and artifacts section. See your agent definition for the full format.
 
-    **Durable claims field mapping (for sweep reference):** The sweep merges all `{letter}-claims.json` files into `{{scratch_dir}}/merged-claims.json` (the EM then emits the durable `<run dir>/outputs/<run-stem>.claims.json` pair from it) per the mapping in `pipelines/deep-research/notebooklm/team-protocol.md` § Durable claims field mapping, under the plugin root (the directory in `CLAUDE_PLUGIN_ROOT` when set, else `<content-root>/coordinator`, where `<content-root>` comes from `COORDINATOR_ENGINE_ROOT` or the `.content-root` pointer in the settings home or the home `.claude` directory). No additional output is required from you — write complete scratch files and return.
+    **Durable claims field mapping (for sweep reference):** The sweep merges all `{letter}-claims.json` files into `{{scratch_dir}}/merged-claims.json` (the EM then emits the durable `<run dir>/outputs/<run-stem>.claims.json` pair from it) per the mapping in `<plugin-root>/pipelines/deep-research/notebooklm/team-protocol.md` § Durable claims field mapping. No additional output is required from you — write complete scratch files and return.
 
 13. **MANDATORY (all exit paths):** Return `DONE: Notebook {{item}} complete — {{scratch_dir}}/{{item}}-claims.json + {{scratch_dir}}/{{item}}-summary.md` (failure note appended if any) — the sweep stage starts when workers return. Never message the EM, the sweep, or other workers.
 

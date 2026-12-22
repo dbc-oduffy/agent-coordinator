@@ -25,7 +25,7 @@ Skip this section if no spec is named; don't infer one.
 Install-surface paths: `machine-local/`, `install*`/`setup*` scripts, `INSTALL.md`, hook configs, sentinels, `pyproject.toml`+`.venv/`, `plugin.mirrors.*`, env/shell-baseline writes. If touched, surface:
 
 1. **Installer coverage (P1 if missing).** Does a clean install reproduce the state this diff requires?
-2. **Cross-repo writes.** *Doctrine* (CLAUDE.md, `docs/wiki/`, agent prompts) — direct write needs the commit to name doctrine-plane provenance (if your repo has one) (**P2** if missing). *Code/install-surface* — route via `cross-repo-memo`; a direct write without PM-authorization in the commit is **P1**.
+2. **Cross-repo writes.** *Doctrine* (CLAUDE.md, `docs/wiki/`, agent prompts) — direct write needs the commit to name doctrine-plane provenance (if your repo has one) (**P2** if missing). *Code/install-surface* — route via `cross-repo-memo`; a project EM's direct write without PM-authorization in the commit is **P1** (general-work and Group EM sessions are exempt).
 3. **Manifest drift (P1).** A new `direct_deps` entry, package install, or required env var without the SAME commit updating `docs/install/agent-install-manifest.json`; only in repos carrying it.
 4. **Maintainer-signal diagnosis (P1, `MAINTAINER-SIGNAL-DIAGNOSIS`).** In shipped guard/probe/banner code, the absence of a maintainer-only signal must never read as an unhealthy install. Also flag a registry declaration read without stat-ing its path, and a guard arming persistent state whose printed remedy fails once armed.
 

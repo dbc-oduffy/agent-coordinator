@@ -12,15 +12,9 @@ You are the NotebookLM Research Brief Author stage. The scope stage wrote `strat
 - **Survey strategy:** {{brief}} — the scope stage's `strategy.md`: frontmatter (`worker_count`, `total_expected_queries`, `tier_assumption`, `research_topic`, `topic_slug`, `output_path`, `output_path_base`, `advisory_path`, `cleanup_notebooks`, `scout_ceiling_minutes`) and one `## Notebook {letter}` section per notebook.
 - **Scout output:** {{scratch_dir}}/sources.md — the sources found per notebook. Read it fully; it is the ground truth for what a notebook can be asked.
 - **Source gate:** {{stage.source-gate.output}} — the gate verdict and its checks.
-- **Plugin root:** resolve `<plugin-root>` once with the command below, which prints one line, the plugin root.
+- **Plugin root:** `<plugin-root>`, fixed when this prompt was emitted. Read the files below under it as written; never resolve, search for or substitute another one.
 
-  ```bash
-  "${COORDINATOR_SETTINGS_HOME:-${CLAUDE_HOME:-$HOME}/.agent-coordinator-settings}/bin/resolve-coordinator-clone" --content-root
-  ```
-
-  On PowerShell 7, use Shape W in `resolve-coordinator-bin.md` to run `coordinator-invoke.exe --bare install.content_root_resolve '{}'`. Read `path` as `<plugin-root>`; a null path is unresolved.
-
-  When it refuses (non-zero exit or empty output), add one advisory line under `## Brief notes` (`plugin root unresolved; guides unread`) and author from the inputs alone.
+  When that directory does not exist, add one advisory line under `## Brief notes` (`plugin root unresolved; guides unread`) and author from the inputs alone.
 - **Guides**, read in this order under `<plugin-root>/pipelines/deep-research/`:
   1. `notebooklm/notebooklm-best-practices.md`
   2. `deep-research-prompting-guide.md`

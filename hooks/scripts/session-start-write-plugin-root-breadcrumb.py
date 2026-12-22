@@ -145,7 +145,8 @@ def write_breadcrumb(target: Path, fallback_root: str | None = None) -> str:
     target.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp_name = tempfile.mkstemp(dir=str(target.parent), prefix=target.name + ".")
     try:
-        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+        # trap: text mode on Windows writes CRLF; a Git Bash `$(cat …)` keeps the `\r` in the path.
+        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as fh:
             fh.write(root + "\n")
         os.replace(tmp_name, target)
     except Exception:

@@ -11,29 +11,21 @@ A read-only research scope limits the product under study, not this stage: you a
 
 ## Steps
 
-1. Resolve the plugin root, then run the gate script. It prints one JSON object {ok, remedy, checks}. The sources path is always {{scratch_dir}}/sources.md, present or not: an absent file is a failure the script reports.
-
-   ```bash
-   "${COORDINATOR_SETTINGS_HOME:-${CLAUDE_HOME:-$HOME}/.agent-coordinator-settings}/bin/resolve-coordinator-clone" --content-root
-   ```
-
-   On PowerShell 7, use Shape W in `resolve-coordinator-bin.md` to run `coordinator-invoke.exe --bare install.content_root_resolve '{}'`. Read `path` as `<plugin-root>`; a null path is unresolved. Then run the gate script, where `<python>` is the interpreter resolved per `resolve-coordinator-bin.md` § Portability (`python3`, else `python`):
+1. Run the gate script at the path written below. That plugin root was fixed when this prompt was emitted: never resolve, search for or substitute another one. The script prints one JSON object {ok, remedy, checks, gate}. The sources path is always {{scratch_dir}}/sources.md, present or not: an absent file is a failure the script reports. `<python>` is the interpreter resolved per `resolve-coordinator-bin.md` § Portability (`python3`, else `python`):
 
    ```bash
    <python> "<plugin-root>/pipelines/deep-research/notebooklm/nlm-run-gate.py" sources --strategy "{{brief}}" --sources "{{scratch_dir}}/sources.md" --probe-ingest
    ```
 
-   On PowerShell 7 the run step is `python (Join-Path "<plugin-root>" "pipelines\deep-research\notebooklm\nlm-run-gate.py") sources --strategy "{{brief}}" --sources "{{scratch_dir}}/sources.md" --probe-ingest`.
-
    A `text: <path> (from <url>)` entry marked `Accessible: YES` counts as an accessible source; the script counts the marker, not the URL.
 
    `--probe-ingest` fetches one YouTube URL from strategy.md or sources.md. HTTP 429 means this IP is rate-limited, so every YouTube `source_add` fails with a generic error: the script then fails any notebook whose sources are all YouTube and records `checks.ingest_probe.youtube: "rate_limited"`. Other probe outcomes never fail the gate.
 
-2. When the resolve step fails (non-zero exit or empty output), or the script printed anything other than one JSON object, the gate fails closed: ok is false, remedy is one line naming what happened. For a failed resolve step: "unresolved plugin root — resolve-coordinator-clone --content-root failed: <its stderr line>", with checks {"plugin_root": "unresolved"}. For a script error: the script's error text as the remedy. Never return ok true unless the script printed ok true.
+2. The stage fails closed unless the verdict's `gate.path` equals `<plugin-root>/pipelines/deep-research/notebooklm/nlm-run-gate.py` (`\` and `/` are the same separator; on Windows ignore letter case). When the script did not run, printed anything other than one JSON object, or its `gate.path` is missing or names another file, ok is false and remedy is one line naming what happened. For a script that did not run: "unresolved plugin root — no gate ran at <plugin-root>/pipelines/deep-research/notebooklm/nlm-run-gate.py: <its stderr line>", with checks {"plugin_root": "unresolved"}. For a wrong or missing identity: "gate identity mismatch — expected <plugin-root>/pipelines/deep-research/notebooklm/nlm-run-gate.py, verdict gate.path <reported path, or missing>". For a script error: the script's error text as the remedy. Never return ok true unless the script printed ok true.
 
 ## Output
 
 **Write to:** {{scratch_dir}}/source-gate.json
 
-Write exactly one JSON object {"ok": boolean, "remedy": [string], "checks": object} and return the same object, unchanged from the script's output. Copy remedy strings verbatim. Do not retry a failing script more than once.
+Write exactly one JSON object {"ok": boolean, "remedy": [string], "checks": object} and return the same object, those three keys unchanged from the script's output. Copy remedy strings verbatim. Do not retry a failing script more than once.
 ```

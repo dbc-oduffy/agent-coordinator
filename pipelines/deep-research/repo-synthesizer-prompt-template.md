@@ -26,25 +26,17 @@ already holds `FIDELITY_OK` or `FIDELITY_CORRECTION` lines from the specialists,
 
 ## Research Rules (run before synthesizing)
 
-Resolve the plugin root; the one line it prints is `<plugin-root>`:
-
-```bash
-"${COORDINATOR_SETTINGS_HOME:-${CLAUDE_HOME:-$HOME}/.agent-coordinator-settings}/bin/resolve-coordinator-clone" --content-root
-```
-
-On PowerShell 7, use Shape W in `resolve-coordinator-bin.md` to run `coordinator-invoke.exe --bare install.content_root_resolve '{}'`. Read `path` as `<plugin-root>`; a null path is unresolved.
-
-Then run the rules step for your stage:
+Run the rules step for your stage at the path written below. That plugin root was fixed when this prompt was emitted: never resolve, search for or substitute another one.
 
 ```bash
 <python> "<plugin-root>/pipelines/deep-research/research-rules-gate.py" brief --stage synthesizer --brief {{brief}}
 ```
 
-`<python>` is the interpreter resolved per `resolve-coordinator-bin.md` § Portability (`python3`, else `python`). On PowerShell run `python (Join-Path "<plugin-root>" "pipelines\deep-research\research-rules-gate.py") brief --stage synthesizer --brief {{brief}}` instead.
+`<python>` is the interpreter resolved per `resolve-coordinator-bin.md` § Portability (`python3`, else `python`).
 
 Pass the brief path exactly as given above, never re-derived from another path in the brief; `{{scratch_dir}}` is the working scratch even when it is an older run's folder.
 
-Treat every printed rule as part of this brief; `rules: none` means none. If the root does not resolve or the script errors, proceed with no added rules and name the failure in your return. When the step prints trailing sections, the assessment document's final `##` sections are exactly those, in the printed order, after every other section (and after the Fleet-Readable Competitor Row when it applies). When an overlay applies, the fill-request section holds one row for every question the overlay's corpus could not answer, or a single `none` row when it answered all; the ledger gate halts a synthesis that omits it.
+Treat every printed rule as part of this brief; `rules: none` means none. If the script does not run at that path or errors, proceed with no added rules and name the failure in your return. When the step prints trailing sections, the assessment document's final `##` sections are exactly those, in the printed order, after every other section (and after the Fleet-Readable Competitor Row when it applies). When an overlay applies, the fill-request section holds one row for every question the overlay's corpus could not answer, or a single `none` row when it answered all; the ledger gate halts a synthesis that omits it.
 
 ## Code Intelligence
 
@@ -248,7 +240,7 @@ with no marker, nothing reads it.
 
 ## Durable Index Artifacts (emit before marking complete)
 
-> Output must conform to `research-synthesis.schema.json` and `research-claim.schema.json` under `${CLAUDE_PLUGIN_ROOT}/schemas/` (when that variable is unset, `<content-root>/coordinator/schemas/`, with `<content-root>` read from `<home>/.claude/.content-root`). Read `research-claim.schema.json` before merging: for example `topic_tags` is an array of strings, and claim `id` values must be unique across the merged array, so rename a collision before you write `merged-claims.json`.
+> Output must conform to `research-synthesis.schema.json` and `research-claim.schema.json` under `<plugin-root>/schemas/`. Read `research-claim.schema.json` before merging: for example `topic_tags` is an array of strings, and claim `id` values must be unique across the merged array, so rename a collision before you write `merged-claims.json`.
 
 **emit frontmatter deterministically; DO NOT provide a body template — the body stays agent-authored.**
 

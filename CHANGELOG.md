@@ -4,6 +4,11 @@ All notable changes to agent-coordinator are documented here.
 
 ## [Unreleased]
 
+## [0.1.14] — 2026-12-22
+
+- Research workers run the gate baked into their prompt at emit, never one they resolve at run time.
+- A Codex session start refreshes a stale plugin-root breadcrumb, written with LF on every OS.
+
 ## [0.1.13] — 2026-12-22
 
 - The research gate refuses a sole stale re-emit fire and reuses an earlier fire's scout only on a matching content proof.

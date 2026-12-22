@@ -744,6 +744,19 @@ Expect an engine refresh to touch shared profile state, not only the engine chec
 List these in the install report as expected effects, not faults.
 
 
+### Refresh the plugin-root breadcrumb
+
+Run this once after every install or plugin update, before the first session on this host.
+Otherwise only a Claude Code SessionStart or a coordinator session-context render refreshes
+`~/.claude/.coordinator-plugin-root`, and a stale value points workers at an old plugin. `<plugin-root>` is the checkout or installed plugin directory:
+
+```bash
+echo {} | python3 "<plugin-root>/hooks/scripts/session-start-write-plugin-root-breadcrumb.py"
+```
+
+The command works in bash, zsh, PowerShell and cmd (on Windows use `python` for `python3`) and
+prints nothing.
+
 ## Step 4 — Activate in a fresh session
 
 Finish environment wiring and engine provisioning, then complete Step 5 and its

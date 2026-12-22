@@ -685,6 +685,19 @@ installer, `setup/install.py` (Windows: `setup\install.cmd`), and
 Stop on a non-zero exit from either installer.
 
 
+### Refresh the plugin-root breadcrumb
+
+Run this once after every install or plugin update, before the first session on this host.
+Otherwise only a Claude Code SessionStart or a coordinator session-context render refreshes
+`~/.claude/.coordinator-plugin-root`, and a stale value points workers at an old plugin. `<plugin-root>` is the checkout or installed plugin directory:
+
+```bash
+echo {} | python3 "<plugin-root>/hooks/scripts/session-start-write-plugin-root-breadcrumb.py"
+```
+
+The command works in bash, zsh, PowerShell and cmd (on Windows use `python` for `python3`) and
+prints nothing.
+
 ## Step 4 — Activate in a fresh session
 
 After environment wiring and engine provisioning succeed, complete Step 5 before opening a

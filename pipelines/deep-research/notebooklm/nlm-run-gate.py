@@ -3,13 +3,14 @@
 `sources` answers "does every scout-provided notebook have an accessible source?" and, with
 `--probe-ingest`, whether YouTube ingest is rate-limited (HTTP 429) for this IP;
 `claims` answers "did exactly worker_count in-strategy workers run, and did they produce a claim?".
-Prints one JSON object {ok, remedy, checks} and always exits 0 on a decided result; the calling
+Prints one JSON object {ok, remedy, checks, gate} and always exits 0 on a decided result; the calling
 stage reads `ok`. Any unreadable input is ok:false, never a pass.
 """
 
 from __future__ import annotations
 
 import argparse
+import hashlib
 import http.client
 import json
 import re
@@ -271,6 +272,16 @@ def _read(path: str) -> str | None:
         return None
 
 
+def _self_identity() -> dict[str, str]:
+    """This script's path as invoked (symlinks kept, so it equals the baked path) and the sha256 of its bytes."""
+    me = Path(__file__).absolute()
+    try:
+        digest = hashlib.sha256(me.read_bytes()).hexdigest()
+    except OSError as exc:
+        digest = f"unreadable: {exc}"
+    return {"path": str(me), "sha256": digest}
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="cmd", required=True)
@@ -292,6 +303,7 @@ def main(argv: list[str] | None = None) -> int:
         result = gate_sources(strategy, _read(args.sources), probe_youtube if args.probe_ingest else None)
     else:
         result = gate_claims(strategy, Path(args.scratch))
+    result["gate"] = _self_identity()
     print(json.dumps(result))
     return 0
 

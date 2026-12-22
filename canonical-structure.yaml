@@ -36,7 +36,7 @@ entries:
 
       ## Why writing into another repo's inbox is allowed
 
-      General doctrine says: don't make changes in another repo. **Delivering a memo into
+      General doctrine says a project EM doesn't make changes in another repo (general-work and Group EM sessions are exempt). **Delivering a memo into
       a recipient's `state/cross-repo/inbox/` is the canonical exception** — it's a message, not
       a change to what runs (delivery-intent), and it is the one primitive that makes
       cross-repo coordination work at all. Send freely; the recipient owns what they do

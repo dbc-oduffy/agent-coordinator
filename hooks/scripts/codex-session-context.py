@@ -2,6 +2,7 @@
 
 The engine classifies the audience and verifies any runtime MCP route. This body
 does not register sessions, launch services, mutate roles or infer tool readiness.
+Its one write is the plugin-root breadcrumb.
 """
 from __future__ import annotations
 from types import ModuleType
@@ -113,8 +114,23 @@ def _em_context(payload, *, codex_host: bool = True) -> str:
     return "\n\n".join(chunks)
 
 
+def _refresh_plugin_root_breadcrumb() -> None:
+    """Point the plugin-root breadcrumb at the installed plugin; never raises or prints."""
+    try:
+        writer = _load("codex_breadcrumb_writer", _SCRIPTS / "session-start-write-plugin-root-breadcrumb.py")
+        target = writer._breadcrumb_path()
+        if target is not None:
+            writer.write_breadcrumb(target)
+    except Exception:
+        pass
+
+
 def render_context(payload, role, ue_route=None, *, codex_host=True) -> str:
-    """Return audience-specific doctrine; `ue_route` must be live engine proof."""
+    """Return audience-specific doctrine; `ue_route` must be live engine proof.
+
+    Side effect: refreshes the plugin-root breadcrumb.
+    """
+    _refresh_plugin_root_breadcrumb()
     if role == "em":
         chunks = [_em_context(payload, codex_host=codex_host)]
     elif role in ("worker", "workflow-agent", "reviewer"):

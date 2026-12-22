@@ -18,25 +18,19 @@ A read-only research scope limits the product under study, not this stage: you a
 
    The command reports each path that is missing or shorter than 30 lines.
 
-2. Resolve the plugin root; the one line it prints is `<plugin-root>`:
-
-   ```bash
-   "${COORDINATOR_SETTINGS_HOME:-${CLAUDE_HOME:-$HOME}/.agent-coordinator-settings}/bin/resolve-coordinator-clone" --content-root
-   ```
-
-   On PowerShell 7, use Shape W in `resolve-coordinator-bin.md` to run `coordinator-invoke.exe --bare install.content_root_resolve '{}'`. Read `path` as `<plugin-root>`; a null path is unresolved.
-
-3. Run the research-rules scout check. It prints one JSON object {ok, remedy, failed}; `failed` lists the chunk letters whose scout did not call the installed overlay's required tools, and is empty when no overlay applies:
+2. Run the research-rules scout check at the path written below. That plugin root was fixed when this prompt was emitted: never resolve, search for or substitute another one. It prints one JSON object {ok, remedy, failed, gate}; `failed` lists the chunk letters whose scout did not call the installed overlay's required tools, and is empty when no overlay applies:
 
    ```bash
    <python> "<plugin-root>/pipelines/deep-research/research-rules-gate.py" scout --brief "{{brief}}" --scratch "{{scratch_dir}}"
    ```
 
-   `<python>` is the interpreter resolved per `resolve-coordinator-bin.md` § Portability (`python3`, else `python`). On PowerShell run `python (Join-Path "<plugin-root>" "pipelines\deep-research\research-rules-gate.py") scout --brief "{{brief}}" --scratch "{{scratch_dir}}"` instead.
+   `<python>` is the interpreter resolved per `resolve-coordinator-bin.md` § Portability (`python3`, else `python`).
+
+The stage fails closed unless the check's verdict has a `gate.path` equal to `<plugin-root>/pipelines/deep-research/research-rules-gate.py` (`\` and `/` are the same separator; on Windows ignore letter case).
 
 Return `failed`: the union of the chunk letters (`A`, `B`, `C`, `D`) the disk command reports and
 the letters in the scout check's `failed`, and an empty list when both report none. Do not judge
 the files yourself, do not read them, and do not repair anything. If the disk command fails to
-run, or the plugin root does not resolve, or the scout check prints anything other than one JSON
-object, return every letter in `failed`.
+run, or the scout check does not run at that path, prints anything other than one JSON
+object, or its `gate.path` is missing or names another file, return every letter in `failed`.
 ```

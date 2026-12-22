@@ -3544,7 +3544,7 @@ For each matter:
 A matter that needs a plan of its own to answer is plan-weight: rule "spin out as its own baton"
 and do not work it here. Return pmOnly true (verdict 'pm-only', with pmOnlyGround) ONLY when the
 matter is important AND urgent AND has no clear right answer, or needs an external or irreversible
-action (merge, publish, push to main, cross-repo commit assent). Being unsure is not a ground.
+act (merge, publish, push to main, a project EM's cross-repo assent). Being unsure is not a ground.
 ${NO_EXECUTION_RULE}
 ${REPO_ROOT_RULE}
 ${MID_RUN_DIRECTION_RULE}

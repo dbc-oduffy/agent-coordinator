@@ -15,23 +15,15 @@ Your brief is the scope file at {{brief}}; its `Output path` field names the syn
 
 2. List the claims files that exist among `{{scratch_dir}}/A-claims.json`, `{{scratch_dir}}/B-claims.json`, `{{scratch_dir}}/C-claims.json` and `{{scratch_dir}}/D-claims.json` (a letter with no file was not run). Call the list `<claims...>`.
 
-3. Resolve the plugin root; the one line it prints is `<plugin-root>`:
-
-   ```bash
-   "${COORDINATOR_SETTINGS_HOME:-${CLAUDE_HOME:-$HOME}/.agent-coordinator-settings}/bin/resolve-coordinator-clone" --content-root
-   ```
-
-   On PowerShell 7, use Shape W in `resolve-coordinator-bin.md` to run `coordinator-invoke.exe --bare install.content_root_resolve '{}'`. Read `path` as `<plugin-root>`; a null path is unresolved.
-
-4. Run the script. It reads the claims files and the synthesis, writes `{{scratch_dir}}/coverage-audit.md`, and prints one JSON object {sidecarPath, absentClaims, deepeningRecommended}:
+3. Run the script at the path written below. That plugin root was fixed when this prompt was emitted: never resolve, search for or substitute another one. It reads the claims files and the synthesis, writes `{{scratch_dir}}/coverage-audit.md`, and prints one JSON object {sidecarPath, absentClaims, deepeningRecommended}:
 
    ```bash
    <python> "<plugin-root>/scripts/coverage_crossref.py" --pipeline repo --claims <claims...> --report "<synthesis>" --out "{{scratch_dir}}/coverage-audit.md"
    ```
 
-   `<python>` is the interpreter resolved per `resolve-coordinator-bin.md` § Portability (`python3`, else `python`). On PowerShell run `python (Join-Path "<plugin-root>" "scripts\coverage_crossref.py") --pipeline repo ...` with the same arguments.
+   `<python>` is the interpreter resolved per `resolve-coordinator-bin.md` § Portability (`python3`, else `python`).
 
-5. When the resolve step or the script exits non-zero, prints nothing, or prints anything other than one JSON object, stop and report the failure: return the script's stderr line and no counts. Never invent counts.
+4. When the script exits non-zero, prints nothing, or prints anything other than one JSON object, stop and report the failure: return the script's stderr line and no counts. Never invent counts.
 
 ## Output
 

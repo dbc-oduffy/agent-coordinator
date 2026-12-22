@@ -9,23 +9,13 @@ You are the NotebookLM preflight stage. Check that NotebookLM can be reached bef
 
 ## Steps
 
-1. Run the preflight script off the plugin root, never cwd-relative. Resolve the plugin root first; the resolver tries `CLAUDE_PLUGIN_ROOT` first, then the installed plugin. It prints one line, the plugin root; call it `<plugin-root>`:
-
-   ```bash
-   "${COORDINATOR_SETTINGS_HOME:-${CLAUDE_HOME:-$HOME}/.agent-coordinator-settings}/bin/resolve-coordinator-clone" --content-root
-   ```
-
-   On PowerShell 7, use Shape W in `resolve-coordinator-bin.md` to run `coordinator-invoke.exe --bare install.content_root_resolve '{}'`. Read `path` as `<plugin-root>`; a null path is unresolved.
-
-   Then run the script, which prints one JSON object {ok, remedy, checks}. `<python>` is the interpreter resolved per `resolve-coordinator-bin.md` § Portability (`python3`, else `python`):
+1. Run the preflight script at the path written below, never cwd-relative. That plugin root was fixed when this prompt was emitted: never resolve, search for or substitute another one. The script prints one JSON object {ok, remedy, checks}. `<python>` is the interpreter resolved per `resolve-coordinator-bin.md` § Portability (`python3`, else `python`):
 
    ```bash
    <python> "<plugin-root>/pipelines/deep-research/notebooklm/nlm-preflight.py"
    ```
 
-   On PowerShell 7: `python (Join-Path "<plugin-root>" "pipelines\deep-research\notebooklm\nlm-preflight.py")`.
-
-   When the resolve step fails or yields no plugin root, do not run the script and do not search the disk for it. Write `{"ok": false, "remedy": ["unresolved plugin root — content root resolver failed: <resolver diagnostic>"], "checks": {"plugin_root": "unresolved"}}` and return it.
+   When no script exists at that path, do not search the disk for it. Write `{"ok": false, "remedy": ["unresolved plugin root — no preflight script at <plugin-root>/pipelines/deep-research/notebooklm/nlm-preflight.py: <error line>"], "checks": {"plugin_root": "unresolved"}}` and return it.
 
 2. Probe the MCP tool surface: on Claude, run `ToolSearch("select:mcp__gemini-notebook-mcp__notebook_query")` (resolves when the tool's schema comes back; misses when ToolSearch returns no match); on Agy, check `<mcp_servers>` for `gemini-notebook-mcp` and `read_file("<appDataDir>/mcp/gemini-notebook-mcp/notebook_query.json")` (where `<appDataDir>` is `App Data Directory` in `<user_information>`, invoked via `call_mcp_tool`).
 

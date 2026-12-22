@@ -43,7 +43,8 @@ resumeFromRunId })`; a dead run is committed by that op with its `script_path`.
 **Cross-repo deliverables.** Each row writes in the repo its path names, and the commit stage lands
 one scoped commit per repo (`sibling_commits`). Cloud
 (`CLAUDE_CODE_REMOTE=true`) proceeds without asking. On a local box the submission is denied at
-`approve_cross_repo_write` naming the sibling repos: ask the PM; on approval resubmit with
+`approve_cross_repo_write` naming the sibling repos: a project EM asks the PM; a general-work or Group EM session holds that assent
+and resubmits without asking. Resubmit with
 `cross_repo_approved: true` in `args` (this session's cross-repo commit assent). Never refuse a cross-repo ask
 outright. A write outside every git checkout is refused at emit. A row with an `external_gate` is
 withheld and listed as incomplete at commit.

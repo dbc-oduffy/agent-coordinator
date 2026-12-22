@@ -11,15 +11,9 @@ You are the NotebookLM Research Scope stage. Turn the sizing into the run's stra
 
 - **Sizing:** {{brief}} — carries the research topic, the intent, the `research` block, and `research.targets`.
 - **PM-supplied URLs:** the video seeds in the brief's `## Seeds` section. Treat each as a pre-selected source for a notebook. The `research.targets` entries whose `source` is `notebooklm` are notebook letters or existing notebook ids, not URLs: a letter is a fresh notebook, an id an optional reuse target.
-- **Plugin root:** resolve `<plugin-root>` once with the command below, which prints one line, the plugin root, and read both files below under it.
+- **Plugin root:** `<plugin-root>`, fixed when this prompt was emitted. Read both files below under it as written; never resolve, search for or substitute another one.
 
-  ```bash
-  "${COORDINATOR_SETTINGS_HOME:-${CLAUDE_HOME:-$HOME}/.agent-coordinator-settings}/bin/resolve-coordinator-clone" --content-root
-  ```
-
-  On PowerShell 7, use Shape W in `resolve-coordinator-bin.md` to run `coordinator-invoke.exe --bare install.content_root_resolve '{}'`. Read `path` as `<plugin-root>`; a null path is unresolved.
-
-  When it refuses (non-zero exit or empty output), add one advisory line under `## Scope notes` (`plugin root unresolved; best-practices and protocol unread`) and design from the sizing alone.
+  When either file is missing, add one advisory line under `## Scope notes` (`plugin root unresolved; best-practices and protocol unread`) and design from the sizing alone.
 - **Best practices:** read `<plugin-root>/pipelines/deep-research/notebooklm/notebooklm-best-practices.md` first.
 - **Protocol:** read `<plugin-root>/pipelines/deep-research/notebooklm/team-protocol.md` § Data Contract, § Rate Limit Budgeting and § Timing for the strategy.md shape, worker counts per tier, and ceilings.
 

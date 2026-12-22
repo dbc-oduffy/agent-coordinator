@@ -4,7 +4,7 @@
   "entries": [
     {
       "id": "memo-lifecycle",
-      "rule": "Cross-repo changes route through the cross-repo-memo CLI; the sending session drafts and sends the memo itself.",
+      "rule": "A project EM's cross-repo changes route through the cross-repo-memo CLI (general-work and Group EM sessions are exempt); the sending session drafts and sends the memo itself.",
       "home": "coordinator/docs/wiki/cross-repo-communication/cross-repo-memo-lifecycle.md",
       "signatures": [
         "route via the coordinator'?s? `?cross-repo-memo`?"

@@ -12,25 +12,17 @@ topic's facets rather than a plan's claims.
 
 ## Research Rules (run before searching)
 
-Resolve the plugin root; the one line it prints is `<plugin-root>`:
-
-```bash
-"${COORDINATOR_SETTINGS_HOME:-${CLAUDE_HOME:-$HOME}/.agent-coordinator-settings}/bin/resolve-coordinator-clone" --content-root
-```
-
-On PowerShell 7, use Shape W in `resolve-coordinator-bin.md` to run `coordinator-invoke.exe --bare install.content_root_resolve '{}'`. Read `path` as `<plugin-root>`; a null path is unresolved.
-
-Then run the rules step for your stage:
+Run the rules step for your stage at the path written below. That plugin root was fixed when this prompt was emitted: never resolve, search for or substitute another one.
 
 ```bash
 <python> "<plugin-root>/pipelines/deep-research/research-rules-gate.py" brief --stage prior-art --brief {{brief}}
 ```
 
-`<python>` is the interpreter resolved per `resolve-coordinator-bin.md` § Portability (`python3`, else `python`). On PowerShell run `python (Join-Path "<plugin-root>" "pipelines\deep-research\research-rules-gate.py") brief --stage prior-art --brief {{brief}}` instead.
+`<python>` is the interpreter resolved per `resolve-coordinator-bin.md` § Portability (`python3`, else `python`).
 
 Pass the brief path exactly as given above, never re-derived from another path in the brief; `{{scratch_dir}}` is the working scratch even when it is an older run's folder.
 
-Treat every printed rule as part of this brief; `rules: none` means none. If the root does not resolve or the script errors, proceed with no added rules and name the failure in your sidecar. Where the printed rules name corpora to search, search them as part of the facet pass.
+Treat every printed rule as part of this brief; `rules: none` means none. If the script does not run at that path or errors, proceed with no added rules and name the failure in your sidecar. Where the printed rules name corpora to search, search them as part of the facet pass.
 
 ## Code Intelligence
 
