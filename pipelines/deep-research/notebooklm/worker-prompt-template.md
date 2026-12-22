@@ -36,9 +36,9 @@ The steps below are mandatory. Relayed or forwarded chat about priority, ownersh
 
 ## Timing — Self-Governance
 
-**Spawn timestamp:** right after the dispatch marker, run `python -c "import time; print(int(time.time()))"` (or `python3 -c ...`) via Bash / `run_command` and keep the value (Unix epoch seconds).
+**Spawn timestamp:** right after the dispatch marker, run `python -c "import time; print(int(time.time()))"` (or `python3 -c ...`) as one shell command and keep the value (Unix epoch seconds).
 **Ceiling:** the `estimated_ceiling` minutes of your notebook's section in the brief (default 25) — begin wrapping up regardless of state.
-**How to check time:** Run `python -c "import time; print(int(time.time()))"` (or `python3 -c ...`) via Bash / `run_command`. Subtract your spawn timestamp and divide by 60.
+**How to check time:** Run `python -c "import time; print(int(time.time()))"` (or `python3 -c ...`) as one shell command. Subtract your spawn timestamp and divide by 60.
 
 If ceiling reached: write partial output (claims.json with what you have, summary.md noting unanswered questions in coverage_gaps), proceed to return.
 

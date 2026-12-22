@@ -4,6 +4,10 @@ All notable changes to agent-coordinator are documented here.
 
 ## [Unreleased]
 
+## [0.1.20] — 2026-12-22
+
+- The repo research first scout gate and regate run in any shell: the gate is one interpreter command, `research-rules-gate.py scout-gate`, with no bash or other POSIX tool required. A chunk whose inventory no scout in this fire wrote or named is rescouted instead of halting the run. Repo and notebooklm stage prompts no longer name Bash for a single interpreter command.
+
 ## [0.1.19] — 2026-12-22
 
 - The repo research scout, rescout and stub prompts state how to rewrite an existing chunk inventory in place, and forbid deleting, moving or renaming any inventory or `.prev` copy, including apply_patch `*** Delete File` followed by `*** Add File`. The stub prompt also takes a byte-exact `.prev` copy of a short inventory before overwriting it.

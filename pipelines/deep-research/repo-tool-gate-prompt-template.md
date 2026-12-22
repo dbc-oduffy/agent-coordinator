@@ -15,7 +15,7 @@ A read-only research scope limits the product under study, not this stage: you a
 
 1. Run the gate script at the path written below. That plugin root was fixed when this prompt was emitted: never resolve, search for or substitute another one. The script reads the scouts' tool-call record for chunks A to D and prints one JSON object {ok, remedy, failed, gate}:
 
-   ```bash
+   ```text
    <python> "<plugin-root>/pipelines/deep-research/research-rules-gate.py" scout --brief "{{brief}}" --scratch "{{scratch_dir}}"
    ```
 

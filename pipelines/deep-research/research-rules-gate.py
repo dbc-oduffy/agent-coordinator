@@ -4,7 +4,8 @@
 overlay applies; "rules: unknown -- <error>" and exit 1 when the brief or its **Path:** does not resolve).
 `scout --brief <scope.md> --scratch <dir>` answers "did each chunk's scout call the overlay's required tool
 families, keep a byte-exact `.prev` copy of any inventory they overwrote, and delete or move no inventory?"
-from the scouts' transcripts. `evidence --brief <scope.md> --scratch <dir> --backend <name>` answers, before
+from the scouts' transcripts. `scout-gate` (same arguments) adds the inventory line-count check and prints
+{ok, failed, remedy, checks, stdout}, where `failed` names the chunks to re-scout. `evidence --brief <scope.md> --scratch <dir> --backend <name>` answers, before
 any scout runs, "will `scout` be able to read this fire's scouts?". `synthesis --brief <scope.md> --synthesis <file>` answers "does the
 synthesis end with the declared sections?". A passing `scout` also leaves a per-chunk inventory proof in the scratch dir,
 which a later fire needs to carry that scout; it is refused if any writer of that chunk in that fire lost, lossily copied,
@@ -34,6 +35,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import research_rules_layer as layer_mod  # noqa: E402
 
 CHUNKS = "ABCD"
+MIN_INVENTORY_LINES = 30
+_MISSING = "inventory is missing"
+_UNBOUND = "no run-bound scout wrote this inventory"
+_UNNAMED = "no scout transcript names this chunk's inventory"
+# Findings that lose nothing, so `scout-gate` re-scouts the chunk instead of halting.
+_RESCOUTABLE = (_MISSING, _UNBOUND, _UNNAMED)
 EOR_STAGES = ("specialist", "synthesizer")
 _PATH_FIELD = re.compile(r"^\*\*Path:\*\*[ \t]*(.+?)[ \t]*$", re.M)
 _HTML_COMMENT = re.compile(r"<!--.*?(?:-->|$)")
@@ -1439,7 +1446,7 @@ def gate_scout(brief: Path, scratch: Path, projects: Path, plugin_roots=None, re
         if codex is not None:
             transcript, counts = codex.get(chunk, (None, {}))
             if not inventory.is_file() or transcript is None:
-                missing = "inventory is missing" if not inventory.is_file() else "no run-bound scout wrote this inventory"
+                missing = _MISSING if not inventory.is_file() else _UNBOUND
                 chunks[chunk] = {"transcript": None, "missing": [missing]}
                 remedy.append(f"Chunk {chunk}: {missing}")
                 if chunk in own:
@@ -1461,13 +1468,13 @@ def gate_scout(brief: Path, scratch: Path, projects: Path, plugin_roots=None, re
         else:
             transcript = chunk_transcript(chunk, scratch, transcripts)
             if transcript is None and not inventory.is_file():
-                chunks[chunk] = {"transcript": None, "missing": ["inventory is missing"]}
+                chunks[chunk] = {"transcript": None, "missing": [_MISSING]}
                 unwritten.append(chunk)
                 continue
             if transcript is not None:
                 counts = _tool_counts(transcript, wanted, repo_arg)
         if transcript is None:
-            chunks[chunk] = {"transcript": None, "missing": ["no scout transcript names this chunk's inventory"]}
+            chunks[chunk] = {"transcript": None, "missing": [_UNNAMED]}
             remedy.append(f"Chunk {chunk}: no scout transcript found under {projects}; re-run its scout")
             continue
         short, exempt = _floor(inventory, counts, families)
@@ -1502,6 +1509,76 @@ def gate_scout(brief: Path, scratch: Path, projects: Path, plugin_roots=None, re
     failed = [c for c, info in chunks.items()
               if c not in unwritten and (info.get("short") or info.get("missing") or info.get("inventory_prev"))]
     return _verdict(not failed, layers, remedy, {"chunks": chunks}, failed)
+
+
+def _short_on_disk(inventory: Path) -> bool:
+    """True when the inventory is not a file of at least `MIN_INVENTORY_LINES` lines."""
+    return not inventory.is_file() or len(inventory.read_bytes().splitlines()) < MIN_INVENTORY_LINES
+
+
+def _scout_stdout(brief: Path, scratch: Path, projects: Path, plugin_roots=None,
+                  run_id: "str | None" = None) -> str:
+    """The text `scout` prints for these arguments."""
+    verdict = gate_scout(brief, scratch, projects, plugin_roots, run_id=run_id)
+    verdict["gate"] = _self_identity()
+    return json.dumps(verdict)
+
+
+def gate_scout_disk(brief: Path, scratch: Path, projects: Path, plugin_roots=None,
+                    run_id: "str | None" = None) -> dict:
+    """The repo pipeline's first-scout verdict `{ok, failed, remedy, checks, stdout}`.
+
+    `failed` names the chunks to re-scout; `ok` is False only for a finding a re-scout cannot undo, or when
+    a check did not yield a readable verdict (all chunks failed). `stdout` is the scout check's own output.
+    """
+    chunks_all = list(CHUNKS)
+    remedy: list = []
+    checks: dict = {}
+    out = ""
+
+    def closed(why: str) -> dict:
+        return {"ok": False, "failed": chunks_all, "remedy": remedy + [f"gate failed closed: {why}"],
+                "checks": checks, "stdout": out}
+
+    try:
+        short_disk = {c for c in chunks_all if _short_on_disk(scratch / f"{c}-inventory.md")}
+    except OSError as exc:
+        return closed(f"the disk check did not run: {exc}")
+    try:
+        out = _scout_stdout(brief, scratch, projects, plugin_roots, run_id)
+    except Exception as exc:  # any failure of the check must still yield a verdict
+        return closed(f"the scout check did not run: {type(exc).__name__}: {exc}")
+    if not out.strip():
+        return closed("the scout check did not run")
+    try:
+        verdict = json.loads(out)
+    except ValueError:
+        verdict = None
+    if not isinstance(verdict, dict):
+        return closed("the scout check printed anything other than one JSON object")
+    if isinstance(verdict.get("remedy"), list):
+        remedy = verdict["remedy"]
+    if "ok" not in verdict or not isinstance(verdict.get("checks"), dict):
+        return closed("the verdict lacks ok or checks")
+    checks = verdict["checks"]
+    gate = verdict.get("gate")
+    if not isinstance(gate, dict) or os.path.normcase(str(gate.get("path"))) != os.path.normcase(
+            _self_identity()["path"]):
+        return closed("gate.path is missing or names another file")
+    entries = checks.get("chunks", {})
+    if not isinstance(entries, dict) or (
+            "reason" not in checks and not all(isinstance(entries.get(c), dict) for c in chunks_all)):
+        return closed("checks.chunks lacks an entry for a chunk of the brief")
+    ok = not any(
+        "inventory_prev" in entry or any(m not in _RESCOUTABLE for m in entry.get("missing", []))
+        for entry in entries.values()
+    )
+    if not ok and not remedy:
+        remedy = ["a scout check finding halts the run; see checks"]
+    # Short on disk, short on the tool floor, or written by no scout of this fire: re-scout it.
+    failed = [c for c in chunks_all if c in short_disk or (isinstance(entries.get(c), dict) and (
+        entries[c].get("short") or any(m in _RESCOUTABLE for m in entries[c].get("missing", []))))]
+    return {"ok": ok, "failed": failed, "remedy": remedy, "checks": checks, "stdout": out}
 
 
 def trailing_headings(text: str) -> list[str]:
@@ -1638,18 +1715,20 @@ def _self_identity() -> dict[str, str]:
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     sub = ap.add_subparsers(dest="cmd", required=True)
-    for name in ("brief", "evidence", "scout", "synthesis"):
+    for name in ("brief", "evidence", "scout", "scout-gate", "synthesis"):
         p = sub.add_parser(name)
         p.add_argument("--brief", required=True, help="the brief file: scope.md (scout, synthesis, later stages)")
         p.add_argument("--plugin-root", action="append", default=[])
         if name == "brief":
             p.add_argument("--stage", required=True)
-        if name in ("evidence", "scout"):
+        if name in ("evidence", "scout", "scout-gate"):
             p.add_argument("--scratch", required=True)
             p.add_argument("--run-id", default=None, help="the driving run id; empty or an unsubstituted {{..}} counts as absent")
         if name == "evidence":
             p.add_argument("--backend", required=True)
-        if name == "scout":
+        if name == "scout-gate":
+            p.add_argument("--backend", help="accepted for call parity; the scout check reads the backend itself")
+        if name in ("scout", "scout-gate"):
             p.add_argument("--projects-root")
         if name == "synthesis":
             p.add_argument("--synthesis", required=True)
@@ -1660,10 +1739,16 @@ def main(argv=None) -> int:
         text = render_brief(args.stage, brief, roots)
         sys.stdout.write(text)
         return 1 if text.startswith("rules: unknown") else 0
+    if args.cmd == "scout-gate":
+        sys.stdout.write(json.dumps(gate_scout_disk(
+            brief, Path(args.scratch), projects_root(args.projects_root), roots, run_id=args.run_id)))
+        return 0
+    if args.cmd == "scout":
+        sys.stdout.write(_scout_stdout(
+            brief, Path(args.scratch), projects_root(args.projects_root), roots, run_id=args.run_id))
+        return 0
     if args.cmd == "evidence":
         verdict = gate_evidence(brief, Path(args.scratch), args.backend, roots, run_id=args.run_id)
-    elif args.cmd == "scout":
-        verdict = gate_scout(brief, Path(args.scratch), projects_root(args.projects_root), roots, run_id=args.run_id)
     else:
         verdict = gate_synthesis(brief, Path(args.synthesis), roots)
     verdict["gate"] = _self_identity()

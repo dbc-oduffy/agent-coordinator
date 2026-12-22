@@ -31,7 +31,7 @@ PM. Spend your return on the inventory paths alone.
 
 Run the rules step for your stage at the path written below. That plugin root was fixed when this prompt was emitted: never resolve, search for or substitute another one.
 
-```bash
+```text
 <python> "<plugin-root>/pipelines/deep-research/research-rules-gate.py" brief --stage scout --brief {{brief}}
 ```
 

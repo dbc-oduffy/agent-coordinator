@@ -19,7 +19,7 @@ Printed rules are part of this brief; `rules: none` means none. If it does not r
 
 1. Run the gate script at the path written below. That plugin root was fixed when this prompt was emitted: never resolve, search for or substitute another one. The script prints one JSON object {ok, remedy, checks, gate}. The sources path is always {{scratch_dir}}/sources.md, present or not: an absent file is a failure the script reports. `<python>` is the interpreter resolved per `resolve-coordinator-bin.md` § Portability (`python3`, else `python`):
 
-   ```bash
+   ```text
    <python> "<plugin-root>/pipelines/deep-research/notebooklm/nlm-run-gate.py" sources --strategy "{{brief}}" --sources "{{scratch_dir}}/sources.md" --probe-ingest
    ```
 

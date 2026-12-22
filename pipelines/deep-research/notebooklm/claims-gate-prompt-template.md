@@ -19,7 +19,7 @@ Printed rules are part of this brief; `rules: none` means none. If it does not r
 
 1. Run the gate script at the path written below. That plugin root was fixed when this prompt was emitted: never resolve, search for or substitute another one. The script reads every <letter>-dispatch.json marker and <letter>-claims.json in the scratch directory and prints one JSON object {ok, remedy, checks, gate}:
 
-   ```bash
+   ```text
    <python> "<plugin-root>/pipelines/deep-research/notebooklm/nlm-run-gate.py" claims --strategy "{{stage.brief-author.output}}" --scratch "{{scratch_dir}}"
    ```
 

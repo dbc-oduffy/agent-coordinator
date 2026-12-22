@@ -17,7 +17,7 @@ Printed rules are part of this brief; `rules: none` means none. If it does not r
 
 1. Run the preflight script at the path written below, never cwd-relative. That plugin root was fixed when this prompt was emitted: never resolve, search for or substitute another one. The script prints one JSON object {ok, remedy, checks}. `<python>` is the interpreter resolved per `resolve-coordinator-bin.md` § Portability (`python3`, else `python`):
 
-   ```bash
+   ```text
    <python> "<plugin-root>/pipelines/deep-research/notebooklm/nlm-preflight.py"
    ```
 

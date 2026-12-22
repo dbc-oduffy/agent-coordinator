@@ -13,7 +13,7 @@ Your brief is the scope file at {{brief}}.
 
 1. Run the gate script at the path written below. That plugin root was fixed when this prompt was emitted: never resolve, search for or substitute another one. The script prints one JSON object {ok, remedy, gate}:
 
-   ```bash
+   ```text
    <python> "<plugin-root>/pipelines/deep-research/research-rules-gate.py" evidence --brief "{{brief}}" --scratch "{{scratch_dir}}" --backend "{{fire_backend}}"
    ```
 

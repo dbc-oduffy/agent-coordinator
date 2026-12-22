@@ -4,13 +4,7 @@
 
 Scouts can hit the documented "TEXT-ONLY" hallucination (see `coordinator/snippets/em-operating-doctrine.md` § Extensions to coordinator defaults ▸ Fan-out dispatch extras ¶ "Scouts: disk-first"): they return without ever calling Write, leaving specialists with inventories that don't exist. **Worse — a scout can return a confabulated DONE with fabricated line counts and a detailed fake findings summary for files it never wrote** (observed 2026-06-27: scout-2 reported *"both inventories written and verified on disk (8.9K/149 lines, 11K/227 lines)"* with a detailed findings summary, while `find` confirmed zero files on disk). **A return value and a plausible DONE message are NOT evidence of work — only disk is.** The gate is structural: it is a stage of the script, runs on every repo run, and the specialist stage cannot start until it returns.
 
-**When this gate runs:** after every scout `agent()` call returns, in every mode — before the atlas sketch under `--deepest`, before the specialists otherwise. The script's `gate()` dispatches a Sonnet agent that runs:
-
-```bash
-"${COORDINATOR_SETTINGS_HOME:-$HOME/.agent-coordinator-settings}/bin/stub-file-gate" --min-lines 30 {scratch-dir}/A-inventory.md {scratch-dir}/B-inventory.md {scratch-dir}/C-inventory.md {scratch-dir}/D-inventory.md
-```
-
-and returns the chunk letters whose inventories the CLI reports missing or short (`repo-gate-prompt-template.md`).
+**When this gate runs:** after every scout `agent()` call returns, in every mode — before the atlas sketch under `--deepest`, before the specialists otherwise. The script's `gate` stage runs `research-rules-gate.py scout-gate` (`repo-gate-prompt-template.md`), which returns in `failed` the chunk letters to re-scout.
 
 **GATE PASS (all 4 files exist, ≥30 lines each):** Scouts succeeded; the script proceeds.
 

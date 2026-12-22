@@ -24,7 +24,7 @@ Printed rules are part of this brief; `rules: none` means none. If it does not r
 
 1. Run the script at the path written below. That plugin root was fixed when this prompt was emitted: never resolve, search for or substitute another one. It writes `{{scratch_dir}}/coverage-audit.md` and prints one JSON object {sidecarPath, absentClaims, deepeningRecommended}:
 
-   ```bash
+   ```text
    <python> "<plugin-root>/scripts/coverage_crossref.py" --pipeline notebooklm --claims <claims...> --report "<synthesis>" --out "{{scratch_dir}}/coverage-audit.md"
    ```
 
