@@ -152,8 +152,8 @@ see `concurrent-em-hazards.md`.
   test, not a config.
   See `RECOVERY_BATON_LANDS_IN_THE_AFFECTED_REPO`:
   bounded to a crash occasion, a
-  recovery handoff, and that pathspec. Every other cross-repo commit still needs per-session PM
-  assent.
+  recovery handoff, and that pathspec. Every other cross-repo commit by a project EM still needs
+  per-session PM assent; general-work and Group EM sessions are exempt.
   **A memo is not the delivery.** It cannot be `/pickup`'d, carries no `deployment_state`, surfaces
   in no start ceremony, and waits on a relay while the crash-dirty tree loses its attribution to the
   next blanket safety commit. Send one only as a courtesy notification, after the baton is committed,

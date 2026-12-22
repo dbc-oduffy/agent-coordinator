@@ -12,7 +12,7 @@ import sys
 import time
 from pathlib import Path
 from types import ModuleType
-from typing import Any
+from typing import Any, Callable
 
 from _win_portability import no_console_spawn_kwargs
 
@@ -21,7 +21,7 @@ SETTINGS_HOME_KEY = "COORDINATOR_SETTINGS_HOME"
 ACKNOWLEDGEMENT = "not observed"
 MARKER_MAX_AGE_SECONDS = 24 * 3600
 SEND_TIMEOUT_SECONDS = 40
-ROSTER_TIMEOUT_SECONDS = 15
+ROSTER_TIMEOUT_SECONDS = 0.25  # hard kill; the failure hook's whole budget is 500 ms
 
 
 def _unimatrix(name: str) -> ModuleType:
@@ -65,12 +65,35 @@ def _box(entry: dict) -> str | None:
     return suffix if dot and suffix else None
 
 
-def resolve(to: str, entries: list[dict]) -> dict:
+NEAREST_LIMIT = 5
+
+
+def _suggest_nearest(to: str, addressing: ModuleType, cands: list, boxes: dict, stale: dict,
+                     local_box: str) -> list[str]:
+    """Owners' listed names for typo `to`: `addressing.suggest` hits (same-box, live, not stale) first, then
+    `addressing.nearest` over the other non-stale owners, at most NEAREST_LIMIT. Without `suggest` (older
+    engine) this is `addressing.nearest` over every owner."""
+    suggest = getattr(addressing, "suggest", None)
+    if suggest is None:
+        return addressing.nearest(to, sorted(boxes))
+    here = addressing.box_slug(local_box)
+    rows = [{"name": addr, "same_box": bool(here) and addressing.box_slug(boxes[owner]) == here,
+             "live": True, "stale": stale[owner]} for addr, owner, _c in cands]
+    owner_of = {addr: owner for addr, owner, _c in cands}
+    first = list(dict.fromkeys(owner_of[a] for a in suggest(to, rows, limit=NEAREST_LIMIT) if a in owner_of))
+    rest = sorted(o for o in boxes if o not in first and not stale[o])
+    return (first + addressing.nearest(to, rest, limit=NEAREST_LIMIT))[:NEAREST_LIMIT]
+
+
+def resolve(to: str, entries: list[dict], *, local_box: str | None = None,
+            stale_fn: Callable[[dict], bool] | None = None) -> dict:
     """Which live Unimatrix address does bare name `to` mean.
 
     `state` is unique (one address), ambiguous (`candidates` lists each exact address with its box) or
-    unknown (`nearest` lists close live names). `address` is always a session's own listed name.
+    unknown (`nearest` lists close live names, same-box sessions first, stale registrations omitted).
+    `address` is always a session's own listed name.
     Tiers: exact address, case-folded name, then a live name ending in '-<to>' (before or without '.<box>').
+    `local_box` and `stale_fn` default to `paths.local_box()` and `not proc.entry_live(entry)`; both are local reads.
     """
     addressing, protocol = _unimatrix("addressing"), _unimatrix("protocol")
     peers = [e for e in entries if isinstance(e, dict) and isinstance(e.get("name"), str) and e["name"]
@@ -101,7 +124,15 @@ def resolve(to: str, entries: list[dict]) -> dict:
                        if addr.casefold().endswith(tail) or addr.casefold().partition(".")[0].endswith(tail)})
     if suffixed:
         return found("unique" if len(suffixed) == 1 else "ambiguous", suffixed, [])
-    return found("unknown", [], addressing.nearest(to, sorted(boxes)))
+    if local_box is None:
+        local_box = _unimatrix("paths").local_box()
+    if stale_fn is None:
+        proc = _unimatrix("proc")
+        stale_fn = lambda e: not proc.entry_live(e)  # noqa: E731
+    stale: dict[str, bool] = {}
+    for entry in peers:
+        stale[entry["name"]] = stale.get(entry["name"], True) and bool(stale_fn(entry))
+    return found("unknown", [], _suggest_nearest(to, addressing, cands, boxes, stale, local_box))
 
 
 def _send_script() -> Path:

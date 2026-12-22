@@ -5,14 +5,16 @@ overlay applies; "rules: unknown -- <error>" and exit 1 when the brief or its **
 `scout --brief <scope.md> --scratch <dir>` answers "did each chunk's scout call the overlay's required tool
 families?" from the scouts' transcripts. `evidence --brief <scope.md> --scratch <dir> --backend <name>` answers, before
 any scout runs, "will `scout` be able to read this fire's scouts?". `synthesis --brief <scope.md> --synthesis <file>` answers "does the
-synthesis end with the declared sections?". The three gates print one JSON object {ok, rules, failed, remedy,
-checks} and always exit 0 on a decided result; the calling stage reads `ok`. Unreadable input is ok:false,
+synthesis end with the declared sections?". A passing `scout` also leaves a per-chunk inventory proof in the scratch dir,
+which a later fire needs to carry that scout. The three gates print one JSON object {ok, rules, failed, remedy,
+checks, gate}, where `gate` is {path, sha256} of this script as it ran, and always exit 0 on a decided result; the calling stage reads `ok`. Unreadable input is ok:false,
 never a pass. No overlay applying is ok:true with rules "none".
 """
 
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -41,6 +43,8 @@ def target_repo(brief: Path) -> tuple[Path | None, str | None]:
     """`(repo path, error)`: the `**Path:**` field of the scope file, resolved against the working directory."""
     try:
         text = brief.read_text(encoding="utf-8", errors="replace")
+    except FileNotFoundError:
+        return None, f"brief {brief} unreadable: no such file (pass the --brief path exactly as given)"
     except OSError as exc:
         return None, f"brief {brief} unreadable: {exc}"
     m = _PATH_FIELD.search(text)
@@ -256,11 +260,12 @@ def _fire_registry(repo: Path) -> Path:
     return hub / "workflow-fires"
 
 
-def _run_has_fire_record(scratch: Path) -> bool:
-    """Whether any registry record names this run. Matched as text, so a damaged record still counts."""
-    needle = json.dumps(scratch.name)
-    return any(needle in p.read_text(encoding="utf-8", errors="replace")
-               for p in _fire_registry(scratch.parents[2]).glob("*.json"))
+def _run_fire_record_mtime(repo: Path, run: str) -> "float | None":
+    """Newest mtime of a registry record naming this run, else None. Matched as text, so a damaged record counts."""
+    needle = json.dumps(run)
+    times = [_mtime(p) for p in _fire_registry(repo).glob("*.json")
+             if needle in p.read_text(encoding="utf-8", errors="replace")]
+    return max(times, default=None)
 
 
 def _driven_scripts(record: dict, journal: Path) -> set[str]:
@@ -287,13 +292,13 @@ def _driven_scripts(record: dict, journal: Path) -> set[str]:
     return {_slashes(s) for s in scripts if isinstance(s, str)}
 
 
-def _parent_fire(scratch: Path) -> dict | None:
-    """The record of the outer fire that drove this run in its own process, else None.
+def _parent_fire(scratch: Path, run: str) -> dict | None:
+    """The record of the outer fire that drove run `run` in its own process, else None.
 
     The engine writes the intake and fire record under the outer run's id only. Newest wins when a
     refired ask drove the same run twice.
     """
-    script = _slashes(str(scratch.parent / f"{scratch.name}.workflow.mjs"))
+    script = _slashes(str(scratch.parent / f"{run}.workflow.mjs"))
     registry = _fire_registry(scratch.parents[2])
     for path in sorted(registry.glob("*.json"), key=_mtime, reverse=True):
         try:
@@ -306,37 +311,140 @@ def _parent_fire(scratch: Path) -> dict | None:
     return None
 
 
-def _codex_fire(scratch: Path) -> tuple[Path, Path] | None:
-    intake = scratch / "fire-intake.json"
-    in_warp = scratch.parent.name == "warp" and scratch.parent.parent.name == "scratch"
-    try:
-        intake.lstat()
-    except FileNotFoundError:
-        if not (in_warp and scratch.name.startswith("pipeline-research-")):
-            return None
-        parent = _parent_fire(scratch)
-        if parent is not None:
-            return _recorded_codex_fire(scratch, parent)
-        if not _run_has_fire_record(scratch):
-            # Fired by the in-session Workflow tool, which writes neither file; the Claude transcripts prove it.
-            return None
-        raise
-    if not in_warp:
-        raise ValueError("fire intake is outside its checkout's scratch/warp directory")
+def _declaring_runs(scratch: Path) -> list[str]:
+    """Other pipeline-research runs whose emitted script declares this scratch folder as its working folder.
+
+    Trap: a re-emit runs under a new run id yet writes into the original run's scratch folder; its script
+    names that folder in its stage prompts. Receipts carry no scratch_dir, so the script text is the evidence.
+    """
+    needle = f"{scratch.parents[1].name}/{scratch.parent.name}/{scratch.name}/".lower()
+    birth = _scratch_birth(scratch)
+    runs = []
+    for path in scratch.parent.glob("pipeline-research-*.workflow.mjs"):
+        run = path.name.removesuffix(".workflow.mjs")
+        if run == scratch.name or (birth is not None and _mtime(path) < birth):
+            continue
+        try:
+            text = path.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        if needle in _slashes(text):
+            runs.append(run)
+    return runs
+
+
+def _intake_record(repo: Path, run: str, intake: Path) -> dict:
+    """The registry record a fire intake binds to run `run`; ValueError when the intake or record disagree."""
     receipt = _read_object(intake)
     fire_id = receipt.get("fire_id")
     caller = receipt.get("caller_session_id")
     if not isinstance(caller, str) or not caller.strip():
         raise ValueError("fire-intake.json does not identify the caller session")
-    if receipt.get("run_id") != scratch.name or not isinstance(fire_id, str) or not _FIRE_ID.fullmatch(fire_id):
+    if receipt.get("run_id") != run or not isinstance(fire_id, str) or not _FIRE_ID.fullmatch(fire_id):
         raise ValueError("fire-intake.json does not identify this run and a valid fire")
-    repo = scratch.parents[2]
     record = _read_object(_fire_registry(repo) / f"{fire_id}.json")
-    if (record.get("run_id") != scratch.name or record.get("fire_id") != fire_id
+    if (record.get("run_id") != run or record.get("fire_id") != fire_id
             or Path(record.get("repo_root") or "") != repo
             or record.get("caller_session_id") != caller):
         raise ValueError("fire registry record disagrees with the run's fire intake")
-    return _recorded_codex_fire(scratch, record)
+    return record
+
+
+def _fire_of_run(scratch: Path, run: str) -> "tuple[float, dict | Exception] | None":
+    """`(recency, record)` of the fire that drove run `run`, or `(recency, error)` when its evidence is
+    unsound; None when no fire evidence names the run.
+
+    The intake sits in the scratch folder for a run that owns it, else under `state/warp/<run>/`
+    (where the engine writes it for a re-emit); a nested run has neither and is found in its parent's journal.
+    """
+    repo = scratch.parents[2]
+    intakes = [repo / "state" / "warp" / run / "fire-intake.json"]
+    if run == scratch.name:
+        intakes.insert(0, scratch / "fire-intake.json")
+    for intake in intakes:
+        try:
+            intake.lstat()
+        except FileNotFoundError:
+            continue
+        try:
+            record = _intake_record(repo, run, intake)
+        except (OSError, ValueError) as exc:
+            return _mtime(intake), exc
+        return _mtime(_fire_registry(repo) / f"{record['fire_id']}.json"), record
+    parent = _parent_fire(scratch, run)
+    if parent is not None:
+        return _mtime(_fire_registry(repo) / f"{parent['fire_id']}.json"), parent
+    return None
+
+
+def _usable_run_id(run_id: "str | None") -> "str | None":
+    """`run_id` when it names a run, None when absent, empty or an unsubstituted `{{...}}` placeholder."""
+    run_id = (run_id or "").strip()
+    return None if not run_id or "{{" in run_id or "}}" in run_id else run_id
+
+
+def _run_terminal(scratch: Path, run: str, found: "dict | Exception") -> bool:
+    """True when the run's fire or the run itself is over: its record exited or broke, or finished.md exists."""
+    repo = scratch.parents[2]
+    if isinstance(found, dict) and (found.get("state") in ("exited", "broken") or found.get("ended_at")):
+        return True
+    return any((base / run / "finished.md").exists() for base in (scratch.parent, repo / "state" / "warp"))
+
+
+def _codex_fire(scratch: Path, run_id: "str | None" = None) -> tuple[Path, Path] | None:
+    """The repo and artifact directory of the fire that drove this scratch folder, None for an in-session one.
+
+    With a usable `run_id` only that run is read: it must be this folder's own run or a script declaring this
+    folder, and not over. Without one, the folder's own run and every re-emit declaring it are candidates: one
+    candidate decides unless it is a re-emit that is over; among several the over ones are dropped, and zero or two or more left refuses.
+    """
+    repo = scratch.parents[2]
+    in_warp = scratch.parent.name == "warp" and scratch.parent.parent.name == "scratch"
+    if not (in_warp and scratch.name.startswith("pipeline-research-")):
+        intake = scratch / "fire-intake.json"
+        try:
+            intake.lstat()
+        except FileNotFoundError:
+            return None
+        if not in_warp:
+            raise ValueError("fire intake is outside its checkout's scratch/warp directory")
+        return _recorded_codex_fire(scratch, _intake_record(repo, scratch.name, intake))
+    declaring = _declaring_runs(scratch)
+    run_id = _usable_run_id(run_id)
+    if run_id is not None:
+        if run_id != scratch.name and run_id not in declaring:
+            raise ValueError(f"run {run_id} does not declare {scratch.name} as its working scratch")
+        found = _fire_of_run(scratch, run_id)
+        if found is None:
+            raise ValueError(f"no fire intake for run {run_id}")
+        if isinstance(found[1], Exception):
+            raise found[1]
+        if _run_terminal(scratch, run_id, found[1]):
+            raise ValueError(f"run {run_id} is halted or finished; its fire does not drive this gate call")
+        return _recorded_codex_fire(scratch, found[1])
+    fires = []
+    for run in [scratch.name, *declaring]:
+        found = _fire_of_run(scratch, run)
+        if found is not None:
+            fires.append((found[0], run, found[1]))
+    if not fires:
+        if _run_fire_record_mtime(repo, scratch.name) is not None:
+            raise ValueError(f"no fire intake for {scratch.name} though a fire record names it")
+        # Fired by the in-session Workflow tool, which writes neither file; the Claude transcripts prove it.
+        return None
+    if len(fires) > 1:
+        fires = [f for f in fires if not _run_terminal(scratch, f[1], f[2])]
+        if not fires:
+            raise ValueError(f"every fire declaring {scratch.name} is halted or finished")
+        if len(fires) > 1:
+            raise ValueError("more than one live fire declares " + scratch.name + ": "
+                             + ", ".join(sorted(f[1] for f in fires)))
+    elif fires[0][1] != scratch.name and _run_terminal(scratch, fires[0][1], fires[0][2]):
+        raise ValueError(f"the only fire declaring {scratch.name} is halted or finished")
+    outcome = fires[0][2]
+    if isinstance(outcome, Exception):
+        raise outcome
+    return _recorded_codex_fire(scratch, outcome)
 
 
 def _recorded_codex_fire(scratch: Path, record: dict) -> tuple[Path, Path] | None:
@@ -434,6 +542,93 @@ def _codex_scouts(
     return scouts
 
 
+def _proof_path(scratch: Path, chunk: str, fire_id: str) -> Path:
+    return scratch / f"{chunk}-scout-proof.{fire_id}.json"
+
+
+def _inventory_sha256(scratch: Path, chunk: str) -> str:
+    return hashlib.sha256((scratch / f"{chunk}-inventory.md").read_bytes()).hexdigest()
+
+
+def _write_proof(scratch: Path, chunk: str, fire_id: str, transcript: Path) -> None:
+    """Record the inventory bytes, as they are when fire `fire_id`'s scout passes the gate. Best effort:
+    with no proof the chunk is simply not carried later."""
+    try:
+        proof = {"sha256": _inventory_sha256(scratch, chunk), "fire_id": fire_id, "transcript": str(transcript)}
+        _proof_path(scratch, chunk, fire_id).write_text(json.dumps(proof), encoding="utf-8")
+    except OSError as exc:
+        print(f"advisory: scout proof for chunk {chunk} not written: {exc}", file=sys.stderr)
+
+
+def _proven(scratch: Path, chunk: str, fire_id: str, transcript: Path) -> bool:
+    """True when fire `fire_id` left a proof for this chunk naming this transcript and matching the
+    inventory's current bytes."""
+    try:
+        proof = _read_object(_proof_path(scratch, chunk, fire_id))
+        return (proof.get("fire_id") == fire_id and proof.get("transcript") == str(transcript)
+                and proof.get("sha256") == _inventory_sha256(scratch, chunk))
+    except (OSError, RuntimeError, ValueError):
+        return False
+
+
+def _started_at(record: dict) -> "float | None":
+    started = record.get("started_at")
+    return started if isinstance(started, (int, float)) else None
+
+
+def _carried_scouts(
+    scratch: Path, current: Path, wanted: set[str], repo_arg: str | None,
+) -> dict[str, tuple[Path, dict[str, int]]]:
+    """Per chunk, the newest scout of an earlier fire of this scratch whose proof matches the inventory.
+
+    "Earlier" is a fire record older than the current fire's and, where both records carry `started_at`,
+    an earlier start: a record's mtime moves on every rewrite. A fire whose own evidence does not verify
+    contributes nothing. The caller still applies the tool floor.
+    """
+    current_record = _fire_registry(scratch.parents[2]) / f"{current.name}.json"
+    cutoff = _mtime(current_record)
+    try:
+        current_start = _started_at(_read_object(current_record))
+    except (OSError, ValueError):
+        return {}
+    newest: dict[str, tuple[Path, dict[str, int], str]] = {}
+    for run in [scratch.name, *_declaring_runs(scratch)]:
+        try:
+            found = _fire_of_run(scratch, run)
+            if found is None or isinstance(found[1], Exception) or not 0 < found[0] < cutoff:
+                continue
+            start = _started_at(found[1])
+            if start is not None and current_start is not None and start >= current_start:
+                continue
+            bound = _recorded_codex_fire(scratch, found[1])
+            if bound is None or bound[1] == current:
+                continue
+            scouts = _codex_scouts(*bound, scratch, wanted, repo_arg)
+        except (ImportError, OSError, RuntimeError, TypeError, ValueError):
+            continue
+        for chunk, (transcript, counts) in scouts.items():
+            if chunk not in newest or _mtime(transcript) > _mtime(newest[chunk][0]):
+                newest[chunk] = transcript, counts, bound[1].name
+    return {chunk: (transcript, counts) for chunk, (transcript, counts, fire_id) in newest.items()
+            if _proven(scratch, chunk, fire_id, transcript)}
+
+
+def _floor(inventory: Path, counts: dict[str, int], families: list) -> tuple[list[dict], dict[str, str]]:
+    """`(short, exempt)`: the families this scout's calls fall below, and those the inventory is exempt from."""
+    listed = inventory_extensions(inventory)
+    short: list[dict] = []
+    exempt: dict[str, str] = {}
+    for plugin, fam in families:
+        scope = {e.lower() for e in fam.get("applies_to_extensions", [])}
+        if scope and listed is not None and not scope & listed:
+            exempt[fam["name"]] = "prose-only"
+            continue
+        have = sum(counts.get(t, 0) for t in fam["tools"])
+        if have < fam["min_calls"]:
+            short.append({"plugin": plugin, "family": fam["name"], "calls": have, "min_calls": fam["min_calls"]})
+    return short, exempt
+
+
 def _scratch_birth(scratch: Path) -> "float | None":
     """The oldest file mtime in the scratch dir, less a minute of clock slack; None when it holds none."""
     times = [_mtime(p) for p in scratch.iterdir() if p.is_file()] if scratch.is_dir() else []
@@ -453,7 +648,8 @@ def inventory_extensions(inventory: Path) -> "set[str] | None":
     return {Path(re.sub(r":\d[\d,:-]*$", "", h).replace("\\", "/")).suffix.lower() for h in heads} if heads else None
 
 
-def gate_scout(brief: Path, scratch: Path, projects: Path, plugin_roots=None, resolve_key=None) -> dict:
+def gate_scout(brief: Path, scratch: Path, projects: Path, plugin_roots=None, resolve_key=None,
+               run_id: "str | None" = None) -> dict:
     layers, _, refused = _resolve(brief, plugin_roots, resolve_key)
     if refused:
         return refused
@@ -463,8 +659,14 @@ def gate_scout(brief: Path, scratch: Path, projects: Path, plugin_roots=None, re
     wanted = {t for _, fam in families for t in fam["tools"]}
     repo_arg = out_of_tree_repo(target_repo(brief)[0])
     try:
-        bound = _codex_fire(scratch.resolve())
+        bound = _codex_fire(scratch.resolve(), run_id)
         codex = _codex_scouts(*bound, scratch.resolve(), wanted, repo_arg) if bound else None
+        # Taken before carried scouts join `codex`: only this fire's own scouts earn a proof.
+        own = set(codex or ())
+        if codex is not None and any(c not in codex for c in CHUNKS):
+            for chunk, scout in _carried_scouts(scratch.resolve(), bound[1], wanted, repo_arg).items():
+                if chunk not in codex and not _floor(scratch / f"{chunk}-inventory.md", scout[1], families)[0]:
+                    codex[chunk] = scout
     except (ImportError, OSError, RuntimeError, TypeError, ValueError) as exc:
         message = f"headless scout provenance for {scratch} is unresolved: {exc}"
         missing = {c: {"transcript": None, "missing": [message]} for c in CHUNKS}
@@ -498,17 +700,7 @@ def gate_scout(brief: Path, scratch: Path, projects: Path, plugin_roots=None, re
             chunks[chunk] = {"transcript": None, "missing": ["no scout transcript names this chunk's inventory"]}
             remedy.append(f"Chunk {chunk}: no scout transcript found under {projects}; re-run its scout")
             continue
-        listed = inventory_extensions(inventory)
-        short = []
-        exempt = {}
-        for plugin, fam in families:
-            scope = {e.lower() for e in fam.get("applies_to_extensions", [])}
-            if scope and listed is not None and not scope & listed:
-                exempt[fam["name"]] = "prose-only"
-                continue
-            have = sum(counts.get(t, 0) for t in fam["tools"])
-            if have < fam["min_calls"]:
-                short.append({"plugin": plugin, "family": fam["name"], "calls": have, "min_calls": fam["min_calls"]})
+        short, exempt = _floor(inventory, counts, families)
         chunks[chunk] = {"transcript": str(transcript), "calls": counts, "short": short}
         if exempt:
             chunks[chunk]["exempt"] = exempt
@@ -517,6 +709,8 @@ def gate_scout(brief: Path, scratch: Path, projects: Path, plugin_roots=None, re
             on_repo = f" with repo={repo_arg!r}" if repo_arg else ""
             remedy.append(f"Chunk {chunk}: below the required tool calls ({names}); re-scout it using "
                           f"{', '.join(sorted(wanted))}{on_repo}")
+        elif chunk in own:
+            _write_proof(scratch.resolve(), chunk, bound[1].name, transcript)
     if not chunks:
         return _verdict(False, layers, [f"no chunk inventories or scout transcripts found for {scratch}"],
                         {"chunks": {}})
@@ -539,7 +733,8 @@ def _canon(heading: str) -> str:
     return heading.strip().lstrip("#").strip().casefold()
 
 
-def gate_evidence(brief: Path, scratch: Path, backend: str, plugin_roots=None, resolve_key=None) -> dict:
+def gate_evidence(brief: Path, scratch: Path, backend: str, plugin_roots=None, resolve_key=None,
+                  run_id: "str | None" = None) -> dict:
     layers, _, refused = _resolve(brief, plugin_roots, resolve_key)
     if refused:
         return refused
@@ -550,7 +745,7 @@ def gate_evidence(brief: Path, scratch: Path, backend: str, plugin_roots=None, r
         reason = f"the gate has no reader for {backend} scouts"
     else:
         try:
-            _codex_fire(scratch.resolve())
+            _codex_fire(scratch.resolve(), run_id)
         except (OSError, RuntimeError, TypeError, ValueError) as exc:
             reason = str(exc)
     if reason is None:
@@ -644,6 +839,16 @@ def render_brief(stage: str, brief: Path, plugin_roots=None, resolve_key=None) -
     return "\n\n".join(out + eor) + "\n"
 
 
+def _self_identity() -> dict[str, str]:
+    """This script's resolved path and the sha256 of its bytes, so a stage's stdout proves which gate ran."""
+    me = Path(__file__).resolve()
+    try:
+        digest = hashlib.sha256(me.read_bytes()).hexdigest()
+    except OSError as exc:
+        digest = f"unreadable: {exc}"
+    return {"path": str(me), "sha256": digest}
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -655,6 +860,7 @@ def main(argv=None) -> int:
             p.add_argument("--stage", required=True)
         if name in ("evidence", "scout"):
             p.add_argument("--scratch", required=True)
+            p.add_argument("--run-id", default=None, help="the driving run id; empty or an unsubstituted {{..}} counts as absent")
         if name == "evidence":
             p.add_argument("--backend", required=True)
         if name == "scout":
@@ -669,11 +875,12 @@ def main(argv=None) -> int:
         sys.stdout.write(text)
         return 1 if text.startswith("rules: unknown") else 0
     if args.cmd == "evidence":
-        verdict = gate_evidence(brief, Path(args.scratch), args.backend, roots)
+        verdict = gate_evidence(brief, Path(args.scratch), args.backend, roots, run_id=args.run_id)
     elif args.cmd == "scout":
-        verdict = gate_scout(brief, Path(args.scratch), projects_root(args.projects_root), roots)
+        verdict = gate_scout(brief, Path(args.scratch), projects_root(args.projects_root), roots, run_id=args.run_id)
     else:
         verdict = gate_synthesis(brief, Path(args.synthesis), roots)
+    verdict["gate"] = _self_identity()
     sys.stdout.write(json.dumps(verdict))
     return 0
 

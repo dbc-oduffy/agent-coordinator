@@ -4,6 +4,11 @@ All notable changes to agent-coordinator are documented here.
 
 ## [Unreleased]
 
+## [0.1.13] — 2026-12-22
+
+- The research gate refuses a sole stale re-emit fire and reuses an earlier fire's scout only on a matching content proof.
+- Every statement of the cross-repo commit rule names the general-work and Group EM exemption.
+
 ## [0.1.12] — 2026-12-21
 
 - 43 more wiki pages ship, and shipped text no longer links to wiki pages that do not.

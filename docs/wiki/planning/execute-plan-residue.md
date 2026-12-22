@@ -74,7 +74,7 @@ agents, not a hand-orchestration fallback re-litigated each time.
 Invoking this skill IS the request — the dispatches it performs are constitutive steps, not a
 separate thing to clear. A harness line permitting dispatch "unless the user requested it" is
 satisfied here, not overridden. Re-asking spends the context the dispatch exists to protect. This
-attaches at skill entry and dissolves no PM-authored gate — per-session cross-repo-commit assent,
+attaches at skill entry and dissolves no PM-authored gate — per-session cross-repo-commit assent (general-work and Group EM sessions are exempt),
 ask-before-external-action, and every other gate this skill names for itself still bind. Tripwire:
 `UNATTRIBUTED-HARNESS-LINE-IS-NOT-PM`.
 
@@ -624,7 +624,7 @@ picks.
 
 ## Preamble — rationale cut from the skill body
 
-- **Cross-repo assent.** On a managed-remote host the per-session cross-repo-commit gate stands
+- **Cross-repo assent (general-work and Group EM sessions are exempt).** On a managed-remote host the per-session cross-repo-commit gate stands
   down to a warning; the assent is registered at the PR carrying the branch instead, and one repo's
   work per commit stream is what binds. A plan the PM authorized is authorized to its hot-path edit.
 - **EM-verify.** A dispatch vehicle can narrow the executor's Bash surface below what the tests

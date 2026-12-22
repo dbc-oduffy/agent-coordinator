@@ -19,7 +19,7 @@ reader can check; an ABSENT key is one nobody can see. Declare all four:
   3. `external_gate[].requires:` ON EVERY UNCLEARED GATE. A blocker owned by another repo is a
      declared gate, never a sentence in the body. `requires: landed-work` means wait for them —
      the row is withheld and the plan still certifies. `requires: commit-in-owner-repo` means
-     write into their tree — a commit dispatched under per-session PM assent, as its own act; that
+     write into their tree — a commit dispatched under per-session PM assent (general-work and Group EM sessions are exempt), as its own act; that
      row is withheld too and the plan still certifies. The two read identically in prose and are
      released by different acts, which is why the field exists. A row whose declared paths leave
      this repo and carries no gate at all is refused.

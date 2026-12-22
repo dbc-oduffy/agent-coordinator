@@ -279,7 +279,7 @@ _EPHEMERAL_CLOUD_VM_REGISTER_RULE_IDS: frozenset[str] = frozenset(
         'rcr-7eaa1c53', 'rcr-7f033433', 'rcr-7f1173bb', 'rcr-7f53c8f6', 'rcr-7f7418bb', 'rcr-7fce900a',
         'rcr-7feaaf57', 'rcr-801ce00f', 'rcr-80253167', 'rcr-80dca259', 'rcr-80dfaa57', 'rcr-8114ee82',
         'rcr-813c1179', 'rcr-819f2201', 'rcr-81af042b', 'rcr-81b8a23b', 'rcr-81fd82df', 'rcr-820d46fb',
-        'rcr-8224fa4f', 'rcr-82ef562f', 'rcr-83182d0d', 'rcr-8324cd55', 'rcr-83531486', 'rcr-83786cae',
+        'rcr-821bd529', 'rcr-8224fa4f', 'rcr-82ef562f', 'rcr-83182d0d', 'rcr-8324cd55', 'rcr-83531486', 'rcr-83786cae',
         'rcr-83cdf6a3', 'rcr-83cf50b0', 'rcr-83e0a982', 'rcr-83fb1ea6', 'rcr-842096ee', 'rcr-84219753',
         'rcr-845859f1', 'rcr-8475dbff', 'rcr-84a08171', 'rcr-84ad1917', 'rcr-84e18c92', 'rcr-855bb643',
         'rcr-85b3e223', 'rcr-85bc2d74', 'rcr-85bc39cd', 'rcr-85e5a6aa', 'rcr-86af42cf',

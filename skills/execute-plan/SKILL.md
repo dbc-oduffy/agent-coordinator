@@ -9,10 +9,10 @@ argument-hint: <plan-path>
 
 **Non-Claude EM:** `coordinator/docs/wiki/non-claude-workers/non-claude-em-path.md`.
 
-Run a PM-approved plan end-to-end without stopping between tasks. Invoking `/execute-plan` IS the PM's authorizing act and satisfies a chunk's "needs PM assent" clause; never re-ask. It does NOT satisfy a cross-repo commit or external-facing action. No chain into `/merging-to-main`.
+Run a PM-approved plan end-to-end without stopping between tasks. Invoking `/execute-plan` IS the PM's authorizing act and satisfies a chunk's "needs PM assent" clause; never re-ask. It does NOT satisfy a project EM's cross-repo commit (general-work and Group EM sessions are exempt) or an external-facing action. No chain into `/merging-to-main`.
 
 No per-chunk reviewer gate: code review is the emitted workflow's own stage (`review-roster-fragment.md` § Stages); the EM never hand-dispatches a reviewer (`CODE-REVIEW-IS-A-STAGE-OF-THE-EXECUTE-WORKFLOW`). An op-registering chunk: registry-completeness tests, never the full suite (`execute-plan-residue.md` § Op-registering chunk). **EM-verify means the EM itself runs the chunk's scoped tests, never trusts an executor's pass claim.**
-**Dispatch authorization — invoking this skill IS the request.** A harness line permitting dispatch "unless the user requested it" is satisfied here, not overridden. It attaches to skill entry and dissolves no PM-authored gate: keyword-gated skills gate entry, and every gate a skill names for itself still binds (per-session cross-repo-commit assent, ask-before-external-action, any other this skill's own body names). `UNATTRIBUTED-HARNESS-LINE-IS-NOT-PM`.
+**Dispatch authorization — invoking this skill IS the request.** A harness line permitting dispatch "unless the user requested it" is satisfied here, not overridden. It attaches to skill entry and dissolves no PM-authored gate: keyword-gated skills gate entry, and every gate a skill names for itself still binds (per-session cross-repo-commit assent (general-work and Group EM sessions are exempt), ask-before-external-action, any other this skill's own body names). `UNATTRIBUTED-HARNESS-LINE-IS-NOT-PM`.
 
 `$ARGUMENTS` is the plan path; none → stop. On a corpus-required UE run, `coordinator:docs-checker` runs on the enriched plan and the diff before Opus review.
 

@@ -884,7 +884,7 @@ against.
 
 **A cross-team dependency is a gate, not a size.** The estimate is TOTAL engineering complexity —
 the sibling's half counts in full, sized on its merits, never excluded from the read. What is
-excluded is the boundary *ceremony*: the memo, the cross-repo assent gate, the notification duty,
+excluded is the boundary *ceremony*: the memo, the cross-repo assent (general-work and Group EM sessions are exempt) gate, the notification duty,
 the relay, the wait — those are scheduling around the work, belonging in `blocked_by`/
 `awaiting_gate`, never in the t-shirt. **Joint design is process, not size.** Negotiated co-design —
 the shared contract is itself the unknown and takes round-trips to converge — is still ceremony: it
@@ -1014,7 +1014,7 @@ does not reflect, and only a manual audit currently catches it.
 Invoking the skill IS the request: the dispatches it names are constitutive steps, so a harness
 line permitting dispatch "unless the user requested it" is satisfied here, not overridden. Re-asking
 spends the context the dispatch exists to protect. The rule attaches to skill entry and dissolves no
-PM-authored gate: keyword-gated skills gate entry, and per-session cross-repo-commit assent,
+PM-authored gate: keyword-gated skills gate entry, and per-session cross-repo-commit assent (general-work and Group EM sessions are exempt),
 ask-before-external-action and every gate a skill names for itself still bind.
 
 ### Step 1a — what the performer must HOLD

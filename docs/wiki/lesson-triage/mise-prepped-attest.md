@@ -110,7 +110,7 @@ freshness at fire time, which is adjudicated there via the benign-growth class a
 An array of **spine row ids withheld at stamp time**: rows held back by an uncleared
 `external_gate`, on either `requires:` value, each withholding its own row while the plan still
 certifies. A `landed-work` row waits for a peer's landing; a `commit-in-owner-repo` row needs a
-cross-repo commit dispatched under per-session PM assent. This field is where that work becomes
+cross-repo commit dispatched under per-session PM assent (general-work and Group EM sessions are exempt). This field is where that work becomes
 visible to whoever reads the plan, which is why the plan is never refused for carrying it.
 
     mise_prepped_findings: [C4, C7]

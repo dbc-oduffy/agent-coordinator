@@ -72,15 +72,15 @@ not a failed task: `coordinator/docs/wiki/em-operating-model/verification-before
 A halted `pipeline-*` run never resumes in place: `dispatch.resume_paused` refuses it, `workflow.revise`
 only records notes, and replaying the old script by run id replays the failed gate answer. Reuse its
 evidence through a partial re-emit, which mints a new run id over the same scratch folder. While it waits,
-hold the halted ask with `run.hold` and watch it: one engine sweep can still refire it (`A-PARK-NAMES-ITS-BLOCKER-IN-A-DURABLE-RECORD`):
+hold the halted ask with `run.hold`, which every engine sweep honours (`A-PARK-NAMES-ITS-BLOCKER-IN-A-DURABLE-RECORD`):
 
 1. Copy the scratch folder aside. Single-agent stages (scope, prior-art, gates) run again and overwrite their files.
-2. Take the `rerun_emit` object from the `research.close` params in the old emitted script. Absent: stop and ask the engine owner.
-3. Run `coordinator-invoke dispatch.emit --params-file <file>` with that object unchanged plus `labels`,
+2. Run `coordinator-invoke research.rerun_emit '{"run_id":"<halted run id>"}'` and take its `params`. It recomputes the call under the running engine from the run's own fire journal and `research.close`; never use the `rerun_emit` baked into the old script, which keeps the emitting engine's form. A refusal names its reason: stop and ask the engine owner.
+3. Run `coordinator-invoke dispatch.emit --params-file <file>` with those params unchanged plus `labels`,
    naming every fan-out agent still to run (repo: `specialists:1`..`N`, `rebuttal:1`..`N`, and `relay:1`..`N`
    when deepest). An unlisted fan-out agent does not start. Without a `pipeline` key the run is a
-   chain: prefix a later segment's label with `<segment>/`.
-4. Before firing, check `RERUN_LABELS` in the new script, and that the new run carries the old run's revisions; add missing ones with `workflow.revise`.
+   chain: prefix a later segment's label with `<segment>/`. A second emit on the same sizing before the first is fired rewrites that unfired script in place, under the same run id.
+4. Before firing, check `RERUN_LABELS`, the sizing and `research.close` in the new script. The brief carries the revisions of every halted or held research run on that sizing, each once under its original id (`carried from <run>: revision-<n>`); never re-add one with `workflow.revise`.
 5. Fire the script the reply names and deliver from the new run id.
 
 ## Preflight

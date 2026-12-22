@@ -15,7 +15,7 @@ Merge a work or feature branch to main via PR, gated by local validation (no Git
 
 On a PowerShell host, invoke the `.exe` launcher by absolute path through the call operator
 (Shape W) — ladder and shapes: `${CLAUDE_PLUGIN_ROOT}/snippets/resolve-coordinator-bin.md`.
-Compute and apply are one verb (`brief` is removed): `merge-assemble apply [--session-id <id>] [--force] [--decisions-file <path>] [--tag-prefix <prefix>v]` (a repo declaring `tag_prefix` passes it). Resolve every `judgment_points[]` entry it returns, via `--decisions-file`, before its gated directive(s) proceed. `--force` bypasses only the node ceremony hard-gate (`d0`).
+Run `merge-assemble apply [--session-id <id>] [--force] [--decisions-file <path>] [--tag-prefix <prefix>v]` (a repo declaring `tag_prefix` passes it). Resolve every `judgment_points[]` entry it returns, via `--decisions-file`, before its gated directive(s) proceed. `--force` bypasses only the node ceremony hard-gate (`d0`).
 
 You may refuse on known issues; alert the PM.
 
@@ -116,6 +116,8 @@ Confirm Step 1's run passed on the exact head being merged (re-run `/validate` i
 since). A failure blocks merge.
 
 ## Step 7: Merge
+
+Reviewed code in a shared checkout with held paths: the direct scoped release route, no new workflow, every gate kept.
 
 Pre-merge quiet check: `merge-gate-and-pr active-branch-guard --pr "$PR"` halts if the PR's newest
 commit is younger than 300 seconds; override with `--force-merge-active-branch`.

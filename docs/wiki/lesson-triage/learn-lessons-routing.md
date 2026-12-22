@@ -214,7 +214,7 @@ The same gate applies whether the target is `~/.claude/CLAUDE.md`, `global-doctr
   accelerator and in-process emitter call, not an apply-time step. Bounds are set at
   `skills/learn-lessons/SKILL.md` § Local mode — auto-apply bounds.
 - `strip-local` → a **strip run**, launched per repository after the central apply run — never
-  an EM-performed cross-repo write. Launching it in a sibling needs the PM's cross-repo assent,
+  an EM-performed cross-repo write. Launching it in a sibling needs the PM's cross-repo assent (general-work and Group EM sessions are exempt),
   asked once per strip session as a single bundled ask naming every sibling with rows in that
   cycle (`skills/learn-lessons/SKILL.md` § Phase Flow); without it the strip waits. The fired
   `lessons-strip` profile triages each row against the sibling's own `state/lessons/`: `promoted`
@@ -256,7 +256,7 @@ char-budget pre-flight. A `direction-call` names at least two acceptable outcome
 user-visible behaviour or doctrine meaning.
 
 **Stripping is its own run.** The strip run retires promoted universals from a source repo after
-the apply run lands, launched per repo under its cross-repo-assent gate (the `lessons-strip`
+the apply run lands, launched per repo under its cross-repo-assent (general-work and Group EM sessions are exempt) gate (the `lessons-strip`
 profile). Surfacing a strip to the PM row by row is process theater: the central promotion that
 obsoletes the source entry is already authorized, and every day it stays in source bloats
 `state/lessons/` for `/learn-lessons`, the central route and `/workstream-start`.

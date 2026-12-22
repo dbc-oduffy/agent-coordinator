@@ -28,6 +28,8 @@ Then run the rules step for your stage:
 
 `<python>` is the interpreter resolved per `resolve-coordinator-bin.md` § Portability (`python3`, else `python`). On PowerShell run `python (Join-Path "<plugin-root>" "pipelines\deep-research\research-rules-gate.py") brief --stage prior-art --brief {{brief}}` instead.
 
+Pass the brief path exactly as given above, never re-derived from another path in the brief; `{{scratch_dir}}` is the working scratch even when it is an older run's folder.
+
 Treat every printed rule as part of this brief; `rules: none` means none. If the root does not resolve or the script errors, proceed with no added rules and name the failure in your sidecar. Where the printed rules name corpora to search, search them as part of the facet pass.
 
 ## Code Intelligence

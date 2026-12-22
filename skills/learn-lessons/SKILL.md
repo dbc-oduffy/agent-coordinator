@@ -85,7 +85,7 @@ One flow per run kind: `pre-run directives → emit → fire → consume hand-ba
 - **central apply:** emit `--profile lessons-central-apply`, fire, then write the run stamp once
   every apply commit has landed and the fail-close holds.
 - **strip:** emit `--profile lessons-strip` per repository after the apply run (`--where
-  promoted_to in [...]` from its settled list); a sibling launch needs the session's standing cross-repo commit assent.
+  promoted_to in [...]` from its settled list); a sibling launch needs the session's standing cross-repo commit assent (general-work and Group EM sessions are exempt).
 
 Commit authority stays EM-only. **Post-run consumption:** `needs-judgment`,
 `doe-escalation`, `direction-call` → an adjudicator agent, never the PM; `route-to-central` →

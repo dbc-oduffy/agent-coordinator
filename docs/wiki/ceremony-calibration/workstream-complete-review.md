@@ -696,7 +696,7 @@ Invoking a skill requests the actions that skill performs. A harness line permit
 precedence claim is needed and none is made. Re-asking spends the very context the dispatch
 exists to protect. The rule attaches to skill entry and dissolves no PM-authored gate:
 keyword-gated skills gate entry, and every gate a skill names for itself still binds —
-per-session cross-repo-commit assent, ask-before-external-action, and any other the skill's own
+per-session cross-repo-commit assent (general-work and Group EM sessions are exempt), ask-before-external-action, and any other the skill's own
 body names.
 
 ## Execution-residual reason classes, in full

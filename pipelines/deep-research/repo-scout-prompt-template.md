@@ -45,12 +45,16 @@ Then run the rules step for your stage:
 
 `<python>` is the interpreter resolved per `resolve-coordinator-bin.md` § Portability (`python3`, else `python`). On PowerShell run `python (Join-Path "<plugin-root>" "pipelines\deep-research\research-rules-gate.py") brief --stage scout --brief {{brief}}` instead.
 
+Pass the brief path exactly as given above, never re-derived from another path in the brief. The scope file is authoritative; `{{scratch_dir}}` is the working scratch (the shared working folder) and, on a re-emit, may be an older run's folder whose run id differs from this run's. A `<run id>/revisions.md` the brief names is optional added notes in another folder, never the working folder.
+
 Treat every printed rule as part of this brief; `rules: none` means none. If the root does not resolve or the script errors, proceed with no added rules and name the failure in your return. When the step prints `required_tools:`, call those tools by name for every identifier and symbol lookup in your chunk; grep is for prose and literal strings that are not identifiers. When it also prints `repo:`, pass that `repo` argument on every one of those calls. A chunk finished with zero calls to them (on that repo) fails the run's tool gate.
 
 **MCP discovery.** On Agy, find the server and tool names in `<mcp_servers>`, read the schema with `read_file("<appDataDir>/mcp/<serverName>/<toolName>.json")`, and invoke `call_mcp_tool(ServerName="<serverName>", ToolName="<toolName>", Arguments={...})`. On Claude and Codex, use ToolSearch if the tool is deferred.
 
 **Recovery run.** If `{{scratch_dir}}/<chunk>-inventory.md` already exists for your chunk letter
-when you start, a previous scout left it missing or short: you are a recovery run. Overwrite it,
+when you start, a previous scout left it missing or short: you are a recovery run. Before overwriting an
+inventory that holds entries beyond the header stub, copy it to
+`{{scratch_dir}}/<chunk>-inventory.prev-<UTC stamp>.md` and name that copy in your return line. Overwrite it,
 apply the breadth-first scoping below, run to the 8-12 minute ceiling, and append one line to the
 brief's `## Recovery Notes` section (create the section if absent): `chunk <letter>: Sonnet re-run`.
 
@@ -92,6 +96,8 @@ Produce inventory files at the paths above. After writing each inventory, verify
 **Early-write probe (mandatory FIRST action).** Before you Read any repo file, immediately Write a header stub to each of your inventory paths (one per assigned chunk letter):
 
 - `{{scratch_dir}}/<chunk letter>-inventory.md` ← `# Inventory: chunk <chunk letter>\n\n_Entries appended below._\n`
+
+Never stub over an inventory that already holds entries: copy it to `{{scratch_dir}}/<chunk letter>-inventory.prev-<UTC stamp>.md` first and name that copy in your return line.
 
 Verify them with `Bash ls -la` on those paths. Only then begin Reading repo files. If a Write fails, retry — do NOT switch to inline output. This probe breaks the TEXT-ONLY hallucination before it can take hold and gives the EM an early disk signal that you are on-protocol.
 
