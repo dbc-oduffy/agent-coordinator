@@ -222,3 +222,10 @@ only by diffing on disk.
 you touch from its own current source. Never reconstruct the object from a defaults template, and
 diff the migrated corpus against its pre-image for any field outside the migration's declared set
 before committing (an unrelated field changing is the signal).
+
+## 20. A cutover sweep hardens fallbacks and leaves the working path alone
+
+- Fix only the fallback or fresh-machine path. A resolution path that works today keeps working byte-for-byte; a fix that changes it has over-reached.
+- Do not introduce a new `~/.claude` hardcode as a convenience fallback; that reintroduces the class being swept.
+- Re-grep callers before deleting a file reported as having none. The report can be wrong for one file in a set.
+- Reword only claims about where source lives. A reference to the runtime install home on a consumer machine is preserved verbatim.

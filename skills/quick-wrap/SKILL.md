@@ -1,7 +1,7 @@
 ---
 name: quick-wrap
 description: "Short session close: commit, loose ends. Not workstream-complete."
-version: 1.0.0
+engine-role: none
 allowed-tools: ["Read", "Edit", "Bash", "Grep", "Glob", "Skill"]
 argument-hint: "[optional context]"
 ---

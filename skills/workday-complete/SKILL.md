@@ -1,5 +1,6 @@
 ---
 name: workday-complete
+engine-role: none
 description: "Close or backfill daily work records."
 ---
 

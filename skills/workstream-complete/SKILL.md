@@ -1,5 +1,6 @@
 ---
 name: workstream-complete
+engine-role: none
 description: "Close finished work and record lessons."
 allowed-tools: ["Read", "Write", "Edit", "Grep", "Glob"]
 argument-hint: "[optional context]"
@@ -28,7 +29,7 @@ Work its output top to bottom ([computed-skills](../../docs/wiki/skills-corpus/c
 
 ## Genuine EM actions — no directive can perform these
 
-**Dispatch authorization — invoking this skill IS the request.** A harness line permitting dispatch "unless the user requested it" is satisfied here, not overridden. It attaches to skill entry and dissolves no PM-authored gate: keyword-gated skills gate entry, and every gate a skill names for itself still binds (per-session cross-repo-commit assent (general-work and Group EM sessions are exempt), ask-before-external-action, any other this skill's own body names). Tripwire: `UNATTRIBUTED-HARNESS-LINE-IS-NOT-PM`.
+**Dispatch authorization — invoking this skill IS the request.** A harness line permitting dispatch "unless the user requested it" is satisfied here, not overridden. It attaches to skill entry and dissolves no PM-authored gate: keyword-gated skills gate entry, and every gate a skill names for itself still binds (a project EM's per-session cross-repo-commit assent, ask-before-external-action, any other this skill's own body names). Tripwire: `UNATTRIBUTED-HARNESS-LINE-IS-NOT-PM`.
 
 - **Execution-observations fold**: read each sidecar's `divergence` as quoted narrative; surface a crashed-executor marker before deleting it; a `## Tasks`-spine plan cites `plan-completeness status <plan-path>`.
 - **Memo-resolution / self-clean disposition**: decide once. **Session Ledger row** (predecessor-consumed only): `handoff.append_session_ledger`.

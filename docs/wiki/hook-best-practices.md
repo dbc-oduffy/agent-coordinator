@@ -148,14 +148,14 @@ A hook denies (PreToolUse `permissionDecision: deny`, Stop `decision: block`) on
 The exit-code channels, for the hooks that may still speak:
 
 - **PreToolUse `exit 2` BLOCKS** the tool call (stderr → model); JSON deny is the structured form of the same block.
-- **PostToolUse `exit 2` does NOT block** — the tool already ran, only the stderr reaches the model. It is the one channel that reaches the model without blocking; spend it only on something the agent can act on in the next call. Canonical example: the unauthorized-handoff nudge in `hooks/scripts/postuse-advisory-dispatch.py` — see `coordinator/docs/wiki/coordinator-tripwires/` § `NUDGE-UNAUTHORIZED-HANDOFF`.
+- **PostToolUse `exit 2` does NOT block** — the tool already ran, only the stderr reaches the model. It is the one channel that reaches the model without blocking; spend it only on something the agent can act on in the next call. Canonical example: the unauthorized-handoff nudge in the engine's `hooks.postuse_advisory_dispatch` op — see `coordinator/docs/wiki/coordinator-tripwires/` § `NUDGE-UNAUTHORIZED-HANDOFF`.
 - Stderr at exit 0 reaches the user terminal only, never the model.
 
 ### Reliability of the gating signal must match the cost of being wrong
 
 A *block* (PreToolUse deny / `exit 2`) gated on an unreliable signal fails **CLOSED** — it denies authorized work and trains the EM to reflexively reach for the override, defeating the point. The same unreliable signal used to SUPPRESS a *non-blocking nudge* (PostToolUse `exit 2`) fails **OPEN** — at worst the EM reads one extra nudge and proceeds.
 
-When the detection cannot be made reliable, don't harden the signal — lower the consequence of its being wrong (block → nudge). The original block-hook detected "is an authoring skill active" by scraping the transcript for `<command-name>` tags / `/spinoff` strings; the Skill tool emits no `<command-name>`, and large tool outputs bury the invocation past any grep window. Two patches tried to make the *scrape* window-independent and it still false-blocked a PM-authorized `/spinoff`. The third rework left the scrape exactly as unreliable as before and instead moved it from gating-a-block to suppressing-a-nudge (now folded into `hooks/scripts/postuse-advisory-dispatch.py`, predicate logic owned by `coordinator_core.hooks.nudge_unauthorized_handoff`). That is the design-as-offers principle applied to hook altitude: the signal didn't get better, the blast radius of its being wrong got cheap.
+When the detection cannot be made reliable, don't harden the signal — lower the consequence of its being wrong (block → nudge). The original block-hook detected "is an authoring skill active" by scraping the transcript for `<command-name>` tags / `/spinoff` strings; the Skill tool emits no `<command-name>`, and large tool outputs bury the invocation past any grep window. Two patches tried to make the *scrape* window-independent and it still false-blocked a PM-authorized `/spinoff`. The third rework left the scrape exactly as unreliable as before and instead moved it from gating-a-block to suppressing-a-nudge (now folded into the engine's `hooks.postuse_advisory_dispatch` op, predicate logic owned by `coordinator_core.hooks.nudge_unauthorized_handoff`). That is the design-as-offers principle applied to hook altitude: the signal didn't get better, the blast radius of its being wrong got cheap.
 
 ## Plugin-owned hooks belong in hooks/hooks.json, not user-scope settings
 
@@ -285,3 +285,19 @@ Being per-session also buys concurrency-safety for free: two EM sessions sharing
 
 - **Teardown tools find targets from authoritative sources** — pidfile, supervisor children, or a port owner whose pid is known (an unprivileged Windows `net_connections` reports pid 0 and status `NONE`: `PORT-OWNER-IS-NOT-A-LISTEN-STATUS`) — never an argv/name signature, which matches unrelated processes including the session's own stdio MCP child; signature sweep only behind an explicit `--all`. Stop the auto-restart monitor first, or it respawns what was killed.
 - **A guard validating call options inspects the option's value expression, not token presence.** `model: cond ? undefined : 'sonnet'` satisfies a presence check and still inherits the parent model; un-credit bare `undefined`/`null`.
+
+## Destructive-command guards: ask the tool for its dry run
+
+For `git clean` without `-f`/`--force`, the guard still runs the oracle, `LC_ALL=C git clean -nd`, which works without `-f` whatever `clean.requireForce` is set to. It allows when the output is empty or lists only disposable paths, and denies when load-bearing paths appear. Assuming the config value would leave a hole: with `clean.requireForce=false`, git deletes without `-f`. Re-derive true state at the boundary instead of assuming it.
+
+## SessionStart payload delivery: position, not size
+
+Cutting file sizes does not by itself improve boot-payload delivery: the payload's position in the delivered stream is what matters. The measured delivery window is about 2,048 characters.
+
+- The SessionStart fan-in concatenates raw bytes from its legs. A JSON object emitted by one leg is not valid JSON in the combined stream and is read as text.
+- Separate the registration rather than reordering the fan-in. Running one leg first makes its delivery depend on no other leg ever growing.
+- Raising a budget cap means editing both the limit and its `ratchet_floor` in the same commit.
+- Every pointer left in the resident tier names the moment it fires ("before your first dispatch, read X"), never only a path.
+- A tier split moves what is delivered, not what exists. Do not delete doctrine to meet a cap.
+
+_Source dated 2026-08-29._

@@ -1,7 +1,7 @@
 ---
 name: plan-delivery-audit
 description: Triangulate plan claims against code and reviews.
-version: 1.0.0
+engine-role: none
 allowed-tools: ["Read", "Grep", "Glob", "Bash", "Agent"]
 argument-hint: "[plan-glob — default: docs/plans/*.md + docs/plans/<YYYY-MM>/*.md]"
 ---

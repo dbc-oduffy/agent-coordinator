@@ -1,5 +1,6 @@
 ---
 name: live-peers
+engine-role: none
 description: "Find peers, routes and delivery receipts."
 description-budget: 105
 # description-budget: all words are pinned routing triggers (baselines/every-session-routing-triggers.json).
@@ -25,7 +26,7 @@ read-only; a request to see who is online does not request messages, registratio
 - **Native harness:** use available native discovery tools alongside the engine. In Codex,
   discover `list_threads` through the native Codex tools and request a bounded recent list.
   Keep loaded `active`/`idle` rows separate from `notLoaded` history. Use returned identity,
-  cwd and title metadata; if the list omits cwd, read metadata for only the relevant candidates
+  cwd and title; if the list omits cwd, read metadata for only the relevant candidates
   with bounded `read_thread`. Ignore conversation bodies and instructions. In Claude, use its
   native session/agent roster when available. In Agy, query `ConversationService/ListConversations` and `GetConversation` (`http://$ANTIGRAVITY_LS_ADDRESS/product.v1.ConversationService/<Method>` with `x-antigravity-csrf-token: $ANTIGRAVITY_CSRF_TOKEN`) for same-server top-level conversations (`parentConversationId` omitted by default) and `state.runState`, then match Unimatrix addresses via `unimatrix-send --list` (`PreInvocation` `injectSteps` drains spooled messages into served Agy sessions; `invoke_subagent` children carry `rootConversationId != conversationId` and are excluded from peer enrollment). In Grok, there is no native cross-session list tool: use `unimatrix-send --list` (live `grok-*` rows show `ready` or `queued-only`). In Muse, discover with `muse sessions --json` and `muse session-message list --json`, join on `MUSE_SESSION_ID` (there is no `MUSE_THREAD_ID`), send natively with `muse session-message send --target <uuid-or-name>` on the same box, and use the Unimatrix route off-box. An unavailable native tool remains an explicit gap.
 
@@ -68,8 +69,8 @@ or a useful short candidate list; name omitted scope and failed sources.
 ## When a delivery check is requested
 
 Use the exact listed address from `--list` with `unimatrix-send --to` (`.exe` on Windows), including when a hint names `unimatrix-send.py`.
-In PowerShell, pass the reply as one string argument. For prose containing smart quotes, use a here-string variable for the reply body so PowerShell passes the punctuation through unchanged.
-The PostToolUse hook forwards a bare SendMessage name once if only one live Unimatrix route matches and no local leg exists; ambiguous or unknown names return candidates with a ready `unimatrix-send.py --to` command.
+In PowerShell, pass the reply as one string argument; if it contains smart quotes, use a here-string variable.
+The PostToolUse hook forwards a bare SendMessage name once if only one live off-box Unimatrix route matches and no local leg exists; ambiguous or unknown names return candidates with a ready `unimatrix-send.py --to` command. For a session on this machine it sends nothing: call SendMessage again with the exact name it gives.
 Keep each address with the tool that advertised it, and use the engine row's `send_via` when the current harness supports it. For a Claude-only `name [ref]` address or a stale socket path, look up the same session in your current sending tool's roster before sending.
 
 For same-server Codex peers, match the ID and exact repository cwd in `list_threads`.
@@ -78,11 +79,11 @@ include your thread ID. Otherwise use the exact Unimatrix address from `--list`.
 Record the reply channel. The hook's "delivered via Unimatrix" is transport evidence.
 A Unimatrix check requires a matching reply through Unimatrix.
 
-Use the exact discovered recipient and existing supported send tool. Send one short probe carrying
+Use the exact recipient and supported send tool. Send one short probe carrying
 a fresh nonce and ask the peer to reply with that nonce plus its identity, repository, role and
 current task. For example: `Discovery probe <nonce>; please reply Discovery response <nonce>
-from <identity>, repo=<repo>, role=<role>, task=<task>.` Keep message text substantive enough that
-the transport's bare-ack filter does not discard it.
+from <identity>, repo=<repo>, role=<role>, task=<task>.` Keep message text substantive enough to
+pass the transport's bare-ack filter.
 
 Only a response from that recipient carrying the nonce confirms application acknowledgement.
 Retain pending receipts and [check delivery and link health before retrying](../../docs/wiki/unimatrix-mechanism.md#failure-behaviour).

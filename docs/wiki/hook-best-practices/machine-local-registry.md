@@ -47,6 +47,8 @@ The discriminator is **stability and source of truth**:
 
 Per `docs/wiki/install-playbook-rationale/plugin-identity-and-health-sentinels.md`: live = MCP truth (current = answer); persistent = receipt (stale = signal). Machine-local values sit on the "persistent, operator-audited" side. They change when the operator reorganizes their machine, not when a tool runs. If you find yourself wanting to write to machine-local from an MCP server or a script, stop — see anti-patterns §7(b).
 
+**search-roots.toml is not a registered concern file.** It is a standalone tracked TOML that the scanner reads directly. The concerns machinery (namespace exclusivity, provenance stamping) adds nothing to an OS-keyed root list.
+
 ## 3. Relationship to `plugin-identity-and-health-sentinels.md`
 
 The two wikis are companion doctrines. `plugin-identity-and-health-sentinels.md` defines what operator-set configuration is and why it sits outside the decay-discipline that governs plugin receipts and MCP introspection. That wiki's § Scope explicitly names machine-local registry values as operator-set configuration — stable, no live source, persistence is intentional and correct, not a decay signal.
@@ -78,13 +80,16 @@ The reader (`machine-local get <key>`) resolves in this order, most-specific-and
 
 Layers 1–4 are all `.toml` files and all outrank the env layer. The env layer (5) sits below all `.toml` layers because env-vars in a parent process are *ambient*, not deliberate — any export in a parent shell, IDE launch configuration, `.envrc`, or CI step would silently shadow the operator's registry values if env ranked above them. The registry's authority comes precisely from being the audited, operator-set source. The env var is an emergency one-off escape valve, not the default channel.
 
-**`REPO_<REPO_ID>` ratification.** The fleet's canonical env-override family for `repos.*` sibling-discovery is `REPO_<REPO_ID>` (§4c rung 1). **Its discriminant is value PROVENANCE, not ambience.** An ambient export is not itself a violation: `claude-machine-local.sh` (Ergonomic helpers, below) ambiently exports `$REPO_<NAME>` on every source, and that is the sanctioned surface — the value IS the registry's own live answer, so it cannot diverge from what this rung distrusts shadowing, and §4b's `[[ -z ]]` guard still lets an operator-pre-set value win. The violation is narrower: exporting a `REPO_<REPO_ID>`-shaped variable sourced from a channel that CAN diverge from the registry — a pointer file, a baked path, anything a decision record has demoted — promotes a demoted value to rung-1 authority and defeats the escape hatch exactly when someone reaches for it. Historical named case: `claude-author-shim.sh.tmpl` injecting the demoted `.content-root` mirror. `MACHINE_LOCAL_<KEY>` (this rung) and `REPO_<REPO_ID>` do not conflict — both trust only registry-equivalent or operator-typed values; they differ in scope (any key vs. `repos.*`) and ranking (below vs. above the TOML layers).
+**`REPO_<REPO_ID>` ratification.** The fleet's canonical env-override family for `repos.*` sibling-discovery is `REPO_<REPO_ID>` (§4c rung 1). **Its discriminant is value PROVENANCE, not ambience.** An ambient export is not itself a violation: `claude-machine-local.sh` (Ergonomic helpers, below) ambiently exports `$REPO_<NAME>` on every source, and that is the sanctioned surface — the value IS the registry's own live answer, so it cannot diverge from what this rung distrusts shadowing, and §4b's `[[ -z ]]` guard still lets an operator-pre-set value win. The violation is narrower: exporting a `REPO_<REPO_ID>`-shaped variable sourced from a channel that CAN diverge from the registry — a pointer file, a baked path, anything a decision record has demoted — promotes a demoted value to rung-1 authority and defeats the escape hatch exactly when someone reaches for it. `MACHINE_LOCAL_<KEY>` differs in scope (any key) and ranking (below the TOML layers).
 
 **`MACHINE_LOCAL_<KEY>` naming.** The key `repos.claude_unreal_holodeck` maps to env var `MACHINE_LOCAL_REPOS_EXAMPLE_GAME_WORKBENCH_REPO` (dots and hyphens become underscores, all uppercase). It supersedes ad-hoc per-repo env-var opt-ins (e.g. `EXAMPLE_GAME_REPO_ROOT=`, `docs/wiki/cross-repo-communication/cross-repo-citation-conventions.md § peerless-installs`): one named registry, one documented fallback chain.
 
 **Short shell-out examples:**
 
 ```bash
+
+**Seeding and drift comparison use the live value.** `compute_machine_live` (`coordinator_core.machine_resolver`) resolves `COORDINATOR_MACHINE`, then `COMPUTERNAME`, then the short hostname, with no registry read. It is the seed source and the drift comparator, which avoids the circularity of seeding from the registry-preferring `compute_machine`.
+
 # Resolve a sibling-repo root; fail loud if not set
 repo=$(machine-local get repos.claude_unreal_holodeck)
 
@@ -177,7 +182,7 @@ unbaked install cost one slow call rather than one per call.
 
 The machine-local registry resolves *values* with a documented precedence chain (§4). The companion question — *where does `~/.claude` itself live?* — has the same shape and is formalized here as cross-repo doctrine so peer plans (project-rag F11, example-game-repo, deep-research, future Python/TS/Rust consumers) adopt one convention instead of inventing N variants.
 
-> **Fleet ruling (ratified).** This §4a convention — `CLAUDE_HOME` is a `$HOME` substitute, not a `.claude/` substitute — is THE fleet convention; there is no competing form. Every consumer resolving `~/.claude` / `~/.claude.json` aligns to it (example-game-repo's `resolve_claude_home.sh` treating `CLAUDE_HOME` as the `.claude` dir is the divergent side and aligns to §4a). See `cross-repo/inbox/2026-07-21-example-game-repo-em-dr072-claude-home-convention-ruling-and-doe-self-deviations.md` for the ruling; canon and code agree at `coordinator/bin/host-gpu-probe.py`'s own `CLAUDE_HOME` resolution. `.claude.json` sits directly under the `CLAUDE_HOME` root per the filesystem layout below.
+> **Fleet ruling (ratified).** `CLAUDE_HOME` is a `$HOME` substitute, not a `.claude/` substitute; every consumer aligns to it. Ruling: `cross-repo/inbox/2026-07-21-example-game-repo-em-dr072-claude-home-convention-ruling-and-doe-self-deviations.md`. `.claude.json` sits directly under the `CLAUDE_HOME` root per the filesystem layout below.
 
 **Filesystem layout — `.claude.json` and `.claude/` are siblings under `$HOME`, not nested.** Reads matter here:
 
@@ -206,7 +211,7 @@ From the resolved `$HOME` analog, the downstream paths derive trivially: `<home>
 
 **Why `CLAUDE_HOME` ranks above `HOME`.** Unlike `MACHINE_LOCAL_<KEY>` env vars (which rank *below* the registry because the registry is the deliberate audited source — §4), `CLAUDE_HOME` ranks *above* `HOME` because it answers a different question: not "what is this value" but "where does the entire Claude install live for this invocation". Test sandboxes, CI runners, scratch installs, and per-user-on-shared-machine setups all need to point the resolution at an alternate root without polluting the operator's real `$HOME`. There is no "registry of registries" to consult above it; `CLAUDE_HOME` *is* the deliberate audited override at this layer.
 
-**Canonical resolver — `claude-home`.** Installed by `/coordinator:install` Phase 3 Step 3 alongside `machine-local`. Same shape: shell shim → Python module → Windows `.cmd`. Source-of-truth at the engine repo's `coordinator/lib/claude-home/` (migrated from the doctrine repo — load-bearing module: README + tests + artifacts co-located); install destination `<settings-home>/bin/` (§4e), the only place it is minted — no forwarder exists at `~/.claude/bin/`. The `lib/<module>/` location is deliberate — it signals "cross-repo contract surface, do not customize" rather than "template scaffolding the operator may modify." Use from any coordinator-installed environment:
+**Canonical resolver — `claude-home`.** Installed by `/coordinator:install` Phase 3 Step 3 alongside `machine-local`. Same shape: shell shim → Python module → Windows `.cmd`. Source-of-truth at the engine repo's `coordinator/lib/claude-home/`; install destination `<settings-home>/bin/` (§4e), the only place it is minted. `lib/<module>/` marks a cross-repo contract surface, not a template to customize. Use from any coordinator-installed environment:
 
 ```bash
 # Resolve the $HOME analog (CLAUDE_HOME if set, else $HOME)
@@ -229,7 +234,7 @@ Python callers may import `_claude_home` from `<settings-home>/bin/` (§4e); the
 
 **Generic JSON I/O surface.** `_claude_home.py` ships the two generic primitives any install script touching `~/.claude.json` needs: `read_config()` (BOM-tolerant, returns `{}` for absent files, enriches `JSONDecodeError` with the file path) and `write_config()` (atomic tempfile + `os.replace`, creates parent dir, cleans up tmp files on failure). Higher-level shape-specific helpers — e.g., "update a single `mcpServers` entry under global vs `projects.<root>.mcpServers`" — stay with their consumer; those carry policy decisions (key-collision rules, project-key normalization) that don't generalize.
 
-**Cross-repo alignment — coordinator is canonical.** `claude-home` (path resolver) plus the JSON I/O primitives ship with `/coordinator:install`. Peer repos that inline a CLAUDE_HOME precedence chain (notably `plugins/project-rag/scripts/_claude_config.py`) should consume this surface and retire their local copies; the only thing that stays peer-side is the *shape-specific* layer (e.g., project-rag's `update_mcp_entry()`). Test coverage lives at the engine repo's `coordinator/lib/claude-home/tests/test_claude_home.py` plus `coordinator/tests/test_claude_home_contract.py` (stdlib-only `unittest`, no pytest dep).
+**Cross-repo alignment — coordinator is canonical.** Peer repos that inline a CLAUDE_HOME precedence chain should consume `claude-home` and keep only their shape-specific layer. Tests: the engine repo's `coordinator/lib/claude-home/tests/test_claude_home.py` plus `coordinator/tests/test_claude_home_contract.py` (stdlib-only `unittest`, no pytest dep).
 
 **Out of scope.** `CLAUDE_HOME` resolves *where the directory lives*, not *what is inside it*. Values inside (sibling-repo roots, vendor SDK paths, etc.) continue to resolve through the machine-local registry chain (§4). The two chains are orthogonal and compose cleanly: `CLAUDE_HOME` feeds into the settings-home ladder (§4e) that selects which `<settings-home>/machine-local/registry.toml` the reader opens; the reader's own precedence chain then resolves keys within it.
 
@@ -264,7 +269,7 @@ The generic key-resolution order above (§4, rungs 1–7) governs ALL keys in th
 
 **SSOT:** project-rag's cross-machine path-resolution contract
 
-**Naming ratification:** `REPO_<SLUG>` (equivalently `REPO_<REPO_ID>`, keyed to the `repos.<id>` registry keys) is the fleet's ratified env-override family. Its rung-1 primacy holds for both a genuinely operator-typed value and a value ambiently exported from the registry itself (e.g. `claude-machine-local.sh`'s `$REPO_<NAME>` exports — the Ergonomic-helpers section); §4 states the provenance-not-ambience discriminant and the historical named case (`claude-author-shim.sh.tmpl`). Legacy `*_ROOT`-shaped names (`CONTENT_ROOT`, `AGENT_KLABAUTER_ROOT`) remain readable indefinitely by their respective resolvers but are not part of this ratified family and are retired from documentation going forward.
+**Naming:** `REPO_<SLUG>` (= `REPO_<REPO_ID>`, keyed to `repos.<id>`) is the env-override family; §4 states what may set it. Legacy `*_ROOT`-shaped names (`CONTENT_ROOT`, `AGENT_KLABAUTER_ROOT`) remain readable indefinitely by their respective resolvers but are not part of this ratified family and are retired from documentation going forward.
 
 The four rungs in summary: **(1)** an explicit, operator-typed `REPO_<SLUG>` env-var or CLI flag overrides everything (see the ratification note above — the discriminant is value provenance, not ambience: a registry-derived ambient export qualifies too, and only a non-registry-derived export sourced from a divergence-capable channel does not); **(2)** a tracked `search-roots.toml` lists OS-keyed parent directories and the scanner autodiscovers repos via `.claude-plugin/marketplace.json` identity markers — this is the primary rung for convention-installed repos (derive-not-store, no absolute paths stored); **(3)** a small tracked `path-exceptions.toml` maps OS-keyed slug → parent-path overrides for genuinely off-convention repos that cannot appear under any standard search-root; **(4)** `registry.local.toml`'s `repos.<slug>` key is the last-resort fallback for off-convention repos not discoverable under any search-root or path-exception (rung 2/3) — the documented, supported escape hatch named in the contract's remediation string. Do NOT re-specify the rung mechanics here — the SSOT contract is the authoritative source; a second copy would drift.
 
@@ -300,7 +305,7 @@ COORDINATOR_SETTINGS_HOME              (explicit home root override — document
 
 **Linux/XDG users:** set `COORDINATOR_SETTINGS_HOME=~/.config/agent-coordinator` if you prefer XDG placement. Sandboxes and CI runners set `COORDINATOR_SETTINGS_HOME` to redirect the entire settings home to a temp dir (same mechanism as `CLAUDE_HOME` for `~/.claude`).
 
-**`MACHINE_LOCAL_REGISTRY_DIR` is rung-1** — it bypasses home resolution entirely and targets the registry directory directly. It is NOT part of the key-resolution order (§4, rungs 1–7); it is a separate, earlier-resolving override at the *dir-location* level. This distinction matters for test isolation: ~16 test files and 4 production readers (`list-reverse-drift-cmds.py`, `check-plugin-drift.py`, the engine repo's `coordinator/lib/detect-hardware.sh`, the engine repo's `coordinator/bin/refresh-plugin-live-install.py`) set `MACHINE_LOCAL_REGISTRY_DIR` to a sandbox path to run against a test registry without touching the operator's real registry.
+**`MACHINE_LOCAL_REGISTRY_DIR` is rung-1** — it bypasses home resolution entirely and targets the registry directory directly. It is NOT part of the key-resolution order (§4, rungs 1–7); it is a separate, earlier-resolving override at the *dir-location* level. This distinction matters for test isolation: ~16 test files and 4 production readers (`list-reverse-drift-cmds.py`, `check-plugin-drift.py`, the engine repo's `coordinator/lib/detect-hardware.py`, the engine repo's `coordinator/bin/refresh-plugin-live-install.py`) set `MACHINE_LOCAL_REGISTRY_DIR` to a sandbox path to run against a test registry without touching the operator's real registry.
 
 **Fail-loud on divergent-realpath-both-homes:** if both `~/.claude/machine-local` AND `<settings-home>/machine-local` exist and their `realpath` values differ, the seam fails loud with a remediation pointing at the (now-completed) one-time settings-home migration. A compat symlink at `~/.claude/machine-local` whose `realpath` equals `<settings-home>/machine-local` is NOT a second divergent home and does NOT trigger fail-loud.
 
@@ -375,7 +380,7 @@ It resolves `<name>.local.toml`, validates the key is under the `<name>.` namesp
 machine-local unset <key> [--global] [--dry-run]
 ```
 
-Removes a string-scalar key from ONE file — `registry.local.toml` by default, `registry.toml` with `--global`. Use it instead of hand-commenting a line: a hand-edit loses to any peer's concurrent `set`; `unset` shares `set`'s atomic write path.
+Removes a string-scalar key from ONE file — `registry.local.toml` by default, `registry.toml` with `--global`. Use it instead of hand-commenting a line: a hand-edit loses to any peer's concurrent `set`; `unset` shares `set`'s atomic write path. `unset` removes every definition of the key in that file, and `set` rewrites every one.
 
 **Target-file-scoped, not resolution-stack-scoped.** After unsetting from `registry.local.toml`, `machine-local has <key>` may still exit 0 because `registry.toml`, a concern layer, or the env layer still supplies it. Correct, not a bug.
 
@@ -385,9 +390,19 @@ Removes a string-scalar key from ONE file — `registry.local.toml` by default, 
 |---|---|
 | `0` | present, removed (or would be, under `--dry-run`) |
 | `1` | already absent — clean no-op, no write, no stderr noise |
-| `2` | operational failure: malformed target TOML, array-valued key (use `array-set`), non-string scalar, an unhandled shape (inline table, array-of-tables), round-trip failure, write failure, or `--concern` |
+| `2` | operational failure: malformed target TOML, array-valued key (use `array-set`), non-string scalar, an unhandled shape (inline table, array-of-tables), round-trip failure or write failure |
 
-**Negative-specs.** An emptied `[table]` header is left in place (a generic sweep is unsafe; an empty table resolves to nothing) — `unset` prints a note instead. `--concern` is accepted then refused at runtime, so the operator gets a reason rather than "unrecognized arguments": leaf removal would strand `_cmd_set_concern`'s `[provenance.<key>]` table, so hand-edit `<NAME>.local.toml`. Unlike `set`, there is no concern-namespace guard — removing a stale concern-namespace key from a registry file is this verb's cleanup case.
+**Negative-specs.** An emptied `[table]` header is left in place (a generic sweep is unsafe; an empty table resolves to nothing) — `unset` prints a note instead. `--concern <name>` removes a concern-file key with its provenance row. A registry-file unset has no concern-namespace guard.
+
+## 5b.1a. Whole-file rewrite and write safety — `machine-local replace`
+
+```bash
+machine-local replace [--global] --from FILE --expect-sha256 HEX|absent [--remove KEY]...
+```
+
+Swaps a whole registry file. **Exit 5** means the hash is stale: re-read and retry. It refuses (exit 1, file untouched) non-TOML content or a dropped key not named by `--remove`. It does not apply the absolute-path refusal, since existing values may predate that rule.
+
+Every writer takes an OS lock on `.registry-write.os-lock`, which persists and is never deleted, then holds `.registry-write.lock` for the write and removes it afterwards, so writers from older installed copies are excluded too. A `repos.*` value naming a missing directory is a miss for `get` and `require` (`--default` still applies to `get`).
 
 ## 5b.2. Key references — a value names another key's root
 
@@ -605,14 +620,14 @@ When a concern file is listed in `registry.toml`'s `concerns` array, that concer
 |---|---|---|---|---|---|
 | `unreal` | `unreal.toml` | `unreal.local.toml` | project-rag-ue-addon + example-game-repo installers (multi-writer) | `unreal.*` | Version-multiplexed values (5.3–5.7 install roots) + machine-generated write authority (multi-writer requires `[provenance]` stamping per §12) |
 | `project_rag` | `project_rag.toml` | `project_rag.local.toml` | `cli.py wire` aggregator; `project_rag_scripts/lib/record_cli_path.py` (install-time) | `env.*` (machine corpus paths); `project_rag.python` (ratified: interpreter the host's editable install ran under; write-only mirror, no project-rag resolver reads it; out-of-repo tooling reads it via `machine-local get project_rag.python`) | Machine-generated write authority — single registered aggregator from declared addon sources; loud-fail on cross-addon key collision; `[provenance]` records addon→key attribution |
-| `hardware` | `hardware.toml` | `hardware.local.toml` | `lib/detect-hardware.sh` (called by `lib/install-substrate.py` on install; single writer) | `hardware.*` | Machine-generated write authority — the install-time hardware audit writes `hardware.cores`, `hardware.ram_gb`, and optionally `hardware.gpu`/`hardware.vram_gb` from declared system sources; values differ per machine (not operator-editable); idempotent re-audit on re-run. |
+| `hardware` | `hardware.toml` | `hardware.local.toml` | engine `coordinator_core.ops.detect_hardware` (run by `coordinator_core/install/substrate.py` on install; single writer) | `hardware.*` | Machine-generated write authority — the install-time hardware audit writes `hardware.cores`, `hardware.ram_gb`, and optionally `hardware.gpu`/`hardware.vram_gb` from declared system sources; values differ per machine (not operator-editable); idempotent re-audit on re-run. |
 
 **`hardware` concern — shape and lifecycle.** The concern follows the same two-file split as `unreal`:
 
 - **Tracked `hardware.toml` schema baseline** — copy-if-not-exist at install time (same `install-substrate.py` logic as the `unreal.toml` baseline at lines 96-98). Contains the key declarations for the concern namespace; no machine-specific values. Travels via git so the key shape is discoverable across machines.
-- **Gitignored `hardware.local.toml` machine values** — written (and upserted on re-run) by `lib/detect-hardware.sh` via `machine-local set --concern hardware hardware.cores <n>` etc. (the `--concern` writer from the machine-local-concern-set-writer plan). Values are regeneratability class `idempotent-regeneratable` (§13) — lost values are recovered by re-running `lib/install-substrate.py` or the OSS `setup/install.sh --setup-only`.
+- **Gitignored `hardware.local.toml` machine values** — written (and upserted on re-run) by the engine's `detect_hardware` op via `machine-local set --concern hardware hardware.cores <n>` etc. (the `--concern` writer from the machine-local-concern-set-writer plan). Values are regeneratability class `idempotent-regeneratable` (§13) — lost values are recovered by re-running the engine's `scripts/setup.py` or `coordinator/lib/install-substrate.py`.
 - **Concern registration** — `registry.toml`'s `concerns` array includes `"hardware"` so that `machine-local get hardware.*` resolves from `hardware.local.toml` rather than falling through to the core registry. The install-substrate.py migration step (AC10) performs a TOML-aware upsert to add `"hardware"` to the `concerns` array on existing installs where the entry is absent.
-- **Doctor probe** — the hardware-absence probe registered in `bin/doctor-probes.toml` detects missing `hardware.cores`/`hardware.ram_gb` and emits population-aware remediation: "run coordinator:install Phase 3" for coordinator-install users; "re-run setup/install.sh" for OSS users. See `coordinator-doctor.md` for the probe narrative.
+- **Doctor probe** — the hardware-absence probe registered in the engine's `coordinator/bin/doctor-probes.toml` detects missing `hardware.cores`/`hardware.ram_gb` and emits population-aware remediation: "run coordinator:install Phase 3" for coordinator-install users; OSS users re-run the engine's `scripts/setup.py`. See `coordinator-doctor.md` for the probe narrative.
 
 **Writing concern-namespace keys via the CLI — `machine-local set --concern`.** The bare `machine-local set <key> <value>` writer REFUSES concern-namespace keys (the concern file owns the namespace; a bare `set unreal.x` redirects to the concern owner). To set an individual concern scalar without hand-editing the TOML or running a concern owner's full seeder, use the explicit opt-in:
 
@@ -677,7 +692,7 @@ echo "$REPO_PROJECT_RAG/subdir/file.py"
 
 Exports `$REPO_<NAME>` for every declared `repos.*` key — prefix is singular `REPO_`, not `REPOS_`. Hyphens and dots in keys both normalize to underscores (`repos.project-rag` → `REPO_PROJECT_RAG`); identifiers that fail POSIX validation are skipped with a stderr warning.
 
-> **Ratification.** `REPO_<REPO_ID>` is the fleet's canonical env-override family for `repos.*` keys. **This helper's ambient export is the sanctioned pattern, not a violation**: the value comes live from the registry ladder at source time, so it cannot diverge from what rung 1 exists to override, and §4b's `[[ -z ]]` guard still lets an operator-pre-set value win. §4 carries the provenance-not-ambience discriminant and the historical named case (`claude-author-shim.sh.tmpl`). Legacy `*_ROOT` names (`CONTENT_ROOT`, `AGENT_KLABAUTER_ROOT`) stay readable indefinitely as permanent alias-reads — no rename, no removal schedule — but are retired from documentation; new doctrine and resolvers cite `REPO_<REPO_ID>` only.
+> This helper's ambient export is sanctioned (§4, provenance-not-ambience); §4b's guard lets an operator-pre-set value win. New doctrine and resolvers cite `REPO_<REPO_ID>` only.
 
 **PowerShell** — dot-source:
 
@@ -757,9 +772,7 @@ Same keys, different machine-specific values, no manual reconciliation, no merge
 ### 9a. Registry resolution reads `registry.local.toml` by VALUE, not `registry.toml` by EXISTENCE
 
 
-**A rename/migration plan cannot infer the resolver's behavior from whether `registry.toml` (tracked) *exists*.** The resolver reads `registry.local.toml` **by value**: it opens the per-machine gitignored file and resolves whatever key/value pairs are actually present there, per the §4 precedence chain (rung 3, above the tracked baseline at rung 4). Existence of the tracked file is not the signal; the *content* of the local override is. A rename or re-key of a `repos.*`/`publish.mirrors.*` entry must edit `registry.local.toml`'s value directly (e.g. via `machine-local set`) — touching or recreating `registry.toml` alone does not re-point the resolved value on a machine that already has a local override set.
-
-This is a **misdiagnosis-prevention note**, not a new resolution rule — §4's rungs and §9's tracked/`.local` split already describe the correct mechanics; this entry exists so a future rename/migration plan doesn't re-derive the wrong premise from scratch. The same workstream also surfaced two unrelated pre-existing coordinator-tooling bugs while re-keying the registry: a `walkGlob` crash on an undefined `globPattern`, fixed with a fail-loud guard at `queryRecords()`, and a stale test exercising the pre-migration `lessons.md` format instead of the target `state/lessons/*.yaml` — noted here for provenance only; neither changes machine-local's own contract.
+**A rename/migration plan cannot infer the resolver's behavior from whether `registry.toml` (tracked) *exists*.** The content of `registry.local.toml` decides (§4 rung 3, above the tracked baseline). A rename or re-key of a `repos.*`/`publish.mirrors.*` entry must edit `registry.local.toml`'s value directly (e.g. via `machine-local set`) — touching or recreating `registry.toml` alone does not re-point the resolved value on a machine that already has a local override set.
 
 ## 10. When NOT to Use `.local`
 
@@ -829,3 +842,17 @@ If any probe fails, coordinator-doctor.md §3 has the remediation steps.
 ## Field rules
 
 - **A config mirror across languages is held by an execution-based conformance test** (each runtime's implementation executed, outputs compared), not by a 'mirrors X' docstring, which rots in the introducing commit.
+
+## Publish-mirror row resolution
+
+The `publish-mirror:` branch of `resolve_publish_row` reads only `publish.mirrors.<key>.path`, never `repos.*`. Within that branch, resolving to a working repo is structurally impossible.
+
+## Set-but-absent `REPO_<SLUG>` is a hard error
+
+A rung-1 `REPO_<SLUG>` that is set but points at an absent location raises `EnvironmentError`, and `cmd_get` maps it to `EXIT_OPERATIONAL` (rc=2). The contract pins a hard error, not the exact exception type.
+
+## Publish mirrors have their own key namespace
+
+A publish mirror's path is registered at `publish.mirrors.<key>.path`, not under `repos.*`. Mirror keys are removed from `repos.`, so a portable row written as `repo:<mirror_key>` takes the `repo:` branch and fails because `repos.<key>` is unset.
+
+Remediation text for that failure must point the operator at `publish.mirrors.<key>.path`. Pointing at `repos.<key>` would lead them to recreate the banned conflation of publish targets with working repos.

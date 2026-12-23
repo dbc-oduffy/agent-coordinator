@@ -1,5 +1,6 @@
 ---
 name: enrich-and-review
+engine-role: none
 description: "Runs the enrichment pipeline over plan chunk directories."
 allowed-tools: ["Read", "Grep", "Glob", "Bash", "Agent"]
 argument-hint: "[stub-ids|directory-path|'all']"

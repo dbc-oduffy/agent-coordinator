@@ -49,7 +49,7 @@ carries a sibling `provenance` marker drawn from a **three-value enum**, never a
 
 - **`curated`** — a human authored or editorially ratified this value (e.g. at a
   `strategic-self-description-refresh` ceremony, or by hand-authoring the instance).
-- **`generated`** — a machine (the engine) derived this value from an observable signal (commit history,
+- **`generated`** — a machine (a script or the engine) derived this value from an observable signal (commit history,
   release notes, example-market-data-repo deltas) and it has not yet been human-ratified.
 - **`asserted`** — a human typed a bare factual claim with **no editorial judgment and no observable
   signal behind it** — the canonical case is a version label: someone typed `"v2.3"` and nothing
@@ -74,10 +74,11 @@ The standard splits authorship into two channels that never write the same file 
 
 - **`self-description.yaml` under `state/strategic/`** — the canonical, human-ratified artifact. Only a human
   ratify decision writes here (directly, by hand-authoring, or via the refresh skill's Step 4 write).
-- **`draft.yaml` under `state/strategic/self-description.`** — a per-repo sibling the engine may emit, carrying
-  `provenance: generated` observable fields ONLY (e.g. `version_highlights` candidates, competitor
-  signal candidates). The engine never writes the canonical file and never writes the human-curated
-  `competitors[].relationship` judgment value, even inside the draft.
+- **`draft.yaml` under `state/strategic/self-description.`** — a per-repo sibling carrying
+  `provenance: generated` observable fields ONLY. `scripts/self_description_draft.py` generates
+  `version_highlights`; the engine leg keeps competitor signals. The engine op `strategic.generate`
+  overwrites the whole draft, highlights included, so run the script after it, never before. Neither writes the canonical file or the
+  human-curated `competitors[].relationship` judgment value, even inside the draft.
 
 The reconciliation seam (proposal §5) is the `strategic-self-description-refresh` skill
 (`coordinator/skills/strategic-self-description-refresh/SKILL.md`): draft-present-triggers-consume —
@@ -260,9 +261,9 @@ schema on their own plans, each memo'd separately per the source plan's § Out o
 - **rag leg** — makes the artifact queryable: indexing shape, query surface, and provenance
   composition across the harvested per-repo instances. Not built here; rag plans its own leg after
   ratification.
-- **engine leg** — generates the observable fields this standard's `generated` provenance marker
-  describes: version highlights from commit/release history, competitor deltas from
-  example-market-data-repo signals, emitted to the per-repo `self-description.draft.yaml` sibling path
+- **engine leg** — keeps competitor deltas from example-market-data-repo signals
+  (`version_highlights` come from `scripts/self_description_draft.py`), emitted to the per-repo
+  `self-description.draft.yaml` sibling path
   (path + present-triggers-consume trigger confirmed with the engine repo,
     the
   draft's internal field shape is the engine's own follow-on shape-confirm against this schema, not

@@ -1,7 +1,7 @@
 ---
 name: finishing-a-development-branch
 description: "Presents merge, PR, or cleanup options once tests pass."
-version: 1.0.0
+engine-role: none
 allowed-tools: ["Read","Write","Edit","Bash","Grep","Glob","Agent","Skill","AskUserQuestion","TaskCreate","TaskUpdate","TaskGet","TaskList"]
 ---
 
@@ -41,8 +41,7 @@ Which option?
 **No "discard" option:** if the PM wants to throw the work away they say so, through deliberate destructive-action confirmation, not a numbered menu.
 
 **No worktrees.** Worktrees are forbidden — work happens on the active workstream branch. An
-override exists but requires explicit PM permission via the EM. A stray worktree found in Step 5
-is debris to remove, not state to preserve.
+override exists but requires explicit PM permission via the EM.
 
 ### Step 4: Execute Choice
 
@@ -93,9 +92,7 @@ forbidden, so any found here is stray debris.
 
 ## Red Flags
 
-**Never:** proceed with failing tests; merge without verifying tests on the result; offer discard
-as a numbered option; force-push without explicit request. **Always:** verify tests first; present
-exactly 3 options.
+**Never:** merge without verifying tests on the result; force-push without explicit request.
 
 ## Integration
 

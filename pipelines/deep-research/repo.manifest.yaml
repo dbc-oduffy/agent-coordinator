@@ -18,7 +18,7 @@ inputs:
 stages:
   - id: scope
     phase: Scope
-    agent_type: coordinator:lean-research-file
+    agent_type: coordinator:lean-repo-scout
     model: sonnet
     template: repo-scope-prompt-template.md
     produces_brief: true
@@ -132,7 +132,7 @@ stages:
     output: "{{scratch_dir}}/regate.json"
   - id: stub
     phase: Gate
-    agent_type: coordinator:lean-research-file
+    agent_type: coordinator:lean-repo-scout
     model: sonnet
     template: repo-stub-prompt-template.md
     when:
@@ -184,7 +184,7 @@ stages:
     output: "{{scratch_dir}}/{{item}}-assessment.md"
   - id: mailcheck
     phase: Rebuttal
-    agent_type: coordinator:lean-research-file
+    agent_type: coordinator:lean-repo-scout
     model: sonnet
     template: repo-mailcheck-prompt-template.md
     depends_on: [specialists]
@@ -208,7 +208,7 @@ stages:
     output: "{{scratch_dir}}/{{item}}-rebuttal.md"
   - id: sweep
     phase: Sweep
-    agent_type: coordinator:lean-research-file
+    agent_type: coordinator:lean-repo-scout
     model: sonnet
     template: repo-comparison-sweep-prompt-template.md
     when:

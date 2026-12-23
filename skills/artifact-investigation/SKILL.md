@@ -1,5 +1,6 @@
 ---
 name: artifact-investigation
+engine-role: none
 description: "Opaque binary/artifact investigation: structure first."
 allowed-tools: ["Read", "Bash", "Glob", "Grep", "Agent"]
 ---

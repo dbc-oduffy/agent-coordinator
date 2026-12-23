@@ -1,7 +1,7 @@
 ---
 name: systematic-debugging
 description: "Root-cause one known bug: reproduce, trace, fix, verify."
-version: 1.0.0
+engine-role: none
 triggers:
   - /systematic-debugging
   - debug this
@@ -24,8 +24,6 @@ Walk one identified failure to its root cause and fix it there. The fastest fix 
 - **`/bug-blitz`** — grinds a known backlog of many bugs (broad, batch).
 - **`/dogfood`** — exercises a newly-built thing until it works (broad, shakedown).
 - **`/systematic-debugging`** — one known failure, traced to root cause and fixed (narrow, depth).
-
-Holding more than one unrelated symptom: use a sibling. Exactly one: you're in the right place.
 
 **Announce at start:** "Running `/systematic-debugging` on <symptom> — pinning the premise before I touch anything."
 
@@ -82,4 +80,4 @@ A patch that doesn't work is information, not a prompt to pile on another.
 ## Related doctrine
 
 - coordinator CLAUDE.md §§ Investigation funnel, Verifying Handoff Premises, Verification Before Done, P0/P1 Verification Gate, Convergence as Confidence.
-- Siblings: `/bug-sweep`, `/bug-blitz`, `/dogfood`, `/code-health`.
+- Also: `/code-health`.

@@ -29,34 +29,31 @@ PM. Spend your return on the inventory paths alone.
 
 ## Research Rules (run before inventorying)
 
-Run the rules step for your stage at the path written below. That plugin root was fixed when this prompt was emitted: never resolve, search for or substitute another one.
+Run the rules step for your stage at the path written below, before any write. It prints your rules, backs up the existing inventories and prints your `## Your assignment` block. That plugin root was fixed when this prompt was emitted: never resolve, search for or substitute another one.
 
 ```text
-<python> "<plugin-root>/pipelines/deep-research/research-rules-gate.py" brief --stage scout --brief {{brief}}
+<python> "<plugin-root>/pipelines/deep-research/research-rules-gate.py" brief --stage scout --key "{{item}}" --scratch "{{scratch_dir}}" --brief {{brief}}
 ```
 
 `<python>` is the interpreter resolved per `resolve-coordinator-bin.md` § Portability (`python3`, else `python`).
 
 Pass the brief path exactly as given above, never re-derived from another path in the brief. The scope file is authoritative; `{{scratch_dir}}` is the working scratch (the shared working folder) and, on a re-emit, may be an older run's folder whose run id differs from this run's. A `<run id>/revisions.md` the brief names is optional added notes in another folder, never the working folder.
 
-Treat every printed rule as part of this brief; `rules: none` means none. If the script does not run at that path or errors, proceed with no added rules and name the failure in your return. When the step prints `required_tools:`, call those tools by name for every identifier and symbol lookup in your chunk; grep is for prose and literal strings that are not identifiers. When it also prints `repo:`, pass that `repo` argument on every one of those calls. A chunk finished with zero calls to them (on that repo) fails the run's tool gate.
+On a non-zero exit or no printed brief, write nothing, stop, and return the stderr line.
+
+The printed `## Your assignment` block governs: inventory the chunks it lists, and use its inventory and `.prev` paths exactly as printed, never retyped or rebuilt.
+
+Treat every printed rule as part of this brief; `rules: none` means none. When the step prints `required_tools:`, call those tools by name for every identifier and symbol lookup in your chunk; grep is for prose and literal strings that are not identifiers. When it also prints `repo:`, pass that `repo` argument on every one of those calls. A chunk finished with zero calls to them (on that repo) fails the run's tool gate.
 
 **MCP discovery.** On Agy, find the server and tool names in `<mcp_servers>`, read the schema with `read_file("<appDataDir>/mcp/<serverName>/<toolName>.json")`, and invoke `call_mcp_tool(ServerName="<serverName>", ToolName="<toolName>", Arguments={...})`. On Claude and Codex, use ToolSearch if the tool is deferred.
 
-**Inventory backup.** An existing inventory is backed up by a shell byte copy before your first write to it,
-never by writing out content you read. `<inv>` is `{{scratch_dir}}/<chunk letter>-inventory.md` and `<prev>` is
-`{{scratch_dir}}/<chunk letter>-inventory.prev-<UTC stamp>.md`:
-
-- POSIX: `cp -p <inv> <prev>`, then `wc -c <inv> <prev>`
-- PowerShell: `Copy-Item -LiteralPath <inv> -Destination <prev>`, then `(Get-Item -LiteralPath <inv>).Length` and `(Get-Item -LiteralPath <prev>).Length`
-
-Confirm the two sizes match before writing to `<inv>`. On a mismatch, stop: leave `<inv>` unwritten and report it
-in your return. Name the copy in your return line. **Never delete or move** any inventory or copy of one;
-re-stubbing is an overwrite in place, by step 1 of **Rewriting an existing inventory** (Scratch Directory).
+**Inventory backup.** The brief command already took the backup of every existing inventory. Never write to a
+`.prev` file. **Never delete or move** any inventory or copy of one; re-stubbing is an overwrite in place, by
+step 1 of **Rewriting an existing inventory** (Scratch Directory).
 
 **Recovery run.** If `{{scratch_dir}}/<chunk>-inventory.md` already exists for your chunk letter
-when you start, a previous scout left it missing or short: you are a recovery run. Back it up as above;
-the scout gate fails a chunk overwritten without that copy. Overwrite it,
+when you start, a previous scout left it missing or short: you are a recovery run. The brief command has
+backed it up. Overwrite it,
 apply the breadth-first scoping below, run to the 8-12 minute ceiling, and append one line to the
 brief's `## Recovery Notes` section (create the section if absent): `chunk <letter>: Sonnet re-run`.
 
@@ -66,9 +63,10 @@ brief's `## Recovery Notes` section (create the section if absent): `chunk <lett
 
 **Rewriting an existing inventory** (`<inv>`): change it in place, so the file is never absent.
 
-1. To rewrite an existing `<chunk letter>-inventory.md`, after its backup, use exactly one of the allowed methods.
+1. To rewrite an existing `<chunk letter>-inventory.md`, once the brief command has backed it up, use exactly one of the allowed methods.
    - Allowed: `Write` or `Edit` (Claude) on the same path; apply_patch `*** Update File: <inv>` (Codex) with the whole new body as hunks; POSIX `cat > <inv> <<'EOF'` or `printf ... > <inv>`; PowerShell `Set-Content -LiteralPath <inv>` or `Out-File -LiteralPath <inv>`.
-   - Forbidden on any inventory or `.prev`: apply_patch `*** Delete File`, apply_patch `*** Move to`, `rm`, `del`, `Remove-Item`, `mv`, `Move-Item`, `Rename-Item`, `git rm`, `git mv`.
+   - Forbidden on any inventory or `.prev`: apply_patch `*** Delete File`, apply_patch `*** Move to`, `rm`, `del`, `Remove-Item`, `mv`, `Move-Item`, `Rename-Item`, `git rm`, `git mv`, and apply_patch `*** Add File` over an existing inventory.
+     `*** Add File` stays the right method when no inventory exists.
 
    Deleting then re-adding (`*** Delete File` then `*** Add File`) is a delete, not an overwrite, and fails the run,
    even when a byte-exact copy exists.
@@ -93,7 +91,7 @@ Skip this section when the brief's `Comparison` field is "none".
 ## Timing
 
 **Ceiling:** the brief's `Scout ceiling (minutes)` — begin wrapping up and write what you have.
-**How to check time:** Run `date +%s` via Bash as your first action and record it as your
+**How to check time:** Run `date +%s` via Bash when you start and record it as your
   start. Check it every 3-5 file reads; subtract the start and divide by 60 for elapsed minutes.
 
 ## Your Job
@@ -104,11 +102,11 @@ Produce inventory files at the paths above. After writing each inventory, verify
 
 **Breadth-first scoping (large chunk).** Applies when the brief's `Large-chunk breadth` field is true, and always on a recovery run. Your chunks are too large to deep-read every file within the ceiling. Prioritize record/contract-bearing files first — schemas, public API surfaces, entry points, config/registry files — with full inventory entries (the structure below). For the remaining files, produce a one-line signature entry (filename + one-sentence purpose + key exported symbols) instead of a full deep-read. Completeness of coverage — every file named — still matters more than depth on any single file.
 
-**Early-write probe (mandatory FIRST action).** Before you Read any repo file, immediately Write a header stub to each of your inventory paths (one per assigned chunk letter):
+**Early-write probe (mandatory first write).** The brief command (**Research Rules**) runs first; this probe is the first write after it. Before you Read any repo file, immediately Write a header stub to each of your inventory paths (one per assigned chunk letter):
 
 - `{{scratch_dir}}/<chunk letter>-inventory.md` ← `# Inventory: chunk <chunk letter>\n\n_Entries appended below._\n`
 
-Where an inventory already exists, back it up first (**Inventory backup**: `cp -p` or `Copy-Item -LiteralPath`, sizes match) and only then stub it. The scout gate enforces this, and fails a rewrite that drops entries with no such copy.
+Where an inventory already exists, the brief command has backed it up (**Inventory backup**); only then stub it.
 Stub it by step 1 of **Rewriting an existing inventory**: `*** Update File` (Codex), `Write` (Claude), or a shell
 overwrite (`cat > <inv>` / `Set-Content -LiteralPath <inv>`). Never `*** Delete File` then `*** Add File`.
 

@@ -2,11 +2,6 @@
 
 This page holds the rationale, worked examples, and retired mechanics cut from the architecture-survey command body to keep that command inside its weight band.
 
-> Rationale, worked examples, and retired mechanics relocated from
-> `coordinator/commands/architecture-survey.md` to keep that command inside its weight band. The
-> command body cites headings here; this page carries the "why" and the archaeology, not new
-> rules.
-
 ## Why Phase 1/2/3 dropped out of the command body
 
 `coordinator/pipelines/deep-architecture-survey/survey.workflow.js` is **SHIPPED** and owns the whole Phase 0.5→3 pipeline — the Phase-0.5
@@ -50,9 +45,16 @@ loses the wave map.
   cross-system agent (Sonnet) for the atlas-wide files.
   Agent returns are a path plus a summary. An empty-artifacts result halts
   `synthesis-wrote-no-artifacts`; a failed shard halts `synthesis-agent-failed`.
-- **anchor reciprocity** — `atlas_anchor_reciprocity.py` scripts the check that every
-  `connected_systems` edge is reciprocal (or recorded under `one_sided_connections`) and that every
-  path in the atlas is repo-root-relative.
+- **anchors** — `connected_systems` is a backlink: the two systems are linked in at least one
+  direction, and `dependencies` alone says which way. Shards declare `dependencies`;
+  `atlas_anchor_write.py` writes `connected_systems` on both pages of each pair and the
+  `cross_system_connections` count, and moves a target with no page to `unpaged_dependencies` or
+  `unpaged_connections`. `atlas_anchor_reciprocity.py` checks that every `connected_systems` edge
+  is reciprocal (or recorded under `one_sided_connections`), that no dependency names a system
+  without a page, and that every path in the atlas is repo-root-relative.
+- **hold** — `atlas_hold.py` claims every atlas path for the survey's session, so a peer's commit of
+  a page is withheld and names the holder. It does not block an edit on disk; a dead session's
+  claim stops counting.
 
 **Concurrency posture is deliberately LOW-cap + backoff, not `distill`'s wider
 `min(16, cores-2)`.** The survey's fan-out trips an *account-level* cooldown driven by
@@ -171,10 +173,11 @@ agent, and no agent in the symbols step. Haiku appears only in the census fallba
 
 Refresh: one analyst and one shard per CHANGED system only, plus the cross-system agent and one
 clarity review per changed page. `survey_select_step.py` picks the changed set by
-`git diff --name-only` over each system's dirs since `last_mapped`, and attaches at most 5 plans
+reading one `git diff` since `last_mapped` against what each atlas page describes (cited paths,
+lines and names); an unsure match is selected with its reason. It attaches at most 5 plans
 per system (ranked by sizing, then recency) as 10,000-character previews. Models read those
-previews, never the plan corpus. Citation and drift checks (`project-rag verify-citations`,
-`project-rag doc-drift`) run before any clarity review, so a clean page costs no model call.
+previews, never the plan corpus. Citation and drift checks (`project-rag-cli verify-citations`,
+`project-rag-cli doc-drift`) run before any clarity review, so a clean page costs no model call.
 The Phase 5 report carries the run's measured token cost.
 
 ## Scale-tier and refresh text
@@ -183,17 +186,3 @@ The scale-tier thresholds apply to bootstrap. A refresh's size is the changed-sy
 `counts.bucketed_total`: the selector's JSON, not hand-marking from `Last mapped` dates, names the
 churned systems. The bar behind this is script first, ~10k
 previews, no corpus fan-out.
-
-## Retired failure modes (now Workflow-internal)
-
-| Failure | Prevention (historical) |
-|---------|--------------------------|
-| Haiku invents call relationships | Template said "write `[UNKNOWN]`, do NOT guess" |
-| Haiku analyzes instead of inventorying | Template said "completeness > analysis" |
-| >12 files per agent | Sub-chunk to 8-12 files before dispatch |
-| ASCII diagrams too wide | Template said "max 100 chars, split if needed" |
-| Custom prompts instead of templates | Copy template verbatim from `agent-prompts.md` |
-| Agent hallucinates "TEXT ONLY constraint" | Anti-hallucination preamble + disk-poll + Sonnet retry (see above) |
-| Phase 1R refresh slow from over-narrow chunking | 30-60 changed files per Haiku for refresh; 8-12 only for first-run |
-| Single-synthesizer context overflow | Summarize Phase 2 to boundary catalogs if >80K tokens (now: per-system synthesis shards) |
-| Haiku file-handle agents ran the symbols step and header readback | EM-side `survey_symbols_step.py` writes a receipt; no agent dispatch |

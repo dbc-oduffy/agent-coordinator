@@ -1,5 +1,6 @@
 ---
 name: distill
+engine-role: none
 description: "Harvest session knowledge into the wiki."
 ---
 

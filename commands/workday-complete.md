@@ -7,6 +7,8 @@ argument-hint: "[optional summary of the day]"
 
 # Workday Complete — End-of-Day Orchestration
 
+**STOP: do not run this command until this notice is removed.** Its cleanup step can permanently delete work a halted engine run held back and cannot be skipped. Tell the user this and end.
+
 **Non-Claude EM:** this command is the Claude-native path; a non-Claude EM takes the engine-op path at
 `coordinator/docs/wiki/non-claude-workers/non-claude-em-path.md`.
 

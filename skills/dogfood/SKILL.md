@@ -1,5 +1,6 @@
 ---
 name: dogfood
+engine-role: none
 description: "Fix-through loop: invoke a new thing, fix until it works."
 triggers:
   - /dogfood
@@ -16,8 +17,6 @@ allowed-tools: ["Read","Write","Edit","Bash","Grep","Glob","Agent","Skill","AskU
 Invoke a newly-built thing and exercise it until it works or gets replanned. Binary outcome:
 converge or switch gears — no third path. "Log to backlog and keep going" is file-and-defer
 wearing a dogfood costume.
-
-Siblings: `/bug-blitz` works a known backlog; `/bug-sweep` searches the repo for bugs.
 
 **Announce at start:** "Running `/dogfood <target>` — smoke-driven fix-through loop. Binary
 outcome: converge or switch gears."
@@ -117,12 +116,6 @@ switch-gears signal. "Zero new bugs this pass" alone — flakes mask a single qu
 
 **PM is loop terminator, not loop driver.** Once authorized, fix-through posture is hardcoded —
 mid-loop "should I continue?" is anti-signal.
-
-## Flight Recorder
-
-`tasks/dogfood-<target>-<date>/`: `pass-<N>.log`, `pass-<N>-modes.json` (mandatory),
-`surface-and-skip.md`, `coverage-matrix.md` (`--shakedown` only). Surface-and-skip findings never
-go to `state/bug-backlog/` — that's a deliberate PM hand-off, not automatic spillover.
 
 ## Composition
 

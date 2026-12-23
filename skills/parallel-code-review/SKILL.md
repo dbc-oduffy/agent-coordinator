@@ -2,7 +2,7 @@
 name: parallel-code-review
 description: Weekly chunked code-review gate. /workweek-complete only.
 argument-hint: "[--force] [--gate-mode strict|advisory]"
-version: 2.0.0
+engine-role: review-wave
 allowed-tools: ["Read","Write","Edit","Bash","Grep","Glob","Agent","Skill","AskUserQuestion","TaskCreate","TaskUpdate","TaskGet","TaskList"]
 ---
 

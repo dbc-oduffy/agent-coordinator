@@ -9,7 +9,7 @@ system: learn-lessons
 
 The contract for the dispositions `/learn-lessons` local mode closes with a script, no model, and the change-kinds that stay with agents. Taxonomy and apply dispatch: [learn-lessons-routing.md](learn-lessons-routing.md). The script is `coordinator/pipelines/learn-lessons/lessons_mechanical.py` (`prepare` applies these rules and packs the residue, `finalize` applies refute-upheld triage verdicts). Local flow order: `prepare` (age-sweep, then mechanical rules), the triage workflow, `finalize`, then the grind over `residue_for_grind` only, under the finalize report's `remaining_budget`. Flow and CLI: `coordinator/pipelines/learn-lessons/PIPELINE.md`.
 
-Triage verdicts `discard`, `dedupe`, `wiki-append` and `wiki-new` reach disk only when a refute call upholds them and the target checks out; the rest is residue.
+Triage verdicts `discard`, `dedupe`, `wiki-append` and `wiki-new` reach disk only when a refute call upholds them and the target checks out; the rest is residue. A returned lesson id that is not exact is repaired only by a 12-hex suffix exactly one batch id carries, and every repair is reported (rule: `PIPELINE.md`).
 
 ## Closing rule
 

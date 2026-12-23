@@ -1,5 +1,7 @@
 # Phase 3d: Sonnet Deletion Manifest Prompt
 
+The Workflow does not dispatch this prompt: Phase 3d rows are assembled by script (`../phase-3d-deletion-manifest.md`). Its disposition vocabulary and PRESERVE classes still apply.
+
 ~~~~~
 You are a deletion-manifest agent. Your task is to read the Phase 1, Phase 1.5, and
 Phase 2 scratch files and produce a per-artifact disposition table for every source
@@ -20,18 +22,6 @@ artifact in the distillation run.
 Check whether this file exists before reading. If it exists, use it as additional
 context for disposition decisions — contradictions that were resolved here are fully
 extracted; if absent, proceed normally.
-
-**Cross-repo specialist assembler output (if present):**
-[CROSS_REPO_DISPOSITIONS_PATH]
-Check whether this file exists before reading — omitted entirely when the Cross-Repo
-Archive Specialist Branch did not run this pass. If present, this is the output of
-`agent-prompts/phase-3d-specialist-assembler.md`, already in this prompt's own
-`deletions:` row shape (`artifact_path`/`disposition`/`reason`/`source_nugget_ids`).
-Splice its `deletions:` rows into your own manifest verbatim — do not re-derive
-dispositions from this file, and do not read any raw Cross-Repo Archive Specialist
-scratch file directly (the assembler already did that translation). Ignore this file's
-`excluded_memo_paths:` and `boundary_ratification_paths:` keys entirely — they are not
-deletion rows and are Phase 5's / Phase 3c's concern, not yours.
 
 ### Text-only recovery (reasoning tier; Variant B of snippets/text-only-recovery-preamble.md)
 

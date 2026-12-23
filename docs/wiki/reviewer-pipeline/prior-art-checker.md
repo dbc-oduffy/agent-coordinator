@@ -419,3 +419,13 @@ primitive states as "ship what makes sense for OUR install surface; teach
 how OTHERS should handle theirs in a wiki — never code both sides from our
 repo." The lens itself never auto-blocks and never mutates the plan —
 inheriting the checker's existing report-only invariant verbatim.
+
+## Research mode — prior-art pre-flight for deep research
+
+prior-art-checker has two input modes. `plan` reads a plan artifact. `research` reads a research question or topic from the dispatch brief and treats the sub-topics and entities it asks about as the claim surface.
+
+- `mode:` is read from the dispatch brief, and absent means `plan`, so plan-mode consumers are unaffected. Mode is never inferred from the shape of the input, because detect-then-silently-pick is a footgun.
+- Research mode adds a fourth sidecar section, "Existing corpus — read before researching": a pointer list of same-subject research artifacts, each with its path and one line on what it covers. Plan mode omits it.
+- The list is built from cheap metadata only (filename, frontmatter title or description, first heading), never full-text reads. Whether to read in full is the operator's decision, and the pre-flight must not repeat the cost it exists to avoid.
+- The research-mode sidecar is written to the run's scratch directory. Scratch directories are unique per run, so the plan-mode rename-on-existing archival does not apply.
+- The reviewer consumption snippet intentionally omits the fourth bucket. That snippet is the sync source for the reviewer prompts, and plan-mode reviewers never read a research-mode sidecar. Do not sync the bucket into it.

@@ -175,17 +175,27 @@ def _build_layer(plugin: str, root: Path, doc: dict) -> dict:
     }
 
 
+def _trigger_name(trigger: dict, resolve_key: KeyResolver) -> str:
+    """A valid trigger as its kind plus its value or settings key, noting a settings key with no value."""
+    if trigger["kind"] == "repo-holds":
+        return f"repo-holds '{trigger['value']}'"
+    unset = "" if resolve_key(trigger["settings_key"]) else " (settings key unset)"
+    return f"{trigger['kind']} '{trigger['settings_key']}'{unset}"
+
+
 def read_layers(repo_root, plugin_roots=None, resolve_key: "KeyResolver | None" = None) -> dict:
-    """`{layers, issues}` for the target repo: each installed plugin's declaration whose `applies_when` fires.
+    """`{layers, issues, unmatched}` for the target repo: each installed plugin's declaration whose
+    `applies_when` fires.
 
     `plugin_roots=None` scans the installed roots; an explicit list (even empty) is used as given.
     `issues` names every declaration that fires but is invalid, or is unreadable: a layer the gate cannot
-    trust is an issue, never silence.
+    trust is an issue, never silence. `unmatched` holds `{file, triggers}` for each valid-triggered
+    declaration none of whose triggers fire.
     """
     repo = Path(repo_root)
     resolve = resolve_key or resolve_settings_key
     roots = installed_plugin_roots() if plugin_roots is None else [Path(r) for r in plugin_roots]
-    layers, issues = [], []
+    layers, issues, unmatched = [], [], []
     for root in roots:
         decl = root / DECLARATION
         if not decl.is_file():
@@ -201,6 +211,7 @@ def read_layers(repo_root, plugin_roots=None, resolve_key: "KeyResolver | None" 
             issues.append(f"{plugin}: {DECLARATION} has no valid applies_when list")
             continue
         if not any(_fires(t, repo, resolve) for t in triggers):
+            unmatched.append({"file": str(decl), "triggers": [_trigger_name(t, resolve) for t in triggers]})
             continue
         errs = [] if (doc.get("schema") == SCHEMA_NAME and doc.get("schema_version") == 1) else [
             f"schema must be '{SCHEMA_NAME}' version 1"]
@@ -209,7 +220,7 @@ def read_layers(repo_root, plugin_roots=None, resolve_key: "KeyResolver | None" 
             issues.append(f"{plugin}: {DECLARATION} applies here but is invalid: " + "; ".join(errs))
             continue
         layers.append(_build_layer(plugin, root, doc))
-    return {"layers": layers, "issues": issues}
+    return {"layers": layers, "issues": issues, "unmatched": unmatched}
 
 
 def _eor_fires(triggers, repo: Path) -> bool:

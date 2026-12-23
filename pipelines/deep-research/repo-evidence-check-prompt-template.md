@@ -1,6 +1,6 @@
 # Repo Evidence Check Prompt Template
 
-> The `evidence-check` stage's prompt in `repo.manifest.yaml`. Runs after scope and before every scout; `halts_unless: ok` ends the run when the `tool-gate` stage could not read this fire's scouts afterwards. With no overlay installed the script returns ok true. `fire_check: true` supplies the backend placeholder.
+> The `evidence-check` stage's prompt in `repo.manifest.yaml`. Runs after scope and before every scout; `halts_unless: ok` ends the run when the `tool-gate` stage could not read this fire's scouts afterwards. The script also takes this fire's backup of the chunk inventories; with no overlay installed it returns ok true unless that backup fails. `fire_check: true` supplies the backend placeholder.
 
 ## Template
 
@@ -11,7 +11,7 @@ Your brief is the scope file at {{brief}}.
 
 ## Steps
 
-1. Run the gate script at the path written below. That plugin root was fixed when this prompt was emitted: never resolve, search for or substitute another one. The script prints one JSON object {ok, remedy, gate}:
+1. Run the gate script at the path written below. That plugin root was fixed when this prompt was emitted: never resolve, search for or substitute another one. The same command takes this fire's backup of the chunk inventories before any scout starts, so ok false can also mean that backup failed. The script prints one JSON object {ok, remedy, gate}:
 
    ```text
    <python> "<plugin-root>/pipelines/deep-research/research-rules-gate.py" evidence --brief "{{brief}}" --scratch "{{scratch_dir}}" --backend "{{fire_backend}}"

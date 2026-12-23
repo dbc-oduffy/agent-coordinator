@@ -148,17 +148,36 @@ def _import_main() -> Callable[[list[str]], int]:
     return _op_main
 
 
+def _failure_text(exc: BaseException) -> str:
+    # external-constraint: post-install copy with no guaranteed engine_failure sibling, so a plain-words text covers a missing helper.
+    for lib_dir in (
+        os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "bin", "lib"),
+        os.path.join(os.environ.get("CLAUDE_HOME") or os.environ.get("USERPROFILE") or os.path.expanduser("~"), ".claude", "coordinator", "bin", "lib"),
+    ):
+        if os.path.isfile(os.path.join(lib_dir, "engine_failure.py")):
+            if lib_dir not in sys.path:
+                sys.path.insert(0, lib_dir)
+            try:
+                from engine_failure import EFFECT_NOT_RUN, message
+
+                return message("platform-localize", exc, effect=EFFECT_NOT_RUN)
+            except Exception:
+                break
+    return (
+        "engine route: platform-localize did not run because the coordinator engine could not be found or loaded.\n"
+        "The work did not run.\n"
+        "Run `python3 <engine repo>/scripts/setup.py`, or set COORDINATOR_ENGINE_ROOT to the engine folder."
+    )
+
+
 def main() -> None:
     try:
         op_main = _import_main()
     except RuntimeError as exc:
-        print(f"platform-localize: coordinator-root/COORDINATOR_ENGINE_ROOT resolution failed: {exc}", file=sys.stderr)
+        print(_failure_text(exc), file=sys.stderr)
         sys.exit(_TRANSPORT_FAILURE_EXIT)
     except ImportError as exc:
-        print(
-            f"platform-localize: coordinator_core.hooks.platform_localize not importable: {exc}",
-            file=sys.stderr,
-        )
+        print(_failure_text(exc), file=sys.stderr)
         sys.exit(_TRANSPORT_FAILURE_EXIT)
 
     sys.exit(op_main(sys.argv[1:]))

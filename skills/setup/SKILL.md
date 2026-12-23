@@ -1,5 +1,6 @@
 ---
 name: setup
+engine-role: none
 description: "Install-chain step 5/5: verify the engine, finish install."
 allowed-tools: ["Read", "Bash"]
 argument-hint: "[--skip-dep-check --accept-missing-deps-risk]"

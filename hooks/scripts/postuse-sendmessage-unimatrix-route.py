@@ -1,10 +1,10 @@
 """PostToolUse / PostToolUseFailure hook for SendMessage: resolve a bare name over Unimatrix and forward once.
 
 A SendMessage receipt that is a failure with no local leg resolves the target against live Unimatrix
-sessions. One live match plus the definitive `No agent named .* is reachable` receipt forwards the
+sessions. One off-box match plus the definitive `No agent named .* is reachable` receipt forwards the
 message through unimatrix-send once and reports the transport verdict apart from acknowledgement. Any
-other case names the exact address(es) or near matches with a ready unimatrix-send command and sends
-nothing. Typed grok/agy delivery reasons keep their `[delivery_reason]` line.
+other case names the address(es) or near matches and sends nothing: off-box ones with a unimatrix-send
+command, sessions on this machine with "call SendMessage again". grok/agy keep `[delivery_reason]`.
 
 Contract: stdin hook JSON; stdout empty or one `hookSpecificOutput` object; exit 0 on every path.
 """
@@ -48,9 +48,16 @@ def _key(payload: dict, to: str, message: str) -> str:
     return hashlib.sha256(basis.encode("utf-8")).hexdigest()
 
 
+def _again(address: str) -> str:
+    return f"call SendMessage again with to={address!r}"
+
+
 def _addresses(route: Any, resolved: dict) -> str:
-    rows = resolved["candidates"]
-    return "; ".join(f"{r['address']} (box {r['box'] or 'unknown'}): {route.send_command(r['address'])}" for r in rows)
+    local = resolved.get("local", ())
+    return "; ".join(
+        f"{r['address']} (on this machine): {_again(r['address'])}" if r["address"] in local
+        else f"{r['address']} (box {r['box'] or 'unknown'}): {route.send_command(r['address'])}"
+        for r in resolved["candidates"])
 
 
 def _forward_line(route: Any, to: str, address: str, message: str, payload: dict) -> str:
@@ -73,7 +80,11 @@ def _off_box_line(delivery: Any, route: Any, payload: dict) -> str:
     to = payload["tool_input"]["to"]
     resolved = route.resolve_with_roster(to, route.live_entries())
     head = f"[unimatrix] SendMessage had no local leg for {to!r}; "
+    local = resolved.get("local", ())
     if resolved["state"] == "unique":
+        if resolved["address"] in local:
+            return (f"[unimatrix] SendMessage to {to!r} failed; {resolved['address']} is a session on this machine, "
+                    f"so nothing was sent over Unimatrix: {_again(resolved['address'])}.")
         if _DEFINITIVE_RE.search(delivery._receipt_text(payload)):
             message = _message_text(payload)
             if message:
@@ -82,11 +93,17 @@ def _off_box_line(delivery: Any, route: Any, payload: dict) -> str:
                 f"deliver. Live Unimatrix address {resolved['address']} (box {resolved['box'] or 'unknown'}); "
                 f"to send over Unimatrix: {route.send_command(resolved['address'])}")
     if resolved["state"] == "ambiguous":
-        return f"{head}{to!r} matches several live Unimatrix sessions; pick one exact address: {_addresses(route, resolved)}"
+        kind = "sessions" if local else "Unimatrix sessions"
+        return f"{head}{to!r} matches several live {kind}; pick one exact address: {_addresses(route, resolved)}"
     near = resolved["nearest"]
     if near:
-        return (f"{head}no live Unimatrix session is named {to!r}. Near matches: {', '.join(near)}. "
-                f"To send to the closest: {route.send_command(near[0])}")
+        kind = "session" if local else "Unimatrix session"
+        names = ", ".join(f"{n} (on this machine)" if n in local else n for n in near)
+        # Local sessions sort first, so a local near[0] need not be the most similar name.
+        pick, advice = (("first listed", _again(near[0])) if near[0] in local
+                        else ("closest", route.send_command(near[0])))
+        return (f"{head}no live {kind} is named {to!r}. Near matches: {names}. "
+                f"To send to the {pick}: {advice}")
     return (f"{head}no live Unimatrix session is named {to!r} and none is close. "
             f"List live peers with: {route.list_command()}")
 

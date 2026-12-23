@@ -43,8 +43,8 @@ STATE_INDETERMINATE = "indeterminate"
 _SHA_RE = re.compile(r"^[0-9a-f]{40}$")
 _CACHE_NAME = "engine-floor-ancestry.json"
 _CACHED_UNDECIDED = "undecided"
-_UNDECIDED_CAUSE = "git merge-base could not decide; rerun engine-floor-decide"
-_DEFERRED_CAUSE = "ancestry not yet decided; run engine-floor-decide off the hook path"
+_UNDECIDED_CAUSE = "git merge-base could not decide"
+_DEFERRED_CAUSE = "ancestry not yet decided"
 _TIMEOUT_SECONDS = 30
 
 
@@ -60,6 +60,15 @@ class FloorVerdict(NamedTuple):
 
 def _floor_file() -> Path:
     return Path(__file__).resolve().parents[2] / "engine-floor.json"
+
+
+def _decide_cli() -> Path:
+    return Path(__file__).resolve().parents[2] / "bin" / "engine-floor-decide.py"
+
+
+def _with_remedy(cause: str, remedy: str) -> str:
+    """`cause` plus the CLI remedy, only where the CLI exists: a published plugin does not ship it."""
+    return f"{cause}; {remedy}" if _decide_cli().is_file() else cause
 
 
 def _load_floors() -> list:
@@ -299,7 +308,7 @@ def check_engine_floor(engine_root: str) -> FloorVerdict:
         if cached in (STATE_CLEAN, STATE_BEHIND):
             return FloorVerdict(cached, floor, stamp, "")
         if cached == _CACHED_UNDECIDED:
-            return FloorVerdict(STATE_INDETERMINATE, floor, stamp, _UNDECIDED_CAUSE)
-        return FloorVerdict(STATE_INDETERMINATE, floor, stamp, _DEFERRED_CAUSE)
+            return FloorVerdict(STATE_INDETERMINATE, floor, stamp, _with_remedy(_UNDECIDED_CAUSE, "rerun engine-floor-decide"))
+        return FloorVerdict(STATE_INDETERMINATE, floor, stamp, _with_remedy(_DEFERRED_CAUSE, "run engine-floor-decide off the hook path"))
     except Exception as exc:  # noqa: BLE001 - the never-raise contract
         return FloorVerdict(STATE_INDETERMINATE, floor, stamp, "unexpected: %s" % exc)

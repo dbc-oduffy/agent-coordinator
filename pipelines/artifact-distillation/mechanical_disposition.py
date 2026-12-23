@@ -29,8 +29,8 @@ end_line, tag} entry per section and non-metadata frontmatter block, whatever th
 so any fact the detectors or the plan filter keep from the agent stays findable; the tag names the marker
 that fired, or `section` when none did.
 
-`python mechanical_disposition.py input.json [repo_root] [--pointer-index OUT.jsonl]` measures the rule over a distill manifest
-with every row's file text loaded, for the v1 and v2 marker sets.
+`python mechanical_disposition.py input.json [repo_root]` measures the rule over a distill manifest with every row's file
+text loaded, for the v1 and v2 marker sets; with --pointer-index or --pointer-page it builds the pointer index instead.
 """
 from __future__ import annotations
 
@@ -417,6 +417,7 @@ def capped_tag(names: Iterable[str]) -> str:
 
     Trap: the pointer page coalesces adjacent spans by unioning their codes, uncapped; every page
     read-back into pointers.jsonl must pass through here, or prepare refuses the index."""
+    names = set(names)
     named = sorted({n for n in names if n in _TAG_PRIORITY}, key=_TAG_PRIORITY.__getitem__)
     if named:
         return "+".join(named[:_POINTER_TAG_MAX])
@@ -706,10 +707,9 @@ def measure(manifest: dict, repo_root: Path, pointer_entries_: Optional[List[dic
     """Measure the fate rule over a distill manifest with every row's file text loaded from
     `repo_root`: per marker set (v1, v2), files settled, durable sections and their total chars, the
     plan/spec agent-queue chars before and after the heading-class filter, and the v1 pointer index.
-    `pointer_entries_` is an index the caller already built: tagging every section is the dominant cost,
-    so a pointer pass hands its entries in rather than paying for the index twice. Trap: an incremental pass
-    reuses the page's coalesced spans, so its entry count is not comparable with a fresh build's; the
-    `spans` field says which one was counted."""
+    `pointer_entries_` is an index the caller already built, counted instead of building one. Trap: an
+    incremental index reuses the page's coalesced spans, so its entry count is not comparable with a fresh
+    build's; the `spans` field says which one was counted."""
     rows = _manifest_rows(manifest)
     spans = "per-section"
     if pointer_entries_ is None:
@@ -806,8 +806,9 @@ def _generator_changed(repo_root: Path, changed: Set[str]) -> bool:
 def incremental_pointer_index(rows: Iterable[dict], repo_root: Path, page_text: str) -> Tuple[List[dict], int]:
     """`pointer_index` for `rows`, rereading only files that may differ from the page's recorded sha: a row whose
     path has entries on the page at a sha it has not changed since reuses them (spans as the page coalesced
-    them, full tag names, a placeholder heading); every other row is read. Returns (entries, files reread).
-    The page merged with the result equals a full rebuild's, as merge_pointer_page replaces entries by path."""
+    them, every tag's full name, a placeholder heading, and the sha they were read at); every other row is read.
+    Returns (entries, files reread). trap: a reused tag stays uncapped, or the page loses merged codes.
+    The page merged with the result holds the spans a full rebuild would."""
     prior: Dict[str, List[dict]] = {}
     for e in read_pointer_page(page_text):
         prior.setdefault(e["path"], []).append(e)
@@ -826,7 +827,8 @@ def incremental_pointer_index(rows: Iterable[dict], repo_root: Path, page_text: 
         ch = changed.get(es[0]["sha"]) if es else None
         if ch is not None and path not in ch:
             out.extend({"path": path, "heading": "(pointer page)", "start_line": e["start_line"],
-                        "end_line": e["end_line"], "tag": capped_tag(_CODE_NAMES.get(c, c) for c in e["tag"].split("+"))}
+                        "end_line": e["end_line"], "tag": "+".join(_CODE_NAMES.get(c, c) for c in e["tag"].split("+")),
+                        "sha": e["sha"]}
                        for e in es)
             continue
         reread += 1
@@ -875,12 +877,18 @@ def render_pointer_page(entries: List[dict]) -> str:
 
 
 def merge_pointer_page(existing: str, entries: List[dict], sha: str) -> str:
-    """Render the tracked pointer page: this run's entries, stamped with `sha`, replace every prior entry for
-    the same paths; entries for other paths persist, so a pointer outlives its source file's deletion."""
-    fresh = [{**e, "sha": sha} for e in entries]
+    """Render the tracked pointer page: this run's entries replace every prior entry for the same paths;
+    entries for other paths persist, so a pointer outlives its source file's deletion. A reused entry keeps
+    the sha it was read at, so an unchanged file does not change the page; the rest are stamped `sha`."""
+    fresh = [{"sha": sha, **e} for e in entries]
     paths = {e["path"] for e in fresh}
     kept = [e for e in read_pointer_page(existing) if e["path"] not in paths]
     return render_pointer_page(kept + fresh)
+
+
+def prepare_entry(entry: dict) -> dict:
+    """The .jsonl form of an entry: no sha, and the tag capped to what prepare accepts."""
+    return {**{k: v for k, v in entry.items() if k != "sha"}, "tag": capped_tag(entry["tag"].split("+"))}
 
 
 def _take_flag(args: List[str], flag: str) -> Optional[str]:
@@ -895,8 +903,9 @@ def _take_flag(args: List[str], flag: str) -> Optional[str]:
 
 
 def main(argv: Optional[List[str]] = None) -> int:
-    """CLI: `input.json [repo_root] [--pointer-index OUT.jsonl] [--pointer-page PAGE.md --sha SHA] [--widen]`; prints
-    the measurement as JSON. --pointer-index writes the run's index one JSON entry per line (scratch, for
+    """CLI: `input.json [repo_root] [--pointer-index OUT.jsonl] [--pointer-page PAGE.md --sha SHA] [--widen]`. With
+    neither pointer flag it prints the measurement as JSON; a pointer pass prints only its `pointer_pass` line and
+    rereads only files that may differ from a non-empty page's shas. --pointer-index writes the run's index one JSON entry per line (scratch, for
     prepare); --pointer-page merges it into the tracked page that makes the pointers findable, each entry
     stamped with SHA (the commit the sections were read at). --widen adds pointer-only rows for every tracked
     archive/ and state/ doc the manifest lacks (widen_rows). repo_root defaults to this file's repository."""
@@ -918,6 +927,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     root = Path(args[1]) if len(args) > 1 else Path(__file__).resolve().parents[3]
     manifest = json.loads(Path(args[0]).read_text(encoding="utf-8"))
     if out_path is None and page_path is None:
+        # measure() reads every manifest row, so only the plain measuring call pays for it.
         print(json.dumps(measure(manifest, root), indent=2))
         return 0
     rows = _manifest_rows(manifest)
@@ -925,17 +935,16 @@ def main(argv: Optional[List[str]] = None) -> int:
     page = Path(page_path) if page_path is not None else None
     existing = page.read_text(encoding="utf-8") if page is not None and page.exists() else ""
     reread = None
-    if widen and existing:
+    if existing:
         entries, reread = incremental_pointer_index(rows + extra, root, existing)
     else:
         entries = pointer_index(rows + extra, root)
-    print(json.dumps(measure(manifest, root, entries), indent=2))
     print(json.dumps({"pointer_pass": {"manifest_rows": len(rows), "widened_rows": len(extra),
                                        "entries": len(entries), "files": len({e["path"] for e in entries}),
                                        **({"reread_files": reread} if reread is not None else {})}}))
     if out_path is not None:
         Path(out_path).parent.mkdir(parents=True, exist_ok=True)
-        Path(out_path).write_text("".join(json.dumps(e) + "\n" for e in entries), encoding="utf-8")
+        Path(out_path).write_text("".join(json.dumps(prepare_entry(e)) + "\n" for e in entries), encoding="utf-8")
     if page is not None:
         page.parent.mkdir(parents=True, exist_ok=True)
         page.write_text(merge_pointer_page(existing, entries, str(sha)), encoding="utf-8")

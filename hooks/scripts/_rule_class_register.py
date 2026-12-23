@@ -156,6 +156,32 @@ def empty_shard(nl: str = "\n") -> str:
     return "rows:" + nl + render_counts([], nl)
 
 
+def append_page_row(text: str, file: str, reason: str, predicate: str) -> str | None:
+    """Shard `text` with one file-level `no-environment-scoped-premise` row for `file`, counts bumped.
+
+    None when the shard has no `counts:` block or already carries a row for the file. Text-level:
+    a yaml round-trip would rewrite every row. `reason` and `predicate` must be plain yaml scalars.
+    """
+    nl = _nl(text)
+    marks = list(re.finditer(r"^counts:[ \t]*\r?$", text, re.M))
+    if not marks or f"file: {file}{nl}" in text:
+        return None
+    at = marks[-1].start()
+    row = nl.join([
+        f"- id: {derive_id(file, None)}", f"  file: {file}", "  line: null", "  rule: null",
+        "  stated_party: null", "  harmed_party: null", "  disposition: no-environment-scoped-premise",
+        f"  reason: {reason}", f"  predicate: {predicate}", ""])
+    head, tail = text[:at], text[at:]
+    if head and not head.endswith(nl):
+        head += nl
+    for key in ("rows_total", "no_environment_scoped_premise"):
+        tail, n = re.subn(rf"^(  {key}: )(\d+)", lambda m: f"{m.group(1)}{int(m.group(2)) + 1}", tail,
+                          count=1, flags=re.M)
+        if not n:
+            return None
+    return head + row + tail
+
+
 def _shard_doc(text: str) -> tuple[list[dict], object]:
     doc = _yaml_load(text) or {}
     if not isinstance(doc, dict):

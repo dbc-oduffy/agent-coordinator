@@ -1,7 +1,7 @@
 ---
 name: design-canvas
 description: "Design it on the canvas/design the page: Claude Design/design system/render-and-look"
-version: 1.0.0
+engine-role: none
 triggers:
   - design it on the canvas
   - design the page

@@ -87,7 +87,7 @@ For each memo:
    no fourth term, however apt it feels for a given memo, is legal here:**
    - `ROUTINE` — feeds Phase 3d as a `disposition: DELETE` row (§ Consumption
      downstream below).
-   - `COMMITMENT_OPEN` — feeds the assembler's `excluded_memo_paths:` list, held out
+   - `COMMITMENT_OPEN` — never becomes a deletion row, held out
      of Phase 5's deletion set entirely.
    - `BOUNDARY_RATIFICATION` — feeds Phase 3c/Phase 5 apply-agents as a promotion
      draft, never a deletion row.
@@ -114,12 +114,12 @@ For each memo:
 findings. Returning your classifications as prose in your reply — with no fenced
 `cross_repo_dispositions:` YAML block — is **unacceptable and counts as task failure**,
 not a lighter-weight variant of the deliverable. The mechanical downstream consumer
-(`agent-prompts/phase-3d-specialist-assembler.md`) parses the fenced YAML block only;
+(`disposal_rows.py`) parses the fenced YAML block only;
 prose summary with no block hands it nothing, regardless of how complete the prose is.
 
 **Required action:** Call `Write(file_path: "[SCRATCH_PATH]", content: <full findings>)`.
 The file MUST open with this exact fenced shape — this is not optional framing, it is
-the schema the assembler parses:
+the schema `disposal_rows.py` parses:
 
     ---
     schema_version: 1
@@ -217,22 +217,11 @@ gate, scaled down for this narrower cohort).
 
 ## Consumption downstream
 
-- **The mechanical consumer is `agent-prompts/phase-3d-specialist-assembler.md`, a standing
-  Sonnet worker — not Phase 3d's own agent reading this branch's output directly.** The
-  coordinator dispatches the assembler against this specialist's scratch file(s) whenever
-  the Cross-Repo Archive Specialist Branch ran this pass; the assembler parses the
-  `cross_repo_dispositions:` YAML documented above (including `assigned_count:` and
-  `dropped_memos:`) and emits Phase 3d-shaped `deletions:` rows for `ROUTINE` entries
-  (`disposition: DELETE`, `reason:` inherited verbatim from the entry's `reason:` field,
-  `artifact_path:` from `memo_path:`), an `excluded_memo_paths:` list for `COMMITMENT_OPEN`
-  entries (excluded from the deletion set entirely), and a `boundary_ratification_paths:`
-  list so `BOUNDARY_RATIFICATION` entries are accounted for without becoming deletion rows.
-  Phase 3d's main dispatch then receives the assembler's output path as its
-  `[CROSS_REPO_DISPOSITIONS_PATH]` fill-in and splices the pre-formed rows in verbatim —
-  see `agent-prompts/phase-3d-specialist-assembler.md` § Consumption downstream and
-  `PIPELINE.md § Phase 3d` for the full wiring. (Prior to this assembler existing, this
-  section claimed Phase 3d read the raw specialist output directly — nothing mechanical
-  did that; a 2026-07-22-23h55 run had to hand-brief an ad-hoc agent to bridge the gap.)
+- **The mechanical consumer is `disposal_rows.py`.** Pass each scratch file to
+  `distill_mechanical.py prepare --cross-repo-dispositions <file>`. `ROUTINE` entries become
+  `DELETE` candidates, still subject to the delete guards; `COMMITMENT_OPEN` and
+  `BOUNDARY_RATIFICATION` entries never become deletion rows. See
+  `phase-3d-deletion-manifest.md`.
 - Phase 3c (DIRECTORY_GUIDE assembly) and Phase 5 apply-agents treat any
   `BOUNDARY_RATIFICATION` draft the same as a Phase 2 new-guide output — same
   provenance-frontmatter and apply-agent mechanics, keyed off `cross_repo_memo:`

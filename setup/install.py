@@ -60,6 +60,7 @@ import json
 import os
 import platform
 import re
+import shlex
 import shutil
 import stat
 import subprocess
@@ -454,13 +455,35 @@ def plugin_field(name: str, field: int) -> Optional[str]:
     return None
 
 
+def plugin_source_dir(name: str, repo_root: str) -> Optional[Path]:
+    """The directory this package holds local plugin `name` in, or None.
+
+    Two layouts: plugins/<name>/, or a published clone whose marketplace.json
+    lists the plugin with source "./" (the clone root is the plugin)."""
+    nested = Path(repo_root) / "plugins" / name
+    if nested.is_dir():
+        return nested
+    try:
+        with open(Path(repo_root) / ".claude-plugin" / "marketplace.json", "r", encoding="utf-8") as f:
+            entries = json.load(f).get("plugins", [])
+    except (OSError, json.JSONDecodeError):
+        return None
+    for entry in entries:
+        if entry.get("name") == name and entry.get("source") in (".", "./"):
+            return Path(repo_root)
+    return None
+
+
 def read_plugin_version(name: str, repo_root: str) -> str:
     """Read version from plugin.json for local plugins. Empty string for
     non-local plugins or if plugin.json is missing/unparseable."""
     source_kind = plugin_field(name, 2)
     if source_kind != "local":
         return ""
-    plugin_json = Path(repo_root) / "plugins" / name / ".claude-plugin" / "plugin.json"
+    source = plugin_source_dir(name, repo_root)
+    if source is None:
+        return ""
+    plugin_json = source / ".claude-plugin" / "plugin.json"
     if not plugin_json.is_file():
         return ""
     try:
@@ -507,7 +530,19 @@ def apply_plugins_arg(state: InstallState, plugins_arg: str) -> None:
             print(f"WARNING: Unknown plugin '{plugin}' in --plugins list — skipping.")
 
 
-def interactive_selection(state: InstallState) -> None:
+def drop_unheld_plugins(state: InstallState, repo_root: str, requested: bool) -> None:
+    """Deselect local plugins this package does not hold. coordinator stays
+    selected so copy_plugins fails loud on a package without it."""
+    for name, _default, source_kind, _desc in PLUGIN_REGISTRY:
+        if name == "coordinator" or source_kind != "local" or not state.selected.get(name):
+            continue
+        if plugin_source_dir(name, repo_root) is None:
+            state.selected[name] = False
+            if requested:
+                print(f"WARNING: Plugin '{name}' is not included in this package — skipping.")
+
+
+def interactive_selection(state: InstallState, repo_root: str) -> None:
     print("Select plugins to install:")
     print("")
     print("  [*] coordinator    — Core pipeline and workflow skills (always enabled)")
@@ -515,7 +550,8 @@ def interactive_selection(state: InstallState) -> None:
     for name, default, _kind, description in PLUGIN_REGISTRY:
         if name == "coordinator":
             continue
-        if default == "optional":
+        if default == "optional" or plugin_source_dir(name, repo_root) is None:
+            state.selected[name] = False
             continue
         prompt_default = "Y" if default == "on" else "n"
         choice = _prompt(f"  [{prompt_default}] {name} — {description} [Y/n]: ", prompt_default)
@@ -574,14 +610,15 @@ def prompt_optional_addons(state: InstallState, args: Args, non_interactive: boo
     print("")
 
 
-def select_plugins(state: InstallState, args: Args, non_interactive: bool) -> None:
+def select_plugins(state: InstallState, args: Args, non_interactive: bool, repo_root: str) -> None:
     build_default_selection(state)
 
     if args.plugins_arg:
         apply_plugins_arg(state, args.plugins_arg)
     elif not non_interactive:
-        interactive_selection(state)
+        interactive_selection(state, repo_root)
     # else: non-interactive with no --plugins arg => use defaults (already set)
+    drop_unheld_plugins(state, repo_root, requested=bool(args.plugins_arg))
 
     prompt_optional_addons(state, args, non_interactive)
     prompt_codex_addon(state, args, non_interactive)
@@ -683,6 +720,57 @@ def _chmod_shebanged_files(root: Path) -> None:
                     pass
 
 
+_UNSHIPPED_ANYWHERE = (".git", "__pycache__", "*.pyc", ".venv", "node_modules", ".DS_Store", "Thumbs.db", "settings.local.json")
+_UNSHIPPED_AT_ROOT = frozenset(
+    {".claude", ".coordinator-local", ".remember", ".percolate", ".vscode", ".idea",
+     "plans", "tasks", "archive", "projects", "scratch", "state"}
+)
+
+
+def _tracked_files(root: Path) -> List[str]:
+    """Git-tracked paths under `root` when `root` is itself a checkout, else []."""
+    git = shutil.which("git")
+    if git is None or not (root / ".git").exists():
+        return []
+    try:
+        proc = subprocess.run(
+            [git, "-C", str(root), "ls-files", "-z"],
+            capture_output=True,
+            timeout=120,
+            stdin=subprocess.DEVNULL,
+            **_NO_CONSOLE,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return []
+    if proc.returncode != 0:
+        return []
+    return [os.fsdecode(p) for p in proc.stdout.split(b"\0") if p]
+
+
+def _copy_root_plugin(root: Path, dest: Path) -> None:
+    """Copy a clone-root plugin without .git, caches or untracked local state.
+    A download with no git metadata is filtered by name instead."""
+    tracked = _tracked_files(root)
+    if tracked:
+        for rel in tracked:
+            src = root / rel
+            if src.is_file() or src.is_symlink():
+                target = dest / rel
+                target.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(src, target, follow_symlinks=False)
+        return
+
+    anywhere = shutil.ignore_patterns(*_UNSHIPPED_ANYWHERE)
+
+    def _ignore(directory: str, names: List[str]) -> set:
+        skipped = set(anywhere(directory, names))
+        if Path(directory) == root:
+            skipped |= _UNSHIPPED_AT_ROOT.intersection(names)
+        return skipped
+
+    shutil.copytree(root, dest, symlinks=True, ignore=_ignore)
+
+
 def copy_plugins(state: InstallState, repo_root: str, claude_dir: str) -> None:
     plugins_target = str(Path(claude_dir) / "plugins" / "agent-coordinator")
     state.plugins_target = plugins_target
@@ -698,11 +786,11 @@ def copy_plugins(state: InstallState, repo_root: str, claude_dir: str) -> None:
             state.skipped_nonlocal.append(name)
             continue
 
-        src = Path(repo_root) / "plugins" / name
+        src = plugin_source_dir(name, repo_root)
         dest = Path(plugins_target) / name
 
-        if not src.is_dir():
-            print(f"  ERROR: source directory missing for local plugin '{name}': {src}")
+        if src is None:
+            print(f"  ERROR: source directory missing for local plugin '{name}' under {repo_root}")
             sys.exit(1)
 
         if dest.is_dir():
@@ -713,7 +801,10 @@ def copy_plugins(state: InstallState, repo_root: str, claude_dir: str) -> None:
             print(f"  BACKUP: {name} (existing -> {backup.name})")
             state.collisions.append(name)
 
-        shutil.copytree(src, dest)
+        if src == Path(repo_root):
+            _copy_root_plugin(src, dest)
+        else:
+            shutil.copytree(src, dest)
         print(f"  OK: {name}")
 
         # codex-review-gate is bundled inside the coordinator plugin but is
@@ -757,12 +848,14 @@ def copy_marketplace_manifest(state: InstallState, repo_root: str) -> None:
         src_field = p.get("source")
         if isinstance(src_field, str) and src_field.startswith("./plugins/"):
             p["source"] = "./" + src_field[len("./plugins/"):]
+        elif src_field in (".", "./"):
+            p["source"] = "./" + p["name"]
         new_plugins.append(p)
     data["plugins"] = new_plugins
 
     _atomic_write_json(dest, data)
 
-    print(f"  OK: marketplace manifest ({len(selected_names)} plugins)")
+    print(f"  OK: marketplace manifest ({len(new_plugins)} plugins)")
 
 
 def _atomic_write_json(dest: Path, data: dict) -> None:
@@ -860,8 +953,8 @@ def deliver_setup_templates(plugins_target: str, claude_dir: str, repo_root: str
     # Install the OSS publish-repo pre-commit exec-bit drift gate. Offer-shape:
     # prints and continues on foreign hook; never blocks install on failure.
     hook_installer = Path(repo_root) / "coordinator" / "bin" / "install-publish-repo-precommit-hook.py"
-    print("Installing OSS exec-bit pre-commit gate...")
     if hook_installer.is_file():
+        print("Installing OSS exec-bit pre-commit gate...")
         try:
             subprocess.run(
                 [sys.executable, str(hook_installer), repo_root],
@@ -1062,36 +1155,149 @@ def write_install_sentinel(plugins_target: str, repo_root: str) -> None:
 
 
 # ---------------------------------------------------------------------------
-# Machine-local substrate via install-substrate.sh --setup-only
+# Machine-local layer, seeded by the engine
 # ---------------------------------------------------------------------------
 
+_ENGINE_URL = "https://github.com/dbc-oduffy/agent-klabauter"
+_SETTINGS_DIR_NAME = ".agent-coordinator-settings"
+_LEGACY_SETTINGS_DIR_NAME = ".coordinator-claude-settings"
 
-def seed_machine_local_substrate(plugins_target: str, claude_dir: str) -> None:
-    substrate = Path(plugins_target) / "coordinator" / "lib" / "install-substrate.sh"
-    if not substrate.is_file():
-        print(f"  WARN: install-substrate.sh not found at {substrate} — skipping machine-local substrate seed", file=sys.stderr)
-        return
-    print("Seeding machine-local substrate (install-substrate.sh --setup-only)...")
+
+def resolve_settings_home() -> Path:
+    """The settings home the engine would pick: COORDINATOR_SETTINGS_HOME, else
+    the new directory under CLAUDE_HOME or the home directory, else the legacy
+    one when only it exists. An override naming the legacy default while the new
+    directory exists resolves to the new one."""
+    base = Path(os.environ.get("CLAUDE_HOME") or Path.home())
+    new = base / _SETTINGS_DIR_NAME
+    legacy = base / _LEGACY_SETTINGS_DIR_NAME
+    override = os.environ.get("COORDINATOR_SETTINGS_HOME")
+    if override:
+        stale = os.path.normcase(os.path.normpath(override)) == os.path.normcase(os.path.normpath(str(legacy)))
+        return new if stale and new.exists() else Path(override)
+    if not new.exists() and legacy.exists():
+        return legacy
+    return new
+
+
+def missing_layer_artifacts(settings_home: Path, plat: str) -> List[str]:
+    """Machine-local artifacts absent from `settings_home` (empty when seeded)."""
+    missing = []
+    if not (settings_home / "machine-local" / "registry.toml").is_file():
+        missing.append("machine-local/registry.toml")
+    forms = ("", ".cmd", ".exe") if plat == "gitbash" else ("",)
+    if not any((settings_home / "bin" / f"machine-local{form}").is_file() for form in forms):
+        missing.append("bin/machine-local")
+    return missing
+
+
+class SeedResult:
+    """Outcome of the seed step: status is "seeded", "no-engine" or "failed"."""
+
+    def __init__(self, status: str, settings_home: Path, detail: str = "") -> None:
+        self.status = status
+        self.settings_home = settings_home
+        self.detail = detail
+
+
+def engine_next_steps(plat: str) -> List[str]:
+    """Commands that get an engine registered and the layer seeded."""
+    py = "python" if plat == "gitbash" else "python3"
+    repo_root = str(Path(os.path.abspath(__file__)).parent.parent)
+    coordinator_root = plugin_source_dir("coordinator", repo_root) or Path(repo_root)
+    return [
+        f"git clone {_ENGINE_URL}",
+        f'{py} agent-klabauter/scripts/setup.py --i-am-agent --coordinator-root "{coordinator_root}"',
+        f'{py} "{os.path.abspath(__file__)}"',
+    ]
+
+
+def seed_machine_local_substrate(plugins_target: str) -> SeedResult:
+    """Run the registered engine's install-substrate.py --setup-only against the
+    installed coordinator plugin."""
+    plugin_root = Path(plugins_target) / "coordinator"
+    settings_home = resolve_settings_home()
     env = dict(os.environ)
-    env["CLAUDE_HOME"] = str(Path(claude_dir).parent)
-    env["CLAUDE_PLUGIN_ROOT"] = str(Path(plugins_target) / "coordinator")
+    env["COORDINATOR_SETTINGS_HOME"] = str(settings_home)
+
+    resolver = plugin_root / "hooks" / "scripts" / "_engine_root.py"
+    if not resolver.is_file():
+        return SeedResult("failed", settings_home, f"engine resolver missing from the installed plugin: {resolver}")
+    resolve_cmd = [sys.executable, str(resolver)]
     try:
-        proc = subprocess.run(
-            [sys.executable, str(substrate), "--setup-only"],
+        found = subprocess.run(
+            resolve_cmd,
             env=env,
-            timeout=300,
+            capture_output=True,
+            text=True,
+            timeout=60,
             stdin=subprocess.DEVNULL,
             **_NO_CONSOLE,
         )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return SeedResult("failed", settings_home, f"could not run {_command_line(resolve_cmd)}: {exc}")
+    for line in found.stderr.splitlines():
+        # The resolver's own miss message is replaced by engine_next_steps.
+        if not line.startswith("engine root unresolved"):
+            print(line, file=sys.stderr)
+    if found.returncode == 2:
+        return SeedResult("no-engine", settings_home)
+    lines = found.stdout.strip().splitlines()
+    if found.returncode != 0 or not lines:
+        return SeedResult("failed", settings_home, f"engine resolver failed: {_command_line(resolve_cmd)}")
+
+    engine_root = lines[-1]
+    env["COORDINATOR_ENGINE_ROOT"] = engine_root
+    env["CLAUDE_PLUGIN_ROOT"] = str(plugin_root)
+    script = Path(engine_root) / "coordinator" / "lib" / "install-substrate.py"
+    command = [sys.executable, str(script), "--setup-only"]
+    detail = (
+        f"{_command_line(command)}\n"
+        f"        (with CLAUDE_PLUGIN_ROOT={plugin_root}, COORDINATOR_SETTINGS_HOME={settings_home}, "
+        f"COORDINATOR_ENGINE_ROOT={engine_root})"
+    )
+    print("Seeding the machine-local layer (engine install-substrate.py --setup-only)...", flush=True)
+    try:
+        proc = subprocess.run(command, env=env, timeout=300, stdin=subprocess.DEVNULL, **_NO_CONSOLE)
         ok = proc.returncode == 0
-    except (OSError, subprocess.TimeoutExpired):
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        print(f"  WARN: the engine command did not complete: {exc}", file=sys.stderr)
         ok = False
-    if not ok:
-        print(
-            "  WARN: install-substrate.sh --setup-only exited non-zero — machine-local layer "
-            "may be incomplete (validate_installation will FAIL on the missing artifacts)",
-            file=sys.stderr,
-        )
+    return SeedResult("seeded" if ok else "failed", settings_home, detail)
+
+
+def _command_line(argv: List[str]) -> str:
+    return subprocess.list2cmdline(argv) if os.name == "nt" else shlex.join(argv)
+
+
+def report_machine_local_layer(seed: SeedResult, plat: str) -> int:
+    """Print the layer's state under the settings home; return the error count."""
+    missing = missing_layer_artifacts(seed.settings_home, plat)
+    if seed.status == "no-engine":
+        if not missing:
+            print(f"  OK: machine-local layer already present under {seed.settings_home} (no engine registered)")
+            return 0
+        print(f"  NOTE: the machine-local layer was NOT seeded — no engine is registered. Missing under {seed.settings_home}:")
+        if sys.version_info < (3, 11):
+            print("  NOTE: this Python is older than 3.11 and cannot read the engine registry;")
+            print("        re-run with Python 3.11+ if an engine is already registered.")
+        for artifact in missing:
+            print(f"          {artifact}")
+        print("        Get and register the engine, then re-run this installer:")
+        for command in engine_next_steps(plat):
+            print(f"          {command}")
+        return 0
+
+    if seed.status == "seeded" and not missing:
+        for artifact in ("machine-local/registry.toml", "bin/machine-local"):
+            print(f"  OK: machine-local {artifact} present under {seed.settings_home}")
+        return 0
+    for artifact in missing:
+        print(f"  FAIL: machine-local {artifact} missing — {seed.settings_home / artifact}")
+    if seed.status == "failed":
+        print("  FAIL: the machine-local layer was not seeded successfully")
+    print(f"        Detail: {seed.detail}")
+    return max(len(missing), 1)
 
 
 # ---------------------------------------------------------------------------
@@ -1099,7 +1305,7 @@ def seed_machine_local_substrate(plugins_target: str, claude_dir: str) -> None:
 # ---------------------------------------------------------------------------
 
 
-def validate_installation(state: InstallState, claude_dir: str) -> None:
+def validate_installation(state: InstallState, claude_dir: str, seed: SeedResult, plat: str) -> None:
     print("Validating installation...")
     errors = 0
 
@@ -1149,13 +1355,7 @@ def validate_installation(state: InstallState, claude_dir: str) -> None:
         print("        Re-run the installer to restore it.")
         errors += 1
 
-    for ml_artifact in ("machine-local/registry.toml", "bin/machine-local"):
-        if (Path(claude_dir) / ml_artifact).exists():
-            print(f"  OK: machine-local {ml_artifact} present")
-        else:
-            print(f"  FAIL: machine-local {ml_artifact} missing — {claude_dir}/{ml_artifact}")
-            print("        Re-run the installer; if it persists, run install-substrate.sh --setup-only directly.")
-            errors += 1
+    errors += report_machine_local_layer(seed, plat)
 
     if errors > 0:
         print("")
@@ -1170,7 +1370,7 @@ def validate_installation(state: InstallState, claude_dir: str) -> None:
 # ---------------------------------------------------------------------------
 
 
-def print_summary(state: InstallState, repo_root: str, plat: str) -> None:
+def print_summary(state: InstallState, repo_root: str, plat: str, seed: SeedResult) -> None:
     print("Installation summary")
     print("====================")
     print("")
@@ -1222,6 +1422,12 @@ def print_summary(state: InstallState, repo_root: str, plat: str) -> None:
     else:
         print("Update baseline: version.txt NOT written (writer missing — re-run installer to plant it).")
     print("")
+
+    if seed.status == "no-engine" and missing_layer_artifacts(seed.settings_home, plat):
+        print("Machine-local layer: NOT seeded (no engine registered). To seed it:")
+        for command in engine_next_steps(plat):
+            print(f"  {command}")
+        print("")
 
     print("Next steps:")
     print("  1. Open ~/.claude as your working directory in Claude Code:")
@@ -1283,7 +1489,7 @@ def main(argv: List[str]) -> int:
     print("")
 
     state = InstallState()
-    select_plugins(state, args, args.non_interactive)
+    select_plugins(state, args, args.non_interactive, repo_root)
 
     if not args.non_interactive and not args.plugins_arg:
         confirm = _prompt("Proceed with installation? [Y/n]: ", "Y")
@@ -1294,7 +1500,7 @@ def main(argv: List[str]) -> int:
 
     copy_plugins(state, repo_root, claude_dir)
     deliver_setup_templates(state.plugins_target, claude_dir, repo_root)
-    seed_machine_local_substrate(state.plugins_target, claude_dir)
+    seed = seed_machine_local_substrate(state.plugins_target)
     write_install_sentinel(state.plugins_target, repo_root)
 
     print("Registering JSON config files...")
@@ -1304,8 +1510,8 @@ def main(argv: List[str]) -> int:
     register_settings(state, claude_dir, plat)
     print("")
 
-    validate_installation(state, claude_dir)
-    print_summary(state, repo_root, plat)
+    validate_installation(state, claude_dir, seed, plat)
+    print_summary(state, repo_root, plat, seed)
     prompt_naming_addon(args, args.non_interactive, script_path.parent)
 
     return 0

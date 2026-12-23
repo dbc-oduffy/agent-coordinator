@@ -8,18 +8,24 @@ contract); `params=True` (the CLI default) also names each unannotated parameter
 `forbid_any=True` (`--forbid-any`) counts a bare `Any` annotation as a gap. `.ts`/`.tsx` sources
 are checked with tree-sitter-typescript, skipped with a stderr note when it is not installed.
 `--all` is the sweep over every tracked non-test source, kind "legacy". `run_ty` runs `ty check`
-when ty resolves on PATH and reports a typed skip otherwise. Exit codes: 0 clean, 1 findings,
-2 could-not-check.
+when ty resolves on PATH and reports a typed skip otherwise.
+
+`--ratchet` checks the files that differ from the commit recorded in BASELINE_REL and names each
+gapped function whose digest that baseline does not hold; `--ratchet --shrink` removes entries the
+scanned files no longer hold, and `--init-baseline` writes the first baseline. The baseline never
+grows. Exit codes: 0 clean, 1 findings or a grown baseline, 2 could-not-check.
 """
 from __future__ import annotations
 
 import argparse
 import ast
+import hashlib
 import json
 import shutil
 import subprocess
 import sys
 import time
+from collections import Counter
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any, Optional, Sequence, TypedDict
@@ -447,6 +453,301 @@ def _emit_json_capped(payload: dict[str, Any], repo_root: Path) -> None:
     print(cap_json_text(payload, STDOUT_CAP, repo_root / _FULL_OUTPUT_DIR, "full-output"))
 
 
+BASELINE_REL = "state/baselines/declaration-gate.json"
+BASELINE_SCHEMA = 1
+
+
+class BaselineError(Exception):
+    """The ratchet cannot reach a verdict: baseline or git state is unusable."""
+
+
+def digest(qualname: str, segment: str) -> str:
+    """Path-free identity of one function: 16 hex chars over qualname, NUL, LF-normalised source."""
+    data = f"{qualname}\0{segment}".replace("\r\n", "\n")
+    return hashlib.sha256(data.encode("utf-8")).hexdigest()[:16]
+
+
+def _git_z(repo_root: Path, *args: str) -> list[str]:
+    proc = _git(repo_root, *args)
+    if proc.returncode != 0:
+        raise BaselineError(f"git {args[0]} failed: {proc.stderr.decode('utf-8', 'replace').strip()}")
+    return [p for p in proc.stdout.decode("utf-8", "surrogateescape").split("\0") if p]
+
+
+def _source_file(repo_root: Path, rel: str) -> bool:
+    path = repo_root / rel
+    return _is_scannable(Path(rel)) and path.is_file() and not path.is_symlink()
+
+
+def _untracked(repo_root: Path) -> list[str]:
+    return _git_z(repo_root, "ls-files", "-z", "--others", "--exclude-standard")
+
+
+def _resolve_commit(repo_root: Path, ref: str) -> Optional[str]:
+    proc = _git(repo_root, "rev-parse", "--verify", "--quiet", "--end-of-options", f"{ref}^{{commit}}")
+    return proc.stdout.decode("ascii").strip() if proc.returncode == 0 else None
+
+
+def _changed_since(repo_root: Path, commit: str) -> dict[str, Optional[str]]:
+    """Scannable path -> rename source (None when not renamed) for everything differing from `commit`."""
+    fields = iter(_git_z(repo_root, "diff", "--name-status", "-z", "-M", "--no-ext-diff", commit, "--"))
+    scope: dict[str, Optional[str]] = {}
+    for status in fields:
+        source: Optional[str] = None
+        path = next(fields)
+        if status[0] in "RC":
+            source, path = path, next(fields)
+        scope[path] = source
+    scope.update({path: None for path in _untracked(repo_root)})
+    return {path: source for path, source in scope.items() if _source_file(repo_root, path)}
+
+
+def _every_source(repo_root: Path) -> list[str]:
+    tracked = _git_z(repo_root, "ls-files", "-z")
+    return [p for p in dict.fromkeys(tracked + _untracked(repo_root)) if _source_file(repo_root, p)]
+
+
+def _parse_baseline(data: bytes, label: str) -> dict[str, Any]:
+    try:
+        doc = json.loads(data.decode("utf-8"))
+        files = doc["files"]
+        ok = (
+            doc["schema"] == BASELINE_SCHEMA
+            and isinstance(doc["commit"], str)
+            and all(isinstance(v, list) and all(isinstance(d, str) for d in v) for v in files.values())
+        )
+    except (ValueError, KeyError, TypeError, AttributeError) as exc:
+        raise BaselineError(f"{label} is malformed ({type(exc).__name__}); see --init-baseline") from exc
+    if not ok:
+        raise BaselineError(f"{label} is malformed; see --init-baseline")
+    return doc
+
+
+def _load_baseline(repo_root: Path) -> dict[str, Any]:
+    try:
+        data = (repo_root / BASELINE_REL).read_bytes()
+    except OSError as exc:
+        raise BaselineError(f"no readable {BASELINE_REL}; create it with --init-baseline") from exc
+    return _parse_baseline(data, BASELINE_REL)
+
+
+def _write_baseline(repo_root: Path, commit: str, files: dict[str, list[str]]) -> None:
+    doc = {"schema": BASELINE_SCHEMA, "commit": commit, "files": {p: sorted(d) for p, d in files.items() if d}}
+    target = repo_root / BASELINE_REL
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(json.dumps(doc, indent=1, sort_keys=True) + "\n", encoding="utf-8", newline="\n")
+
+
+def _all_digests(files: dict[str, list[str]]) -> Counter[str]:
+    return Counter(d for entries in files.values() for d in entries)
+
+
+def _baseline_growth(repo_root: Path, files: dict[str, list[str]]) -> int:
+    """Digests the working baseline holds beyond HEAD's copy or its adoption copy (paths ignored)."""
+    if _git(repo_root, "cat-file", "-e", f"HEAD:{BASELINE_REL}").returncode != 0:
+        refs: list[str] = []
+    else:
+        refs = ["HEAD"]
+    log = _git(repo_root, "log", "--diff-filter=A", "--format=%H", "--", BASELINE_REL)
+    added = log.stdout.decode("ascii", "replace").split()
+    if added:
+        refs.append(added[-1])
+    working = _all_digests(files)
+    extra: Counter[str] = Counter()
+    for ref in refs:
+        proc = _git(repo_root, "show", f"{ref}:{BASELINE_REL}")
+        if proc.returncode != 0:
+            raise BaselineError(f"cannot read {BASELINE_REL} at {ref}")
+        earlier = _parse_baseline(proc.stdout, f"{BASELINE_REL} at {ref[:12]}")
+        extra |= working - _all_digests(earlier["files"])
+    return sum(extra.values())
+
+
+def _take(pool: Counter[str], key: str) -> bool:
+    if pool[key] <= 0:
+        return False
+    pool[key] -= 1
+    return True
+
+
+def ratchet(repo_root: Path, shrink: bool = False) -> tuple[dict[str, Any], list[Path]]:
+    """(payload, scanned paths) for `--ratchet`; raises BaselineError when no verdict is possible.
+
+    Payload keys: findings, errors, baseline_total, baseline_grew, scanned_files, typescript_skipped.
+    `shrink` rewrites the baseline only after a result with none of findings, errors, growth or
+    skipped TypeScript.
+    """
+    baseline = _load_baseline(repo_root)
+    files: dict[str, list[str]] = baseline["files"]
+    grew = _baseline_growth(repo_root, files)
+    commit = _resolve_commit(repo_root, baseline["commit"])
+    scope: dict[str, Optional[str]]
+    if commit is None:
+        print(
+            f"declaration_gate: baseline commit {baseline['commit']} not resolvable; scanning every file",
+            file=sys.stderr,
+        )
+        scope = dict.fromkeys(_every_source(repo_root))
+    else:
+        scope = _changed_since(repo_root, commit)
+
+    everywhere = _all_digests(files)
+    # A plain `mv` leaves the target untracked, so git reports no rename: deleted files' entries
+    # stay claimable by whichever scanned file now holds the same function.
+    orphans = _all_digests({p: d for p, d in files.items() if not (repo_root / p).is_file()})
+    findings: list[Finding] = []
+    errors: list[str] = []
+    matched: dict[str, list[str]] = {}
+    typescript_skipped = False
+    # Renamed files claim first, so no other file takes an orphan a rename is about to spend.
+    for rel, source in sorted(scope.items(), key=lambda item: (item[1] is None, item[0])):
+        try:
+            units = _units((repo_root / rel).read_bytes(), Path(rel).suffix, True, False)
+        except TypeScriptUnavailable:
+            typescript_skipped = True
+            continue
+        except (OSError, SyntaxError, ValueError) as exc:
+            errors.append(f"{rel}: cannot parse working tree ({type(exc).__name__}: {exc})")
+            continue
+        own = Counter(files.get(source, files.get(rel, [])) if source else files.get(rel, []))
+        matched[rel] = []
+        for qual, line, segment, gaps in units:
+            if not gaps:
+                continue
+            key = digest(qual, segment)
+            if commit is None:
+                known = _take(everywhere, key)
+            else:
+                known = _take(own, key)
+                if known and source in files and not (repo_root / source).is_file():
+                    _take(orphans, key)  # the source's entry is spent; it cannot be claimed twice
+                elif not known:
+                    known = _take(orphans, key)
+            if known:
+                matched[rel].append(key)
+            else:
+                findings.append(Finding(path=rel, line=line, qualname=qual, kind="new", gaps=gaps))
+    findings.sort(key=lambda f: (f["path"], f["line"]))
+
+    if shrink and not (findings or errors or grew or typescript_skipped):
+        sources = {s for s in scope.values() if s}
+        kept = {p: d for p, d in files.items() if p not in sources and (repo_root / p).is_file()}
+        for rel, entries in matched.items():
+            kept[rel] = entries
+        differing = _git_z(repo_root, "diff", "--name-only", "-z", "--no-renames", "--no-ext-diff", "HEAD", "--")
+        dirty = any(_is_scannable(Path(p)) for p in differing + _untracked(repo_root))
+        head = _resolve_commit(repo_root, "HEAD")
+        _write_baseline(repo_root, baseline["commit"] if dirty or head is None else head, kept)
+        files = {p: d for p, d in kept.items() if d}
+
+    payload = {
+        "findings": findings,
+        "errors": errors,
+        "baseline_total": sum(len(d) for d in files.values()),
+        "baseline_grew": grew,
+        "scanned_files": len(scope),
+        "typescript_skipped": typescript_skipped,
+    }
+    return payload, [repo_root / p for p in sorted(scope)]
+
+
+def init_baseline(repo_root: Path) -> tuple[int, int, list[str]]:
+    """Write the first baseline; returns (digest count, file count, unparsable-file notes).
+
+    Only functions already at HEAD are accepted, so uncommitted new or changed ones stay findings.
+    Raises BaselineError when a baseline exists, HEAD is unborn, or TypeScript cannot be parsed.
+    """
+    at_head = _git(repo_root, "cat-file", "-e", f"HEAD:{BASELINE_REL}").returncode == 0
+    if at_head or (repo_root / BASELINE_REL).exists():
+        raise BaselineError(f"{BASELINE_REL} already exists; it only shrinks (--ratchet --shrink)")
+    head = _resolve_commit(repo_root, "HEAD")
+    if head is None:
+        raise BaselineError("no HEAD commit to take a baseline from")
+    differing = set(_git_z(repo_root, "diff", "--name-only", "-z", "--no-renames", "--no-ext-diff", "HEAD", "--"))
+    untracked = set(_untracked(repo_root))
+    files: dict[str, list[str]] = {}
+    notes: list[str] = []
+    for rel in _every_source(repo_root):
+        if rel in untracked:
+            continue
+        try:
+            units = _units((repo_root / rel).read_bytes(), Path(rel).suffix, True, False)
+        except TypeScriptUnavailable as exc:
+            raise BaselineError(f"TypeScript parser unavailable ({exc}); install tree_sitter_typescript") from exc
+        except (OSError, SyntaxError, ValueError) as exc:
+            notes.append(f"{rel}: cannot parse working tree ({type(exc).__name__}: {exc})")
+            continue
+        old: Optional[Counter[str]] = None
+        if rel in differing:
+            segments = _base_segments(repo_root, rel, "HEAD", True, False) or {}
+            old = Counter(digest(q, s) for q, segs in segments.items() for s in segs)
+        entries = []
+        for qual, _line, segment, gaps in units:
+            key = digest(qual, segment)
+            if gaps and (old is None or _take(old, key)):
+                entries.append(key)
+        if entries:
+            files[rel] = entries
+    _write_baseline(repo_root, head, files)
+    return sum(len(d) for d in files.values()), len(files), notes
+
+
+def _main_ratchet(args: argparse.Namespace, repo_root: Path) -> int:
+    refused = [
+        flag
+        for flag, used in (
+            ("--all", args.all),
+            ("--paths", args.paths),
+            ("--changed", args.changed),
+            ("--returns-only", args.returns_only),
+            ("--forbid-any", args.forbid_any),
+            ("--base", args.base is not None),
+            ("--init-baseline with --shrink", args.init_baseline and args.shrink),
+            ("--init-baseline with --ratchet", args.init_baseline and args.ratchet),
+        )
+        if used
+    ]
+    if refused:
+        print(f"declaration_gate: the baseline modes refuse {', '.join(refused)}", file=sys.stderr)
+        return 2
+    try:
+        if args.init_baseline:
+            total, count, notes = init_baseline(repo_root)
+            for note in notes:
+                print(f"not baselined: {note}", file=sys.stderr)
+            print(f"declaration_gate: wrote {BASELINE_REL}: {total} digests in {count} files")
+            return 0
+        payload, scanned = ratchet(repo_root, args.shrink)
+    except BaselineError as exc:
+        print(f"declaration_gate: {exc}", file=sys.stderr)
+        return 2
+    ty: Optional[TyResult] = None
+    if args.ty:
+        python = [p for p in scanned if p.suffix == ".py"]
+        ty = (
+            run_ty(python, extra_search_paths=[Path(p) for p in args.ty_search_path])
+            if python
+            else TyResult(ran=False, skipped_reason="no python files in scope")
+        )
+    grew = payload["baseline_grew"]
+    if grew:
+        print(f"declaration_gate: baseline grew: {grew} digest(s) added to {BASELINE_REL}", file=sys.stderr)
+    if args.json:
+        _emit_json_capped({**payload, "ty": asdict(ty) if ty else None}, repo_root)
+    else:
+        out_lines = [_render(f) for f in payload["findings"]]
+        for e in payload["errors"]:
+            print(f"could-not-check: {e}", file=sys.stderr)
+        if payload["typescript_skipped"]:
+            print("could-not-check: typescript skipped (tree_sitter_typescript not installed)", file=sys.stderr)
+        if ty is not None:
+            out_lines.append(f"ty: {ty.output}" if ty.ran else f"ty: skipped ({ty.skipped_reason})")
+        _emit_capped("\n".join(out_lines), repo_root)
+    if payload["findings"] or grew:
+        return 1
+    return 2 if payload["errors"] or payload["typescript_skipped"] else 0
+
+
 def main(argv: Optional[Sequence[str]] = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--paths", nargs="+", metavar="F", default=[])
@@ -459,12 +760,20 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     )
     ap.add_argument("--forbid-any", action="store_true", help="count a bare Any annotation as a gap")
     ap.add_argument("--returns-only", action="store_true", help="skip parameter annotations (the hook's view)")
-    ap.add_argument("--base", default="HEAD")
+    ap.add_argument("--base", default=None, help="git ref to compare against (default HEAD)")
+    ap.add_argument("--ratchet", action="store_true", help="fail on functions the stored baseline does not hold")
+    ap.add_argument("--shrink", action="store_true", help="with --ratchet: drop baseline entries that are gone")
+    ap.add_argument("--init-baseline", action="store_true", help="write the first baseline; refuses if one exists")
     args = ap.parse_args(argv)
 
     repo_root = _repo_root(Path.cwd())
     if repo_root is None:
         print("declaration_gate: not inside a git repository", file=sys.stderr)
+        return 2
+    if args.ratchet or args.init_baseline:
+        return _main_ratchet(args, repo_root)
+    if args.shrink:
+        print("declaration_gate: --shrink needs --ratchet", file=sys.stderr)
         return 2
     if not (args.paths or args.changed or args.all):
         ap.print_usage(sys.stderr)
@@ -480,7 +789,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     findings, errors = scan(
         repo_root,
         paths,
-        None if args.all else args.base,
+        None if args.all else args.base or "HEAD",
         params=not args.returns_only,
         forbid_any=args.forbid_any,
     )

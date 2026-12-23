@@ -8,6 +8,8 @@ disable-model-invocation: true
 
 # Cruft Sweep — Layer 2 Skill
 
+**STOP before `--apply` until this notice is removed:** it can permanently delete work a halted engine run held back. `--dry-run` is safe.
+
 Consume the JSONL wire output of `bin/cruft-sweep` to surface `confirm-needed` findings and
 parent-folder orphans for PM review. Present reclaim opportunities in offer-shape — never
 violation framing. Apply only after explicit confirmation. Class definitions, disposition set,

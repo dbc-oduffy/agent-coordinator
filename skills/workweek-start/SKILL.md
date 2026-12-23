@@ -1,5 +1,6 @@
 ---
 name: workweek-start
+engine-role: none
 description: "Weekly orient: review last week, set priorities."
 ---
 

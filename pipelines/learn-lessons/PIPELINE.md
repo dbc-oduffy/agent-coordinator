@@ -8,12 +8,12 @@ and the grind spawn agents; prepare and finalize are `lessons_mechanical.py`, `a
 | Leg | Component | Reads | Writes |
 |---|---|---|---|
 | prepare | `lessons_mechanical.py prepare --repo-root R [--run-dir D] [--dry-run] [--age-cutoff Y-M-D \| --age-days N]` (`--repo-root` is required, never cwd) | `R/state/lessons` | `D/prepared.json`, `D/synth-batch-NN.json`; closure moves under `R/archive/lessons` |
-| triage | `lessons-triage.workflow.js`, args `{prepared}` by default | `prepared` inline | returns `synth_results`, `budget_ledger` |
-| finalize | `lessons_mechanical.py finalize --run-dir D [--budget-tokens N]` | `D/prepared.json`, `D/synth-results.json`, `D/budget-ledger.json` | `D/records/<id>.json`, `D/finalize-report.json`; an upheld `wiki-new`'s page, `_index.md` link and register row in `R` |
+| triage | `lessons-triage.workflow.js`, args `{prepared}` by default | `prepared` inline | returns `results_path`, `counts`, batch statuses, `budget_ledger` |
+| finalize | `lessons_mechanical.py finalize --run-dir D [--journal J] [--budget-tokens N]` | `D/prepared.json`, the run journal `J` (or, on a re-run, `D/synth-results.json` and `D/budget-ledger.json`) | `D/synth-results.json`, `D/budget-ledger.json`, `D/records/<id>.json`, `D/finalize-report.json`; an upheld `wiki-new`'s page, `_index.md` link and register row in `R` |
 | grind | the `lessons` queue-grind profile, `budget_tokens` = `remaining_budget` | `residue_for_grind` | `D/records/` |
 
-The caller saves the workflow's `synth_results` and `budget_ledger` as `D/synth-results.json` and
-`D/budget-ledger.json` between triage and finalize.
+Nothing is saved by hand between triage and finalize: pass the `journal.jsonl` path the completion
+notice names to `--journal`. A ledger with unmeasured calls that no journal measured is refused.
 
 ## Contract
 
@@ -21,6 +21,13 @@ The caller saves the workflow's `synth_results` and `budget_ledger` as `D/synth-
   `whole_backlog_token_bar` in `coordinator/contract/ceremony-budget.json`.
 - At most `MAX_SYNTH_CALLS` triage calls, each batch under `SYNTH_BATCH_BYTES`; overflow is
   `prepared.deferred`, handed back, never a further call.
+- Each batch gets at most one re-ask, holding only the lessons left without a verdict, admitted under
+  the same budget. A lesson still unanswered stays open. A failed triage call is not re-asked.
+- Ids: an exact batch id matches. Otherwise a trailing `-<12 hex>` carried by exactly one batch id
+  repairs it; carried by several, the row is rejected `ambiguous-id`, else `not-in-manifest`. One
+  lesson takes one row: a lone exact row beats repairs, otherwise two claims get none
+  (`duplicate-id`); two refute rows for one lesson leave it unrefuted. A lesson a rejected ambiguous
+  or duplicate row could have meant is contested: open, reported, not re-asked.
 - Prepare closes dedupe, retag and `target_wiki` discard/wiki-append through the engine
   `apply_mechanical` op, then the script rules over the remainder: `malformed` (a required field
   missing or blank, or a row the engine names `unreadable`: reported in `prepared.malformed`, row untouched, never triaged, handed back by
@@ -52,21 +59,35 @@ report lists it under `unrefuted`, and it is still owed. A `wiki-new`
   `discard` whatever triage said, and every `[[link]]` to it is dropped from written pages with its
   Related/See clause; `{kind: annotate, note}` keeps the triage verdict and appends the note as the
   page text's current status.
+- Links to a row triage discards this run (refute-upheld), or one archived as `discard` or
+  `age-sweep`, are dropped the same way, unless a wiki page or an open row has that name. A row's
+  names are its id slug (a 40-character slug also matches longer names), a slug title and its body
+  frontmatter `name`. `prepare` appends apply the archived set.
+- `prior_art` holds up to `PRIOR_ART_MAX` wiki headings plus `RULING_ART_MAX` rule lines from tripwire
+  pages and `SKILL.md` files; a tripwire page in a heading slot shows its rule instead. Triage discards a lesson whose rule a line already states. These pages
+  are never a home or an append target.
 - A written page carries the lesson's title, or for a slug title its short frontmatter description or
   the slug in words; a `[[link]]` naming an existing wiki page becomes a relative markdown link.
-- Budget is measured input plus output tokens. A call is admitted only while measured spend plus its
-  projected cost fits `budget_tokens`; a refused call hands its rows back `budget-exhausted`.
-  Prepare sizes the default triage cap from packed bytes and rows. The default ledger also carries
+- The workflow's cap runs on estimates (the runtime returns no usage, so each call counts twice its
+  projection): a call is admitted only while that spend plus its projected cost fits `budget_tokens`,
+  and a refused call hands its rows back `budget-exhausted`. Finalize charges the tokens the agent
+  transcripts record, cache reads and writes included; a call with no readable usage keeps its
+  estimate. Prepare sizes the default triage cap from packed bytes and rows. The default ledger also carries
   the full slice ceiling for finalize to subtract measured spend before admitting code grind.
   An explicit `args.budget_tokens` remains the total cap unless finalize gets its own explicit override.
 - `finalize-report.json`: `residue_for_grind`, `unrefuted`, `budget_exhausted`, `handed_back`, `malformed`, `deferred`,
-  `remaining_budget`, `agent_spawns`, `grind_seeds`, `unappliable`. `remaining_budget` is the grind's
+  `remaining_budget`, `agent_spawns`, `grind_seeds`, `unappliable`, `id_repairs` (`{returned, id,
+  batch_id, stage}`), `rejected` (with reason and stage), `reasked`, `tokens` (`{spent,
+  estimated_spent, unmeasured_calls}`). `remaining_budget` is the grind's
   `budget_tokens`. `grind_seeds` holds one `{id, verdict, target, evidence, tests}` per refute-upheld
   residue row; the emitter may enter that row at fix with the seed as its verdict. Overturned rows carry
   none and take the full `lessons` graph.
 - Exit 0 ok, 1 a phase halted (the report names it), 2 unusable input.
 - No call to the engine `learn_lessons_pipeline` brief or a roots op; discovery reads
   `R/state/lessons` directly.
+
+Completion notice: the harness repeats the launch args in it, and its token count omits most output.
+Neither is ours to change or to charge.
 
 Measurement: `lessons_bench.py --journal <run journal>` reports `total_tokens`, `agent_spawns` and
 `unmeasured_agents` against the whole-backlog bar. A Workflow run directory's usage is read from

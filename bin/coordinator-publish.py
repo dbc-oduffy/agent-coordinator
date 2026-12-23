@@ -167,10 +167,10 @@ def _target_source_dirs(own_bin: Path, args: argparse.Namespace) -> list[tuple[s
     """`(row, source_dir)` for every selected row (the comma list in `args.target`, else all rows) as
     `percolate-gate list-targets --source-dirs` resolves them; empty when the gate cannot name any."""
     gate = own_bin / "percolate-gate.py"
-    flags = {"creationflags": getattr(subprocess, "CREATE_NO_WINDOW", 0)}
+    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
     root = args.percolate_root
     if not root:
-        done = subprocess.run([sys.executable, str(gate), "resolve-root"], capture_output=True, text=True, **flags)
+        done = subprocess.run([sys.executable, str(gate), "resolve-root"], capture_output=True, text=True, creationflags=flags)
         root = done.stdout.strip() if done.returncode == 0 else ""
     if not root:
         return []
@@ -180,7 +180,7 @@ def _target_source_dirs(own_bin: Path, args: argparse.Namespace) -> list[tuple[s
     ref = args.commit or args.source_ref
     if ref:
         cmd += ["--source-ref", ref]
-    done = subprocess.run(cmd, capture_output=True, text=True, **flags)
+    done = subprocess.run(cmd, capture_output=True, text=True, creationflags=flags)
     if done.returncode != 0:
         return []
     rows: list[tuple[str, Path]] = []

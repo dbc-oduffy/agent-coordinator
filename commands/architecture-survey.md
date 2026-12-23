@@ -1,6 +1,6 @@
 ---
 name: architecture-survey
-description: "Build or refresh the architecture atlas."
+description: "Build or refresh the architecture atlas (also searched for as /architecture-atlas)."
 allowed-tools: ["Agent", "Read", "Write", "Edit", "Bash", "Grep", "Glob"]
 argument-hint: "[--refresh]"
 disable-model-invocation: true
@@ -42,8 +42,16 @@ Announce the resolved mode before starting.
    (`--since` defaults to `systems-index.md`'s `last_mapped`). Its JSON (changed systems, their
    plans, ~10k-character previews by path, stable systems) goes into `survey-input.json` as
    `selection`; no hand churn-marking. Only changed systems are analysed, synthesised and reviewed.
+   Changed means content the page describes changed, or the selector is unsure. Read each
+   `reasons`, `undescribed_changes`, `described_files_passed_over`, `retired_systems` and `unpaged_systems`; report the unsure and
+   passed-over ones.
+   The selector skips the excluded dirs step 7 passes; `excluded_systems` lists any system it dropped.
 5. Select scale tier from `counts.bucketed_total`. Threshold table: `coordinator/docs/wiki/skills-corpus/architecture-survey-residue.md` § Scale-tier threshold rationale.
-6. Create the scratch directory for the run ID chosen in preflight.
+6. Create the scratch directory for the run ID chosen in preflight. Then hold the atlas, naming
+   every system:
+   `python3 ${CLAUDE_PLUGIN_ROOT}/pipelines/deep-architecture-survey/atlas_hold.py acquire --repo-root . --system <name> ...`
+   Exit 3 stops the survey: report the holder. Exit 2 or 4 stops it as a hold failure. A survey
+   that halts or is abandoned runs the same script with `release` and the same `--system` names.
 7. Run the consume-gate script through its settings-home launcher (`snippets/resolve-coordinator-bin.md`):
    `"${COORDINATOR_SETTINGS_HOME:-$HOME/.agent-coordinator-settings}/bin/survey-consume-gate"` (PowerShell: `& "$env:COORDINATOR_SETTINGS_HOME\bin\survey-consume-gate.exe"`, same arguments), feeding it the JSON config
    (`repo_root`, `agent_klabauter_root`, `run_id`, `census_buckets`, `mode`, `since`, `system_dirs`,
@@ -122,12 +130,15 @@ neither stage can run inside it. Why: `coordinator/docs/wiki/em-operating-model/
    verbatim quoted spans, coverage bookkeeping) is `"${COORDINATOR_SETTINGS_HOME:-$HOME/.agent-coordinator-settings}/bin/atlas-citation-check"` (PowerShell: `& "$env:COORDINATOR_SETTINGS_HOME\bin\atlas-citation-check.exe"`, same arguments)
    Run it and record its counts; a non-zero exit is not a stop condition, but the number must
    shrink run over run.
-2. Run `python3 ${CLAUDE_PLUGIN_ROOT}/pipelines/deep-architecture-survey/atlas_anchor_reciprocity.py --repo-root .`;
-   a non-zero exit (one-sided anchor pair or non-repo-root-relative path) means the run does not
-   report clean — fix the listed pairs, or record them in the Phase 5 report.
+2. Run `python3 ${CLAUDE_PLUGIN_ROOT}/pipelines/deep-architecture-survey/atlas_anchor_write.py --repo-root . --check`
+   (refresh: add `--changed <names>`); on exit 1 run it again without `--check`. Then run
+   `python3 ${CLAUDE_PLUGIN_ROOT}/pipelines/deep-architecture-survey/atlas_anchor_reciprocity.py --repo-root .`;
+   a non-zero exit from it, or writer exit 2, means the run does not report clean — record the
+   listed lines in the Phase 5 report.
 3. Citation and drift, script first, over the CHANGED pages (all pages on bootstrap), by CLI
    (no import, no daemon; contract: project-rag `cli-daemonless-access.md` § Doc-ceremony verbs):
-   `project-rag verify-citations --json <pages>` and `project-rag doc-drift --json <pages>`.
+   `project-rag-cli verify-citations --json --project-root "$(pwd)" <pages>` and `project-rag-cli doc-drift --json --project-root "$(pwd)" <pages>`
+   (CLI: on PATH, else `machine-local get project_rag.bin.project_rag_cli`; both missing is a refusal naming that key).
    Only a page with a moved/dead citation or a drifted span goes to a model. Exit 1/2 is a
    procedure bug: report it. Exit 3 means the index is missing: report it in Phase 5, never fall
    back to a corpus fan-out.
@@ -145,7 +156,8 @@ Out of scope for every agent here: `gh pr create/merge`, `git push origin main`,
 3. Flag any `last_mapped` >90 days old as narrative-drift risk.
 4. Write `Last full audit` in `state/health-ledger.md` — full passes only, never the targeted
    path.
-5. Atomic commit, two scoped calls, never `git add -A`:
+5. Run the step 6 `acquire` again to claim the script-written pages; exit non-zero stops the
+   commit. Atomic commit, two scoped calls, never `git add -A`:
    `git add -- docs/architecture/ state/health-ledger.md`
    A survey write is not attestation:
    `"${COORDINATOR_SETTINGS_HOME:-$HOME/.agent-coordinator-settings}/bin/check-survey-attestation" --repo-root .` (PowerShell: `& "$env:COORDINATOR_SETTINGS_HOME\bin\check-survey-attestation.exe"`, same arguments) must exit 0
@@ -153,6 +165,7 @@ Out of scope for every agent here: `gh pr create/merge`, `git push origin main`,
    page means this run wrote or bumped the audit clock: restore a modified page's `last_attested`
    line to its `HEAD` value, remove it from a new page, re-stage and re-run before committing.
    `git commit -m "deep-architecture-survey: [first run|refresh] — [N] systems mapped; Last full audit bumped" -- docs/architecture/ state/health-ledger.md`
+   After the commit, run `atlas_hold.py release --repo-root .` with the same `--system` names.
 6. Rotation target (Shape W, `${CLAUDE_PLUGIN_ROOT}/snippets/resolve-coordinator-bin.md`):
    `& "$env:COORDINATOR_SETTINGS_HOME\bin\query-completions.exe" --since "30d" --where "nature=roadmap" --format json`
    Scoring rules: `coordinator/docs/wiki/skills-corpus/architecture-survey-residue.md` § Rotation-target scoring.
@@ -172,6 +185,7 @@ Out of scope for every agent here: `gh pr create/merge`, `git push origin main`,
    **Atlas citation check:** [exit 0 clean / exit N — unresolvable citations listed]
    **Clarity review:** [N pages reviewed; flagged verdicts / none]
    **Changed / stable systems:** [N / M]
+   **Unsure selections:** [system — reason / none]
    **Measured token cost:** [N tokens — `session-spend-report <session>.jsonl`, subagents included, via its settings-home launcher; unavailable transcript → `unmeasured: <reason>`, never a guess]
    ```
 8. Clean scratch — only after commit succeeds; the maker deletes its own run dir under

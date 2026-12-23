@@ -6,6 +6,8 @@ Scouts can hit the documented "TEXT-ONLY" hallucination (see `coordinator/snippe
 
 **When this gate runs:** after every scout `agent()` call returns, in every mode — before the atlas sketch under `--deepest`, before the specialists otherwise. The script's `gate` stage runs `research-rules-gate.py scout-gate` (`repo-gate-prompt-template.md`), which returns in `failed` the chunk letters to re-scout.
 
+**Backups.** `research-rules-gate.py evidence` takes the fire's inventory backup before any scout starts; the `brief` command of the scout, rescout and stub stages reuses it and takes each writer's own backups. No worker copies by hand. An incomplete capture is never retaken: it needs a new fire.
+
 **GATE PASS (all 4 files exist, ≥30 lines each):** Scouts succeeded; the script proceeds.
 
 **GATE FAIL (any file missing or <30 lines):** a returned scout with no/stub disk output is a **false completion**. The script recovers in this preference order, with no EM involvement:

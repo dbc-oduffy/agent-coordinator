@@ -86,6 +86,9 @@ Grade this system A through F using these anchors:
 - **D**: Has open P0s OR severe debt OR blocks other work
 - **F**: Broken, unmaintainable, or security-critical issues unresolved
 
+A performance finding may lower the grade only when it names a production caller as file:line and
+the path from it to the slow code. Without one, report the timing as an ungraded observation.
+
 **Status** (derived from grade):
 - **HEALTHY** — No open P0/P1, grade A-B
 - **WATCH** — Has open P2s or grade B-C
@@ -106,6 +109,10 @@ Top 3-5 most notable aspects of this system, ranked by architectural significanc
 
 - This is RESEARCH ONLY — do NOT write any code or modify any files
 - Include file:line references for every architectural claim
+- **Search forms.** Use project-rag first when it is served; then `git grep -n <pattern> -- <subpath>`,
+  or `rg <pattern> <subpath>`, or the Grep tool with a scoped path. Refused: recursive grep, rg or
+  Grep at the repo root, and find with grep over the repo root. A refused search is rerun in an
+  allowed form, never dropped.
 - Include actual numeric values (line counts, constant values), not just names
 - If unsure between two grades, pick the lower one
 - The ASCII diagram must not exceed 100 characters wide

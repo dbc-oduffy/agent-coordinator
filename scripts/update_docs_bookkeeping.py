@@ -138,6 +138,18 @@ def _memory_dir(repo: Path, override: str | None) -> Path:
 # ---- Phase 1: detect current state -------------------------------------------------------
 
 
+def _docs_watermark(repo: Path) -> str | None:
+    """Full sha of the newest HEAD-reachable commit whose subject starts `docs maintenance`, else None."""
+    prefix = "docs maintenance"
+    # --grep's `^` also matches body lines, so the subject is re-checked here.
+    log = _git(repo, "log", f"--grep=^{prefix}", "--format=%H %s")
+    for line in (log or "").splitlines():
+        sha, _, subject = line.partition(" ")
+        if subject.startswith(prefix):
+            return sha
+    return None
+
+
 def phase_detect(repo: Path, report: Report, _opts: argparse.Namespace) -> None:
     counts: dict[str, int] = {}
     for plan in _plan_files(repo):
@@ -158,6 +170,7 @@ def phase_detect(repo: Path, report: Report, _opts: argparse.Namespace) -> None:
     log = _git(repo, "log", "--oneline", "-15")
     if log is not None:
         report.action("recent-commits", phase="1", commits=log.strip().splitlines())
+    report.action("docs-watermark", phase="1", commit=_docs_watermark(repo))
     unpushed = _git(repo, "rev-list", "--count", "@{u}..HEAD")
     if unpushed is not None:
         report.action("unpushed-commits", phase="1", count=int(unpushed.strip() or 0))
@@ -527,6 +540,24 @@ def _cited_elsewhere(repo: Path, candidates: dict[str, Path]) -> set[str]:
     return hits
 
 
+_TASK_DIR_REF = re.compile(r"tasks/([\w.-]+)")
+
+
+def _cited_task_dirs(repo: Path) -> set[str]:
+    """Names of `tasks/<name>` dirs cited by a live handoff or by a file outside that dir."""
+    cited = {m.rstrip(".") for p in _live_handoffs(repo) for m in _TASK_DIR_REF.findall(_read(p))}
+    tasks = repo / "tasks"
+    for root, dirs, files in os.walk(repo):
+        dirs[:] = [d for d in dirs if not d.startswith(".") and d not in _REF_SKIP_DIRS]
+        base = Path(root)
+        own = base.relative_to(tasks).parts[0] if tasks in base.parents else None
+        for name in files:
+            if Path(name).suffix in _REF_SUFFIXES:
+                found = {m.rstrip(".") for m in _TASK_DIR_REF.findall(_read(base / name))}
+                cited |= found - {own}
+    return cited
+
+
 def _prune_plans(repo: Path, report: Report, blob: str) -> None:
     tally = _Tally(report, "plans")
     specs = repo / "archive" / "specs"
@@ -628,6 +659,7 @@ def _prune_task_dirs(repo: Path, report: Report, blob: str) -> None:
     tally = _Tally(report, "task-dirs")
     ambiguous: list[dict[str, object]] = []
     tasks = repo / "tasks"
+    cited = _cited_task_dirs(repo) if tasks.is_dir() else set()
     for d in sorted(p for p in tasks.iterdir() if p.is_dir()) if tasks.is_dir() else []:
         rel = _rel(repo, d)
         if _UUID.match(d.name) or d.name == "plans":
@@ -642,11 +674,13 @@ def _prune_task_dirs(repo: Path, report: Report, blob: str) -> None:
                 tally.do_keep("unmerged-lessons")
             elif _merged_state(repo, d.name) == "unmerged":
                 tally.do_keep("branch-unmerged")
+            elif d.name in cited:
+                tally.do_keep("referenced")
             else:
                 tally.do_prune(rel, "all-items-checked")
         else:
             tally.do_keep("needs-judgment")
-            ambiguous.append({"path": rel, "referenced": d.name in blob})
+            ambiguous.append({"path": rel, "referenced": d.name in cited or d.name in blob})
     tally.close()
     if ambiguous:
         report.judge(

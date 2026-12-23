@@ -1,5 +1,6 @@
 ---
 name: staff-session
+engine-role: staff-session
 disable-model-invocation: true
 description: "PM-GATED, never from a subagent. Chatty-Workflow review for architecture calls."
 allowed-tools: ["Agent", "Read", "Write", "Bash", "Glob", "Grep", "Workflow"]

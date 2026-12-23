@@ -2,7 +2,7 @@
 name: goal-setting
 disable-model-invocation: true
 description: "PM-GATED. Raw vision into ratified OKRs and roadmap seeds."
-version: 1.0.0
+engine-role: none
 user-invocable: true
 ---
 

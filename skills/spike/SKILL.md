@@ -1,7 +1,7 @@
 ---
 name: spike
 description: "Bounded spike: web research plus local study to a verdict."
-version: 1.0.0
+engine-role: engine-ask
 triggers:
   - /spike
   - spike <mechanism>
@@ -99,5 +99,3 @@ exists and produces a verdict record gating whether/how one gets drafted.
 
 Carried by `coordinator:spike-worker`; nothing destructive runs outside the spike's own
 scratch/probe directory, and none is requested mid-run.
-
-The shape→spike→plan routes are explicit. Apply the verdict contract to new spikes.

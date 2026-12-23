@@ -1,7 +1,7 @@
 ---
 name: debt-triage
 description: EM-PM ceremony to prioritize the debt backlog.
-version: 1.0.0
+engine-role: backlog-workflow
 allowed-tools: ["Read","Write","Edit","Bash","Grep","Glob","Agent","Skill","AskUserQuestion","TaskCreate","TaskUpdate","TaskGet","TaskList"]
 ---
 

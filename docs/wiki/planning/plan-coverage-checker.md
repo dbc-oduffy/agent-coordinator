@@ -329,17 +329,7 @@ of duplicating it.
 
 ## Distribution
 
-The reviewer-side consumption block (`snippets/plan-coverage-check-consumption.md`) is synced via `verify-snippet-sync plan-coverage-check-consumption --fix` to all Opus reviewer prompts that may receive plans with oracle tables:
-
-- `agents/staff-eng.md` (the Staff Engineer)
-- `agents/staff-data-sci.md` (the Data Science Reviewer)
-- `agents/senior-front-end.md` (the Front-End Reviewer)
-- `agents/eng-director.md` (the Director of Engineering — reviews plans at Director-of-Engineering altitude)
-- example-game-repo sibling repo `game-dev/agents/staff-game-dev.md` (the Game Dev Reviewer — example-game-repo-resolved via machine-local registry key `repos.claude_unreal_holodeck`; skipped when example-game-repo repo is absent locally; `game-dev` retired from OSS agent-coordinator distribution)
-
-**Excluded intentionally:** `agents/code-reviewer.md` (Sonnet code-shaped review, not plan-shaped) and `agents/staff-ux.md` (the UX Reviewer — UX flow review rarely has audit/slate structure). These exclusions are the same as for the sibling consumption snippets.
-
-The sync verifier is auto-discovered by `/update-docs` Phase 11b. The tripwire entry lives in `coordinator/docs/wiki/coordinator-tripwires/`.
+The shared reviewer-side consumption snippet is retired; no snippet sync distributes it. `agents/staff-eng.md` states that pre-flight sidecar consumption is injected into the dispatch prompt when cited. The tripwire entry lives in `coordinator/docs/wiki/coordinator-tripwires/`.
 
 ## Field rules
 
@@ -688,3 +678,7 @@ When a plan introduces a layout change (directory shape, file naming, schema loc
 **Non-discriminating reviewer rationale is the warning sign.** When a reviewer's rationale for accepting a layout decision is true of multiple shapes (e.g., "PersistentClient needs a directory" — true of both old and new shapes), the reviewer didn't actually pick the right shape; they ratified a non-decision. Plan reviewers should be asked: *what about your rationale would change if we picked the OPPOSITE layout?* If the answer is "nothing," the rationale is non-discriminating and the layout decision isn't actually grounded in this review. Re-decide explicitly, or flag the decision as deferred.
 
 **Default-RETIRE is lazy when an axiom assigns production capability to a specialist repo.** When an axiom assigns a domain to a specialist repo, it assigns *production capability*, not just receive-side responsibility for existing artifacts. The correct default disposition for types the specialist doesn't yet produce is PORT (specialist authors the missing producers); RETIRE is the override case requiring explicit per-type justification of why coverage isn't lost. Defaulting 39 specialist-only chunk types to RETIRE because the specialist lacked producers was the documented error; PM corrected it hard.
+
+## "Acceptance oracle" wording
+
+Generic "acceptance oracle" wording means a plan's own exit check. It does not name the retired acceptance-oracle gate, so such wording stays where it appears.

@@ -35,17 +35,22 @@ const honestUsage = (call) => ({
   output_tokens: 100 * new Set([...call.brief.matchAll(/"id":"([^"]+)"/g)].map((m) => m[1])).size,
 });
 
-async function run({ budget, batches = payloads(3), usage = honestUsage, prepared = {}, rawArgs = {}, verdictFor = () => 'discard' }) {
+const idsIn = (brief) => [...new Set([...brief.matchAll(/"id":"([^"]+)"/g)].map((m) => m[1]))];
+const row = (id, verdict = 'discard') => ({ id, verdict, target: '', evidence: 'e', tests: [] });
+const labels = (calls) => calls.map((c) => c.opts.label);
+
+// `answer(label, ids)` overrides one call's verdict rows; undefined keeps the default answer.
+async function run({ budget, batches = payloads(3), usage = honestUsage, prepared = {}, rawArgs = {}, verdictFor = () => 'discard', answer = () => undefined }) {
   const calls = [];
   const reported = [];
   const logs = [];
   const agent = async (brief, opts) => {
     const call = { brief, opts, n: calls.length + 1 };
     calls.push(call);
-    const ids = [...brief.matchAll(/"id":"([^"]+)"/g)].map((m) => m[1]);
-    const unique = [...new Set(ids)];
-    const body = opts.label.startsWith('triage')
-      ? { verdicts: unique.map((id) => ({ id, verdict: verdictFor(id), target: '', evidence: 'e', tests: [] })) }
+    const unique = idsIn(brief);
+    const given = answer(opts.label, unique);
+    const body = given !== undefined ? { verdicts: given } : !opts.label.startsWith('refute')
+      ? { verdicts: unique.map((id) => row(id, verdictFor(id))) }
       : { verdicts: unique.map((id) => ({ id, verdict: 'upheld', reason: 'r' })) };
     const u = usage(call);
     if (u !== undefined) reported.push(u.input_tokens + u.output_tokens);
@@ -70,12 +75,11 @@ test('budget stop: a run given budget_tokens N ends with measured spend <= N and
     assert.ok(ledger.spent <= budget, `budget ${budget}: spent ${ledger.spent}`);
     assert.equal(ledger.spent, reported.reduce((a, b) => a + b, 0), 'spend is the reported input+output, summed');
     assert.equal(ledger.budget_tokens, budget);
-    const ids = payloads(3).flatMap((p) => p.lessons.map((l) => l.id));
-    const handed = new Set(result.handed_back.map((h) => h.id));
-    const refuted = new Set(result.synth_results.filter((r) => r.status === 'refuted').flatMap((r) => r.ids));
-    assert.deepEqual([...ids].sort(), [...new Set([...handed, ...refuted])].sort(), 'every lesson is refuted or handed back');
-    assert.ok(result.handed_back.every((h) => h.reason === 'budget-exhausted'));
-    if (budget <= 3000) assert.ok(result.handed_back.length > 0, `budget ${budget} cannot clear the queue`);
+    const handed = result.handed_back['budget-exhausted'] || 0;
+    const refuted = 4 * result.batches.filter((r) => r.status === 'refuted').length;
+    assert.equal(handed + refuted, 12, 'every lesson is refuted or handed back');
+    assert.deepEqual(Object.keys(result.handed_back).filter((k) => k !== 'budget-exhausted'), []);
+    if (budget <= 3000) assert.ok(handed > 0, `budget ${budget} cannot clear the queue`);
   }
 });
 
@@ -85,8 +89,8 @@ test('budget stop: once a call is refused, no later batch is admitted even if it
   const budget = full.result.budget_ledger.spent + 800;
   const { result, calls } = await run({ budget, batches });
   assert.deepEqual(calls.map((c) => c.opts.label), ['triage-1', 'refute-1'], 'batch 1 fits and is refuted; the big batch 2 is refused and the tiny batch 3 is never tried');
-  assert.deepEqual(result.synth_results.map((r) => r.status), ['refuted', 'budget-exhausted', 'budget-exhausted']);
-  assert.equal(result.handed_back.length, 7);
+  assert.deepEqual(result.batches.map((r) => r.status), ['refuted', 'budget-exhausted', 'budget-exhausted']);
+  assert.deepEqual(result.handed_back, { 'budget-exhausted': 7 });
   assert.equal(result.budget_ledger.refused.length, 1);
 });
 
@@ -94,7 +98,7 @@ test('budget stop: budget 0 admits no call', async () => {
   const { result, calls } = await run({ budget: 0 });
   assert.equal(calls.length, 0);
   assert.equal(result.budget_ledger.spent, 0);
-  assert.equal(result.handed_back.length, 12);
+  assert.deepEqual(result.handed_back, { 'budget-exhausted': 12 });
 });
 
 test('default packed triage carries the slice ceiling while explicit budgets retain their cap', async () => {
@@ -118,12 +122,9 @@ test('budget stop: an underestimated triage call that overspends makes the refut
     usage: (c) => (c.opts.label === 'triage-1' ? { input_tokens: 8800, output_tokens: 100 } : { input_tokens: 10, output_tokens: 10 }),
   });
   assert.deepEqual(calls.map((c) => c.opts.label), ['triage-1']);
-  const first = result.synth_results[0];
-  assert.equal(first.status, 'budget-exhausted');
-  assert.equal(first.refute, null);
-  assert.ok(first.triage, 'the triage verdicts are kept for the record');
-  const handed = result.handed_back.filter((h) => h.reason === 'budget-exhausted').map((h) => h.id);
-  assert.ok(first.ids.every((id) => handed.includes(id)), 'the batch whose refute was refused is handed back');
+  assert.equal(result.batches[0].status, 'budget-exhausted');
+  assert.equal(result.counts.answered, 4, 'the triage verdicts still count');
+  assert.deepEqual(result.handed_back, { 'budget-exhausted': 8 }, 'the batch whose refute was refused is handed back');
   assert.ok(result.budget_ledger.spent <= 9000);
 });
 
@@ -148,18 +149,21 @@ test('every admitted triage call is followed by its refute call; calls are singl
   assert.ok(calls[1].brief.includes('"verdict":"discard"'), 'the refute call sees the triage verdicts');
   assert.ok(calls[1].brief.includes('l1-1'), 'and that batch lesson bodies');
   assert.ok(!calls[1].brief.includes('l2-1'), 'but not another batch');
-  assert.ok(result.synth_results.every((r) => r.status === 'refuted' && r.triage && r.refute));
-  assert.equal(result.handed_back.length, 0);
+  assert.ok(result.batches.every((r) => r.status === 'refuted'));
+  assert.deepEqual(result.handed_back, {});
 });
 
-test('calls never exceed 2 x MAX_SYNTH_CALLS; payloads past the cap are handed back deferred-over-cap', async () => {
-  const { result, calls } = await run({ budget: 600000, batches: payloads(5, 2) });
-  assert.equal(calls.length, 6);
-  assert.equal(result.synth_results.length, 3);
-  assert.deepEqual(
-    result.handed_back.map((h) => [h.id, h.reason]),
-    [['l4-1', 'deferred-over-cap'], ['l4-2', 'deferred-over-cap'], ['l5-1', 'deferred-over-cap'], ['l5-2', 'deferred-over-cap']],
-  );
+test('calls never exceed 3 x MAX_SYNTH_CALLS; payloads past the cap are handed back deferred-over-cap', async () => {
+  const { result, calls } = await run({
+    budget: 600000,
+    batches: payloads(5, 2),
+    answer: (label, ids) => (label.startsWith('triage') ? [row(ids[0])] : undefined),
+  });
+  assert.equal(calls.length, 9);
+  assert.equal(result.batches.length, 3);
+  assert.deepEqual(result.handed_back, { 'deferred-over-cap': 4 });
+  assert.equal(result.counts.lessons, 10);
+  assert.equal(result.counts.unanswered, 4);
 });
 
 test('a result with no usage is charged twice its projection and flagged unmeasured, never zero', async () => {
@@ -196,7 +200,8 @@ test('a failed triage call is charged and its rows handed back triage-failed; de
     budget_tokens: 600000,
     prepared: { runId: 'r2', synth: { payloads: payloads(1, 2), schema: SCHEMA }, deferred: [{ id: 'd-1' }, 'd-2'] },
   }), agentNull, () => {}, () => {}, async () => []);
-  assert.deepEqual(result.handed_back.map((h) => [h.id, h.reason]), [['l1-1', 'triage-failed'], ['l1-2', 'triage-failed'], ['d-1', 'deferred'], ['d-2', 'deferred']]);
+  assert.deepEqual(result.handed_back, { 'triage-failed': 2, deferred: 2 });
+  assert.equal(result.calls, 1, 'a batch whose triage failed is not asked again');
   assert.equal(result.budget_ledger.unmeasured_calls, 1);
   assert.ok(result.budget_ledger.spent > 0);
 });
@@ -221,7 +226,7 @@ test('the script touches no engine op, filesystem or process: no brief, roots, r
   assert.ok(!/learn_lessons_pipeline|learn_lessons_roots|learn-lessons-roots/.test(SOURCE.replace(/\/\*[\s\S]*?\*\//, '')));
   assert.ok(!/\brequire\(|\bimport\(|child_process|node:fs/.test(SOURCE));
   const code = SOURCE.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
-  assert.equal((code.match(/\bagent\(/g) || []).length, 2, 'two agent() sites: triage and refute');
+  assert.equal((code.match(/\bagent\(/g) || []).length, 3, 'three agent() sites: triage, re-ask and refute');
 });
 
 test('the check sees only verdicts finalize cannot prove, as slim rows; wiki-new and wiki-append pass upheld unchecked', async () => {
@@ -233,16 +238,127 @@ test('the check sees only verdicts finalize cannot prove, as slim rows; wiki-new
   const checked = [...new Set([...refute[0].brief.matchAll(/"id":"([^"]+)"/g)].map((m) => m[1]))].sort();
   assert.deepEqual(checked, ['l1-3', 'l1-4']);
   assert.ok(!refute[0].brief.includes('x'.repeat(301)), 'the check gets an excerpt, never the full body');
-  const r = result.synth_results[0];
-  assert.equal(r.status, 'refuted');
-  const upheld = new Map(r.refute.verdicts.map((v) => [v.id, v.verdict]));
-  assert.deepEqual([...upheld.keys()].sort(), ['l1-1', 'l1-2', 'l1-3', 'l1-4']);
-  assert.ok([...upheld.values()].every((v) => v === 'upheld'));
+  assert.equal(result.batches[0].status, 'refuted');
+});
+
+test('the triage and refute briefs both carry and name a lesson prior_art', async () => {
+  const line = 'coordinator/docs/wiki/t-tripwires/x.md: the rule line';
+  const batches = [{ batch_id: 'b1', lessons: [{ id: 'l1-1', body: 'x', prior_art: [line] }] }];
+  const { calls } = await run({ batches });
+  for (const call of calls) {
+    assert.ok(call.brief.includes(line), call.opts.label);
+    assert.ok(call.brief.replaceAll('"prior_art":', '').includes('prior_art'), call.opts.label);
+  }
+  assert.equal(calls.length, 2);
 });
 
 test('a batch whose verdicts are all finalize-proven makes no refute call', async () => {
   const { result, calls } = await run({ batches: payloads(1, 3), verdictFor: () => 'wiki-new' });
   assert.equal(calls.filter((c) => c.opts.label.startsWith('refute')).length, 0);
-  assert.equal(result.synth_results[0].status, 'refuted');
-  assert.equal(result.synth_results[0].refute.verdicts.length, 3);
+  assert.equal(result.batches[0].status, 'refuted');
+  assert.equal(result.counts.answered, 3);
+});
+
+const A = '2026-12-01-alpha-probe-aaaaaaaaaaaa';
+const B = '2026-12-01-beta-sweep-bbbbbbbbbbbb';
+const B_ALTERED = '2026-12-01-beta-sweeping-bbbbbbbbbbbb';
+const TWIN_1 = '2026-12-01-twin-one-cccccccccccc';
+const TWIN_2 = '2026-12-01-twin-two-cccccccccccc';
+const named = (ids) => [{ batch_id: 'b1', lessons: ids.map((id) => ({ id, title: `title of ${id}`, body: `body of ${id}` })) }];
+const only = (label, rows) => (l) => (l === label ? rows : undefined);
+
+test('an altered id is repaired, an omitted one is asked for once more, and the return holds no lesson id', async () => {
+  const { result, calls } = await run({
+    batches: named([A, B]),
+    answer: only('triage-1', [row(B_ALTERED)]),
+    prepared: { run_dir: '/run' },
+  });
+  assert.deepEqual(labels(calls), ['triage-1', 'reask-1', 'refute-1']);
+  assert.deepEqual(idsIn(calls[1].brief), [A], 'the re-ask carries only the omitted lesson');
+  assert.equal(calls[1].opts.phase, 'triage');
+  assert.deepEqual(calls[1].opts.schema, SCHEMA);
+  assert.deepEqual(idsIn(calls[2].brief).sort(), [A, B]);
+  assert.ok(calls[2].brief.includes(`"id":"${B}","title":"title of ${B}","excerpt":"body of ${B}"`));
+  assert.deepEqual(result.counts, { lessons: 2, answered: 2, repaired: 1, rejected: 0, reasked: 1, unanswered: 0 });
+  assert.equal(result.results_path, '/run/synth-results.json');
+  assert.deepEqual(result.budget_ledger.by_call.map((c) => [c.label, c.measured]), [['triage-1', true], ['reask-1', true], ['refute-1', true]]);
+  assert.equal(result.budget_ledger.by_call.reduce((n, c) => n + c.charged, 0), result.budget_ledger.spent);
+  assert.ok(!/alpha-probe|beta-sweep/.test(JSON.stringify(result)));
+});
+
+test('nothing missing means no re-ask; an exact row beats an altered one', async () => {
+  const { result, calls } = await run({ batches: named([A, B]), answer: only('triage-1', [row(A), row(B), row(B_ALTERED)]) });
+  assert.deepEqual(labels(calls), ['triage-1', 'refute-1']);
+  assert.deepEqual(result.counts, { lessons: 2, answered: 2, repaired: 0, rejected: 1, reasked: 0, unanswered: 0 });
+  assert.equal(result.results_path, null);
+});
+
+test('contested lessons stay out of the re-ask: a shared suffix and two claims on one lesson', async () => {
+  const shared = await run({
+    batches: named([A, TWIN_1, TWIN_2]),
+    answer: only('triage-1', [row('2026-12-01-twin-cccccccccccc')]),
+  });
+  assert.deepEqual(idsIn(shared.calls[1].brief), [A]);
+  assert.deepEqual(shared.result.counts, { lessons: 3, answered: 1, repaired: 0, rejected: 1, reasked: 1, unanswered: 2 });
+
+  const twice = await run({ batches: named([A, B]), answer: only('triage-1', [row(A), row(B), row(B)]) });
+  assert.deepEqual(labels(twice.calls), ['triage-1', 'refute-1']);
+  assert.deepEqual(idsIn(twice.calls[1].brief), [A]);
+  assert.deepEqual(twice.result.counts, { lessons: 2, answered: 1, repaired: 0, rejected: 2, reasked: 0, unanswered: 1 });
+});
+
+test('a re-ask answering an id it was not asked for is rejected, and a second omission is not asked again', async () => {
+  const { result, calls } = await run({
+    batches: named([A, B]),
+    answer: (l) => (l === 'triage-1' ? [row(B)] : l === 'reask-1' ? [row(B)] : undefined),
+  });
+  assert.deepEqual(labels(calls), ['triage-1', 'reask-1', 'refute-1']);
+  assert.deepEqual(result.counts, { lessons: 2, answered: 1, repaired: 0, rejected: 1, reasked: 1, unanswered: 1 });
+});
+
+test('a triage with no resolved row and a silent re-ask makes no refute call', async () => {
+  const { result, calls } = await run({ batches: named([A]), answer: () => [] });
+  assert.deepEqual(labels(calls), ['triage-1', 'reask-1']);
+  assert.equal(result.batches[0].status, 'refuted');
+  assert.equal(result.counts.unanswered, 1);
+});
+
+test('refute rows resolve strictly: two claims on one lesson are both rejected', async () => {
+  const upheld = (id) => ({ id, verdict: 'upheld', reason: 'r' });
+  const { result } = await run({ batches: named([A, B]), answer: only('refute-1', [upheld(A), upheld(B), upheld(B_ALTERED)]) });
+  assert.equal(result.counts.rejected, 2);
+  assert.equal(result.counts.repaired, 0);
+});
+
+// The re-ask reservation: spend after triage, then the pieces the gate must hold back.
+async function reaskSizes(batches) {
+  const { result, calls } = await run({ budget: 600000, batches, usage: () => undefined, answer: only('triage-1', [row(A)]) });
+  const [triage, reask, refute] = result.budget_ledger.by_call;
+  assert.deepEqual(labels(calls).slice(0, 3), ['triage-1', 'reask-1', 'refute-1']);
+  return { spent: triage.charged, reask: reask.projected, refute: refute.projected };
+}
+
+test('a re-ask is admitted only when twice its projection fits beside the refute; refused, the batch is still refuted', async () => {
+  const batches = named([A, B]);
+  const s = await reaskSizes(batches);
+  const probe = { batches, usage: () => undefined, answer: only('triage-1', [row(A)]) };
+
+  const tight = await run({ ...probe, budget: s.spent + s.reask + s.refute + 150 });
+  assert.deepEqual(labels(tight.calls), ['triage-1', 'refute-1']);
+  assert.deepEqual(tight.result.budget_ledger.refused.map((r) => [r.label, r.projected]), [['reask-1', s.reask]]);
+  assert.equal(tight.result.batches[0].status, 'refuted');
+  assert.equal(tight.result.counts.reasked, 0);
+
+  const roomy = await run({ ...probe, budget: s.spent + 2 * s.reask + s.refute + 150 });
+  assert.deepEqual(labels(roomy.calls), ['triage-1', 'reask-1', 'refute-1']);
+});
+
+test('a re-ask is refused to keep a later batch its triage', async () => {
+  const one = named([A, B]);
+  const two = [...one, { batch_id: 'b2', lessons: lessons('l2', 4, 4000) }];
+  const s = await reaskSizes(one);
+  const budget = s.spent + 2 * s.reask + s.refute + 150;
+  const { result, calls } = await run({ budget, batches: two, usage: () => undefined, answer: only('triage-1', [row(A)]) });
+  assert.deepEqual(labels(calls).slice(0, 2), ['triage-1', 'refute-1']);
+  assert.equal(result.budget_ledger.refused[0].label, 'reask-1');
 });

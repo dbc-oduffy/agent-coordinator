@@ -95,6 +95,10 @@ omission, because omissions get noticed.
 - Output format: structured markdown
 - This inventory will be used by a more capable model to perform detailed analysis —
   completeness matters more than analysis
+- **Search forms.** Use project-rag first when it is served; then `git grep -n <pattern> -- <subpath>`,
+  or `rg <pattern> <subpath>`, or the Grep tool with a scoped path. Refused: recursive grep, rg or
+  Grep at the repo root, and find with grep over the repo root. A refused search is rerun in an
+  allowed form, never dropped.
 - Do NOT analyze design quality, suggest improvements, or evaluate architecture —
   just inventory what exists
 - **Paginate Read on files >800 LoC.** Check each assigned file's line count before reading

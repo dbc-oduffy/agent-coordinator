@@ -86,6 +86,15 @@ _SCOPE_CUES = (
 _LONG_PROMPT_CHARS = 240
 _HARNESS_WRAPPER_PREFIXES = ("<",)
 
+_SKILLS_DIR = _SCRIPTS_DIR.parents[1] / "skills"
+# `/name`, `$name`, `coordinator:name`, `/coordinator:name`; the guards on both
+# sides keep a path segment from reading as a skill name.
+_SKILL_TOKEN_RE = re.compile(
+    r"(?<![\w./\\~])(?:/coordinator:|coordinator:|/|\$)"
+    r"([a-z0-9][a-z0-9-]*)(?![\w/\\-]|\.\w)"
+)
+_ENGINE_ROLE_NONE_RE = re.compile(r"""^engine-role:\s*(["']?)none\1\s*(?:#.*)?$""")
+
 REMINDER_TEXT = (
     "EM nag: this prompt reads like novel work of uncertain size (above the "
     "XS stop-rule). Dispatch is the default: submit it through the engine "
@@ -132,6 +141,24 @@ def _is_novel_work(prompt: str) -> bool:
     if any(cue in lowered for cue in _SCOPE_CUES):
         return True
     return len(prompt) >= _LONG_PROMPT_CHARS
+
+
+def _names_engine_free_skill(prompt: str) -> bool:
+    """True when the prompt invokes a shipped skill declaring `engine-role: none`."""
+    for name in set(_SKILL_TOKEN_RE.findall(prompt)):
+        try:
+            text = (_SKILLS_DIR / name / "SKILL.md").read_text(encoding="utf-8-sig")
+        except (OSError, UnicodeError):
+            continue
+        lines = text.splitlines()
+        if not lines or lines[0].strip() != "---":
+            continue
+        for line in lines[1:]:
+            if line.strip() == "---":
+                break
+            if _ENGINE_ROLE_NONE_RE.match(line):
+                return True
+    return False
 
 
 def _is_dispatched_child(hub: Path, session_id: str) -> bool:
@@ -226,6 +253,8 @@ def main(argv: list) -> int:
     if _already_barked(hub, session_id):
         return 0
     if not _is_novel_work(prompt):
+        return 0
+    if _names_engine_free_skill(prompt):
         return 0
 
     try:

@@ -229,6 +229,12 @@ A volunteered appetite produces the `appetite_conform`/`appetite_exceeded` deten
 that divergence on the same never-auto-resolved terms `xl_exit` uses (§ `pm-decision` above), under
 the same expiry.
 
+**Appetite is post-hoc.** The schema field is optional, not deleted, because the PM still answers, only later. Appetite never fed the route: the t-shirt size plus the shape-entry gate decide it.
+
+**Why (historical, 2026-08-07).** Requiring appetite before sizing made the EM ask for a budget before there was anything to show, or invent one. The PM cannot judge a budget against work not yet seen. The underlying concern, that scope must not silently exceed what the PM wants, is met better by judging the size against visible scope.
+
+_Source dated 2026-08-07; not checked against current code._
+
 ## `spec-dispatch` — what it is, and why it reuses the plan artifact
 
 **Artifact: the existing plan artifact, with `scope_mode: spec-dispatch`.** No new document
@@ -376,7 +382,7 @@ neither changes the resolved `route` nor populates `xl_exit`. The commit-time co
 standing precedent for this shape: a detent that surfaces a concern without gating the room it
 fires in, ruled advisory-not-blocking for the same shift-left-without-hard-gating reason. It
 shares the "the lobby wins by being cheap, never by refusing entry" principle already load-bearing
-throughout this page (§ The Claude turn-one arrival advisory).
+throughout this page.
 
 ## The sizing-object lifecycle — birth is not the whole story
 
@@ -700,36 +706,9 @@ conform intake to add.
 
 ## The Claude turn-one arrival advisory
 
-Claude Code retains a one-time arrival advisory. The
+The Claude turn-one arrival advisory is retired. The
 [engine DIY advisory through the host shim](../coordinator-tripwires/tripwire-registry/non-claude-em-diy-nag-through-shim.md)
 gives Codex and Agy EMs the warp-ask command at eligible DIY boundaries until dispatch.
-
-**The mechanism.** A one-line advisory, composed into the existing `UserPromptSubmit`
-`additionalContext` envelope in `coordinator/hooks/scripts/runtime-tripwire-em-check.py`.
-This is not a new hook registration and not a gate — it
-is threaded through `_emit_advisory`'s shared composer via a `prompt` kwarg, rather than added at
-individual call sites, so it rides all four call sites — including the 5-minute-throttle early
-return and the no-dispatch-file early return — by construction. The composed line, verbatim:
-
-> coordinator:sizing reads the size of an ask and names the room for it -- worth reaching for on
-> novel engineering work; nothing here waits on it.
-
-This Claude-only advisory offers `coordinator:sizing` for on-demand discovery. Prompt
-handling continues immediately.
-
-**Turn-one-only, and why.** The PM's ruling was explicit: *this should never be nagging.* The
-advisory fires at most once, ever, per session — on the first qualifying turn, and never again,
-with no re-arming. A stateless design (recompute "should I show this?" fresh on every prompt) was
-considered and rejected: statelessness removes the *satisfaction* condition (once shown, stay
-shown) but does nothing about the *repetition* condition (don't show it again) — a stateless
-per-prompt check re-evaluates blind to its own prior firing and would nag on every turn that still
-matches its trigger shape. Firing at most once needs a state read, not a smarter predicate.
-
-Implementation: a per-session cursor file in tempdir, modeled on the hook's existing throttle
-sentinel. The cursor tracks ONLY "was turn one spent" — never "has a sizing landed", never any
-outcome of sizing. That narrower fact is the distinction the stateless framing blurred, and
-extending the cursor into tracking sizing outcomes is ratified anti-scope: it is the
-fire-until-satisfied shape the PM rejected.
 
 **The no-wall constraint.** No room may refuse to run absent a sizing-object. This is a ratified
 anti-scope carried forward from two predecessor sizing plans, not a fresh decision made for this
@@ -746,36 +725,8 @@ and goal-setting conform intakes ship the same four-element never-a-wall boilerp
 instances already carried — one contract read as one idiom across four surfaces, not four
 independent dialects that could silently drift apart. The gate fails loud the moment any future
 gate-shaped intake is added without the same boilerplate, closing the gap a prose-only rule left
-open. The new turn-one surfaces are covered by
-their own test, `coordinator/tests/test_sizing_arrival_never_gates.py`, which asserts the advisory
-string carries no imperative-blocking vocabulary (must/required/stop/before-you-may) and that the
-hook exits 0 on every path, including the fire path. The advisory is deliberately an offer at the
-front door, never a gate on a room: a room that hard-required an upstream sizing-object would
-reintroduce exactly the wall those predecessor plans ruled out, just moved one layer earlier. The
-lobby wins by being cheap, never by refusing entry.
-
-**The two escape hatches.** The advisory does not fire on every qualifying prompt unconditionally
-— two shapes suppress it:
-
-- A prompt that invokes a skill or slash-command. The operator already named where they're going;
-  the advisory has nothing to add.
-- A bare-pointer ask — a filepath with little or no surrounding imperative. This hatch is
-  deliberately narrow: a filepath embedded *inside* an imperative ask ("fix the bug in
-  `foo.py`") does not suppress the advisory. Only a prompt that is substantially just the pointer,
-  with no imperative wrapped around it, qualifies.
-
-**Mutual exclusivity with pickup, and why it matters.** A session resuming a baton does not size —
-that work was already sized when the baton was written, or was deliberately left unsized, and
-either way re-sizing it on resume would be re-litigating a decision that isn't this session's to
-make. The skill-invocation hatch above is not a generic "don't interrupt slash-commands" courtesy
-sitting next to this concern — it *is* the mechanism that keeps the advisory from firing in every
-session-opening shape that legitimately never sizes: `pickup`, `workday-start`,
-`workweek-complete`. A later reader must not "simplify" the hatch away as redundant scaffolding;
-removing it reopens nagging on exactly the sessions the PM's turn-one ruling was meant to spare.
-
-**The git-root scope limit.** The host hook returns before advisory composition when there is no
-git root, and separately short-circuits for subagent sessions. Consequently, an ask arriving in a
-non-git cwd, or inside a subagent, is outside the scope of the Claude arrival advisory.
+open. A room that hard-required an upstream sizing-object would reintroduce exactly the wall those
+predecessor plans ruled out, just moved one layer earlier.
 
 ## One front door for sizing, research, build and mixed asks
 
@@ -1101,14 +1052,13 @@ The tier map, close per tier and preflight live in
 
 <!-- PROVENANCE: run 2026-11-13-11h40, derived from batch-16-046, batch-17-005, batch-17-011, batch-18-063, batch-19-025..029, batch-21-005, batch-22-004, batch-22-005 -->
 - **Symmetric engine, no auto-resolved fork.** The engine sizes symmetrically (collapses over-reads, raises under-reads) and surfaces the appetite⇄estimate fork without ever auto-resolving it.
-- **Receive-if-present, never a wall.** Only plan and roadmap-planning conform to a sizing-object; the review/CI cluster takes none. Conform intakes run "exactly as today" absent an object; the arrival catch is an offer, not a gate.
+- **Receive-if-present, never a wall.** Only plan and roadmap-planning conform to a sizing-object; the review/CI cluster takes none. Conform intakes run "exactly as today" absent an object.
 - **goal-setting crossing fields:** intent, appetite (context only, never a KR), `estimate.tshirt` paired with `estimate.provisional` (never tshirt alone), scout_evidence, route. Not crossing: detents, status, resolved fork; an unresolved fork crosses as an open question for the PM in Step 1.
 - **shape** is conditional: a `route=shape` object means one of two engine conditions fired (large with unclear JTBD, or well-trodden space wanting a step-change); the object does not persist which. Shape keeps its own `## Transition` routing.
 - **Dispatch non-target.** `route: dispatch` objects ARE written for XS/S on the ordinary path (`sizing_assemble/__init__.py:137-138`); only `--express-lane` writes none (line 228). Their consumer is the executor brief the operator authors. A false "no object for dispatch" reason once propagated to five locations before review caught it.
 - **Route table binds.** Widening the route enum silently orphaned the roadmap conform-intake; two gates now exist: on-disk objects validated against schema, and scaffolder emission of required fields checked.
 
 <!-- PROVENANCE: run 2026-11-13-11h40, derived from batch-22-008, batch-22-009, batch-22-022, batch-22-023, batch-24-028, batch-24-029 -->
-- **Arrival advisory.** One line composed into the UserPromptSubmit envelope via the shared composer; turn one only, no re-arming; cannot fire outside a git working tree or inside a subagent; no new hook registered. Three sibling skills once claimed the same arrival moment, and the bare-pointer escape hatch wrongly suppressed real asks like "foo.py is broken" (fixed).
 - **Route latch** is set by the hook observing a route. It was once inert in production because code read `tool_input` command while the Skill tool sends `skill`; tests shared the wrong payload shape and stayed green. `coordinator:plan` requires a sizing-object.
 
 <!-- PROVENANCE: run 2026-11-13-11h40, derived from batch-23-029, batch-23-030, batch-23-081, batch-23-082, batch-27-012, batch-27-061, batch-36-053, batch-36-067, batch-36-068 -->

@@ -14,21 +14,15 @@ plan's `## Problem set`.
 ONE HOLDER, THREE PRODUCERS, TWO PLANES, NO FOLD HERE EXCEPT THE PRIOR-HOLDER
 TRACE (identity-only, see `stamp()`). `group-em-nomination.py`
 enforces exactly one HOLDER session per repo, never exactly one WRITER, and
-the three producers named by `_TICK_SOURCES` are split across two planes with
-two different `stamp()` signatures over the SAME on-disk record: the
-~23-minute `CronCreate` tick and the ~3-minute Monitor tick are written by
-the ENGINE'S OWN COPY of this module, `coordinator_core/group_em/watch_heartbeat.py`
-(the published engine root this repo resolves per
-`_engine_root.resolve_agent_klabauter_root_with_provenance()`; invoked from
-`coordinator_core/group_em/watch.py`, lines ~1155/~1315) -- never by `stamp()`
-below. This module's `stamp()` writes only the `entry` tick, from
-`group-em-enter.py`'s `_stamp_watch` -- which makes `entry` the tick that
-has to carry `writer_session_id`, since the engine's arm-time refusal reads
-foreignness off `(holder_session_id, writer_session_id)` and an entry record
-omitting it presents as foreign to the very holder that wrote it, refusing
-the first arm for the whole freshness window. Every reader (the SessionStart presence
-hook, `group-em-watch-cli.py`, `read_watch` below) is this copy, not the
-engine's.
+this module and the engine's copy,
+`coordinator_core/group_em/watch_heartbeat.py`, carry two different `stamp()`
+signatures over the SAME on-disk record. All three producers named by
+`_TICK_SOURCES` write through the engine's copy: the `CronCreate` and Monitor
+ticks from the engine's watch, and the `entry` tick from the `groupem.enter`
+op that `group-em-enter.py` forwards to. The `stamp()` below has no non-test
+caller. Readers are split: the SessionStart presence hook reads through
+`read_watch` below, while `group-em-watch-cli.py` reads through the engine's
+`read_liveness`.
 
 NO TIMING PREDICATE. `next_expected_by` is a recorded EXPECTATION -- what
 this tick believes the next one will land by -- never a threshold this module
@@ -153,76 +147,51 @@ def stamp(
     declinations: list,
     subscribed_peers: int = 0,
 ) -> bool:
-    """Rewrite `state/group-em-watch.json` for the `entry` tick -- the only
-    source this module ever writes (see the module header: `cron`/`monitor`
-    are the engine's own writer). Whole-file replace, never a fold: the
-    engine's `cron`/`monitor` writer replaces this same file the same way,
-    so `entry` must produce the identical record shape or the next engine
-    tick, ~3 minutes away at worst, silently drops whatever this module
-    added that the engine's writer does not know about. The one thing this
-    replace DOES carry forward from the record it destroys is the
-    prior-holder trace below -- an identity-only exception, never a fold of
-    any other field.
+    """Rewrite `state/group-em-watch.json` with an `entry`-shaped record.
+    No non-test caller (see the module header). Whole-file replace, never a
+    fold: the engine's writer replaces this same file the same way, so this
+    must produce the identical record shape or the next engine tick silently
+    drops whatever this module added that the engine's writer does not know
+    about. The one thing this replace DOES carry forward from the record it
+    destroys is the prior-holder trace below -- an identity-only exception,
+    never a fold of any other field.
 
     PRIOR-HOLDER TRACE. Mirrors `coordinator_core/group_em/watch_heartbeat.py`
-    `stamp()` (lines ~373-405) -- read it and
-    copy its semantics; never import across the repo boundary. Before the
+    `stamp()` -- read it and copy its semantics; never import across the repo boundary. Before the
     atomic replace, this reads the record about to be destroyed with
     `_read_existing`. Whenever that prior record's `(holder_session_id,
     writer_session_id, tick_source)` differs from the one this tick is about
     to write -- one disjunction, deliberately kept WHOLE rather than
-    narrowed to the holder arm, as record-shape parity with the engine, even
-    though the holder arm is the only one this module's own caller can
-    reach -- the write carries six `prior_*` keys forward: `prior_holder_session_id`,
+    narrowed to the holder arm, as record-shape parity with the engine
+    -- the write carries six `prior_*` keys forward: `prior_holder_session_id`,
     `prior_holder_name`, `prior_tick_source`, `prior_last_tick_at`,
     `prior_subscribed_peers`, and `prior_declination_count` (the length of
     the prior record's `declinations` list, or `None` when that key is
     absent or not a list). A first stamp (no prior record) writes none of
     these keys -- absent, not null.
 
-    PARITY-ONLY ARMS. This module's `stamp()` always writes
-    `writer_session_id = session_id` and `tick_source = "entry"` -- there is
-    no delegate caller and no second `source` value in practice (see the
-    `writer_session_id` paragraph below). `_stamp_watch` is this function's
-    sole non-test caller, and once it gains its own holder check (`_stamp_watch`
-    in `coordinator/bin/group-em-enter.py`) the writer-differs and
-    tick_source-differs arms of the disjunction above are PARITY-ONLY: they
-    keep this module's record shape honest against the engine's contract,
-    but no call this module's own caller can make will ever exercise them in
-    production. Kept anyway, and named here so a reader does not mistake
-    them for live paths.
-
     `source` must be one of `cron` | `monitor` | `entry` (P2b/P3's `tick_source`
-    vocabulary) -- `entry` in practice for this module's own callers; the other
-    two are accepted to mirror the engine's declared vocabulary, not because a
-    reader downstream inspects the argument (`read_watch` never sees it).
+    vocabulary), mirroring the engine's declared vocabulary; `read_watch` never
+    sees the argument.
     `declinations` is
     THIS tick's rows only -- each
     `{session_id, gate, reason}` -- never an accumulating history; a
     tick that messaged nobody and declined nobody passes `[]`, which is what
     lets the reader tell "did not look" apart from "looked, nothing to do".
 
-    `writer_session_id` on the written record is the INSTRUMENT that wrote it,
-    which is not `session_id` when a delegate stamps on the standing holder's behalf. It
-    is not decoration: the engine's arm-time refusal reads foreignness off the
+    `writer_session_id` on the written record is the INSTRUMENT that wrote it.
+    It is not decoration: the engine's arm-time refusal reads foreignness off the
     pair `(holder_session_id, writer_session_id)`, so a record omitting the
     field presents as `(<holder>, None)` and is FOREIGN to the very standing holder that
     wrote it. Entry then locks out the watch entry exists to arm, for the
     whole freshness window, silently -- the arm refuses and a refusal read as
-    a quiet result is a fleet nobody is watching. This module has no delegate
-    caller (see the module header: `entry` writes on the standing holder's own behalf
-    only), so the value is always `session_id` -- no parameter, since there is
-    no second value on this axis to take.
+    a quiet result is a fleet nobody is watching. The value here is always
+    `session_id`: there is no delegate parameter.
 
-    `holder_name`: this module never writes the key. The engine's `cron`/
-    `monitor` writer is the sole owner of `holder_name` on this record; `name`
-    is written only when a caller actually supplies one (no caller does today
-    -- `enter()` never puts one on `standing`), so in practice entry's own
-    ticks omit the key entirely rather than read the file back to preserve the
-    engine's prior value. Readers already tolerate the key's absence via
+    `holder_name` is written only when `name` is supplied; a prior value is
+    not read back and preserved. Readers tolerate the key's absence via
     `record.get("holder_name")` and the live-registry fallback in `read_watch`
-    below, so an entry tick that says nothing about the name is exactly as
-    readable as one that says nothing about the name and looks unwritten.
+    below.
 
     Returns True on a successful atomic replace, False on any I/O failure --
     never raises; a failed stamp is a missed tick, not a crash of the tick

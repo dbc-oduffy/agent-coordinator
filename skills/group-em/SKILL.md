@@ -1,5 +1,6 @@
 ---
 name: group-em
+engine-role: none
 disable-model-invocation: true
 description: "PM-GATED. Cross-box peer monitoring only."
 allowed-tools: ["Read", "Bash", "Glob", "Grep", "Agent", "SendMessage", "Monitor", "TaskStop"]

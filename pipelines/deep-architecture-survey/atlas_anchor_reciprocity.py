@@ -2,8 +2,9 @@
 
 Reads <repo-root>/<atlas-dir>/systems/*.md frontmatter and file-index.md.
 Exit 1 lists each one-sided connection pair (A lists B, B does not list A, and
-the pair is not recorded under A's or B's `one_sided_connections`) and each path
-that is not repo-root-relative. Exit 0 on a reciprocal, clean atlas.
+the pair is not recorded under A's or B's `one_sided_connections`), each
+dependency or connection naming a system with no page, and each path that is not
+repo-root-relative. Exit 0 on a reciprocal, clean atlas.
 
 Edges come from the list-valued `connected_systems` key, or from
 `cross_system_connections` when it is a list (a bare count carries no edges).
@@ -20,6 +21,14 @@ from pathlib import Path
 
 _DRIVE = re.compile(r"^[A-Za-z]:[\\/]")
 _PATH_KEY = re.compile(r"^(path|paths|file|files|.*_(path|paths|file|files))$")
+# A whole quoted scalar with an optional trailing comment; group 1 is the quoted text.
+QUOTED_ITEM = re.compile(r"""^\s*("(?:\\.|[^"\\])*"|'(?:''|[^'])*')\s*(?:#.*)?$""")
+
+
+def item_text(text: str) -> str:
+    """A block-list item without its comment; ` #` inside quotes is not a comment."""
+    quoted = QUOTED_ITEM.match(text)
+    return quoted.group(1) if quoted else text.split(" #")[0]
 
 
 def _scalar(text: str) -> str:
@@ -46,11 +55,11 @@ def parse_frontmatter(text: str) -> dict:
             break
         if not line.strip() or line.lstrip().startswith("#"):
             continue
-        item = re.match(r"^\s+-\s+(.*)$", line)
+        item = re.match(r"^\s*-\s+(.*)$", line)
         if item and current is not None:
             if not isinstance(data.get(current), list):
                 data[current] = []
-            data[current].append(_scalar(item.group(1)))
+            data[current].append(_scalar(item_text(item.group(1))))
             continue
         kv = re.match(r"^([A-Za-z0-9_.-]+):\s*(.*)$", line)
         if not kv:
@@ -90,13 +99,20 @@ def check_atlas(atlas: Path) -> list[str]:
     systems_dir = atlas / "systems"
     edges: dict[str, set[str]] = {}
     recorded: set[frozenset[str]] = set()
+    named: dict[str, set[str]] = {}
     for page in sorted(systems_dir.glob("*.md")) if systems_dir.is_dir() else []:
-        fm = parse_frontmatter(page.read_text(encoding="utf-8", errors="replace"))
+        fm = parse_frontmatter(page.read_text(encoding="utf-8-sig", errors="replace"))
         name = str(fm.get("system") or page.stem)
         conns = _as_list(fm.get("connected_systems")) or _as_list(
             fm.get("cross_system_connections")
         )
         edges[name] = {c.strip() for c in conns if c.strip()}
+        named[name] = {
+            entry.strip()
+            for key in ("dependencies", "connected_systems", "cross_system_connections")
+            for entry in _as_list(fm.get(key))
+            if entry.strip()
+        }
         for other in _as_list(fm.get("one_sided_connections")):
             recorded.add(frozenset((name, other.strip())))
         for key, value in fm.items():
@@ -108,9 +124,12 @@ def check_atlas(atlas: Path) -> list[str]:
                     problems.append(
                         f"non-repo-root-relative path ({reason}): {page.name} {key}: {entry}"
                     )
+    for a in sorted(named):
+        for target in sorted(named[a] - set(edges)):
+            problems.append(f"dependency on a system without a page: {a} -> {target}")
     for a in sorted(edges):
         for b in sorted(edges[a]):
-            if a in edges.get(b, set()):
+            if b not in edges or a in edges[b]:
                 continue
             if frozenset((a, b)) in recorded:
                 continue

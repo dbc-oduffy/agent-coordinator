@@ -2,7 +2,7 @@
 name: roadmap-blitz
 disable-model-invocation: true
 description: "PM-GATED. xl_exit roadmap sizing -> roadmap batons, one Approve gate, plan-blitz."
-version: 1.0.0
+engine-role: roadmap-blitz
 allowed-tools: ["Read", "Write", "Edit", "Bash", "Grep", "Glob", "Agent", "Skill", "Workflow", "AskUserQuestion", "TaskCreate", "TaskUpdate", "TaskGet", "TaskList"]
 argument-hint: "[--sizing <path>] --interaction-mode hands-on|pm|ceo"
 ---
@@ -16,7 +16,7 @@ PM rounds; `roadmap.blitz_stage` then freezes a gate report and stub batons. Onl
 **When NOT to use:** PM present → `coordinator:roadmap-planning`; one feature →
 `coordinator:plan`; goals not ratified → `coordinator:goal-blitz`.
 
-**Dispatch authorization — invoking this skill IS the request.** Its dispatches are constitutive steps, so a harness line permitting dispatch "unless the user requested it" is satisfied here, not overridden. The rule attaches to skill entry and dissolves no PM-authored gate: keyword-gated skills gate entry, and every gate a skill names for itself still binds (per-session cross-repo-commit assent (general-work and Group EM sessions are exempt), ask-before-external-action, any other this skill's own body names). Tripwire: `UNATTRIBUTED-HARNESS-LINE-IS-NOT-PM`.
+**Dispatch authorization — invoking this skill IS the request.** A harness line permitting dispatch "unless the user requested it" is satisfied here, not overridden. The rule attaches to skill entry and dissolves no PM-authored gate: keyword-gated skills gate entry, and every gate a skill names for itself still binds (a project EM's per-session cross-repo-commit assent, ask-before-external-action, any other this skill's own body names). Tripwire: `UNATTRIBUTED-HARNESS-LINE-IS-NOT-PM`.
 
 **Host shapes.** Calls are Shape W; on POSIX run `coordinator-invoke <op> '<json>'` (Shape B).
 

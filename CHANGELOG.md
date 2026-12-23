@@ -2,7 +2,10 @@
 
 All notable changes to agent-coordinator are documented here.
 
-## [Unreleased]
+## [0.1.21] — 2026-12-23
+
+- The repo research brief command takes the chunk inventory backups and prints the worker's assigned chunks and exact paths; if a backup fails it prints no brief. The scout gate checks each chunk a worker wrote against the backup taken by the brief that owns it. The scout and stub prompts forbid apply_patch `*** Add File` over an existing inventory.
+- The repo research evidence check takes the chunk inventory backup before any scout starts, so a scout that writes an inventory before running its brief no longer destroys the original.
 
 ## [0.1.20] — 2026-12-22
 

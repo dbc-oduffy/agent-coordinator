@@ -1,7 +1,7 @@
 ---
 name: cloud-channel
 description: Open or reuse a cloud session's draft-PR comms channel.
-version: 1.0.0
+engine-role: none
 allowed-tools: ["Read", "Bash", "ToolSearch"]
 ---
 

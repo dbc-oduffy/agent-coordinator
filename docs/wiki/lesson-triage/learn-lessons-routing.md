@@ -107,7 +107,7 @@ Each lesson processed produces one record:
 ```
 
 **`source:` format — pre-migration vs. post-migration.** Pre-migration entries reference
-`state/lessons.md` by line number (e.g. `source: "state/lessons.md:42"`). After migration
+the retired `state/lessons.md` by line number (e.g. `source: "state/lessons.md:42"`). After migration
 to the per-entry YAML capture queue, post-migration entries use the per-entry filename as
 their source reference (e.g. `source: "state/lessons/<date>-<slug>.yaml"`).
 `extract-lessons.py`'s `:N` line-parsing is vestigial for post-migration entries; it is
@@ -186,7 +186,7 @@ After the justification gate clears, before dispatching a `doctrine-edit` whose 
 | 38,001 – 40,000 | **Gate: identify a demote target first.** The plan must name a specific section to compress to a wiki pointer (or an existing wiki to extend) and include the demote in the same plan. No PM ratification needed if the demote is mechanical (existing wiki carries the topic); surface to PM if creating a new wiki. |
 | > 40,000 | **Hard refuse.** The pre-commit hook (the engine's `check_validate_commit` Check 7) will block the commit anyway. Surface to PM with current size, proposed addition size, and the top-3 demote candidates ranked by char savings. |
 
-The same gate applies whether the target is `~/.claude/CLAUDE.md`, `global-doctrine/CLAUDE.md`, `coordinator/snippets/em-operating-doctrine.md`, or any project-level `CLAUDE.md` — the 40K limit is per-file, set by Claude Code's perf warning.
+The same gate applies whether the target is `~/.claude/CLAUDE.md`, `global-doctrine/AGENTS.md`, `coordinator/snippets/em-operating-doctrine.md`, or any project-level `CLAUDE.md` — the 40K limit is per-file, set by Claude Code's perf warning.
 
 **Rationale.** The two trims in 2026-05-06/07 both held; doctrine creep refilled the budget through ~25 small additions. The hook catches the symptom; this gate catches the cause at the only step where coordinator-doctrine additions are routed (`doctrine-edit` is the closed-enum kind for CLAUDE.md edits per Phase 0 taxonomy).
 

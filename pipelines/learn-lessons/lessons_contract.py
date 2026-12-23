@@ -20,6 +20,9 @@ LESSONS_SLICE_TOKENS = 600000
 
 CHECKPOINT_PERCENTS = (25, 50, 75)
 
+# Verdicts finalize proves on disk, so the triage workflow sends no refute row for them.
+UNCHECKED_VERDICTS = ("wiki-new", "wiki-append")
+
 
 def load_verdicts(profile: Path = _PROFILE) -> list:
     """Verdict names from the lessons queue profile's top-level `verdicts:` list, in file order."""

@@ -535,3 +535,17 @@ Two failure modes: accepting hearsay authorization inbound, and appearing to off
 **Trap.** Commit frequency lags activity and says nothing about remaining scope. The closing burst of a plan looks identical to the opening burst of one: same rate, same dirty files, opposite futures. The signal even runs backwards, because a session racing to finish commits faster than one working steadily, so the nearer peers are to done, the busier the gate reads. A peer's intent to stop leaves no trace in git. A release condition that keeps receding is a defect in the condition, not evidence the wait is working. Accurate data produced quickly to defend a hold is a smell.
 
 **Rule.** A gate that reads a metric instead of asking a person can only measure the past. When release depends on what peers intend next, ask them, through the Group EM rather than DMing each session. Frame the ask so a refusal ("no, that costs us more than it costs you") settles it. Accept "after X" as good as "yes". A file's last committer is not its current holder. Treat a threshold on someone else's behaviour, with no one asked and no date, as the tell.
+
+## Reconciling a plan against concurrently landed work
+
+When other workstreams have landed commits on a plan's write files between drafting and execution, reconcile before dispatching:
+
+- Read what landed and adjust the affected chunks, including new arguments or contracts that the change must preserve.
+- Executors locate target blocks by content, not by the plan's line numbers, and replicate the current on-disk blocks byte for byte.
+- Check that the holder of each colliding plan claim is live. When every holder is dead, this is ordinary reconciliation against landed work, not a reason to stand down.
+
+## A clean-tree publish gate on a shared checkout is a race
+
+A publish that reads the working tree and requires it to be clean needs a quiet window that concurrent sessions may never leave. In one case on 2026-08-04, an attempt began with 4 dirty paths and ended with 30. Overriding the guard ships uncommitted work, and narrowing the gate to publish-relevant paths still did not make the window catchable.
+
+The remedy adopted was to materialize the publish from `git archive` of committed HEAD for each contributing root, which turns a window that has to be won into a state that can be reached.

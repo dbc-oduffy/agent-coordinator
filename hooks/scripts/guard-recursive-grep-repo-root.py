@@ -44,6 +44,10 @@ _REDIR = re.compile(r"^(?:\d*>>?&?|&>>?|\d*<<?<?-?)$")
 _REDIR_ATTACHED = re.compile(r"^(?:\d*[<>]|&>)")
 
 
+class _Literal(str):
+    """A token whose first `<`, `>` or `&` was quoted or escaped: an argument, never a redirect."""
+
+
 def _strip_heredocs(text: str) -> str:
     out: list[str] = []
     end: str | None = None
@@ -65,15 +69,22 @@ def _segments(text: str) -> list[tuple[str, list[str]]]:
     tokens: list[str] = []
     cur: list[str] = []
     in_tok = False
+    literal = False
     quote = ""
     sep = ""
     i, n = 0, len(text)
 
     def end_tok() -> None:
-        nonlocal in_tok, cur
+        nonlocal in_tok, cur, literal
         if in_tok:
-            tokens.append("".join(cur))
-        cur, in_tok = [], False
+            tokens.append(_Literal("".join(cur)) if literal else "".join(cur))
+        cur, in_tok, literal = [], False, False
+
+    def add_literal(char: str) -> None:
+        nonlocal literal
+        if char in "<>&" and not any(x in "<>&" for x in cur):
+            literal = True
+        cur.append(char)
 
     def end_seg(new_sep: str) -> None:
         nonlocal tokens, sep
@@ -89,14 +100,14 @@ def _segments(text: str) -> list[tuple[str, list[str]]]:
                 quote = ""
             elif c == "\\" and quote == '"' and i + 1 < n and text[i + 1] in '"\\$`':
                 i += 1
-                cur.append(text[i])
+                add_literal(text[i])
             else:
-                cur.append(c)
+                add_literal(c)
         elif c in "'\"":
             quote, in_tok = c, True
         elif c == "\\" and i + 1 < n and text[i + 1] in _ESCAPED:
             i += 1
-            cur.append(text[i])
+            add_literal(text[i])
             in_tok = True
         elif c in " \t\r":
             end_tok()
@@ -154,6 +165,8 @@ def _drop_redirects(args: list[str]) -> list[str]:
     for t in args:
         if skip:
             skip = False
+        elif isinstance(t, _Literal):
+            out.append(t)
         elif _REDIR.match(t):
             skip = True
         elif _REDIR_ATTACHED.match(t):

@@ -1,5 +1,6 @@
 ---
 name: bug-sweep
+engine-role: none
 description: "Codebase bug hunt: fix AI-fixable bugs, defer the rest."
 allowed-tools: ["Agent", "Read", "Write", "Edit", "Bash", "Grep", "Glob", "Skill"]
 argument-hint: "[path]"

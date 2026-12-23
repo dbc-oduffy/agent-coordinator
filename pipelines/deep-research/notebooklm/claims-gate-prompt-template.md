@@ -11,7 +11,7 @@ A read-only research scope limits the product under study, not this stage: you a
 
 **Research Rules (run first).** The plugin root below was fixed at emit: never resolve or substitute another. `<python>` is `python3`, else `python`.
 
-    <python> "<plugin-root>/pipelines/deep-research/research-rules-gate.py" brief --stage claims-gate --brief {{brief}}
+    <python> "<plugin-root>/pipelines/deep-research/research-rules-gate.py" brief --stage claims-gate --brief {{stage.brief-author.output}}
 
 Printed rules are part of this brief; `rules: none` means none. If it does not run or errors, proceed without added rules and name the failure in your return.
 

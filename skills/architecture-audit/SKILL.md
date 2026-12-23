@@ -1,5 +1,6 @@
 ---
 name: architecture-audit
+engine-role: none
 description: "Rotate architecture audits. Read-only."
 allowed-tools: ["Read", "Write", "Edit", "Bash", "Grep", "Glob", "Agent"]
 argument-hint: "[system-name]"
@@ -23,6 +24,11 @@ No `state/health-ledger.md` and no `docs/architecture/systems-index.md` → stop
 select the highest-priority system in the ledger — selection signals and worked calibration: wiki
 (no engine scorer exists yet). Report: _"Rotation target: [system]. Rationale: [why]."_
 
+After the pick, and also for a `$ARGUMENTS` system, run
+`python3 "${CLAUDE_PLUGIN_ROOT}/pipelines/weekly-architecture-audit/audit_slice.py" --system <target>`.
+Verdict `slice`: audit only `slice.paths` and announce the slice by name. Exit 2: PIPELINE.md
+Step 1. Ledger, grade and attestation rules for a slice: PIPELINE.md Step 1.
+
 <!-- engine-gap: field=rotation.target producer=unknown memo=2026-08-27-agent-klabauter-em-doe-unmarked-obligations-and-four-lost-markers.md -->
 
 ---
@@ -39,9 +45,10 @@ background context. Absent → reviewer discovers from scratch.
 
 ## Step 2.75: Emit Ground-Truth File-Enumeration Artifact
 
-`cartography file_index --target-root <system-dirs>` → write the `index` field to
-`state/audits/{run-id}/ground-truth-files.txt`, commit it. Pass the path in every analysis-agent prompt;
+`cartography.file_index`: `cartography file_index --target-root <repo-root> --params '{"scope": ["<system-dir>", ...]}'`
+→ write the keys of `index` (the paths) to `state/audits/{run-id}/ground-truth-files.txt`, commit it. Pass the path in every analysis-agent prompt;
 the Opus reviewer diffs any "fabricated"/"non-existent" claim against it before issuing a verdict.
+On a slice, the file holds `slice.paths` instead of the `index` keys.
 
 **Out of scope: cross-repo targets** (a host↔addon boundary or any target spanning two repos):
 audit once per repo and link the two audit records, naming the boundary in each.
@@ -50,7 +57,7 @@ audit once per repo and link the two audit records, naming the boundary in each.
 
 ## Step 3: Dispatch System Review
 
-Check the target's **live** file count (not the atlas count — systems grow); small systems get a
+Check the target's (on a slice, the slice's) **live** file count (not the atlas count — systems grow); small systems get a
 direct Opus domain-reviewer dispatch, larger ones need Haiku→Sonnet pre-digestion first or the
 reviewer overloads. Threshold, dispatch procedure, prompt sources, and multi-reviewer criteria:
 wiki.
@@ -62,10 +69,21 @@ wiki.
 
 ---
 
+## Step 3.5: Hold the Atlas
+
+Before the first write under `docs/architecture/`, run
+`python3 ${CLAUDE_PLUGIN_ROOT}/pipelines/deep-architecture-survey/atlas_hold.py acquire --repo-root .`.
+Exit 3: a survey or another run holds the atlas; skip the atlas writes (Steps 3.6, 6.5) and report
+the holder. Exit 2 or 4: report a hold failure. After the commit, or on any early stop, run
+`python3 ${CLAUDE_PLUGIN_ROOT}/pipelines/deep-architecture-survey/atlas_hold.py release --repo-root .`.
+
+---
+
 ## Step 3.6: Scaffold the Canonical Audit Record
 
 `coordinator-doc-new --type audit-record --system <target>` writes
-`docs/architecture/audit-records/<YYYY-MM-DD>-<target>.md`; the reviewer fills the skeleton
+`docs/architecture/audit-records/<YYYY-MM-DD>-<target>.md` (on a slice, `<target>` is the slice
+name); the reviewer fills the skeleton
 in-place via `mode: auto`. Reviewer prompt must cover: populate frontmatter (`grade`,
 `health_status`, `run_id`, `reviewer`), write the `### Diagram (ASCII)` section, fill every prose
 section without flattening grade-rationale/ambition-check content. The three historical audit

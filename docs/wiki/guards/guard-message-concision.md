@@ -930,3 +930,13 @@ read does not help it in the moment the guard fires.
 *Case in point: `check-test-suite-invocation`. Applying this entry does not authorize editing a
 guard's script itself here — it lands the substance in this wiki; the actual message-text fix
 belongs to whoever owns that guard's source.*
+
+## A Guard Must Discriminate and Name Its Real Predicate
+
+Historical case (2026-08-29): an `AskUserQuestion` advisory never read `tool_input`, so it emitted identical text for an engineering-approach question and for deleting a production database. Its message also announced autonomous mode while firing on engagement posture alone.
+
+- A content-blind advisory discourages the ask doctrine protects as hard as the ask it exists to suppress, and teaches the EM to ignore it.
+- A guard's prose states the predicate it actually tests. When the predicate moves, the message moves with it.
+- Weigh a low-fire-rate hook by value per fire. Making it discriminate raises that value without raising its spawn cost.
+
+_Source dated 2026-08-29._

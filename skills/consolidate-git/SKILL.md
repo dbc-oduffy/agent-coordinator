@@ -1,13 +1,15 @@
 ---
 name: consolidate-git
 description: "Absorb and prune Git branches."
-version: 1.0.0
-allowed-tools: ["Read","Write","Edit","Bash","Grep","Glob","Agent","Skill","AskUserQuestion","TaskCreate","TaskUpdate","TaskGet","TaskList"]
+engine-role: none
+allowed-tools: ["Read","Write","Edit","Bash","Grep","Glob","Skill","AskUserQuestion","TaskCreate","TaskUpdate","TaskGet","TaskList"]
 ---
 
 # Consolidate Git — Branch + Worktree Cleanup
 
 ## Overview
+
+**EM-run, in your own session:** never sent to engine-ask, never delegated to subagents.
 
 Consolidate every branch's commits into the current branch so none is orphaned. Every branch and worktree
 is inventoried for you (ownership, unique-commit evidence, absorb/delete sequencing).
@@ -136,14 +138,5 @@ deleted, left untouched (`refs/preserve/*` only); then current branch, ahead-of-
 **Remote branches with no local counterpart:** fetch first, so their commits are inspected
 before a remote delete is proposed. Cross-device reconciliation: wiki § Consolidate-git.
 
-## What This Does NOT Do
-
-- **Merge to main.** Consolidation stops on the current branch; shipping is `/merging-to-main`,
-  invoked separately by the PM (optionally recommended via `j-merge-ready`).
-- **Rebase or cherry-pick** — true merges only.
-- **Touch `refs/preserve/*`.**
-- **Touch other repos** — scoped to the current repository only.
-- **Delete main** — always preserved as the merge target.
-- **Force-delete branches** — safe delete (`-d`) only; `-D` needs explicit PM approval if `-d`
-  refuses.
-- **Delete a branch it has not absorbed** — ownership decides reporting, never exclusion.
+**Limits:** this repository only; never rebase; never delete main; `git branch -d` only (`-D` needs
+explicit PM approval); never delete a branch not yet absorbed, whoever owns it.

@@ -1,5 +1,6 @@
 ---
 name: update-docs
+engine-role: none
 description: "Reconcile docs and handoffs with current evidence."
 ---
 

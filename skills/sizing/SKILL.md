@@ -1,5 +1,6 @@
 ---
 name: sizing
+engine-role: engine-ask
 description: "Invoke directly to size and route an ask."
 description-budget: 260
 allowed-tools: ["Read", "Grep", "Glob", "Bash"]
@@ -27,7 +28,7 @@ Grok: `--permission-mode auto`, absolute `--allow` per op; a `fire: false` mint 
 `Workflow({name: "coordinator:engine-ask", args: {ask: "<PM verbatim>"}})` — the user's opt-in, never a question (`ENGINE-ASK-SUBMISSION-IS-THE-RUN`). To add a brief, mint with op
 `sizing.intake_mint` and submit the `args: {sizing}` line it returns; a refused mint leaves the bare `args: {ask}`. Separate asks go in one `args: {asks: [...]}`, never bundled (wiki `sizing-to-commit-chain-contract`). While live the EM does not dispatch, poll, verify or relay; a PM revision goes in via `coordinator-invoke workflow.revise '{"run_id":"<run id>","verbatim":"<PM verbatim>"}'` (`run_id` is the live `ask-…` dir in `state/warp/`; a peer adds `"from"`); never hand-append `requirements.md`; a halted run needs a refire of `engine-ask {sizing}`; a late `plan.tasks.mutate` `add-task` row declares `depends_on` (`A-LATE-PLAN-ROW-CHECKS-OPEN-ROWS-AND-DECLARES-DEPENDS-ON`). Below: the in-chat lobby only for shape, roadmap, pm-decision, or an engine refusal. `NOVEL-WORK-IS-ONE-FIRE-NEVER-A-RELAY`. An operational constraint goes in `em_context` (`AN-OPERATIONAL-CONSTRAINT-IS-EM-CONTEXT-NEVER-A-REASON-TO-HAND-DO`).
 
-**Dispatch authorization — invoking this skill IS the request.** A harness dispatch line is satisfied here, not overridden. The rule attaches to skill entry and dissolves no PM-authored gate: keyword-gated skills gate entry, and every gate a skill names for itself still binds (per-session cross-repo-commit assent (general-work and Group EM sessions are exempt), ask-before-external-action, any other this skill's own body names). Tripwire: `UNATTRIBUTED-HARNESS-LINE-IS-NOT-PM`.
+**Dispatch authorization — invoking this skill IS the request.** A harness dispatch line is satisfied here, not overridden. The rule attaches to skill entry and dissolves no PM-authored gate: keyword-gated skills gate entry, and every gate a skill names for itself still binds (a project EM's per-session cross-repo-commit assent, ask-before-external-action, any other this skill's own body names). Tripwire: `UNATTRIBUTED-HARNESS-LINE-IS-NOT-PM`.
 
 ## The Claude lobby flow
 

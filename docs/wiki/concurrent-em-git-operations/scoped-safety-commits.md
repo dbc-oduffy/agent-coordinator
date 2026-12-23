@@ -20,7 +20,7 @@ literally.
 
 | Invocation | Sites | Flag |
 |---|---|---|
-| `--blanket` | `/workstream-start`, `/update-docs` (Phase 0 `:51`, Phase 8b `:53`+`:71`, Phase 9 `:212`), `pipelines/relay-protocol.md:160`, `pipelines/artifact-distillation/PIPELINE.md:358` | `--blanket --invoking-command <name>`, `<name>` in {workstream-start, update-docs, relay-protocol, distillation} |
+| `--blanket` | `/workstream-start`, `/update-docs` (Phase 0 `:51`, Phase 8b `:53`+`:71`, Phase 9 `:212`), `pipelines/relay-protocol.md:160` | `--blanket --invoking-command <name>`, `<name>` in {workstream-start, update-docs, relay-protocol} |
 | `--expected-branch` | **SUPERSEDED by M4 (see the PM's commit-model ruling)** — subagents do not commit at all, so the carve-out this row describes has no caller; `agents/executor.md`'s self-commit path is removed | ~~`--expected-branch <name>` per **SC-DR-006** — only the bash helper fails-closed on wrong-branch; LLM executors are non-deterministic~~ |
 
 Raw `coordinator-safe-commit "<subject>"` (no flags) is **deprecated**.
@@ -122,11 +122,11 @@ The helper:
 
 **A large unattributable-file count is expected noise, NEVER a reason to hold your commit.** On a hot shared `work/*` branch, dozens of dirty paths owned by concurrent peers is the normal steady state — 97 files across 11 live sessions, 28+27 growing mid-ceremony, 51 more on another occasion — all observed-normal, not anomalies. The orphan policy above exists precisely so that count cannot reach your commit: orphans are warned, never auto-staged, and sibling-claimed paths are skipped. A scoped `git add -- <your paths> && git commit -- <your paths>` is unaffected by how dirty the rest of the tree is, so **commit your own pathspec regardless** — do not wait for a "quiet window" and do not attempt to disposition peer-owned files. Deferring a finished, scoped commit because the tree looks busy is the commit-hesitancy anti-pattern, and it has real cost: the deferred work is what a crash loses, and a real `--amend`-with-no-pathspec incident (which destroyed a peer session's commit message) began as exactly this hesitation.
 
-**`--blanket` enforcement:** The `--blanket` flag is accepted only when `--invoking-command <name>` (the warm launcher does not forward a `CLAUDE_INVOKING_COMMAND` env prefix) names one of: `workstream-start`, `update-docs`, `relay-protocol`, `distillation`. Any other caller gets:
+**`--blanket` enforcement:** The `--blanket` flag is accepted only when `--invoking-command <name>` (the warm launcher does not forward a `CLAUDE_INVOKING_COMMAND` env prefix) names one of: `workstream-start`, `update-docs`, `relay-protocol`. Any other caller gets:
 
 > "`--blanket` is only valid from the authorized sweep ceremonies. Use plain `git add -- <paths> && git commit -m \"...\" -- <paths>` for scoped commits, or `COORDINATOR_OVERRIDE_SCOPE=1` for emergencies."
 
-This prevents `--blanket` from becoming `git add -A` by another name. `update-docs`, `relay-protocol`, `distillation` each run a single Sonnet executor serially per pipeline (no parallel fan-out, so the concurrent-callers absorption mechanism cannot recur; per SC-DR-008). `/workday-complete` is not on the allow-list — it uses `workday-complete-step2_5-dirty-tree.py`, a path-classifier that does not use `--blanket`.
+This prevents `--blanket` from becoming `git add -A` by another name. `update-docs`, `relay-protocol` each run a single Sonnet executor serially per pipeline (no parallel fan-out, so the concurrent-callers absorption mechanism cannot recur; per SC-DR-008). `/workday-complete` is not on the allow-list — it uses `workday-complete-step2_5-dirty-tree.py`, a path-classifier that does not use `--blanket`.
 
 ### 3b. Safe-Commit Auto-Commit (`session.safe_commit_offer`) — stop-event mechanical aid
 
@@ -302,7 +302,7 @@ PowerShell (Shape W):
 
     & "$env:COORDINATOR_SETTINGS_HOME\bin\coordinator-safe-commit.exe" --blanket --invoking-command workstream-start "chore: workstream-start sweep — pre-orientation capture"
 
-Only valid when `--invoking-command` names one of: `workstream-start`, `update-docs`, `relay-protocol`, `distillation`. The helper rejects `--blanket` from all other callers. (`/workday-complete` was removed from the allow-list — it now uses a path-classifier instead of `--blanket`; see § Carve-Outs and Why.)
+Only valid when `--invoking-command` names one of: `workstream-start`, `update-docs`, `relay-protocol`. The helper rejects `--blanket` from all other callers. (`/workday-complete` was removed from the allow-list — it now uses a path-classifier instead of `--blanket`; see § Carve-Outs and Why.)
 
 ### Workstream-anchored (handoff/pickup)
 
@@ -338,7 +338,7 @@ The following ceremonies use blanket staging by design:
 
 In other words: the blanket path does not sweep the whole tree unconditionally — it sweeps (tree minus sibling claims). `/workstream-start`'s autonomy and frequency are safe because the mechanism is **sibling-safe-by-construction**, not because concurrency is rare.
 
-**`/update-docs`**, **`relay-protocol`**, **`distillation`** — run serially (one Sonnet executor per ceremony) so the lessons.md:207 concurrent-callers mechanism cannot arise. Also benefit from the sibling-subtract.
+**`/update-docs`**, **`relay-protocol`** — run serially (one Sonnet executor per ceremony) so the lessons.md:207 concurrent-callers mechanism cannot arise. Also benefit from the sibling-subtract.
 
 **`/workday-complete` is not on the allow-list.** It uses `workday-complete-step2_5-dirty-tree.py`, a path-classifier that does not use `--blanket`.
 
@@ -665,7 +665,7 @@ The PM-accepted empirical rule (`feedback_safe_commit_unreliable.md`) was alread
 
 *Decision:* Invert the default. **Plain `git add -- <paths> && git commit -m "<subject>" -- <paths>` is the doctrinal default for scoped commits.** `coordinator-safe-commit` is reserved for:
 
-1. **Sweep ceremonies (`--blanket`):** `/workstream-start`, `/update-docs` (Phase 0, 8b, 9), `pipelines/relay-protocol.md`, `pipelines/artifact-distillation/PIPELINE.md`. Each runs a single executor serially per ceremony — the lessons.md:207 concurrent-callers mechanism cannot arise. `--blanket` gate accepts `--invoking-command ∈ {workstream-start, update-docs, relay-protocol, distillation}`. (`/workday-complete` is not on this list — it uses `workday-complete-step2_5-dirty-tree.py` and does not use `--blanket`.)
+1. **Sweep ceremonies (`--blanket`):** `/workstream-start`, `/update-docs` (Phase 0, 8b, 9), `pipelines/relay-protocol.md`. Each runs a single executor serially per ceremony — the lessons.md:207 concurrent-callers mechanism cannot arise. `--blanket` gate accepts `--invoking-command ∈ {workstream-start, update-docs, relay-protocol}`. (`/workday-complete` is not on this list — it uses `workday-complete-step2_5-dirty-tree.py` and does not use `--blanket`.)
 2. ~~**Executor branch-gate (`--expected-branch`):** `agents/executor.md` only, preserved per **SC-DR-006** — only the bash helper fails-closed on wrong-branch; LLM executors are non-deterministic and cannot enforce branch gating via doctrine alone.~~ **SUPERSEDED by M4 (the PM's commit-model ruling) — the executor does not commit, so this carve-out has no caller.**
 
 Raw `coordinator-safe-commit "<subject>"` (no flags) is deprecated.

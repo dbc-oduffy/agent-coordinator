@@ -35,8 +35,8 @@ Unimatrix. A second standing is never refused.
 |-----|-------|---------|
 | `Unimatrix-02` | The project-rag tunnel only. Forwarding only: `permitopen=127.0.0.1:8767`, `command=/usr/bin/false`. Refuses a shell command and a `:22` forward. | Any box client that reaches the project-rag MCP port. |
 | `Unimatrix-01` | Full shell on the target box, break-glass: for a far-box change the PM asked for, which the Group EM makes itself rather than relaying to far-box sessions or the PM. Never for reads or checks; message the live session on that box instead. Retry a timed-out port once before handing work off. | The network-wide Group EM role, from whichever box holds the standing. |
-| `Unimatrix-Zero` | Comms relay only: `restrict,command=<relay script>`, no forwarding, no pty, no shell. Runs only the relay, which delivers a message to a session socket and answers receipt reads (line digests, never text). Optional; present only where Unimatrix is installed. | The network-wide Group EM role; passphrase vault-resident, never on disk in a tracked tree. |
-| `Unimatrix-File` | File leg (`put`/`get`) only: `restrict,from=<LAN /24>,<tunnel /24>,command=<file script>`, its own `authorized_keys` line and vault item, peer-pinned and capped. Never the relay key; a missing file key is a typed refusal naming it, with no fallback to the relay key (`A-UNIMATRIX-FILE-LEG-USES-ITS-OWN-FORCED-COMMAND-KEY`). Optional; present only where Unimatrix file transfer is installed. | The box that initiates the transfer; one key per box pair; passphrase vault-resident, never on disk in a tracked tree. |
+| `Unimatrix-Zero` | Comms relay only: `restrict,command=<relay script>`, no forwarding, no pty, no shell. Runs only the relay, which delivers a message to a session socket and answers receipt reads (line digests, never text). Optional; present only where Unimatrix is installed. | The network-wide Group EM role; a passphraseless key file readable only by its owner, never in a tracked tree. |
+| `Unimatrix-File` | File leg (`put`/`get`) only: `restrict,from=<LAN /24>,<tunnel /24>,command=<file script>`, its own `authorized_keys` line and key file, peer-pinned and capped. Never the relay key; a missing file key is a typed refusal naming it, with no fallback to the relay key (`A-UNIMATRIX-FILE-LEG-USES-ITS-OWN-FORCED-COMMAND-KEY`). Optional; present only where Unimatrix file transfer is installed. | The box that initiates the transfer; one key per box pair; a passphraseless key file readable only by its owner, never in a tracked tree. |
 | `Offsite-Store` | Off-machine backup copies only: `restrict,from=<home LAN /24>,command=<gate>`. The gate allows a legacy-protocol `scp -t` into one store directory and `shasum -a 256` on a file under it; it refuses a shell, sftp, `-r`/`-f` and any other path. Writers use `scp -O`, because sftp cannot be confined to a directory by a key option. The gate script lives under the target's settings home (`unimatrix/<store>-offsite-gate.py`). | The box whose store writes the copies; one key per store and target pair. Delete is never granted; cleanup is the target box's act. |
 | WireGuard peer private key | Joins one roaming box to the home LAN through the router's WireGuard server; carries IP traffic, no session or shell of its own. Optional; present only on a box that roams. | Per box (one peer key each); vault-resident, never on a page or in a tracked file. |
 
@@ -52,24 +52,26 @@ files and nothing else (`A-UNIMATRIX-FILE-LEG-USES-ITS-OWN-FORCED-COMMAND-KEY`).
 
 ## Custody rules
 
-- A key may be minted locally under `<settings home>/.secrets/ssh/`, passphrase-encrypted; the
-  passphrase is a 1Password Team vault item and the system of record, so the key file alone is
-  useless. Unlocking 1Password is the intended gate: `ssh-agent` loads the key at login via
-  `op read`, and Unimatrix waits for that unlock after a reboot. A box without `op` is refused
-  naming the missing passphrase source unless the operator passes `--unencrypted-key`
-  (`A-UNIMATRIX-KEY-IS-PASSPHRASE-ENCRYPTED-AND-VERIFIED-BY-FINGERPRINT`).
+- A fleet key is a passphraseless private key file, minted locally by `unimatrix-install.py` (under
+  `<settings home>/.secrets/ssh/`; the control key at `~/.ssh/unimatrix_control_<box>`), readable
+  only by its owner. Fleet ssh never prompts the PM or waits on a 1Password unlock. Both ends verify
+  a key by fingerprint (`A-UNIMATRIX-KEY-IS-A-PASSPHRASELESS-FILE-VERIFIED-BY-FINGERPRINT`).
+- A box key `unimatrix-install.py` does not mint lives in the 1Password Team vault. The
+  `unimatrix-signer` key stays in 1Password, and signing a membership change needs the PM's approval.
 - **Never a key on disk in a tracked tree.** A private key, a token or a pasted key body in a
   tracked file, a plan, a handoff, a memo or a wiki page is a defect. Untracked secrets live
   under the owner's settings home, never under a repo checkout.
 - A box receives only the key its role needs. A box gets tunnel-key material for
   its own client side and an `authorized_keys` line for the key it must accept; it holds a shell
   key's private half only for a pair it initiates.
-- Rotation replaces the vault item first, then the `authorized_keys` line on each target, then
-  deletes the old line. Revoke by deleting the line on the target.
+- Rotation replaces the key first (the vault item where the key has one, else `--remint` of the key
+  file), then the `authorized_keys` line on each target, then deletes the old line. Revoke by
+  deleting the line on the target.
 
 ## Placing a key on a new macOS box
 
-The `box-onboarding` skill's key step follows this page: fetch the public half from the vault, append
+The `box-onboarding` skill's key step follows this page: take the public half from the line
+`unimatrix-install.py` prints (from the vault for a key that has a vault item), append
 it to `~/.ssh/authorized_keys` pinned `from="<LAN /24>,<tunnel /24>"` (every address the peer can come from, Wi-Fi, wired or
 tunnel; e.g. `192.168.0.0/24,10.77.0.0/24`). A single Wi-Fi address breaks under per-band private addresses.
 The engine mints this box's key and pins a peer's (op `groupem.box_key_pin`).

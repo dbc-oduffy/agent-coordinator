@@ -199,6 +199,11 @@ is expected, not a bug to chase.
 
 ---
 
+
+**`continued` and `closed` read as DONE for query liveness.** `records_query.liveness()` computes both as DONE through `_TERMINAL_DEPLOYMENT`, checked before the `awaiting_gate` and fallback-LIVE branches. The record is terminal even when the work goes on: `continued` is positive proof of inheritance, not death, and the inherited work is live on the successor, which is a separate record.
+
+_Source dated 2026-08-14._
+
 ## Execution-Handoff Contract — the `handoff_phase` Field
 
 Historically a handoff covered only involuntary/voluntary continuation (context ran out,

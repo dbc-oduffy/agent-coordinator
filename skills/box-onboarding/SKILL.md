@@ -1,5 +1,6 @@
 ---
 name: box-onboarding
+engine-role: none
 description: "macOS box to multibox fleet: Homebrew python3, Remote Login, Unimatrix, home repo."
 allowed-tools: ["Read", "Bash", "Glob", "Grep"]
 argument-hint: "[box role: secondary | tertiary | headless]"
@@ -54,12 +55,13 @@ pyenv shim path. The same rule binds the forced command in an `authorized_keys` 
 
 5. **Issue keys per the custody page.** Keys are named `<role>: <from> → <to>`. Roles:
    `Unimatrix-01` full shell, break-glass; `Unimatrix-Zero` comms relay only; `Unimatrix-02` project-rag
-   tunnel only (no shell). One key per box pair; Unimatrix-01 is a full mesh. Mint every key in
-   1Password; never run `ssh-keygen` and upload the result, never import an OpenSSH key.
+   tunnel only (no shell). One key per box pair; Unimatrix-01 is a full mesh. `unimatrix-install.py`
+   mints the pair, file and control keys as files; mint a key it has no flag for in 1Password.
+   Never import an OpenSSH key.
    - **PM step, before anything uses `op`:** grant Full Disk Access to the host terminal (System
      Settings > Privacy & Security), then restart it.
-   - Mint: `op item create --category 'SSH Key' --title "<role>: <from> → <to>" --vault <team-vault> --ssh-generate-key ed25519`.
-   - The initiating box reads the private half to disk, mode 600 (`.../public key` for the public half):
+   - Mint (no installer flag): `op item create --category 'SSH Key' --title "<role>: <from> → <to>" --vault <team-vault> --ssh-generate-key ed25519`.
+   - For a vault-minted key, the initiating box reads the private half to disk, mode 600 (`.../public key` for the public half):
      `op read "op://<team-vault>/<role>: <from> → <to>/private key?ssh-format=openssh" > ~/.ssh/<key-file>; chmod 600 ~/.ssh/<key-file>`.
    - **Relay (Unimatrix-Zero) membership joins by pairing** (step 6), not a hand-installed line; the
      line below is the fallback for a member box that cannot reach a signer.
@@ -70,7 +72,7 @@ pyenv shim path. The same rule binds the forced command in an `authorized_keys` 
      (`unimatrix-mechanism.md`, "Keys"). Refuse a single-address `from=` and a bare `python3`. A
      Windows far side differs: `percolate-onboarding-residue.md`.
    - A re-minted key replaces the old line far-side; compare `ssh-keygen -lf` on both ends before
-     testing and delete the superseded private key (`A-UNIMATRIX-KEY-IS-PASSPHRASE-ENCRYPTED-AND-VERIFIED-BY-FINGERPRINT`).
+     testing and delete the superseded private key (`A-UNIMATRIX-KEY-IS-A-PASSPHRASELESS-FILE-VERIFIED-BY-FINGERPRINT`).
    - This box's own engine key: `box_key.ensure_key` mints it; pin each peer's key with op
      `groupem.box_key_pin` (both directions). DHCP reservation uses the private Wi-Fi MAC.
 
@@ -135,4 +137,4 @@ pyenv shim path. The same rule binds the forced command in an `authorized_keys` 
 
 After step 8, verify the new box with the [live-peers delivery check](../live-peers/SKILL.md#when-a-delivery-check-is-requested):
 send a fresh nonce and have the recipient return it over the same transport; record the exact peer name
-and box for each leg. Same-account route: [Cross-box SendMessage](../group-em/references/multibox.md#cross-box-sendmessage).
+and box for each leg. Same-account route: the "Cross-box SendMessage" bullet in [Multibox](../group-em/references/multibox.md).

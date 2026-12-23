@@ -104,6 +104,8 @@ the grind and fires it. Never parse, mint or emit by hand; a stub return of `hal
 hook didn't run — report it. The run's committer lands the minted rows with the fixes; commit nothing before the fire. Submitting is the PM's standing approval for every safe fix,
 refute-confirmed close and plan-weight baton the run produces — no per-item ask.
 
+No `Workflow` tool (Codex, Grok, Agy): run `coordinator-invoke bug_blitz.submit '{"targets": "<targets>"}'`, adding the same optional args. On `fire_error`, reconcile the returned `run_id`; never resubmit. Claude sessions keep the `Workflow` call.
+
 **Cost.** Report the spend in `state/queue-grind/bug/runs/<run-id>.json` beside the hand-back
 counts; no pre-run estimate.
 

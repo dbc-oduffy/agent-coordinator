@@ -34,7 +34,6 @@ import sys
 from pathlib import Path
 
 BEGIN = b"# >>> claude-code fast profile >>>"
-LEGACY_BEGIN = b"# >>> claude-code fast profile (coordinator-content-repo) >>>"
 END = b"# <<< claude-code fast profile <<<"
 BACKUP_SUFFIX = ".pre-claude-fast-profile.bak"
 
@@ -62,9 +61,8 @@ def _fragment_path() -> Path:
 
 
 def _find_begin(data: bytes) -> int:
-    """Offset of the earliest BEGIN marker of either generation, -1 when absent."""
-    hits = [i for i in (data.find(BEGIN), data.find(LEGACY_BEGIN)) if i != -1]
-    return min(hits) if hits else -1
+    """Offset of the BEGIN marker, -1 when absent."""
+    return data.find(BEGIN)
 
 
 def _strip_block(data: bytes, profile: Path) -> bytes:

@@ -2,7 +2,7 @@
 name: plan
 description: Draft or resume decision-weight plans for engine-routed work.
 description-budget: 260
-version: 1.0.0
+engine-role: engine-ask
 prerequisite:
   - agent:prior-art-checker
   - skill:coordinator:review
@@ -17,7 +17,7 @@ allowed-tools: ["Read","Write","Edit","Bash","Grep","Glob","Agent","Skill","AskU
 
 The engine resolves the route first; Branches B-C and the Exit terminals come from `plan-assemble brief` (segments: `coordinator/skills/plan/residue/`). Executor BLOCKED on drift → `references/executor-blocked.md`; drafting going sideways → `references/mid-plan-friction.md`.
 
-**Dispatch authorization — invoking this skill IS the request.** Its dispatches are constitutive steps, so a harness line permitting dispatch "unless the user requested it" is satisfied here, not overridden. The rule attaches to skill entry and dissolves no PM-authored gate: keyword-gated skills gate entry, and every gate a skill names for itself still binds (per-session cross-repo-commit assent (general-work and Group EM sessions are exempt), ask-before-external-action, any other this skill's own body names). Tripwire: `UNATTRIBUTED-HARNESS-LINE-IS-NOT-PM`.
+**Dispatch authorization — invoking this skill IS the request.** A harness line permitting dispatch "unless the user requested it" is satisfied here, not overridden. The rule attaches to skill entry and dissolves no PM-authored gate: keyword-gated skills gate entry, and every gate a skill names for itself still binds (a project EM's per-session cross-repo-commit assent, ask-before-external-action, any other this skill's own body names). Tripwire: `UNATTRIBUTED-HARNESS-LINE-IS-NOT-PM`.
 
 ---
 

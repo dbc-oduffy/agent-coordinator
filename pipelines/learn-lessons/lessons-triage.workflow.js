@@ -1,27 +1,28 @@
 /**
- * lessons-triage.workflow.js — the learn-lessons triage leg: at most MAX_SYNTH_CALLS single-turn,
- * no-tool triage calls over `lessons_mechanical.py prepare` payloads, each followed by one refute
- * call, under a measured hard token budget.
+ * lessons-triage.workflow.js — the learn-lessons triage leg: over `lessons_mechanical.py prepare`
+ * payloads, at most MAX_SYNTH_CALLS batches, each at most three single-turn no-tool calls (triage,
+ * one re-ask for lessons left without a verdict, refute) under a hard token budget.
  *
  * The stop is pre-admission: a single admitted call whose real usage exceeds its projection can end
  * spend over budget_tokens by that overrun; the next admit() then refuses everything after it.
- * Every call passes the admit() gate first: measured spend plus the call's projected cost must fit
+ * Every call passes the admit() gate first: spend plus the call's projected cost must fit
  * args.budget_tokens, else the call is not made and its rows are handed back `budget-exhausted`.
  * Spend is the call's reported usage input+output; a result without usage is charged twice its
  * projection and flagged unmeasured, never zero. The two mechanical legs (prepare, finalize) run
- * outside; this script only returns `synth_results` and `budget_ledger` for the driver to save as
- * <run_dir>/synth-results.json and <run_dir>/budget-ledger.json.
+ * outside. The return carries only a path and counts: finalize reads the verdicts from the run
+ * journal, measures the charge from the agent transcripts, and writes the file `results_path` names.
  *
- * Mirrors lessons_contract.BudgetLedger and TRIAGE_SCHEMA (the schema arrives in args.prepared.synth).
+ * Mirrors lessons_contract.BudgetLedger's stop and charge rules and TRIAGE_SCHEMA (the schema arrives
+ * in args.prepared.synth).
  */
 
 export const meta = {
   name: 'lessons-triage',
-  description: '/learn-lessons triage: <=3 single-turn no-tool Sonnet triage calls, each followed by one refute call, under a measured hard token budget',
+  description: '/learn-lessons triage: <=3 batches, at most three single-turn no-tool Sonnet calls each (triage, one re-ask, refute), under a hard token budget',
   phases: [
     { title: 'load', detail: 'no agent: args.prepared supplies the payloads, schema and packed triage cap; args.budget_tokens can explicitly override that cap' },
-    { title: 'triage', detail: 'one single-turn no-tool Sonnet call per payload in sequence, each admitted only while measured spend + projected cost <= budget_tokens' },
-    { title: 'refute', detail: 'one single-turn no-tool Sonnet call per admitted triage batch, same ledger and admit() gate; a batch whose refute is refused hands its rows back budget-exhausted' },
+    { title: 'triage', detail: 'per payload in sequence: one triage call, then at most one re-ask for lessons without a verdict, each admitted only within budget_tokens' },
+    { title: 'refute', detail: 'at most one call per triaged batch, same ledger; a refused refute hands the batch back budget-exhausted. finalize reads verdicts and measured tokens from the run journal' },
   ],
 }
 
@@ -33,6 +34,8 @@ const DEFAULT_BUDGET = 600000
 const CHECKPOINT_PERCENTS = [25, 50, 75]
 const TRIAGE_OUTPUT_TOKENS_PER_LESSON = 250
 const REFUTE_OUTPUT_TOKENS_PER_LESSON = 120
+// Verdict, target and evidence of one refute row not yet written.
+const UNANSWERED_ROW_TOKENS = 100
 
 const REFUTE_SCHEMA = {
   type: 'object',
@@ -98,19 +101,23 @@ class BudgetLedger {
     this.checkpoints = []
     this.checkpoint_lines = []
     this.refused = []
+    this.by_call = []
   }
   get remaining() { return Math.max(this.budget_tokens - this.spent, 0) }
-  admit(projected, label) {
-    const ok = this.spent + projected <= this.budget_tokens
+  // `need` is what must still fit, when it is more than the call's own projection.
+  admit(projected, label, need = projected) {
+    const ok = this.spent + need <= this.budget_tokens
     if (!ok) this.refused.push({ label, projected, spent: this.spent })
     return ok
   }
-  record(usage, projected) {
+  record(usage, projected, label) {
     let total = measuredTotal(usage)
-    if (total === null) {
+    const measured = total !== null
+    if (!measured) {
       total = 2 * projected
       this.unmeasured += 1
     }
+    this.by_call.push({ label, projected, charged: total, measured })
     this.spent += total
     this.calls += 1
     if (this.budget_tokens > 0) {
@@ -134,6 +141,7 @@ class BudgetLedger {
       checkpoints: [...this.checkpoints],
       checkpoint_lines: [...this.checkpoint_lines],
       refused: [...this.refused],
+      by_call: [...this.by_call],
     }
   }
 }
@@ -155,11 +163,59 @@ Return the schema object: exactly one verdicts[] entry per lesson id in the payl
     `when none), evidence at most 12 words citing the payload, tests the test names a code-edit verdict ` +
     `needs ([] otherwise). A wiki-append or dedupe target must be copied exactly from that lesson's ` +
     `homes[], the only pages that exist for it; when no home fits, the verdict is wiki-new with the page to ` +
-    `create as target. A lesson you cannot judge from the payload is left out of verdicts, never guessed.
+    `create as target. A lesson's prior_art lines quote rules that already exist: when one states the lesson's ` +
+    `rule, the verdict is discard with target '' and that line's path in evidence. ` +
+    `A lesson you cannot judge from the payload is left out of verdicts, never guessed.
 
 Payload:
 ${JSON.stringify(payload)}
 `
+}
+
+const ID_HASH_SUFFIX = /-[0-9a-f]{12}$/
+
+// Pure: places model rows on the allowed ids. An exact id wins; else a 12-hex suffix carried by exactly
+// one allowed id is a repair. One lesson takes one row: a lone exact row beats repairs, otherwise two or
+// more claims get none; `strict` (refute) gives none to any lesson claimed twice. A lesson with no row
+// that a rejected ambiguous or duplicate row could have meant is contested, else missing.
+// lessons_mechanical.py applies the same rule.
+function resolveRows(rows, ids, strict = false) {
+  const allowed = new Set(ids)
+  const claims = new Map()
+  const rejected = []
+  const meant = new Set()
+  for (const row of Array.isArray(rows) ? rows : []) {
+    if (!row || typeof row !== 'object' || typeof row.id !== 'string') continue
+    let id = allowed.has(row.id) ? row.id : null
+    if (id === null) {
+      const suffix = ID_HASH_SUFFIX.exec(row.id)
+      const hits = suffix ? ids.filter((i) => i.endsWith(suffix[0])) : []
+      if (hits.length !== 1) {
+        rejected.push({ id: row.id, reason: hits.length ? 'ambiguous-id' : 'not-in-manifest' })
+        for (const hit of hits) meant.add(hit)
+        continue
+      }
+      id = hits[0]
+    }
+    if (!claims.has(id)) claims.set(id, [])
+    claims.get(id).push(row)
+  }
+  const kept = []
+  const repairs = []
+  for (const [id, claimed] of claims) {
+    const exact = claimed.filter((r) => r.id === id)
+    const winner = claimed.length === 1 ? claimed[0] : !strict && exact.length === 1 ? exact[0] : null
+    for (const r of claimed) if (r !== winner) rejected.push({ id: r.id, reason: 'duplicate-id' })
+    if (winner === null) {
+      meant.add(id)
+      continue
+    }
+    if (winner.id !== id) repairs.push({ returned: winner.id, id })
+    kept.push({ ...winner, id })
+  }
+  const placed = new Set(kept.map((r) => r.id))
+  const open = ids.filter((id) => !placed.has(id))
+  return { rows: kept, repairs, rejected, contested: open.filter((id) => meant.has(id)), missing: open.filter((id) => !meant.has(id)) }
 }
 
 // Verdicts the check skips: finalize proves their target on disk (a wiki-append target must be one of
@@ -177,7 +233,7 @@ function refuteRowsFor(payload, verdicts) {
     const l = byId.get(v.id) || {}
     return {
       id: v.id, title: l.title || '', excerpt: String(l.body || '').slice(0, REFUTE_EXCERPT_CHARS),
-      homes: l.homes || [], verdict: v.verdict, target: v.target || '', evidence: v.evidence || '',
+      homes: l.homes || [], prior_art: l.prior_art || [], verdict: v.verdict, target: v.target || '', evidence: v.evidence || '',
     }
   })
 }
@@ -186,7 +242,8 @@ function refuteBriefFor(payload, verdicts) {
   return `You are the single-turn refute step of /learn-lessons, the adversarial check on a triage. ` +
     `You have no tools: do not read, search or run anything. For each row below, try to refute its ` +
     `verdict from the lesson's title and excerpt: a verdict the lesson does not support, a target that is ` +
-    `neither named by the lesson nor in its homes[], or a close the evidence does not justify is 'overturned'; otherwise 'upheld'.
+    `neither named by the lesson nor in its homes[], or a close the evidence does not justify is 'overturned'; otherwise 'upheld'. A discard is justified when a ` +
+    `prior_art line of the row states the lesson's rule, and not when that line only shares its topic.
 
 Return the schema object: exactly one verdicts[] entry {id, verdict, reason} per row, id ` +
     `copied exactly, reason at most 12 words.
@@ -221,87 +278,134 @@ const defaultSliceBudget = !hasExplicitBudget && Number.isInteger(PREPARED.slice
   && PREPARED.slice_budget_tokens >= BUDGET && PREPARED.slice_budget_tokens <= DEFAULT_BUDGET
   ? PREPARED.slice_budget_tokens : null
 const PAYLOADS = SYNTH.payloads.slice(0, MAX_SYNTH_CALLS)
-const handedBack = []
-const synthResults = []
-const handBack = (ids, reason) => { for (const id of ids) handedBack.push({ id, reason }) }
+const handedBack = {}
+const batches = []
+const counts = { lessons: 0, answered: 0, repaired: 0, rejected: 0, reasked: 0, unanswered: 0 }
+const handBack = (n, reason) => { if (n) handedBack[reason] = (handedBack[reason] || 0) + n }
+const tally = (resolved) => {
+  counts.repaired += resolved.repairs.length
+  counts.rejected += resolved.rejected.length
+}
+const triageProjection = (brief, n) => estimateTokens(brief) + TRIAGE_OUTPUT_TOKENS_PER_LESSON * n
+const refuteProjection = (brief, n) => estimateTokens(brief) + REFUTE_OUTPUT_TOKENS_PER_LESSON * n
+const usable = (value) => Boolean(value && Array.isArray(value.verdicts))
 
-for (const overflow of SYNTH.payloads.slice(MAX_SYNTH_CALLS)) handBack(payloadIds(overflow), 'deferred-over-cap')
+for (const overflow of SYNTH.payloads.slice(MAX_SYNTH_CALLS)) {
+  counts.lessons += payloadIds(overflow).length
+  handBack(payloadIds(overflow).length, 'deferred-over-cap')
+}
 
 let exhausted = false
 for (let i = 0; i < PAYLOADS.length; i++) {
   const payload = PAYLOADS[i]
   const ids = payloadIds(payload)
   const batchId = (payload && payload.batch_id) || `batch-${String(i + 1).padStart(2, '0')}`
+  const close = (status) => {
+    batches.push({ batch_id: batchId, status })
+    if (status !== 'refuted') handBack(ids.length, status)
+  }
+  counts.lessons += ids.length
   if (exhausted) {
-    handBack(ids, 'budget-exhausted')
-    synthResults.push({ batch_id: batchId, ids, status: 'budget-exhausted', triage: null, refute: null })
+    close('budget-exhausted')
     continue
   }
 
   phase('triage')
+  const triageLabel = `triage-${i + 1}`
   const triageBrief = triageBriefFor(payload)
-  const triageProjected = estimateTokens(triageBrief) + TRIAGE_OUTPUT_TOKENS_PER_LESSON * ids.length
-  if (!ledger.admit(triageProjected, `triage-${i + 1}`)) {
+  const triageProjected = triageProjection(triageBrief, ids.length)
+  if (!ledger.admit(triageProjected, triageLabel)) {
     exhausted = true
-    log(`triage-${i + 1}: refused, projected ${triageProjected} tokens would pass budget ${ledger.budget_tokens} (spent ${ledger.spent})`)
-    handBack(ids, 'budget-exhausted')
-    synthResults.push({ batch_id: batchId, ids, status: 'budget-exhausted', triage: null, refute: null })
+    log(`${triageLabel}: refused, projected ${triageProjected} tokens would pass budget ${ledger.budget_tokens} (spent ${ledger.spent})`)
+    close('budget-exhausted')
     continue
   }
   const triageRet = await agent(triageBrief, {
-    schema: SYNTH.schema, agentType: 'coordinator:distill-synth', phase: 'triage', label: `triage-${i + 1}`,
+    schema: SYNTH.schema, agentType: 'coordinator:distill-synth', phase: 'triage', label: triageLabel,
   })
   const triage = unwrap(triageRet)
-  ledger.record(triage.usage, triageProjected)
-  if (!triage.value || !Array.isArray(triage.value.verdicts)) {
-    handBack(ids, 'triage-failed')
-    synthResults.push({ batch_id: batchId, ids, status: 'triage-failed', triage: null, refute: null })
+  ledger.record(triage.usage, triageProjected, triageLabel)
+  if (!usable(triage.value)) {
+    close('triage-failed')
     continue
   }
+  const first = resolveRows(triage.value.verdicts, ids)
+  tally(first)
+  const rows = [...first.rows]
+
+  if (first.missing.length > 0) {
+    const reaskLabel = `reask-${i + 1}`
+    const lessonRows = Array.isArray(payload.lessons) ? payload.lessons : []
+    const reaskBrief = triageBriefFor({ ...payload, lessons: lessonRows.filter((l) => l && first.missing.includes(l.id)) })
+      + 'These lessons came back from an earlier call without a usable verdict.\n'
+    const reaskProjected = triageProjection(reaskBrief, first.missing.length)
+    // Every call may be charged twice its projection; the reserve keeps this batch its refute and
+    // each later batch its triage.
+    const inHand = [...rows.filter((v) => !UNCHECKED_VERDICTS.includes(v.verdict)), ...first.missing.map((id) => ({ id, verdict: '' }))]
+    const refuteReserve = refuteProjection(refuteBriefFor(payload, inHand), inHand.length)
+      + UNANSWERED_ROW_TOKENS * first.missing.length
+    const laterReserve = PAYLOADS.slice(i + 1)
+      .reduce((n, p) => n + 2 * triageProjection(triageBriefFor(p), payloadIds(p).length), 0)
+    if (ledger.admit(reaskProjected, reaskLabel, 2 * reaskProjected + refuteReserve + laterReserve)) {
+      counts.reasked += first.missing.length
+      const reaskRet = await agent(reaskBrief, {
+        schema: SYNTH.schema, agentType: 'coordinator:distill-synth', phase: 'triage', label: reaskLabel,
+      })
+      const reask = unwrap(reaskRet)
+      ledger.record(reask.usage, reaskProjected, reaskLabel)
+      if (usable(reask.value)) {
+        const second = resolveRows(reask.value.verdicts, first.missing)
+        tally(second)
+        rows.push(...second.rows)
+      }
+    } else {
+      log(`${reaskLabel}: refused, projected ${reaskProjected} tokens does not fit beside the reserved calls in budget ${ledger.budget_tokens} (spent ${ledger.spent})`)
+    }
+  }
+  counts.answered += rows.length
 
   phase('refute')
-  const checked = triage.value.verdicts.filter((v) => !UNCHECKED_VERDICTS.includes(v && v.verdict))
-  const passed = triage.value.verdicts
-    .filter((v) => UNCHECKED_VERDICTS.includes(v && v.verdict))
-    .map((v) => ({ id: v.id, verdict: 'upheld', reason: `unchecked: ${v.verdict} target is proven by finalize` }))
+  const checked = rows.filter((v) => !UNCHECKED_VERDICTS.includes(v.verdict))
   if (checked.length === 0) {
-    synthResults.push({ batch_id: batchId, ids, status: 'refuted', triage: triage.value, refute: { verdicts: passed } })
+    close('refuted')
     continue
   }
+  const refuteLabel = `refute-${i + 1}`
   const refuteBrief = refuteBriefFor(payload, checked)
-  const refuteProjected = estimateTokens(refuteBrief) + REFUTE_OUTPUT_TOKENS_PER_LESSON * checked.length
-  if (!ledger.admit(refuteProjected, `refute-${i + 1}`)) {
+  const refuteProjected = refuteProjection(refuteBrief, checked.length)
+  if (!ledger.admit(refuteProjected, refuteLabel)) {
     exhausted = true
-    log(`refute-${i + 1}: refused, projected ${refuteProjected} tokens would pass budget ${ledger.budget_tokens} (spent ${ledger.spent})`)
-    handBack(ids, 'budget-exhausted')
-    synthResults.push({ batch_id: batchId, ids, status: 'budget-exhausted', triage: triage.value, refute: null })
+    log(`${refuteLabel}: refused, projected ${refuteProjected} tokens would pass budget ${ledger.budget_tokens} (spent ${ledger.spent})`)
+    close('budget-exhausted')
     continue
   }
   const refuteRet = await agent(refuteBrief, {
-    schema: REFUTE_SCHEMA, agentType: 'coordinator:distill-synth', phase: 'refute', label: `refute-${i + 1}`,
+    schema: REFUTE_SCHEMA, agentType: 'coordinator:distill-synth', phase: 'refute', label: refuteLabel,
   })
   const refute = unwrap(refuteRet)
-  ledger.record(refute.usage, refuteProjected)
-  if (!refute.value || !Array.isArray(refute.value.verdicts)) {
-    handBack(ids, 'refute-failed')
-    synthResults.push({ batch_id: batchId, ids, status: 'refute-failed', triage: triage.value, refute: null })
+  ledger.record(refute.usage, refuteProjected, refuteLabel)
+  if (!usable(refute.value)) {
+    close('refute-failed')
     continue
   }
-  synthResults.push({ batch_id: batchId, ids, status: 'refuted', triage: triage.value,
-    refute: { verdicts: [...refute.value.verdicts, ...passed] } })
+  tally(resolveRows(refute.value.verdicts, ids, true))
+  close('refuted')
 }
 
+counts.unanswered = counts.lessons - counts.answered
 for (const line of ledger.checkpoint_lines) log(line)
 for (const d of Array.isArray(PREPARED.deferred) ? PREPARED.deferred : []) {
   const id = d && typeof d === 'object' ? d.id : d
-  if (typeof id === 'string' && id) handedBack.push({ id, reason: 'deferred' })
+  if (typeof id === 'string' && id) handBack(1, 'deferred')
 }
 
 return {
   phase_reached: 'triage-complete',
   run_id: PREPARED.runId || (INPUT && INPUT.runId) || null,
-  synth_results: synthResults,
+  results_path: PREPARED.run_dir ? `${PREPARED.run_dir}/synth-results.json` : null,
+  counts,
+  batches,
   handed_back: handedBack,
-  budget_ledger: { ...ledger.toDict(), ...(defaultSliceBudget === null ? {} : { slice_budget_tokens: defaultSliceBudget }) },
   calls: ledger.calls,
+  budget_ledger: { ...ledger.toDict(), ...(defaultSliceBudget === null ? {} : { slice_budget_tokens: defaultSliceBudget }) },
 }

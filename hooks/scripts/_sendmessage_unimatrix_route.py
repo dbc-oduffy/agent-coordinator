@@ -69,16 +69,15 @@ NEAREST_LIMIT = 5
 
 
 def _suggest_nearest(to: str, addressing: ModuleType, cands: list, boxes: dict, stale: dict,
-                     local_box: str) -> list[str]:
-    """Owners' listed names for typo `to`: `addressing.suggest` hits (same-box, live, not stale) first, then
+                     local: set) -> list[str]:
+    """Owners' listed names for typo `to`: `addressing.suggest` hits (on this machine, live, not stale) first, then
     `addressing.nearest` over the other non-stale owners, at most NEAREST_LIMIT. Without `suggest` (older
     engine) this is `addressing.nearest` over every owner."""
     suggest = getattr(addressing, "suggest", None)
     if suggest is None:
         return addressing.nearest(to, sorted(boxes))
-    here = addressing.box_slug(local_box)
-    rows = [{"name": addr, "same_box": bool(here) and addressing.box_slug(boxes[owner]) == here,
-             "live": True, "stale": stale[owner]} for addr, owner, _c in cands]
+    rows = [{"name": addr, "same_box": owner in local, "live": True, "stale": stale[owner]}
+            for addr, owner, _c in cands]
     owner_of = {addr: owner for addr, owner, _c in cands}
     first = list(dict.fromkeys(owner_of[a] for a in suggest(to, rows, limit=NEAREST_LIMIT) if a in owner_of))
     rest = sorted(o for o in boxes if o not in first and not stale[o])
@@ -90,9 +89,12 @@ def resolve(to: str, entries: list[dict], *, local_box: str | None = None,
     """Which live Unimatrix address does bare name `to` mean.
 
     `state` is unique (one address), ambiguous (`candidates` lists each exact address with its box) or
-    unknown (`nearest` lists close live names, same-box sessions first, stale registrations omitted).
+    unknown (`nearest` lists close live names, stale registrations omitted).
     `address` is always a session's own listed name.
-    Tiers: exact address, case-folded name, then a live name ending in '-<to>' (before or without '.<box>').
+    Tiers: exact address, case-folded name, `<name>` plus this box's suffix (local sessions only), then a live
+    name ending in '-<to>' (before or without '.<box>').
+    A session is on this machine when it has no box or this box. `local` lists the addresses in `candidates`
+    or `nearest` that are, and is absent when none is; those come first in both lists.
     `local_box` and `stale_fn` default to `paths.local_box()` and `not proc.entry_live(entry)`; both are local reads.
     """
     addressing, protocol = _unimatrix("addressing"), _unimatrix("protocol")
@@ -106,33 +108,44 @@ def resolve(to: str, entries: list[dict], *, local_box: str | None = None,
         for addr in dict.fromkeys(a for a in (*protocol.mirror_addresses(entry), owner) if isinstance(a, str) and a):
             cands.append((addr, owner, addr))
 
+    if local_box is None:
+        local_box = _unimatrix("paths").local_box()
+    here = addressing.box_slug(local_box)
+    local = {o for o, box in boxes.items() if box is None or (here and addressing.box_slug(box) == here)}
+
     def found(state: str, owners: list[str], near: list[str]) -> dict:
+        owners, near = (sorted(names, key=lambda n: n not in local) for names in (owners, near))
         rows = [{"address": o, "box": boxes[o]} for o in owners]
         one = rows[0] if state == "unique" else {"address": None, "box": None}
-        return {"state": state, "address": one["address"], "box": one["box"], "candidates": rows, "nearest": near}
+        got = {"state": state, "address": one["address"], "box": one["box"], "candidates": rows, "nearest": near}
+        marked = [n for n in dict.fromkeys((*owners, *near)) if n in local]
+        return {**got, "local": marked} if marked else got
 
     exact = sorted({owner for addr, owner, _ in cands if addr == to})
     if exact:
         return found("unique" if len(exact) == 1 else "ambiguous", exact, [])
-    canonical, matches = addressing.fold_unique(to, cands)
+    pool = cands
+    canonical, matches = addressing.fold_unique(to, pool)
+    if not matches:
+        # A name for this box only ever reaches local sessions, off-box aliases of the same stem included.
+        pool = [c for c in cands if c[1] in local]
+        canonical, matches = addressing.fold_unique(to, pool, own_box=local_box)
     if canonical is not None:
-        return found("unique", sorted({o for _a, o, c in cands if c == canonical}), [])
+        return found("unique", sorted({o for _a, o, c in pool if c == canonical}), [])
     if matches:
-        return found("ambiguous", sorted({o for _a, o, c in cands if c in matches}), [])
+        return found("ambiguous", sorted({o for _a, o, c in pool if c in matches}), [])
     tail = "-" + to.casefold()
     suffixed = sorted({owner for addr, owner, _ in cands
                        if addr.casefold().endswith(tail) or addr.casefold().partition(".")[0].endswith(tail)})
     if suffixed:
         return found("unique" if len(suffixed) == 1 else "ambiguous", suffixed, [])
-    if local_box is None:
-        local_box = _unimatrix("paths").local_box()
     if stale_fn is None:
         proc = _unimatrix("proc")
         stale_fn = lambda e: not proc.entry_live(e)  # noqa: E731
     stale: dict[str, bool] = {}
     for entry in peers:
         stale[entry["name"]] = stale.get(entry["name"], True) and bool(stale_fn(entry))
-    return found("unknown", [], _suggest_nearest(to, addressing, cands, boxes, stale, local_box))
+    return found("unknown", [], _suggest_nearest(to, addressing, cands, boxes, stale, local))
 
 
 def _send_script() -> Path:
@@ -185,10 +198,12 @@ def _launcher_argv() -> list[str] | None:
     return [sys.executable, str(script)] if script.is_file() else None
 
 
-def roster_rows(runner: Any = None, timeout: float = ROSTER_TIMEOUT_SECONDS) -> dict[str, str | None]:
+def roster_rows(runner: Any = None, timeout: float = ROSTER_TIMEOUT_SECONDS,
+                local_claude: set | None = None) -> dict[str, str | None]:
     """Exact router-roster names mapped to their box (None when '-'), from `unimatrix-send --list`.
 
-    Empty when the launcher is absent, fails, times out or prints no table; callers keep the registry verdict.
+    Names listed with THIS-BOX `yes` and VENDOR `claude` are added to `local_claude` when given. Empty when the
+    launcher is absent, fails, times out or prints no table; callers keep the registry verdict.
     """
     command = _launcher_argv()
     if command is None:
@@ -200,27 +215,40 @@ def roster_rows(runner: Any = None, timeout: float = ROSTER_TIMEOUT_SECONDS) -> 
     if getattr(done, "returncode", 1) != 0:
         return {}
     rows: dict[str, str | None] = {}
-    in_table = False
+    header: list[str] = []
     for line in (done.stdout or "").splitlines():
         cells = line.split("\t")
         if cells[0] == "NAME":
-            in_table = True
-        elif in_table and len(cells) >= 2 and cells[0].strip():
-            box = cells[1].strip()
-            rows.setdefault(cells[0].strip(), None if box in ("", "-") else box)
+            header = cells
+        elif header and len(cells) >= 2 and cells[0].strip():
+            name, box = cells[0].strip(), cells[1].strip()
+            rows.setdefault(name, None if box in ("", "-") else box)
+            row = {key.strip(): cell.strip() for key, cell in zip(header, cells)}
+            if local_claude is not None and row.get("THIS-BOX") == "yes" and row.get("VENDOR") == "claude":
+                local_claude.add(name)
     return rows
 
 
 def resolve_with_roster(to: str, entries: list[dict], runner: Any = None) -> dict:
-    """`resolve` against the session registry; only on `unknown`, an exact name in the router roster is unique."""
+    """`resolve` against the session registry; only on `unknown`, an exact name in the router roster is unique.
+
+    A Claude session the roster puts on this box is returned under its name without the box slug, marked `local`.
+    """
     resolved = resolve(to, entries)
     if resolved["state"] != "unknown":
         return resolved
-    roster = roster_rows(runner)
+    local_claude: set = set()
+    roster = roster_rows(runner, local_claude=local_claude)
     if to not in roster:
         return resolved
-    row = {"address": to, "box": roster[to]}
-    return {"state": "unique", "address": to, "box": roster[to], "candidates": [row], "nearest": []}
+    address = to
+    if to in local_claude:
+        slug = _unimatrix("addressing").box_slug(roster[to] or _unimatrix("paths").local_box())
+        if slug and len(to) > len(slug) + 1 and to.casefold().endswith(f"-{slug}"):
+            address = to[:-len(slug) - 1]
+    row = {"address": address, "box": roster[to]}
+    got = {"state": "unique", "address": address, "box": roster[to], "candidates": [row], "nearest": []}
+    return {**got, "local": [address]} if to in local_claude else got
 
 
 def _first_line(*streams: Any) -> str:

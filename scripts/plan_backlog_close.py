@@ -8,7 +8,8 @@ reviewed plan no rule settles and no live signal holds, with a `stale:` reason t
 pickup; it takes the stale class out of the judgment step. All three default to a dry run that emits the shared report
 (see doc_bookkeeping_contract); `--apply` writes. Every status flip goes through the
 `plan-status-transition` stamper with `--no-commit`, so its refusals are reported, never forced,
-and the caller owns the commit. Stdlib only.
+and the caller owns the commit. The stamper has no read-only mode, so a `close` dry run lists
+`close-candidate` rows that `--apply` may still refuse. Stdlib only.
 """
 
 from __future__ import annotations
@@ -318,11 +319,12 @@ def close_stale(
     exclude: frozenset[str] = frozenset(),
 ) -> list[dict]:
     """Close every stale plan a rule settles; return the residue rows (no rule, no date, or a
-    stamper refusal)."""
+    stamper refusal). A dry run consults no stamper: it reports `close-candidate`, never `close`,
+    and counts them as `candidates` with `closed: 0`."""
     stamp = stamper or run_stamper
     evidence = Evidence(repo)
     residue: list[dict] = []
-    closed = 0
+    closed = candidates = 0
     for plan in stale_in_flight(repo)[:limit]:
         rel = _rel(repo, plan)
         if rel in exclude:
@@ -339,17 +341,26 @@ def close_stale(
         entry = {**verdict, "reason": f"{verdict['rule']}: {verdict['evidence']}"}
         if date:
             entry["completed"] = date
-        if apply:
-            ok, detail = stamp(repo, plan, verdict)
-            if not ok:
-                residue.append({"path": rel, "reason": f"stamper refused: {detail}", **verdict})
-                report.action("refused", rel, detail=detail, **{k: v for k, v in verdict.items() if k != "evidence"})
-                continue
-            if date and not _stamp_completed(plan, date):
-                report.action("completed-stamp-missed", rel, detail="status flipped but completed: not written")
+        if not apply:
+            candidates += 1
+            report.action(
+                "close-candidate", rel, applied=False, stamper="not consulted; apply may refuse", **entry
+            )
+            continue
+        ok, detail = stamp(repo, plan, verdict)
+        if not ok:
+            residue.append({"path": rel, "reason": f"stamper refused: {detail}", **verdict})
+            report.action("refused", rel, detail=detail, **{k: v for k, v in verdict.items() if k != "evidence"})
+            continue
+        if date and not _stamp_completed(plan, date):
+            report.action("completed-stamp-missed", rel, detail="status flipped but completed: not written")
         closed += 1
-        report.action("close", rel, applied=apply, **entry)
-    report.action("close-summary", closed=closed, residue=len(residue), applied=apply, age_floor_days=PLAN_PRUNE_AGE_DAYS)
+        report.action("close", rel, applied=True, **entry)
+    extra = {} if apply else {"candidates": candidates}
+    report.action(
+        "close-summary", closed=closed, residue=len(residue), applied=apply,
+        age_floor_days=PLAN_PRUNE_AGE_DAYS, **extra,
+    )
     return residue
 
 

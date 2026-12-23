@@ -168,7 +168,7 @@ const synthHelpers = new Function(`
   ${extractFunctionSource(SOURCE, 'judgeOnlyPayload')}
   ${extractFunctionSource(SOURCE, 'synthBriefFor')}
   ${extractFunctionSource(SOURCE, 'synthUnitsOf')}
-  ${extractFunctionSource(SOURCE, 'unitSlugOfCluster')}
+  ${extractFunctionSource(SOURCE, 'unitSlugsOfCluster')}
   ${extractFunctionSource(SOURCE, 'deriveSynthResults')}
   ${extractFunctionSource(SOURCE, 'synthOutcomeOf')}
   ${extractFunctionSource(SOURCE, 'classifiedFilesOf')}

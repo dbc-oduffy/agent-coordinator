@@ -11,15 +11,23 @@
       `discard`, and a body absent from an index-reachable wiki page the lesson names is appended and
       archived `wiki-append`. The rest is residue, sorted by batch_key [proposed_target, target_wiki], packed into
       <run-dir>/synth-batch-NN.json (per lesson: body plus at most PRIOR_ART_MAX wiki-heading
-      one-liners; at most MAX_SYNTH_CALLS files, each under SYNTH_BATCH_BYTES). Overflow is
+      one-liners, a tripwire page there showing its rule instead, and at most RULING_ART_MAX tripwire
+      or skill rule lines; at most MAX_SYNTH_CALLS files, each under SYNTH_BATCH_BYTES). Overflow is
       prepared.deferred, handed back, never a further call. Writes <run-dir>/prepared.json: runId,
       synth {payloads (inline), schema}, deferred, unreadable, malformed, mechanical (engine closes
       plus `script_closed`), age_sweep. A payload lesson never carries a verdict or change-kind.
       --dry-run reads and reports, writing and moving nothing.
 
-  finalize --run-dir D [--repo-root R] [--budget-tokens N] [--dry-run]
-      Reads D/prepared.json, D/synth-results.json (the triage workflow's synth_results) and
-      D/budget-ledger.json. Rejects any id outside the manifest; a `doctrine-edit` or `memory-pointer` verdict fails the triage schema and its batch stays open as unrefuted. Applies only refute-upheld discard,
+  finalize --run-dir D [--journal PATH] [--repo-root R] [--budget-tokens N] [--dry-run]
+      --journal is the journal.jsonl the Workflow completion notice names. With it, finalize reads the
+      workflow's return and the journal, writes D/synth-results.json and D/budget-ledger.json, and charges
+      each call the tokens its agent transcripts record (a call with none keeps its estimate and is named
+      unmeasured). Without it, reads those two saved files, so a re-run works; a ledger with unmeasured
+      calls that was never measured from a journal is refused.
+      A returned id is exact, or repaired by a 12-hex suffix carried by exactly one batch id, else rejected.
+      The report lists `id_repairs`, `rejected`, `reasked` and `tokens`.
+      Reads D/prepared.json too. Rejects any id outside the manifest; a `doctrine-edit` or
+      `memory-pointer` verdict fails the triage schema and its batch stays open as unrefuted. Applies only refute-upheld discard,
       dedupe, wiki-append and wiki-new verdicts whose target checks out; an overturned, unrefuted or
       unappliable verdict is never applied; a `discard` naming no target closes the row, any other target
       must check out. A wiki-new target is a new `.md` with an index to link from (an `_index.md`, else a
@@ -39,7 +47,6 @@ Exit 0 ok, 1 a phase halted (the report names it), 2 unusable input. Every repor
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import os
 import re
@@ -51,9 +58,10 @@ import time
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from types import ModuleType
-from typing import Dict, List, Optional, Tuple
+from typing import Container, Dict, List, Optional, Tuple
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import lessons_bench as bench  # noqa: E402
 import lessons_contract as lc  # noqa: E402
 
 LESSONS_DIR = "state/lessons"
@@ -70,6 +78,14 @@ GRIND_ROW_TOKENS = 294000
 # How much of a lesson body one payload carries.
 LESSON_BODY_BYTES = 1200
 PRIOR_ART_MAX = 2
+RULING_ART_MAX = 3
+SKILL_ROOTS = ("coordinator/skills", ".claude/skills")
+_BULLET_LEAD = re.compile(r"^\s*[-*]\s+\*\*(.+?)\*\*")
+# A bold span opening on Rule/Correction anywhere in a paragraph (a backquoted one is a mention), or an
+# unbolded `Rule:`/`Correction:` opening its line.
+_RULE_LABEL = re.compile(
+    r"(?<!`)\*\*(?:(?:The|Standing) )?(?P<word>[Rr]ule|[Cc]orrection)(?![\w-])(?P<tail>(?:(?!\*\*).)*?)\*\*[.:]?"
+    r"|^[ \t]*(?:[->] )?(?:(?:The|Standing) )?(?P<plain>Rule|Correction|(?<=The )(?:rule|correction)):", re.S | re.M)
 # Candidate homes one lesson carries: triage has no tools, so a page it is not shown is a page it invents.
 HOMES_MAX = 5
 PRIOR_ART_ONELINER_CHARS = 160
@@ -77,7 +93,7 @@ WIKI_ROOTS = ("docs/wiki", "coordinator/docs/wiki")
 WIKI_SCAN_MAX_FILES = 3000
 _BATCH_OVERHEAD_BYTES = 64
 _TRIAGE_BATCH_HEADROOM_TOKENS = 8000
-_TRIAGE_ROW_HEADROOM_TOKENS = 512
+_TRIAGE_ROW_HEADROOM_TOKENS = 1536
 
 SCRIPT_APPLIABLE = ("discard", "dedupe", "wiki-append", "wiki-new")
 CODE_EDIT_VERDICTS = ("agent-prompt-edit", "hook-edit", "script-edit", "snippet-sync-update",
@@ -543,6 +559,17 @@ def script_rules(repo: Path, ids: List[str], dry_run: bool) -> Tuple[List[str], 
     malformed: List[dict] = []
     closed: List[dict] = []
     cache: Dict[Path, List[str]] = {}
+    # Collected before any append: a page can land before the row it links to is closed.
+    discarding: set = set()
+    discarded = archived_discards(repo)
+    before_appends: Dict[Path, List[str]] = {}
+    for lid in ids:
+        src = repo / LESSONS_DIR / f"{lid}.yaml"
+        doc = read_lesson(src) if src.is_file() else None
+        if doc is not None and not missing_fields(doc) and covering_page(repo, doc, before_appends) is not None:
+            discarding.add(lid)
+            discarded.add(lid, doc)
+    ctx = WriteCtx(discarded=discarded, kept=open_row_names(repo, discarding))
     for lid in ids:
         src = repo / LESSONS_DIR / f"{lid}.yaml"
         doc = read_lesson(src) if src.is_file() else None
@@ -564,7 +591,7 @@ def script_rules(repo: Path, ids: List[str], dry_run: bool) -> Tuple[List[str], 
         if not dry_run:
             try:
                 if rule == "wiki-append":
-                    _append_to_wiki(page, lesson_heading(doc), render_body(repo, lid, doc, page, None))
+                    _append_to_wiki(page, lesson_heading(doc), render_body(repo, lid, doc, page, ctx))
                 _archive_row(repo, src, {"disposition": rule, "covered_by": rel,
                                          "closed_reason": f"script rule {rule}", "closed_by": "learn-lessons-prepare"},
                              _month())
@@ -606,8 +633,8 @@ def wiki_heading_index(repo: Path) -> Dict[str, List[Tuple[str, str]]]:
     return index
 
 
-def prior_art(title: str, index: Dict[str, List[Tuple[str, str]]]) -> List[str]:
-    """At most PRIOR_ART_MAX `path: heading` one-liners whose heading shares the most words with the title."""
+def prior_art(title: str, index: Dict[str, List[Tuple[str, str]]]) -> List[Tuple[str, str]]:
+    """At most PRIOR_ART_MAX (path, heading) hits whose heading shares the most words with the title."""
     words = _words(title)
     if not words:
         return []
@@ -617,7 +644,121 @@ def prior_art(title: str, index: Dict[str, List[Tuple[str, str]]]) -> List[str]:
             score[hit] = score.get(hit, 0) + 1
     need = 2 if len(words) >= 2 else 1
     ranked = sorted((h for h, s in score.items() if s >= need), key=lambda h: (-score[h], h))
-    return [f"{p}: {h}"[:PRIOR_ART_ONELINER_CHARS] for p, h in ranked[:PRIOR_ART_MAX]]
+    return ranked[:PRIOR_ART_MAX]
+
+
+def _ruling_pages(repo: Path) -> List[Path]:
+    """Tripwire pages under the wiki roots, then plugin and repo-local SKILL.md files."""
+    pages: List[Path] = []
+    for root in WIKI_ROOTS:
+        pages += sorted(p for p in (repo / root).glob("*tripwires/**/*.md") if not p.name.startswith("_index"))
+    for root in SKILL_ROOTS:
+        pages += sorted((repo / root).glob("*/SKILL.md"))
+    return pages
+
+
+def _labelled_rule(lines: List[str]) -> Tuple[str, str]:
+    """(rule text, its first source line) under a page's best Rule/Correction label, else ("", "").
+
+    A bare label beats one carrying words, then a line-opening one beats mid-line, then Rule beats Correction.
+    """
+    paragraphs = [p.strip() for p in re.split(r"\n\s*\n", "\n".join(lines)) if p.strip()]
+    best: Optional[Tuple[Tuple[bool, bool, bool], str]] = None
+    for at, para in enumerate(paragraphs):
+        for found in _RULE_LABEL.finditer(para):
+            tail = ":" if found.group("plain") else found.group("tail")
+            bare = not tail.strip(" .:") or tail.rstrip().endswith(":")
+            # A label that ends its paragraph states its rule in the next one.
+            rest = para[found.end():].strip() or "".join(paragraphs[at + 1:at + 2])
+            if bare:
+                text = rest
+            else:
+                lead = (tail.lstrip(" .,:\u2014\u2013-") if tail.lstrip()[0] in ".,:(\u2014\u2013-"
+                        else para[found.start() + 2:found.end("tail")])
+                text = f"{lead} {rest}".strip()
+            opening = not para[:found.start()].rsplit("\n", 1)[-1].strip(" -*>")
+            word = found.group("plain") or found.group("word")
+            rank = (not bare, not opening, word.lower() == "correction")
+            if text and (best is None or rank < best[0]):
+                best = (rank, text)
+    if best is None:
+        return "", ""
+    return " ".join(best[1].split()), best[1].split("\n", 1)[0]
+
+
+def ruling_index(repo: Path) -> Dict[str, List[Tuple[str, str]]]:
+    """word -> [(path, rule text)] over tripwire pages and skills; prior art only, never a home.
+
+    A tripwire page offers its labelled rule as the text (else its first heading) and is matched on
+    stem, headings and rule; a skill offers its description and each bold bullet lead separately.
+    """
+    index: Dict[str, List[Tuple[str, str]]] = {}
+    for path in _ruling_pages(repo):
+        try:
+            lines = path.read_text(encoding="utf-8").splitlines()
+        except (OSError, UnicodeDecodeError):
+            continue
+        rel = path.relative_to(repo).as_posix()
+        headings = [m.group(1) for m in map(_HEADING.match, lines) if m and m.group(1)]
+        units: List[Tuple[str, str]] = []
+        if path.name == "SKILL.md":
+            description = _FM_DESCRIPTION.search("\n".join(lines[:20]))
+            if description:
+                text = description.group(1).strip("\"'")
+                units.append((text, " ".join([path.parent.name, text] + headings)))
+            units += [(m.group(1), m.group(1)) for m in map(_BULLET_LEAD.match, lines) if m]
+        else:
+            labelled, rule = _labelled_rule(lines)
+            text = labelled or (headings[0] if headings else "")
+            if text:
+                units.append((text, " ".join([path.stem.replace("-", " "), rule] + headings)))
+        for text, matched in units:
+            for word in _words(matched):
+                index.setdefault(word, []).append((rel, text))
+    return index
+
+
+def ruling_art(doc: dict, index: Dict[str, List[Tuple[str, str]]], shown: List[str]) -> List[str]:
+    """At most RULING_ART_MAX `path: rule` lines matching title, tags and the body's first sentence.
+
+    A page `shown` already names is skipped; the length cap applies to the rule text, never the path.
+    """
+    body = strip_frontmatter(str(doc.get("body") or "")).strip()
+    first = re.split(r"(?<=[.!?])\s+|\n", body, maxsplit=1)[0]
+    words = _words(" ".join([str(doc.get("title") or "").replace("-", " "), first] + _tags(doc)))
+    score: Dict[Tuple[str, str], int] = {}
+    for w in words:
+        for hit in set(index.get(w, ())):
+            score[hit] = score.get(hit, 0) + 1
+    need = 2 if len(words) >= 2 else 1
+    ranked = sorted((h for h, s in score.items() if s >= need), key=lambda h: (-score[h], h))
+    seen = {line.split(": ", 1)[0] for line in shown}
+    out: List[str] = []
+    for path, text in ranked:
+        if path in seen:
+            continue
+        seen.add(path)
+        out.append(f"{path}: {text[:PRIOR_ART_ONELINER_CHARS]}")
+        if len(out) == RULING_ART_MAX:
+            break
+    return out
+
+
+def with_tripwire_rules(hits: List[Tuple[str, str]],
+                        rulings: Dict[str, List[Tuple[str, str]]]) -> List[str]:
+    """One line per heading hit: `path: heading` cut at the cap, or for a tripwire page one `path: rule`
+    line whose cap applies to the rule, never the path.
+    """
+    rules = {path: text for units in rulings.values() for path, text in units if not path.endswith("/SKILL.md")}
+    out: List[str] = []
+    for path, heading in hits:
+        if path in rules:
+            line = f"{path}: {rules[path][:PRIOR_ART_ONELINER_CHARS]}"
+        else:
+            line = f"{path}: {heading}"[:PRIOR_ART_ONELINER_CHARS]
+        if line not in out:
+            out.append(line)
+    return out
 
 
 def candidate_homes(repo: Path, doc: dict, index: Dict[str, List[Tuple[str, str]]],
@@ -666,7 +807,8 @@ def batch_key(entry: dict) -> Tuple[str, str, str]:
 
 
 def lesson_entry(lid: str, doc: dict, index: Dict[str, List[Tuple[str, str]]],
-                 homes: Optional[List[str]] = None) -> dict:
+                 homes: Optional[List[str]] = None,
+                 rulings: Optional[Dict[str, List[Tuple[str, str]]]] = None) -> dict:
     title = str(doc.get("title") or "")
     entry = {"id": lid, "title": title,
              "body": _cap_bytes(strip_frontmatter(str(doc.get("body") or "")), LESSON_BODY_BYTES),
@@ -676,7 +818,8 @@ def lesson_entry(lid: str, doc: dict, index: Dict[str, List[Tuple[str, str]]],
         value = _clean_target(doc.get(key))
         if value:
             entry[key] = value
-    art = prior_art(title, index)
+    art = with_tripwire_rules(prior_art(title, index), rulings or {})
+    art += ruling_art(doc, rulings or {}, art)
     if art:
         entry["prior_art"] = art
     entry["homes"] = homes or []
@@ -741,6 +884,7 @@ def prepare(repo: Path, run_dir: Optional[Path], run_id: Optional[str], dry_run:
 
     t0 = time.monotonic()
     index = wiki_heading_index(repo)
+    rulings = ruling_index(repo)
     reachable: Dict[str, bool] = {}
     entries, unreadable = [], []
     for lid in report["mechanical"]["residue_ids"]:
@@ -748,15 +892,18 @@ def prepare(repo: Path, run_dir: Optional[Path], run_id: Optional[str], dry_run:
         if doc is None:
             unreadable.append(lid)
         else:
-            entries.append(lesson_entry(lid, doc, index, candidate_homes(repo, doc, index, reachable)))
+            entries.append(lesson_entry(lid, doc, index, candidate_homes(repo, doc, index, reachable),
+                                        rulings))
     batches = pack_batches(entries)
     kept, over = batches[:lc.MAX_SYNTH_CALLS], batches[lc.MAX_SYNTH_CALLS:]
     deferred = [e["id"] for b in over for e in b]
     payloads = [{"batch_id": batch_name(i), "file": batch_file(i), "lessons": b}
                 for i, b in enumerate(kept, 1)]
     sizes = [len(_dumps(p["lessons"]).encode("utf-8")) + _BATCH_OVERHEAD_BYTES for p in payloads]
+    # A batch funds triage, one full re-ask and a refute of every row, each charged twice its projection:
+    # 3 x 2 x size/4 payload tokens, 2 x (250 + 250 + 120) output and verdict tokens a lesson, brief text.
     triage_budget = min(lc.DEFAULT_BUDGET, sum(
-        _TRIAGE_BATCH_HEADROOM_TOKENS + (size + 1) // 2 + _TRIAGE_ROW_HEADROOM_TOKENS * len(p["lessons"])
+        _TRIAGE_BATCH_HEADROOM_TOKENS + (3 * size + 1) // 2 + _TRIAGE_ROW_HEADROOM_TOKENS * len(p["lessons"])
         for p, size in zip(payloads, sizes)
     ))
     report["seconds"]["pack"] = round(time.monotonic() - t0, 3)
@@ -772,7 +919,7 @@ def prepare(repo: Path, run_dir: Optional[Path], run_id: Optional[str], dry_run:
         (out / str(p["file"])).write_text(_dumps({"batch_id": p["batch_id"], "lessons": p["lessons"]}) + "\n",
                                           encoding="utf-8")
     write_json(out / "prepared.json", {
-        "runId": rid, "repo": str(repo), "budget_tokens": triage_budget,
+        "runId": rid, "repo": str(repo), "run_dir": str(out), "budget_tokens": triage_budget,
         "slice_budget_tokens": lc.DEFAULT_BUDGET,
         "synth": {"payloads": payloads, "schema": lc.TRIAGE_SCHEMA},
         "deferred": deferred, "unreadable": unreadable, "malformed": malformed,
@@ -871,22 +1018,82 @@ _WIKILINK = re.compile(r"\[\[([^\]|#\n]+)\]\]")
 _SLUG_TITLE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)+$")
 _FM_DESCRIPTION = re.compile(r"^description:[ \t]*(.+?)[ \t]*$", re.M)
 _ACRONYMS = {"pm", "em", "ui", "db", "api", "ip", "qa"}
+SLUG_CUT = 40
+_FM_NAME = re.compile(r"^[ \t]*name:[ \t]*(.+?)[ \t]*$", re.M)
+_DISCARDED = re.compile(r"^disposition:[ \t]*[\"']?(?:discard|age-sweep)\b", re.M)
+_COLLISION_SUFFIX = re.compile(r"(-[0-9a-f]{12})-\d+$")
 HEADING_FROM_DESCRIPTION_MAX = 90
 
 
-class WriteCtx:
-    """What a page write needs beyond the lesson: EM-ruled superseded rows and EM status notes.
+class RowNames:
+    """The names a `[[link]]` may use for a set of lesson rows.
 
-    `dropped` holds the slugs of rows an EM ruling discarded as superseded: a `[[slug]]` link to one is
-    removed with its Related/See clause, so a page never points a reader at retired doctrine.
+    An id slug is cut at SLUG_CUT characters and then loses a trailing hyphen: a slug of that length
+    matches any name it starts, and one a character shorter any name it starts up to a hyphen.
+    """
+
+    def __init__(self) -> None:
+        self.exact: set = set()
+        self.cut: set = set()
+
+    def add(self, lid: str, doc: dict) -> None:
+        slug = row_slug(lid)
+        self.exact.add(slug)
+        if len(slug) == SLUG_CUT:
+            self.cut.add(slug)
+        elif len(slug) == SLUG_CUT - 1:
+            self.cut.add(f"{slug}-")
+        title = str(doc.get("title") or "").strip()
+        if _SLUG_TITLE.match(title):
+            self.exact.add(title)
+        fm = _MD_FRONTMATTER.match(str(doc.get("body") or "").lstrip())
+        name = _FM_NAME.search(fm.group(1)) if fm else None
+        if name:
+            self.exact.add(name.group(1).strip("\"'"))
+
+    def __contains__(self, name: str) -> bool:
+        return name in self.exact or any(name.startswith(c) for c in self.cut)
+
+
+def open_row_names(repo: Path, closing: set) -> RowNames:
+    """Names of the rows still in the lessons directory, minus the ids in `closing`."""
+    names = RowNames()
+    for lid in lesson_ids(repo):
+        if lid not in closing:
+            names.add(lid, read_lesson(repo / LESSONS_DIR / f"{lid}.yaml") or {})
+    return names
+
+
+def archived_discards(repo: Path) -> RowNames:
+    """Names of the archived rows closed as discard or age-sweep."""
+    names = RowNames()
+    base = repo / ARCHIVE_DIR
+    for path in sorted(base.rglob("*.yaml")) if base.is_dir() else []:
+        try:
+            if not _DISCARDED.search(path.read_text(encoding="utf-8")):
+                continue
+        except (OSError, UnicodeDecodeError):
+            continue
+        names.add(_COLLISION_SUFFIX.sub(r"\1", path.stem), read_lesson(path) or {})
+    return names
+
+
+class WriteCtx:
+    """What a page write needs beyond the lesson: dropped link names and EM status notes.
+
+    A `[[name]]` link is removed with its Related/See clause when `dropped` (EM-ruled rows) holds
+    the name, or when `discarded` holds it and neither a wiki page nor a `kept` open row does.
     `notes` maps a lesson id to an EM status line appended to that lesson's text.
     `created` holds the repo-relative pages this finalize wrote from wiki-new verdicts: a later
     wiki-new naming one appends to it, because batched triage routinely sends sibling lessons to
     one new page.
     """
 
-    def __init__(self, dropped: Optional[set] = None, notes: Optional[Dict[str, str]] = None) -> None:
-        self.dropped = set(dropped or ())
+    def __init__(self, dropped: Container[str] = (), notes: Optional[Dict[str, str]] = None,
+                 discarded: Container[str] = (), kept: Container[str] = ()) -> None:
+        self.dropped = dropped
+        self.discarded = discarded
+        self.kept = kept
         self.notes = dict(notes or {})
         self.created: set = set()
 
@@ -931,16 +1138,21 @@ def _wiki_pages_by_stem(repo: Path) -> Dict[str, Path]:
 def render_body(repo: Path, lid: str, doc: dict, page: Path, ctx: Optional[WriteCtx]) -> str:
     """The lesson text as it lands on `page`: no frontmatter, `[[links]]` resolved, EM note appended.
 
-    A link to an EM-discarded row is removed with its clause; a link naming an existing wiki page
-    becomes a relative markdown link; any other link is left as written.
+    A link to a dropped or discarded row (see WriteCtx) is removed with its Related/See clause; one inside
+    a longer sentence leaves its name as plain text. A link naming an existing wiki page becomes a relative
+    markdown link; any other link is left as written.
     """
     ctx = ctx or WriteCtx()
     body = strip_frontmatter(str(doc.get("body") or "")).strip()
-    for slug in ctx.dropped:
-        name = re.escape(slug)
-        body = re.sub(rf"[ \t]*\(?(?:Related|See also|See|see also|see):?[ \t]*\[\[{name}\]\]\)?\.?", "", body)
-        body = body.replace(f"[[{slug}]]", "")
     pages = _wiki_pages_by_stem(repo) if _WIKILINK.search(body) else {}
+    for raw in dict.fromkeys(_WIKILINK.findall(body)):
+        target_name = raw.strip()
+        if target_name in ctx.dropped or (
+                target_name in ctx.discarded and target_name not in pages and target_name not in ctx.kept):
+            name = re.escape(raw)
+            clause = rf"(?:Related|See also|See|see also|see):?[ \t]*\[\[{name}\]\]"
+            body = re.sub(rf"[ \t]*\({clause}\.?\)|[ \t]*{clause}(?=\.|[ \t]*$)\.?", "", body, flags=re.M)
+            body = body.replace(f"[[{raw}]]", target_name)
 
     def link(m: "re.Match[str]") -> str:
         target = pages.get(m.group(1).strip())
@@ -984,30 +1196,8 @@ def _nearest_index(repo: Path, page: Path) -> Optional[Path]:
     return None
 
 
-def _register_insert(text: str, row_id: str, rel: str) -> Optional[str]:
-    """The register text with one classified row for `rel` appended under `rows:` and `counts:` refreshed.
-
-    `text` is one shard. Text-level on purpose: a yaml round-trip would rewrite every row.
-    None when the shard has no `counts:` block or already carries a row for the file.
-    """
-    nl = "\r\n" if "\r\n" in text else "\n"
-    marks = list(re.finditer(r"^counts:[ \t]*\r?$", text, re.M))
-    if not marks or f"file: {rel}{nl}" in text:
-        return None
-    at = marks[-1].start()
-    row = nl.join([
-        f"- id: {row_id}", f"  file: {rel}", "  line: null", "  rule: null", "  stated_party: null",
-        "  harmed_party: null", "  disposition: no-environment-scoped-premise",
-        "  reason: Page written by learn-lessons finalize from an upheld wiki-new verdict; no environment-scoped premise.",
-        "  predicate: read-at-source", ""])
-    head, tail = text[:at], text[at:]
-    if head and not head.endswith(nl):
-        head += nl
-    for key in ("rows_total", "no_environment_scoped_premise"):
-        tail, n = re.subn(rf"^(  {key}: )(\d+)", lambda m: f"{m.group(1)}{int(m.group(2)) + 1}", tail, count=1, flags=re.M)
-        if not n:
-            return None
-    return head + row + tail
+_REGISTER_REASON = (
+    "Page written by learn-lessons finalize from an upheld wiki-new verdict; no environment-scoped premise.")
 
 
 def _apply_wiki_new(repo: Path, src: Path, doc: dict, row: dict, target: str, dry_run: bool,
@@ -1035,7 +1225,6 @@ def _apply_wiki_new(repo: Path, src: Path, doc: dict, row: dict, target: str, dr
     if not body:
         return False, "wiki-new-empty-body"
     register = repo / REGISTER_REL
-    row_id = "rcr-" + hashlib.sha1(f"{rel}\0".encode("utf-8")).hexdigest()[:8]
     shard: Optional[Path] = None
     reg_old: Optional[str] = None  # None with a shard set: this call creates the shard
     reg_new: Optional[str] = None
@@ -1052,7 +1241,7 @@ def _apply_wiki_new(repo: Path, src: Path, doc: dict, row: dict, target: str, dr
                 base = reg_old
             else:
                 base = reg_mod.empty_shard("\r\n" if "\r\n" in idx_old else "\n")
-            reg_new = _register_insert(base, row_id, rel)
+            reg_new = reg_mod.append_page_row(base, rel, _REGISTER_REASON, "read-at-source")
             if reg_new is None:
                 return False, "wiki-new-register-unwritable"
     except (OSError, UnicodeDecodeError):
@@ -1164,37 +1353,216 @@ def _batch_records(results: object) -> List[dict]:
     return [b for b in node if isinstance(b, dict)]
 
 
-def _refute_map(refute: object) -> Dict[str, str]:
-    rows = refute.get("verdicts") if isinstance(refute, dict) else None
-    out: Dict[str, str] = {}
-    for row in rows if isinstance(rows, list) else []:
-        if isinstance(row, dict) and isinstance(row.get("id"), str) and row.get("verdict") in ("upheld", "overturned"):
-            out[row["id"]] = row["verdict"]
-    return out
+_ID_HASH_SUFFIX_RE = re.compile(r"-[0-9a-f]{12}\Z")
 
 
-_ID_HASH_SUFFIX_RE = re.compile(r"-([0-9a-f]{12})$")
+def resolve_rows(rows: object, ids: List[str], strict: bool = False) -> dict:
+    """Place model rows on the allowed ids; the triage workflow's `resolveRows` is the same rule.
 
+    Trap: slugs are cut mid-word and a model completes the word, so only the 12-hex suffix is trusted,
+    and only when exactly one id carries it. One lesson takes one row: a lone exact row beats repairs,
+    otherwise two or more claims get none; `strict` (refute) gives none to any lesson claimed twice.
 
-def _resolve_id(lid: str, batch_ids: List[str]) -> str:
-    """Map a model-echoed id back to its batch id when the model "corrected" a truncated slug.
-
-    Trap: slugs are cut mid-word (`benchmar-<hash>`) and a model completes the word, so an exact
-    match misses a verdict it plainly meant. Only the 12-hex hash suffix is trusted, and only when
-    exactly one batch id carries it; anything else stays unresolved and is rejected as before.
+    Returns `rows` (by lesson id), `repairs`, `rejected`, `contested` (id -> reason and returned ids: a
+    rejected ambiguous or duplicate row could have meant it) and `missing`.
     """
-    if lid in batch_ids:
-        return lid
-    m = _ID_HASH_SUFFIX_RE.search(lid)
-    if not m:
-        return lid
-    hits = [i for i in batch_ids if i.endswith("-" + m.group(1))]
-    return hits[0] if len(hits) == 1 else lid
+    claims: Dict[str, List[dict]] = {}
+    rejected: List[dict] = []
+    meant: Dict[str, dict] = {}
+
+    def contest(lid: str, reason: str, returned: str) -> None:
+        meant.setdefault(lid, {"reason": reason, "returned": []})["returned"].append(returned)
+
+    for row in rows if isinstance(rows, list) else []:
+        if not isinstance(row, dict) or not isinstance(row.get("id"), str):
+            continue
+        raw = row["id"]
+        lid = raw
+        if raw not in ids:
+            m = _ID_HASH_SUFFIX_RE.search(raw)
+            hits = [i for i in ids if m and i.endswith(m.group(0))]
+            if len(hits) != 1:
+                rejected.append({"id": raw, "reason": "ambiguous-id" if hits else "not-in-manifest"})
+                for hit in hits:
+                    contest(hit, "ambiguous-id", raw)
+                continue
+            lid = hits[0]
+        claims.setdefault(lid, []).append(row)
+    kept: Dict[str, dict] = {}
+    repairs: List[dict] = []
+    for lid, claimed in claims.items():
+        exact = [r for r in claimed if r["id"] == lid]
+        winner = claimed[0] if len(claimed) == 1 else exact[0] if not strict and len(exact) == 1 else None
+        for r in claimed:
+            if r is not winner:
+                rejected.append({"id": r["id"], "reason": "duplicate-id"})
+        if winner is None:
+            for r in claimed:
+                contest(lid, "duplicate-id", r["id"])
+            continue
+        if winner["id"] != lid:
+            repairs.append({"returned": winner["id"], "id": lid})
+        kept[lid] = {**winner, "id": lid}
+    return {"rows": kept, "repairs": repairs, "rejected": rejected,
+            "contested": {i: meant[i] for i in ids if i in meant and i not in kept},
+            "missing": [i for i in ids if i not in kept and i not in meant]}
+
+
+def _without_repeats(triage: object) -> object:
+    """The triage result minus rows whose raw id repeats, so one duplicate never invalidates the batch."""
+    rows = triage.get("verdicts") if isinstance(triage, dict) else None
+    if not isinstance(rows, list):
+        return triage
+    raw = [r["id"] if isinstance(r, dict) and isinstance(r.get("id"), str) else None for r in rows]
+    return {**triage, "verdicts": [r for r, i in zip(rows, raw) if i is None or raw.count(i) == 1]}
+
+
+def _batch_verdicts(batch: dict, ids: List[str]) -> Optional[dict]:
+    """One batch resolved over triage, re-ask and refute; None when the triage result is unusable.
+
+    Returns `verdicts` and `refute` keyed by batch id, `repairs` and `rejected` carrying their stage,
+    `contested` and `reasked` (the ids a re-ask would be for).
+    """
+    triage = batch.get("triage")
+    if not isinstance(triage, dict) or lc.validate_triage(_without_repeats(triage)):
+        return None
+    first = resolve_rows(triage["verdicts"], ids)
+    stages = [("triage", first)]
+    verdicts = dict(first["rows"])
+    contested = dict(first["contested"])
+    reask = batch.get("reask")
+    if isinstance(reask, dict) and not lc.validate_triage(_without_repeats(reask)):
+        second = resolve_rows(reask["verdicts"], first["missing"])
+        stages.append(("reask", second))
+        verdicts.update(second["rows"])
+        contested.update(second["contested"])
+    refute_node = batch.get("refute")
+    ruled = resolve_rows(refute_node.get("verdicts") if isinstance(refute_node, dict) else None, ids, strict=True)
+    stages.append(("refute", ruled))
+    refute = {lid: row["verdict"] for lid, row in ruled["rows"].items()
+              if row.get("verdict") in ("upheld", "overturned")}
+    if batch.get("status") == "refuted":
+        for lid, row in verdicts.items():
+            if row["verdict"] in lc.UNCHECKED_VERDICTS and lid not in ruled["rows"] and lid not in ruled["contested"]:
+                refute[lid] = "upheld"
+    return {"verdicts": verdicts, "refute": refute, "contested": contested, "reasked": first["missing"],
+            "repairs": [{**r, "stage": s} for s, res in stages for r in res["repairs"]],
+            "rejected": [{**r, "stage": s} for s, res in stages for r in res["rejected"]]}
+
+
+# --------------------------------------------------------------------------- journal collection
+
+def _journal_calls(journal: Path) -> Tuple[Dict[str, List[str]], Dict[str, object]]:
+    """(label -> its agent ids, label -> its last returned value) from a Workflow run journal."""
+    try:
+        records = [json.loads(line) for line in journal.read_text(encoding="utf-8").splitlines() if line.strip()]
+    except (OSError, ValueError) as exc:
+        raise DriverError("unusable-input", f"{journal}: {exc}") from exc
+    agents: Dict[str, List[str]] = {}
+    label_of: Dict[str, str] = {}
+    returned: Dict[str, object] = {}
+    for rec in records:
+        if not isinstance(rec, dict) or not isinstance(rec.get("agentId"), str):
+            continue
+        aid = rec["agentId"]
+        if rec.get("type") == "started" and isinstance(rec.get("label"), str):
+            label_of[aid] = rec["label"]
+            agents.setdefault(rec["label"], []).append(aid)
+        elif rec.get("type") == "result" and aid in label_of and rec.get("result") is not None:
+            returned[label_of[aid]] = rec["result"]
+    return agents, returned
+
+
+def _call_tokens(journal: Path, agent_ids: List[str]) -> Optional[int]:
+    """Transcript total over every agent of one call; None when there is none or any is unreadable."""
+    totals = []
+    for aid in agent_ids:
+        try:
+            totals.append(bench.transcript_tokens(journal.parent / f"agent-{aid}.jsonl"))
+        except (OSError, ValueError, TypeError, AttributeError):
+            return None
+    return None if not totals or None in totals else sum(totals)
+
+
+def collect_journal(journal: Path, prepared: dict) -> Tuple[dict, dict]:
+    """(synth-results.json, budget-ledger.json) contents rebuilt from a triage run's own files."""
+    if len(journal.parents) < 4:
+        raise DriverError("unusable-input", f"{journal} is not inside a workflow run directory")
+    returned_path = journal.parents[3] / "workflows" / f"{journal.parent.name}.json"
+    doc = read_json(returned_path)
+    result = doc.get("result") if isinstance(doc, dict) else None
+    if isinstance(result, str):
+        try:
+            result = json.loads(result)
+        except ValueError:
+            result = None
+    if not isinstance(result, dict) or not isinstance(result.get("batches"), list) \
+            or not isinstance(result.get("budget_ledger"), dict):
+        raise DriverError("unusable-input", f"{returned_path}: no triage result with `batches` and `budget_ledger`")
+    if result.get("run_id") != prepared.get("runId"):
+        raise DriverError("journal-run-mismatch",
+                          f"journal run {result.get('run_id')!r} is not prepared run {prepared.get('runId')!r}")
+    agents, returns = _journal_calls(journal)
+
+    payloads = {p.get("batch_id"): (n, p) for n, p in enumerate(prepared["synth"].get("payloads", []), 1)}
+    records = []
+    for batch in result["batches"]:
+        bid = batch.get("batch_id") if isinstance(batch, dict) else None
+        if bid not in payloads:
+            raise DriverError("unusable-input", f"{returned_path}: batch {bid!r} is not in prepared.json")
+        n, payload = payloads[bid]
+        status = batch.get("status")
+        if status in ("refuted", "refute-failed") and returns.get(f"triage-{n}") is None:
+            raise DriverError("unusable-input", f"{journal}: no result for triage-{n}; the journal is incomplete")
+        records.append({"batch_id": bid, "ids": [e["id"] for e in payload.get("lessons", [])], "status": status,
+                        "triage": returns.get(f"triage-{n}"), "reask": returns.get(f"reask-{n}"),
+                        "refute": returns.get(f"refute-{n}")})
+
+    ledger = dict(result["budget_ledger"])
+    by_call = []
+    for call in ledger.get("by_call") or []:
+        tokens = _call_tokens(journal, agents.get(call.get("label"), []))
+        by_call.append({**call, "measured": tokens is not None,
+                        "charged": call.get("charged") if tokens is None else tokens})
+    spent = sum(int(c["charged"] or 0) for c in by_call)
+    ledger.update({"estimated_spent": ledger.get("spent"), "spent": spent,
+                   "remaining": max(int(ledger.get("budget_tokens") or 0) - spent, 0),
+                   "unmeasured_calls": sum(1 for c in by_call if not c["measured"]),
+                   "by_call": by_call, "measured_from": str(journal)})
+    ledger.pop("checkpoint_lines", None)
+    ledger.pop("checkpoints", None)
+    return {"synth_results": records}, ledger
+
+
+def _triage_discards(repo: Path, batches: List[dict], manifest: set, rulings: Dict[str, str]) -> set:
+    """Ids finalize will close as `discard` from triage, under the same guards as its apply loop."""
+    out: set = set()
+    seen: set = set()
+    for batch in batches:
+        ids = [i for i in batch.get("ids", []) if isinstance(i, str)]
+        parsed = (None if batch.get("status") == "budget-exhausted"
+                  else _batch_verdicts(batch, [i for i in ids if i in manifest]))
+        if parsed is None:
+            seen.update(ids)
+            continue
+        verdicts, refute = parsed["verdicts"], parsed["refute"]
+        for lid, row in sorted(verdicts.items()):
+            if lid not in manifest or lid in seen:
+                continue
+            seen.add(lid)
+            if lid not in rulings and refute.get(lid) == "upheld" and row["verdict"] == "discard" \
+                    and apply_verdict(repo, lid, row, dry_run=True)[0]:
+                out.add(lid)
+        seen.update(i for i in ids if i in manifest)
+    return out
 
 
 def _remaining(ledger: object, budget_override: Optional[int]) -> int:
     if not isinstance(ledger, dict):
         raise DriverError("unusable-input", "budget-ledger.json must be an object")
+    if ledger.get("unmeasured_calls") and not ledger.get("measured_from"):
+        raise DriverError("unusable-input", "budget-ledger.json holds unmeasured estimates: pass --journal "
+                                            "<journal.jsonl from the completion notice>")
     spent = ledger.get("spent")
     slice_budget = budget_override if budget_override is not None else ledger.get("slice_budget_tokens")
     if slice_budget is not None:
@@ -1256,20 +1624,46 @@ def _em_rulings(run_dir: Path) -> Tuple[Dict[str, str], Dict[str, str]]:
     return discards, notes
 
 
-def finalize(run_dir: Path, repo_override: Optional[Path], budget_override: Optional[int], dry_run: bool) -> dict:
+def finalize(run_dir: Path, repo_override: Optional[Path], budget_override: Optional[int], dry_run: bool,
+             journal: Optional[Path] = None) -> dict:
     prepared = read_json(run_dir / "prepared.json")
     if not isinstance(prepared, dict) or not isinstance(prepared.get("synth"), dict):
         raise DriverError("unusable-input", f"{run_dir / 'prepared.json'} is not a prepared.json")
     repo = (repo_override or Path(str(prepared.get("repo") or ""))).resolve()
     if not (repo / LESSONS_DIR).is_dir():
         raise DriverError("unusable-input", f"{repo / LESSONS_DIR} is not a directory")
-    batches = _batch_records(read_json(run_dir / "synth-results.json"))
-    remaining = _remaining(read_json(run_dir / "budget-ledger.json"), budget_override)
+    results_path, ledger_path = run_dir / "synth-results.json", run_dir / "budget-ledger.json"
+    if journal is not None:
+        results, ledger = collect_journal(journal, prepared)
+        if not dry_run:
+            write_json(results_path, results)
+            write_json(ledger_path, ledger)
+    else:
+        for path in (results_path, ledger_path):
+            if not path.is_file():
+                raise DriverError("unusable-input", f"{path} is missing: pass --journal "
+                                                    "<journal.jsonl from the completion notice>")
+        results, ledger = read_json(results_path), read_json(ledger_path)
+    batches = _batch_records(results)
+    remaining = _remaining(ledger, budget_override)
     rulings, notes = _em_rulings(run_dir)
-    ctx = WriteCtx({row_slug(lid) for lid in rulings}, notes)
-
-    manifest = {e["id"] for p in prepared["synth"].get("payloads", []) for e in p.get("lessons", [])
+    payloads = prepared["synth"].get("payloads", [])
+    manifest = {e["id"] for p in payloads for e in p.get("lessons", [])
                 if isinstance(e, dict) and isinstance(e.get("id"), str)}
+    by_call = [c for c in ledger.get("by_call") or [] if isinstance(c, dict)]
+    ran = {c.get("label") for c in by_call}
+    position = {p.get("batch_id"): n for n, p in enumerate(payloads, 1)}
+    id_repairs: List[dict] = []
+    reasked: List[str] = []
+    # Built before any page is written: a page can land before the row it links to is closed.
+    discarding = _triage_discards(repo, batches, manifest, rulings)
+    ruled = RowNames()
+    for lid in rulings:
+        ruled.add(lid, read_lesson(repo / LESSONS_DIR / f"{lid}.yaml") or {})
+    discarded = archived_discards(repo)
+    for lid in discarding:
+        discarded.add(lid, read_lesson(repo / LESSONS_DIR / f"{lid}.yaml") or {})
+    ctx = WriteCtx(ruled, notes, discarded, open_row_names(repo, discarding | set(rulings)))
     report: dict = {"phase": "finalize", "run_id": prepared.get("runId"), "run_dir": str(run_dir),
                     "agent_spawns": 0, "dry_run": dry_run}
     closed: List[dict] = []
@@ -1292,26 +1686,24 @@ def finalize(run_dir: Path, repo_override: Optional[Path], budget_override: Opti
         bid = batch.get("batch_id")
         ids = [i for i in batch.get("ids", []) if isinstance(i, str)]
         status = batch.get("status")
+        parsed = _batch_verdicts(batch, [i for i in ids if i in manifest])
+        if parsed is not None:
+            id_repairs += [{**r, "batch_id": bid} for r in parsed["repairs"]]
+            rejected += [{**r, "batch_id": bid} for r in parsed["rejected"]]
+            if f"reask-{position.get(bid)}" in ran or batch.get("reask") is not None:
+                reasked += parsed["reasked"]
         if status == "budget-exhausted":
             triage_exhausted += [i for i in ids if i in manifest and i not in seen]
             seen.update(ids)
             continue
-        triage = batch.get("triage")
-        if not isinstance(triage, dict) or lc.validate_triage(triage):
+        if parsed is None:
             for i in ids:
                 if i in manifest and i not in seen:
                     unrefuted.append({"id": i, "verdict": None, "batch_id": bid, "reason": "triage-result-invalid"})
             seen.update(ids)
             continue
-        verdicts = {}
-        for row in triage["verdicts"]:
-            rid = _resolve_id(row["id"], ids)
-            verdicts[rid] = {**row, "id": rid}
-        refute = {_resolve_id(k, ids): v for k, v in _refute_map(batch.get("refute")).items()}
+        verdicts, refute = parsed["verdicts"], parsed["refute"]
         for lid, row in sorted(verdicts.items()):
-            if lid not in manifest:
-                rejected.append({"id": lid, "reason": "not-in-manifest", "batch_id": bid})
-                continue
             if lid in seen:
                 continue
             seen.add(lid)
@@ -1360,8 +1752,12 @@ def finalize(run_dir: Path, repo_override: Optional[Path], budget_override: Opti
                 seeds[lid] = seed_of(row)
         for i in ids:
             if i in manifest and i not in seen:
-                unrefuted.append({"id": i, "verdict": None, "batch_id": bid, "reason": "no-triage-verdict"})
+                claim = parsed["contested"].get(i)
+                why = {"reason": "no-triage-verdict"} if claim is None else claim
+                unrefuted.append({"id": i, "verdict": None, "batch_id": bid, **why})
                 seen.add(i)
+    unrefuted += [{"id": i, "verdict": None, "batch_id": None, "reason": "not-triaged"}
+                  for i in sorted(manifest - seen)]
 
     handed_back += [{"id": i, "verdict": None, "target": "", "reason": "unreadable"}
                     for i in prepared.get("unreadable", []) if isinstance(i, str)]
@@ -1379,6 +1775,9 @@ def finalize(run_dir: Path, repo_override: Optional[Path], budget_override: Opti
         "closed": closed, "already_closed": already_closed, "malformed": malformed, "handed_back": handed_back,
         "rejected": rejected, "unappliable": unappliable,
         "unrefuted": unrefuted,
+        "id_repairs": id_repairs, "reasked": sorted(reasked),
+        "tokens": {"spent": ledger.get("spent"), "estimated_spent": ledger.get("estimated_spent"),
+                   "unmeasured_calls": [c.get("label") for c in by_call if c.get("measured") is False]},
         "deferred": [i for i in prepared.get("deferred", []) if isinstance(i, str)],
         "triage_budget_exhausted": sorted(triage_exhausted),
         "residue_for_grind": admitted, "grind_budget_exhausted": over,
@@ -1407,6 +1806,7 @@ def main(argv: List[str]) -> int:
     f = sub.add_parser("finalize")
     f.add_argument("--run-dir", required=True)
     f.add_argument("--repo-root")
+    f.add_argument("--journal")
     f.add_argument("--budget-tokens", type=int)
     f.add_argument("--dry-run", action="store_true")
     ns = ap.parse_args(argv)
@@ -1417,10 +1817,10 @@ def main(argv: List[str]) -> int:
                              age_cutoff(ns.age_cutoff, ns.age_days), ns.invoke_bin, ns.apply_timeout)
         else:
             result = finalize(Path(ns.run_dir).resolve(), Path(ns.repo_root).resolve() if ns.repo_root else None,
-                              ns.budget_tokens, ns.dry_run)
+                              ns.budget_tokens, ns.dry_run, Path(ns.journal).resolve() if ns.journal else None)
     except DriverError as exc:
         print(json.dumps({"status": "error", "halted": exc.code, "detail": exc.detail, "agent_spawns": 0}))
-        return 2 if exc.code in ("unusable-input", "bad-run-id") else 1
+        return 2 if exc.code in ("unusable-input", "bad-run-id", "journal-run-mismatch") else 1
     print(json.dumps(result))
     return 0
 

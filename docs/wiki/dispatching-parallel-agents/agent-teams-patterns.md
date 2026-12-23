@@ -368,3 +368,22 @@ and test-deletion dispatches.
 
 On a concurrent branch, hot shared files change between reads. Commit only the explicit paths you
 own, never directory globs, and verify the commit against `HEAD` before reporting it.
+
+## Named teammates carry two different agent_id forms
+
+Historical note, 2026-06-30 (harness 2.1.185). A session with two real Agent dispatches reported zero because a named teammate had two agent ids with no literal value in common:
+
+- EM side (PostToolUse:Agent): `<name>@session-<short-sid>`.
+- Subagent side (the teammate's own tool hooks): `a<name>-<16hex>`, with the full session uuid in top-level `session_id`.
+
+Hooks that accepted only bare hex ids missed both forms. This affected dispatch counting, the subagent plan-body write block (which failed open) and per-agent touched-file tracking. For unnamed agents both sides saw the same bare hex id.
+
+The join key is the EM-side id, which the subagent side can reconstruct: strip the leading `a` and the trailing `-<16hex>` to get the name, and take the first 8 characters of `session_id`. The design put this in one shared identity resolver rather than a parallel key namespace.
+
+## Named teammates have a different agent-id shape from unnamed subagents
+
+An unnamed dispatch has a bare-hex agent id (`^[a-f0-9]{12,}$`). A named Agent Teams teammate is recorded on the EM side as `<name>@session-<first 8 of session_id>`, while its own hook payload carries `a<name>-<16 hex>`. A hook that accepts only hex silently misses teammates.
+
+- Route every id through `resolve_subagent_identity(agent_id, session_id)`. Bare hex passes through, the teammate shape maps to the canonical id, and anything else returns empty (fail-closed).
+- The EM-side writer records the id the harness sends, verbatim. Only the resolver rebuilds it, through `cs_build_canonical_agent_id`; a change of id shape has to reach both.
+- If two dispatches collide on one canonical id with different `subagent_type` values, the writer marks the existing row `AMBIGUOUS`, and the plan-body write guard blocks on it as it does for an executor. A suffixed second row would not work, because the resolver can only reconstruct the unsuffixed id.

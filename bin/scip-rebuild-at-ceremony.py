@@ -7,7 +7,7 @@ it; this is that call, invoked from `handoff`, `workstream-complete`, and
 `merging-to-main` after each ceremony's own commit lands.
 
 Binary resolution is by `machine-local get project_rag.bin.project_rag_cli`; a key naming a
-missing file falls back to the installed `example-retrieval-repo-cli` (PATH, interpreter Scripts dirs)
+missing file falls back to the installed `project-rag-cli` (PATH, interpreter Scripts dirs)
 and the spawned line names the stale pointer. No cwd-relative fallback; the registry is never
 rewritten. A missing key skips only on a box without example-retrieval-repo (`repos.project_rag` unset);
 with example-retrieval-repo registered, it -- like a key naming a file that no longer exists -- prints a `defect -- <reason>`
@@ -193,9 +193,9 @@ def _resolve_registry_key(key: str) -> tuple[str | None, str | None]:
 
 
 def _installed_cli() -> Path | None:
-    """The installed `example-retrieval-repo-cli`: PATH first, then the Scripts dirs of the running
+    """The installed `project-rag-cli`: PATH first, then the Scripts dirs of the running
     interpreter, the console interpreter and the user scheme. None when none holds it."""
-    found = shutil.which("example-retrieval-repo-cli")
+    found = shutil.which("project-rag-cli")
     if found:
         return Path(found)
     dirs: list[str] = []
@@ -205,7 +205,7 @@ def _installed_cli() -> Path | None:
         base = Path(interp).parent
         dirs.extend((str(base / "Scripts"), str(base)))
     for d in dict.fromkeys(dirs):
-        found = shutil.which("example-retrieval-repo-cli", path=d)
+        found = shutil.which("project-rag-cli", path=d)
         if found:
             return Path(found)
     return None

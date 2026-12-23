@@ -1,5 +1,6 @@
 ---
 name: uhura
+engine-role: none
 disable-model-invocation: true
 description: "PM-GATED. Hold this repo's PM comms channel: gate what reaches the PM."
 allowed-tools: ["Read", "Bash", "Glob", "Grep", "SendMessage", "ListAgents", "PushNotification", "Agent", "ToolSearch"]

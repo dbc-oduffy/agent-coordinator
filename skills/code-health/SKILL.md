@@ -1,5 +1,6 @@
 ---
 name: code-health
+engine-role: none
 description: "Night-shift code review: apply findings, track."
 allowed-tools: ["Read", "Write", "Edit", "Bash", "Grep", "Glob", "Agent"]
 argument-hint: (no arguments needed)

@@ -1,7 +1,7 @@
 ---
 name: app-session
 description: "Census/launch/teardown/validate for a repo's declared app."
-version: 1.0.0
+engine-role: none
 allowed-tools: ["Read", "Bash"]
 ---
 

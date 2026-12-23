@@ -6,13 +6,22 @@ overlay applies; "rules: unknown -- <error>" and exit 1 when the brief or its **
 families, keep a byte-exact `.prev` copy of any inventory they overwrote, and delete or move no inventory?"
 from the scouts' transcripts. `scout-gate` (same arguments) adds the inventory line-count check and prints
 {ok, failed, remedy, checks, stdout}, where `failed` names the chunks to re-scout. `evidence --brief <scope.md> --scratch <dir> --backend <name>` answers, before
-any scout runs, "will `scout` be able to read this fire's scouts?". `synthesis --brief <scope.md> --synthesis <file>` answers "does the
+any scout runs, "will `scout` be able to read this fire's scouts?", and takes this fire's backup of the chunk
+inventories, ok:false when it cannot. `synthesis --brief <scope.md> --synthesis <file>` answers "does the
 synthesis end with the declared sections?". A passing `scout` also leaves a per-chunk inventory proof in the scratch dir,
 which a later fire needs to carry that scout; it is refused if any writer of that chunk in that fire lost, lossily copied,
 deleted or moved the inventory, or left a copy that cannot be checked. The three gates print one JSON object {ok, rules, failed, remedy,
 checks, gate}, where `gate` is {path, sha256} of this script as it ran, and always exit 0 on a decided result; the calling stage reads `ok`. Unreadable input is ok:false,
 never a pass. No overlay applying is ok:true with rules "none", except that `scout` still fails a chunk whose
 inventory its transcripts show overwritten without a `.prev` copy.
+
+For stage scout, rescout or stub over a scope whose Chunks table has a Scout column, `brief` also needs
+`--key` and `--scratch`: it reuses the fire backup `evidence` took (or takes it when there is none), takes the
+writer's own backups (`research_inventory_capture`), appends the writer's `## Your assignment` block, and on any
+failure prints nothing on stdout, `no brief: <reason>` on stderr and exits 1.
+For a scratch folder with a Codex fire or a pipeline-research name, the scout checks then judge each chunk a
+writer wrote against the receipt of the keyed brief that owns the chunk and ran before that write: that
+receipt's pre-image replaces a missing worker copy.
 """
 
 from __future__ import annotations
@@ -22,6 +31,7 @@ import ctypes
 import fnmatch
 import hashlib
 import json
+import math
 import os
 import re
 import shlex
@@ -32,6 +42,7 @@ from datetime import datetime
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import research_inventory_capture as capture_mod  # noqa: E402
 import research_rules_layer as layer_mod  # noqa: E402
 
 CHUNKS = "ABCD"
@@ -39,8 +50,18 @@ MIN_INVENTORY_LINES = 30
 _MISSING = "inventory is missing"
 _UNBOUND = "no run-bound scout wrote this inventory"
 _UNNAMED = "no scout transcript names this chunk's inventory"
+_ABSENT_UNBOUND = "the chunk's first writer ran no keyed brief, and no inventory existed before it"
 # Findings that lose nothing, so `scout-gate` re-scouts the chunk instead of halting.
-_RESCOUTABLE = (_MISSING, _UNBOUND, _UNNAMED)
+_RESCOUTABLE = (_MISSING, _UNBOUND, _UNNAMED, _ABSENT_UNBOUND)
+# Findings no re-scout can undo.
+_NO_CAPTURE = "no-stage-capture"
+_NOT_ASSIGNED = "not-assigned"
+_INCOMPLETE = "capture-incomplete"
+_CAPTURE_STAGES = ("scout", "rescout", "stub")
+_BRIEF_CALL = re.compile(
+    r"""research-rules-gate\.py["']?[ \t]+brief\b((?:[ \t]+(?:"[^"\n]*"|'[^'\n]*'|[^\s;&|<>()"']+)+)*)""")
+_ARGUMENT = re.compile(r"""(?:"[^"\n]*"|'[^'\n]*'|[^\s"']+)+""")
+_ASSIGNMENT_STAGE = re.compile(r"^## Your assignment\n\nstage: (\w+)$", re.M)
 EOR_STAGES = ("specialist", "synthesizer")
 _PATH_FIELD = re.compile(r"^\*\*Path:\*\*[ \t]*(.+?)[ \t]*$", re.M)
 _HTML_COMMENT = re.compile(r"<!--.*?(?:-->|$)")
@@ -83,16 +104,28 @@ def _verdict(ok: bool, layers: list[dict], remedy=None, checks=None, failed=None
     }
 
 
-def _resolve(brief: Path, plugin_roots, resolve_key) -> tuple[list[dict], list[str], dict | None]:
-    """`(layers, issues, error_verdict)` for the brief's target repo."""
+def _no_families_reason(layers: list[dict], unmatched: list[dict]) -> str:
+    """Why no scout tool family is required of this run."""
+    if layers:
+        names = ", ".join(layer["plugin"] for layer in layers)
+        return f"research rules apply ({names}) but declare no scout tool families"
+    if not unmatched:
+        return f"no research rules apply: no rules file ({layer_mod.DECLARATION}) found among the installed plugins"
+    found = "; ".join(f"{u['file']} did not match this repo (triggers: {', '.join(u['triggers'])})"
+                      for u in unmatched)
+    return f"no research rules apply: {found}"
+
+
+def _resolve(brief: Path, plugin_roots, resolve_key) -> tuple[list[dict], list[dict], dict | None]:
+    """`(layers, unmatched, error_verdict)` for the brief's target repo."""
     repo, err = target_repo(brief)
     if repo is None:
         return [], [], {"ok": False, "rules": "unknown", "failed": [], "remedy": [err], "checks": {}}
     found = layer_mod.read_layers(repo, plugin_roots, resolve_key)
     if found["issues"]:
         remedy = [f"fix the research rules declaration: {i}" for i in found["issues"]]
-        return found["layers"], found["issues"], _verdict(False, found["layers"], remedy, {"issues": found["issues"]})
-    return found["layers"], [], None
+        return found["layers"], found["unmatched"], _verdict(False, found["layers"], remedy, {"issues": found["issues"]})
+    return found["layers"], found["unmatched"], None
 
 
 def projects_root(override=None) -> Path:
@@ -375,16 +408,20 @@ def out_of_tree_repo(repo: "Path | None", cwd: "Path | None" = None) -> "str | N
     return repo.name
 
 
-def _tool_counts(path: Path, wanted: set[str], repo: "str | None" = None) -> dict[str, int]:
+def _tool_counts(path: Path, wanted: set[str], repo: "str | None" = None,
+                 refused_calls: "dict[Path, int] | None" = None) -> dict[str, int]:
     """Attempts per wanted tool name: every `tool_use` block counts, whatever its tool_result.
 
     With `repo` set (an out-of-tree target), only calls whose `repo` argument names it count.
+    `refused_calls[path]` receives how many of the counted calls have an error result.
     """
     counts: dict[str, int] = {}
+    counted: list = []
+    errored: set = set()
     try:
         with path.open("r", encoding="utf-8", errors="replace") as fh:
             for line in fh:
-                if '"tool_use"' not in line:
+                if '"tool_use' not in line:
                     continue
                 try:
                     rec = json.loads(line)
@@ -392,14 +429,29 @@ def _tool_counts(path: Path, wanted: set[str], repo: "str | None" = None) -> dic
                     continue
                 content = (rec.get("message") or {}).get("content") if isinstance(rec, dict) else None
                 for block in content if isinstance(content, list) else []:
-                    if isinstance(block, dict) and block.get("type") == "tool_use" and block.get("name") in wanted:
+                    if not isinstance(block, dict):
+                        continue
+                    if block.get("type") == "tool_result" and block.get("is_error"):
+                        errored.add(block.get("tool_use_id"))
+                    elif block.get("type") == "tool_use" and block.get("name") in wanted:
                         arg = (block.get("input") or {}).get("repo")
                         if repo is not None and not (isinstance(arg, str) and _repo_name(arg) == _repo_name(repo)):
                             continue
                         counts[block["name"]] = counts.get(block["name"], 0) + 1
+                        counted.append(block.get("id"))
     except OSError:
         pass
+    if refused_calls is not None:
+        refused_calls[path] = sum(1 for call in counted if call is not None and call in errored)
     return counts
+
+
+def _label_refused(entry: dict, counts: dict[str, int], refusals: int) -> None:
+    """Label a chunk entry whose counted required searches were all refused or errored."""
+    attempts = sum(counts.values())
+    if attempts and refusals == attempts:
+        entry["refused_searches"] = {"label": "all required searches refused or errored",
+                                     "attempts": attempts, "refusals": refusals}
 
 
 def _slashes(text: str) -> str:
@@ -506,13 +558,38 @@ def _claude_events(path: Path) -> list[tuple]:
             if isinstance(output, str):
                 output = output.split("\n\n<system-reminder>")[0]
             events += [(t, kind, new, _TRIMMED) for t, kind, new, _ in _shown_file(args["command"], output)]
-            events += _command_events(args["command"])
+            # A keyed brief counts only when its printed assignment block shows the stage it ran as.
+            block = _ASSIGNMENT_STAGE.search(output.replace("\r\n", "\n")) if isinstance(output, str) else None
+            events += [(t, kind, new, block.group(1)) if kind == "brief" else (t, kind, new, old)
+                       for t, kind, new, old in _command_events(args["command"]) if kind != "brief" or block]
     return events
+
+
+def _brief_events(command: str) -> list[tuple[int, tuple]]:
+    """`(position, ("", "brief", (key, scratch), None))` for each keyed brief command `command` runs."""
+    code = command.replace("\\\n", "  ")
+    for pattern in (_HEREDOC, _HERE_STRING):
+        code = pattern.sub(lambda m: " " * len(m.group(0)) if pattern is _HERE_STRING
+                           else m.group(1) + " " * (len(m.group(0)) - len(m.group(1))), code)
+    expand = _expander(command, {name: _unquote(val) for name, val in _PS_ASSIGN.findall(command)})
+    out = []
+    for call in _BRIEF_CALL.finditer(code):
+        words = _ARGUMENT.findall(call.group(1))
+        options = {}
+        for i, word in enumerate(words):
+            name, eq, value = word.partition("=")
+            if name in ("--key", "--scratch"):
+                options[name] = _unquote(value if eq else (words[i + 1] if i + 1 < len(words) else ""))
+        if options.get("--key") and options.get("--scratch"):
+            event = ("", "brief", (options["--key"], expand(options["--scratch"])[0]), None)
+            out.append((call.start(), event))
+    return out
 
 
 def _command_events(command: str) -> list[tuple]:
     writes = [(pos, (t, "copy" if source else "append" if a else "truncate", None, source))
               for pos, t, a, source in _shell_write_events(command)]
+    writes += _brief_events(command)
     expand = _expander(command)
     writes += [(m.start(), (t, "append", None, None)) for m in _IN_PLACE.finditer(command)
                for word in re.findall(_TOKEN, m.group(1)) for t in expand(_unquote(word))]
@@ -571,17 +648,19 @@ def _proof_sha(chunk: str, scratch: Path, transcript: Path) -> "str | None":
 
 
 def _writer_losses(chunk: str, scratch: Path, legs: list[list[tuple]], paths: list[Path],
-                   first: int = 0) -> list[tuple[Path, str]]:
+                   first: int = 0, proven: "dict[Path, bytes] | None" = None) -> list[tuple[Path, str]]:
     """`(writer, reason)` in order for every writer from index `first` that deleted or moved the inventory,
     or changed it without its own proven byte-exact `.prev` of the bytes the writers before it left.
 
     `legs[i]` are the events of `paths[i]`, oldest first; writers before `first` only supply the preimage.
-    A later writer's copy never clears a loss.
+    A later writer's copy never clears a loss. `proven` holds, per writer with a stage capture of this chunk,
+    the pre-image bytes its receipt records (empty when no inventory existed).
     """
     out = []
     for i in range(first, len(legs)):
         until = _mtime(paths[i]) if i + 1 < len(legs) else float("inf")
-        reason = _overwrote_without_prev(chunk, scratch, legs[:i], legs[i], paths[:i], until, paths[i])
+        reason = _overwrote_without_prev(chunk, scratch, legs[:i], legs[i], paths[:i], until, paths[i],
+                                         (proven or {}).get(paths[i]))
         if reason:
             out.append((paths[i], reason))
     return out
@@ -685,9 +764,10 @@ def _own_copies(chunk: str, scratch: Path, target: str, earlier_names: set[str],
     name = _leaf(target)
     if not _runtime_named(name):
         named = scratch / name
-        return [named] if _created(named, earlier_names, since) else []
+        return [named] if not capture_mod.is_stage_copy(name) and _created(named, earlier_names, since) else []
     found = sorted(scratch.glob(f"{chunk}-inventory.prev-*"))
-    return [p for p in found if _created(p, earlier_names, since) and _born(p) <= until]
+    return [p for p in found if not capture_mod.is_stage_copy(p.name)
+            and _created(p, earlier_names, since) and _born(p) <= until]
 
 
 def _recopied(rest: list[tuple], name: str, inventory: set[str]) -> bool:
@@ -706,7 +786,7 @@ def _recopied(rest: list[tuple], name: str, inventory: set[str]) -> bool:
     return False
 
 
-def _lossy_copy(copies: list[Path], new, witness: "str | None", sha) -> "bool | None":
+def _lossy_copy(copies: list[Path], new, witness: "str | bytes | None", sha) -> "bool | None":
     """True when no `.prev` in `copies` equals the witnessed preimage byte for byte, False when one does,
     None when there is no witness or nothing to compare.
 
@@ -725,7 +805,7 @@ def _lossy_copy(copies: list[Path], new, witness: "str | None", sha) -> "bool | 
         return None
     if witness is None:
         return not any(hashlib.sha256(data).hexdigest() == sha for data in found)
-    return witness.encode("utf-8") not in found
+    return (witness if isinstance(witness, bytes) else witness.encode("utf-8")) not in found
 
 
 def _rewritten(text: "str | None", kind: str, new, old) -> "str | None":
@@ -742,7 +822,8 @@ def _rewritten(text: "str | None", kind: str, new, old) -> "str | None":
 
 def _overwrote_without_prev(chunk: str, scratch: Path, earlier: list[list[tuple]], scored: list[tuple],
                             earlier_paths: "list[Path] | None" = None,
-                            until: float = float("inf"), own: "Path | None" = None) -> "str | None":
+                            until: float = float("inf"), own: "Path | None" = None,
+                            pre: "bytes | None" = None) -> "str | None":
     """Why the scored scout's handling of `<chunk>-inventory.md` fails, or None.
 
     "deleted": it deleted or moved the inventory. `_LOST`: it wrote the inventory before copying it while
@@ -754,12 +835,16 @@ def _overwrote_without_prev(chunk: str, scratch: Path, earlier: list[list[tuple]
     inventory before this writer changed it) as witnessed by an earlier write call or by the proof of the
     last earlier writer. A read witnesses nothing. "lossy": the bytes differ from that witness. `_UNPROVEN`:
     no such proof, whether or not the inventory holds entries. A path is this writer's only when no earlier
-    event names it; it is refused when born before the earlier writers' end, or before the start its own
-    transcript `own` shows, and when neither dates the writer. `until` bounds when a run-time-named copy
+    event names it; it is refused when born at or before the earlier writers' end, or before the start its
+    own transcript `own` shows, and when neither dates the writer. `until` bounds when a run-time-named copy
     may appear.
+
+    `pre`, the pre-image a stage capture proves, stands in for the missing worker copy: the first-write refusal
+    is skipped and `pre`'s entries are exempt from the dropped-entry checks. A lossy worker copy still fails.
     """
     if _removed(chunk, scratch, scored):
         return _DELETED
+    exempt = set() if pre is None else _entries(pre.decode("utf-8", "replace"))
     inventory = _needles(scratch, f"{chunk}-inventory.md")
     copy = _needles(scratch, f"{chunk}-inventory.prev-")
     held: set[str] = set()
@@ -803,7 +888,7 @@ def _overwrote_without_prev(chunk: str, scratch: Path, earlier: list[list[tuple]
     earlier_names = {name for events in earlier for name in _prev_names(events, copy)}
     dates = [_mtime(p) for p in earlier_paths or []]
     if own and (start := _started(own)) is not None:
-        dates.append(start)
+        dates.append(math.nextafter(start, -math.inf))  # a coarse clock ties a birth with the start
     since = max(dates, default=None)
     for i, (target, kind, new, old) in enumerate(scored):
         if kind not in ("read", "delete") and _names(target, copy):
@@ -812,28 +897,36 @@ def _overwrote_without_prev(chunk: str, scratch: Path, earlier: list[list[tuple]
             copies = _own_copies(chunk, scratch, target, named, since, until)
             if kind == "copy" and not touched and not _GLOB.search(old) and _covers(old, inventory):
                 if copies and not _recopied(scored[i + 1:], name, inventory):
-                    return None
+                    if pre is None:
+                        return None
+                    continue
+            elif pre == b"":
+                continue
             else:
                 # The write call's own text stands in only for a literal name that left no file behind.
                 gone = (not _runtime_named(name) and name.lower() not in named
                         and not (scratch / name).exists()
                         and not any(k == "delete" and _leaf(t) == name for t, k, _, _ in scored[i + 1:]))
-                before = preimage if touched else witness
+                before = pre if pre is not None else preimage if touched else witness
                 sha = None
                 if before is None and earlier_paths:
                     sha = _proof_sha(chunk, scratch, earlier_paths[-1])
                 lossy = _lossy_copy(copies, new if gone else None, before, sha)
                 if lossy is not None:
-                    return _LOSSY if lossy else None
+                    if pre is None:
+                        return _LOSSY if lossy else None
+                    if lossy:
+                        return _LOSSY
+                    continue
             return _UNPROVEN
         if not _names(target, inventory):
             continue
-        if kind != "read" and not touched and (foreign or bool(_entries(content or ""))):
+        if pre is None and kind != "read" and not touched and (foreign or bool(_entries(content or ""))):
             return _LOST
-        if kind == "truncate" and new is not None and any(e not in new for e in held):
+        if kind == "truncate" and new is not None and any(e not in new for e in held - exempt):
             return _LOST
         if kind == "edit":
-            gone = {e for e in _entries(old) if e not in new}
+            gone = {e for e in _entries(old) if e not in new} - exempt
             if gone and (any(e.startswith("### ") for e in gone) or not _entries(new)):
                 return _LOST
         if kind != "read" and not touched:
@@ -862,9 +955,21 @@ def _read_object(path: Path) -> dict:
     return _json_object(path.read_text(encoding="utf-8"))
 
 
-def _fire_registry(repo: Path) -> Path:
-    from coordinator_core.session_hub_path import hub_for_root
+def _engine_hub_for_root() -> Callable:
+    """The engine's `hub_for_root`; a bare interpreter finds the engine through the plugin's resolver."""
+    try:
+        from coordinator_core.session_hub_path import hub_for_root
+    except ImportError:
+        sys.path.append(str(Path(__file__).resolve().parents[2] / "bin" / "lib"))
+        from cc_invoke import resolve_engine_root
 
+        sys.path.append(str(resolve_engine_root(__file__)))
+        from coordinator_core.session_hub_path import hub_for_root
+    return hub_for_root
+
+
+def _fire_registry(repo: Path) -> Path:
+    hub_for_root = _engine_hub_for_root()
     hub = hub_for_root(str(repo))
     if hub is None:
         raise ValueError(f"engine session hub could not be resolved for {repo}")
@@ -1003,7 +1108,44 @@ def _run_terminal(scratch: Path, run: str, found: "dict | Exception") -> bool:
 
 
 def _codex_fire(scratch: Path, run_id: "str | None" = None) -> tuple[Path, Path] | None:
-    """The repo and artifact directory of the fire that drove this scratch folder, None for an in-session one.
+    """The repo and artifact directory of the Codex fire that drove this scratch folder, None for any other."""
+    record = _driving_fire(scratch, run_id)
+    return None if record is None else _recorded_codex_fire(scratch, record)
+
+
+def _in_pipeline_folder(scratch: Path) -> bool:
+    return (scratch.parent.name == "warp" and scratch.parent.parent.name == "scratch"
+            and scratch.name.startswith("pipeline-research-"))
+
+
+def _scratch_fire(scratch: Path, run_id: "str | None" = None) -> "tuple[str, float | None]":
+    """`(fire id, start time)` of the fire driving `scratch`, on every backend.
+
+    With no fire record the id is `session-<run>`, `run` being the newest emitted script among the folder's
+    own run and the re-emits declaring it. The start is the record's `started_at`, else that script's mtime.
+    """
+    record = _driving_fire(scratch, run_id)
+    runs = [scratch.name, *_declaring_runs(scratch)]
+    if record is not None:
+        fire = record.get("fire_id")
+        if (not isinstance(fire, str) or not _FIRE_ID.fullmatch(fire)
+                or Path(record.get("repo_root") or "") != scratch.parents[2]):
+            raise ValueError("fire registry record does not identify this checkout and a valid fire")
+        start = _started_at(record)
+        runs = [record.get("run_id"), *runs]
+    else:
+        start = None
+    scripts = [scratch.parent / f"{run}.workflow.mjs" for run in runs if isinstance(run, str)]
+    if record is None:
+        scripts = sorted((s for s in scripts if s.is_file()), key=_mtime)[-1:]
+        fire = "session-" + (scripts[0].name.removesuffix(".workflow.mjs") if scripts else scratch.name)
+    if start is None:
+        start = next((_mtime(s) for s in scripts if s.is_file()), None)
+    return fire, start
+
+
+def _driving_fire(scratch: Path, run_id: "str | None" = None) -> dict | None:
+    """The registry record of the fire that drove this scratch folder, None for an in-session one with none.
 
     With a usable `run_id` only that run is read: it must be this folder's own run or a script declaring this
     folder, and not over. Without one, the folder's own run and every re-emit declaring it are candidates: one
@@ -1019,7 +1161,7 @@ def _codex_fire(scratch: Path, run_id: "str | None" = None) -> tuple[Path, Path]
             return None
         if not in_warp:
             raise ValueError("fire intake is outside its checkout's scratch/warp directory")
-        return _recorded_codex_fire(scratch, _intake_record(repo, scratch.name, intake))
+        return _intake_record(repo, scratch.name, intake)
     declaring = _declaring_runs(scratch)
     run_id = _usable_run_id(run_id)
     if run_id is not None:
@@ -1032,7 +1174,7 @@ def _codex_fire(scratch: Path, run_id: "str | None" = None) -> tuple[Path, Path]
             raise found[1]
         if _run_terminal(scratch, run_id, found[1]):
             raise ValueError(f"run {run_id} is halted or finished; its fire does not drive this gate call")
-        return _recorded_codex_fire(scratch, found[1])
+        return found[1]
     fires = []
     for run in [scratch.name, *declaring]:
         found = _fire_of_run(scratch, run)
@@ -1055,7 +1197,7 @@ def _codex_fire(scratch: Path, run_id: "str | None" = None) -> tuple[Path, Path]
     outcome = fires[0][2]
     if isinstance(outcome, Exception):
         raise outcome
-    return _recorded_codex_fire(scratch, outcome)
+    return outcome
 
 
 def _recorded_codex_fire(scratch: Path, record: dict) -> tuple[Path, Path] | None:
@@ -1133,11 +1275,13 @@ def _codex_events(path: Path) -> list[tuple]:
     return [event for item in _codex_items(path) for event in _codex_item_events(item)]
 
 
-def _codex_transcript(path: Path, wanted: set[str], repo_arg: str | None) -> tuple[list[str], dict[str, int]]:
+def _codex_transcript(path: Path, wanted: set[str], repo_arg: str | None) -> tuple[list[str], dict[str, int], int]:
+    """`(written paths, counted calls per tool, how many of those calls failed or carried an error)`."""
     writes: list[str] = []
     counts: dict[str, int] = {}
+    refusals = 0
     for item in _codex_items(path):
-        writes += [event[0] for event in _codex_item_events(item) if event[1] != "read"]
+        writes += [event[0] for event in _codex_item_events(item) if event[1] not in ("read", "brief")]
         if item.get("type") == "mcp_tool_call" and item.get("status") in ("completed", "failed"):
             server, tool, args = item.get("server"), item.get("tool"), item.get("arguments")
             if not isinstance(server, str) or not isinstance(tool, str) or not isinstance(args, dict):
@@ -1148,14 +1292,18 @@ def _codex_transcript(path: Path, wanted: set[str], repo_arg: str | None) -> tup
             arg = args.get("repo")
             if name in wanted and (repo_arg is None or isinstance(arg, str) and _repo_name(arg) == _repo_name(repo_arg)):
                 counts[name] = counts.get(name, 0) + 1
-    return writes, counts
+                if item["status"] == "failed" or item.get("error"):
+                    refusals += 1
+    return writes, counts, refusals
 
 
 def _codex_scouts(
     repo: Path, fire: Path, scratch: Path, wanted: set[str], repo_arg: str | None,
-    writers: "dict[str, list[Path]] | None" = None,
+    writers: "dict[str, list[Path]] | None" = None, labels: "dict[Path, str] | None" = None,
+    refused_calls: "dict[Path, int] | None" = None,
 ) -> dict[str, tuple[Path, dict[str, int]]]:
-    """Per chunk, the last scout of this fire to write its inventory; `writers` collects all of them in order."""
+    """Per chunk, the last scout of this fire to write its inventory; `writers` collects all of them in order,
+    `labels` each scout transcript's engine label, `refused_calls` each transcript's refused counted calls."""
     agents = fire / "agents"
     index = agents / "transcript-index.jsonl"
     if index.resolve(strict=True) != index:
@@ -1180,7 +1328,11 @@ def _codex_scouts(
                     or path in seen or path.resolve(strict=True) != path):
                 raise ValueError(f"unverified transcript for {label}: {path}")
             seen.add(path)
-            writes, counts = _codex_transcript(path, wanted, repo_arg)
+            if labels is not None:
+                labels[path] = label
+            writes, counts, refusals = _codex_transcript(path, wanted, repo_arg)
+            if refused_calls is not None:
+                refused_calls[path] = refusals
             for raw in writes:
                 relative_or_absolute = Path(raw.replace("\\", "/"))
                 name = relative_or_absolute.name.lower()
@@ -1232,10 +1384,147 @@ def _started_at(record: dict) -> "float | None":
     return started if isinstance(started, (int, float)) else None
 
 
+def _resolves_to(raw: str, scratch: Path) -> bool:
+    path = Path(raw.replace("\\", "/")).expanduser()
+    try:
+        return (path if path.is_absolute() else scratch.parents[2] / path).resolve() == scratch
+    except (OSError, RuntimeError, ValueError):
+        return False
+
+
+def _bind(scratch: Path, writers: list[Path], events: Callable[[Path], list[tuple]],
+          receipts: "dict[tuple[str, str], dict]",
+          labels: "dict[Path, str] | None" = None) -> "dict[Path, dict[str, tuple[str, str] | str]]":
+    """Per writer and chunk, the `(stage, key)` of the one keyed brief that owns the chunk, else the finding.
+
+    An owner is a brief the writer ran before its first write to that chunk's inventory, whose receipt
+    assigns the chunk. `_NOT_ASSIGNED`: its briefs before that write own only other chunks. `_NO_CAPTURE`:
+    none has a receipt, or two keys own the chunk. `labels` gives Codex engine labels, which decide the
+    stage; without them the brief's printed block does and each transcript is its own label. A receipt
+    claimed under two labels binds neither.
+    """
+    inventories = {c: _needles(scratch, f"{c}-inventory.md") for c in CHUNKS}
+    ran: "dict[Path, dict[str, set]]" = {}
+    claims: "dict[tuple[str, str], set[str]]" = {}
+    for path in writers:
+        briefs: set = set()
+        before: "dict[str, set]" = {}
+        for target, kind, new, old in events(path):
+            if kind == "brief":
+                key, raw = new
+                if _resolves_to(raw, scratch):
+                    stage = old
+                    if labels is not None:
+                        stage = "rescout" if labels[path].startswith("rescout:") else "scout"
+                    briefs.add((stage, key))
+            elif kind != "read":
+                for chunk, needles in inventories.items():
+                    if chunk not in before and _covers(target, needles):
+                        before[chunk] = set(briefs)
+        # A chunk whose write no event shows takes the briefs run before the first write that one does.
+        unseen = min(before.values(), key=len) if before else briefs
+        ran[path] = {c: before.get(c, unseen) for c in CHUNKS}
+        for claim in set().union(*ran[path].values()):
+            claims.setdefault(claim, set()).add(labels[path] if labels is not None else str(path))
+
+    def verdict(chunk: str, briefs: set) -> "tuple[str, str] | str":
+        held = [b for b in briefs if b in receipts]
+        owners = [b for b in held if chunk in receipts[b]["assigned"]]
+        if len(owners) == 1 and len(claims[owners[0]]) == 1:
+            return owners[0]
+        return _NOT_ASSIGNED if not owners and any(len(claims[b]) == 1 for b in held) else _NO_CAPTURE
+
+    return {path: {c: verdict(c, b) for c, b in chunks.items()} for path, chunks in ran.items()}
+
+
+def _capture_view(scratch: Path, fire: str) -> "tuple[dict, dict[tuple[str, str], dict]]":
+    """The fire's entry-capture state and its verified receipts; an unverifiable receipt makes it incomplete."""
+    state = capture_mod.fire_state(scratch, fire)
+    receipts = {}
+    for stage, key in capture_mod.list_receipts(scratch, fire):
+        receipt = capture_mod.read_receipt(scratch, fire, stage, key)
+        if receipt is None:
+            state = {**state, "state": "incomplete", "reason": f"the {stage}-{key} receipt or its .prev is altered"}
+        else:
+            receipts[stage, key] = receipt
+    return state, receipts
+
+
+def _capture_findings(
+    scratch: Path, fire: str, earlier: "dict[str, list[Path]]", current: "dict[str, list[Path]]",
+    events: Callable[[Path], list[tuple]], labels: "dict[Path, str] | None" = None,
+) -> "tuple[dict[str, str], dict[str, tuple[str, str]], dict[str, dict[Path, bytes]]]":
+    """`(halting, rescout, proven)` for one fire's writers against its stage capture.
+
+    `halting[chunk]` is a finding no re-scout undoes; `rescout[chunk]` is `(finding, remedy)`;
+    `proven[chunk]` maps a bound, assigned writer to the pre-image bytes its receipt records.
+    """
+    proven: "dict[str, dict[Path, bytes]]" = {}
+    state, receipts = _capture_view(scratch, fire)
+    writers = list(dict.fromkeys(p for c in CHUNKS for p in current.get(c, [])))
+    if state["state"] == "incomplete":
+        return dict.fromkeys(CHUNKS, _INCOMPLETE), {}, proven
+    # A capture no keyed brief has written a receipt against binds no writer.
+    if state["state"] == "absent" or not receipts:
+        return (dict.fromkeys(CHUNKS, _NO_CAPTURE) if writers else {}), {}, proven
+    bound = _bind(scratch, writers, events, receipts, labels)
+    halting: "dict[str, str]" = {}
+    rescout: "dict[str, tuple[str, str]]" = {}
+    for chunk in CHUNKS:
+        wrote = current.get(chunk, [])
+        covered = False
+        for i, path in enumerate(wrote):
+            claim = bound[path][chunk]
+            if claim == _NO_CAPTURE:
+                if state["chunks"][chunk] is None and not earlier.get(chunk) and i == 0:
+                    if not any(isinstance(c := bound[p][chunk], tuple) and c[0] == "rescout" for p in wrote[1:]):
+                        rescout[chunk] = _ABSENT_UNBOUND, f"Chunk {chunk}: {_ABSENT_UNBOUND} (writer {path})"
+                    continue
+                halting[chunk] = _NO_CAPTURE
+            elif claim == _NOT_ASSIGNED:
+                halting[chunk] = _NOT_ASSIGNED
+            else:
+                prev = receipts[claim]["chunks"][chunk]["prev"]
+                try:
+                    proven.setdefault(chunk, {})[path] = b"" if prev is None else Path(prev).read_bytes()
+                except OSError:
+                    halting[chunk] = _INCOMPLETE
+                covered = covered or claim[0] != "stub"
+        assigned = [key for (stage, key), receipt in receipts.items()
+                    if stage != "stub" and chunk in receipt["assigned"]]
+        if assigned and not covered and chunk not in halting:
+            finding = _UNBOUND if (scratch / f"{chunk}-inventory.md").is_file() else _MISSING
+            rescout[chunk] = finding, f"Chunk {chunk}: {finding}; assigned to key {', '.join(sorted(assigned))}"
+    return halting, rescout, proven
+
+
+def _halt_remedy(chunk: str, reason: str, fire: str) -> str:
+    why = {
+        _NO_CAPTURE: "a writer is not bound to one stage capture of the chunk (no keyed brief before its first "
+                     "write of it, two keys that own it, or one key claimed twice)",
+        _NOT_ASSIGNED: "a writer wrote a chunk that no key it ran before the write owns",
+        _INCOMPLETE: "the stage capture is incomplete or altered",
+    }[reason]
+    return f"Chunk {chunk}: {why}; a later scout does not clear this, use a new fire (fire {fire}, {reason})"
+
+
+def _claude_writers(scratch: Path, transcripts: list[tuple[Path, str]], start: "float | None",
+                    ) -> "tuple[dict[str, list[Path]], dict[str, list[Path]]]":
+    """`(earlier, current)` writers per chunk: a transcript ended before `start` only supplies the preimage."""
+    earlier: "dict[str, list[Path]]" = {}
+    current: "dict[str, list[Path]]" = {}
+    for chunk in CHUNKS:
+        for path in _chunk_writers(chunk, scratch, transcripts):
+            before = start is not None and _mtime(path) < start
+            (earlier if before else current).setdefault(chunk, []).append(path)
+    return earlier, current
+
+
 def _carried_scouts(
     scratch: Path, current: Path, wanted: set[str], repo_arg: str | None,
     writers: "dict[str, list[Path]] | None" = None,
     refused: "dict[str, tuple[str, list[tuple[Path, str]]]] | None" = None,
+    refused_calls: "dict[Path, int] | None" = None,
 ) -> dict[str, tuple[Path, dict[str, int]]]:
     """Per chunk, the newest scout of an earlier fire of this scratch whose proof matches the inventory,
     provided every writer of that chunk in that fire passes `_writer_losses`.
@@ -1244,7 +1533,8 @@ def _carried_scouts(
     an earlier start: a record's mtime moves on every rewrite. A fire whose own evidence does not verify
     contributes nothing. The caller still applies the tool floor. `writers` collects every verified
     earlier fire's inventory writers, oldest fire first, proven or not; `refused` collects, per chunk,
-    the source fire id and its losses.
+    the source fire id and its losses; `refused_calls` collects, per earlier transcript, its refused
+    counted calls.
     """
     history: list[tuple[float, dict[str, list[Path]], str]] = []
     seen: set[Path] = set()
@@ -1267,30 +1557,43 @@ def _carried_scouts(
             if bound is None or bound[1] == current or bound[1] in seen:
                 continue
             wrote: dict[str, list[Path]] = {}
-            scouts = _codex_scouts(*bound, scratch, wanted, repo_arg, wrote)
+            labels: dict[Path, str] = {}
+            scouts = _codex_scouts(*bound, scratch, wanted, repo_arg, wrote, labels, refused_calls)
         except (ImportError, OSError, RuntimeError, TypeError, ValueError):
             continue
         seen.add(bound[1])
-        history.append((found[0], wrote, bound[1].name))
+        history.append((found[0], wrote, bound[1].name, labels))
         for chunk, (transcript, counts) in scouts.items():
             if chunk not in newest or _mtime(transcript) > _mtime(newest[chunk][0]):
                 newest[chunk] = transcript, counts, bound[1].name
     history.sort(key=lambda h: h[0])
     if writers is not None:
-        for _, wrote, _ in history:
+        for _, wrote, _, _ in history:
             for chunk, paths in wrote.items():
                 writers.setdefault(chunk, []).extend(paths)
+    # Fires with a stage capture prove their writers' pre-images; the others keep the worker-copy rules.
+    proven: dict[str, dict[Path, bytes]] = {}
+    before_fire: dict[str, list[Path]] = {}
+    for _, wrote, fire_id, labels in history:
+        try:
+            _, _, found_proven = _capture_findings(scratch, fire_id, before_fire, wrote, _codex_events, labels)
+        except (capture_mod.CaptureRefused, OSError, ValueError):
+            found_proven = {}
+        for chunk, by_path in found_proven.items():
+            proven.setdefault(chunk, {}).update(by_path)
+        for chunk, paths in wrote.items():
+            before_fire.setdefault(chunk, []).extend(paths)
     carried: dict[str, tuple[Path, dict[str, int]]] = {}
     for chunk, (transcript, counts, fire_id) in newest.items():
         prior: list[Path] = []
-        for _, wrote, source_id in history:
+        for _, wrote, source_id, _ in history:
             if source_id == fire_id:
                 break
             prior += wrote.get(chunk, [])
         paths = prior + wrote.get(chunk, [])
         try:
             legs = [_codex_events(p) for p in paths]
-            losses = _writer_losses(chunk, scratch, legs, paths, len(prior))
+            losses = _writer_losses(chunk, scratch, legs, paths, len(prior), proven.get(chunk))
         except (OSError, ValueError):
             losses = [(transcript, "transcript unreadable")]
         if losses:
@@ -1347,40 +1650,75 @@ def _claude_transcripts(scratch: Path, projects: Path) -> list[tuple[Path, str]]
     ]
 
 
+def _unread_capture(scratch: Path, run_id: "str | None") -> "tuple[str, dict[str, str]]":
+    """`(fire, halting)` from the capture on disk alone, for when transcripts cannot be read."""
+    try:
+        fire = _scratch_fire(scratch, run_id)[0]
+        state, receipts = _capture_view(scratch, fire)
+    except (ImportError, OSError, RuntimeError, TypeError, ValueError, capture_mod.CaptureRefused):
+        return "unresolved", dict.fromkeys(CHUNKS, _NO_CAPTURE)
+    if state["state"] == "incomplete":
+        reason = _INCOMPLETE
+    else:
+        reason = None if state["state"] == "complete" and receipts else _NO_CAPTURE
+    return fire, dict.fromkeys(CHUNKS, reason) if reason else {}
+
+
 def _lost_without_overlay(
     scratch: Path, projects: Path, run_id: "str | None",
-) -> "dict[str, tuple[str, list[tuple[Path, str]]]]":
-    """`{chunk: (fire, losses)}` for inventories a scout of this fire lost, lossily copied, deleted or left an
-    unproven copy of, when no tool floor applies.
+) -> "tuple[dict[str, tuple[str, list[tuple[Path, str]]]], str, dict[str, str], dict[str, tuple[str, str]]]":
+    """`(lost, fire, halting, rescout)` when no tool floor applies: `lost[chunk]` is `(fire, losses)` for an
+    inventory a scout of this fire lost, lossily copied, deleted or left an unproven copy of, and `halting` and
+    `rescout` are the stage-capture findings of a Codex or pipeline-research scratch folder.
 
-    No overlay means no scout evidence is owed, so evidence that cannot be read names no chunk.
+    No overlay means no scout evidence is owed, so outside those folders unreadable evidence names no chunk.
     """
+    scratch_abs = scratch.resolve()
+    strict = _in_pipeline_folder(scratch_abs)
     try:
-        bound = _codex_fire(scratch.resolve(), run_id)
+        bound = _codex_fire(scratch_abs, run_id)
+        strict = strict or bound is not None
+        labels: dict[Path, str] = {}
+        earlier: dict[str, list[Path]] = {}
+        current: dict[str, list[Path]] = {}
         if bound is None:
             transcripts = _claude_transcripts(scratch, projects)
-            writers = {chunk: _chunk_writers(chunk, scratch, transcripts) for chunk in CHUNKS}
+            if strict:
+                fire, start = _scratch_fire(scratch_abs, run_id)
+                earlier, current = _claude_writers(scratch, transcripts, start)
+            else:
+                current = {c: w for c in CHUNKS if (w := _chunk_writers(c, scratch, transcripts))}
             events = _claude_events
         else:
-            own: dict[str, list[Path]] = {}
-            earlier: dict[str, list[Path]] = {}
-            _codex_scouts(*bound, scratch.resolve(), set(), None, own)
-            _carried_scouts(scratch.resolve(), bound[1], set(), None, earlier)
-            writers = {chunk: earlier.get(chunk, []) + paths for chunk, paths in own.items()}
+            fire = bound[1].name
+            _codex_scouts(*bound, scratch_abs, set(), None, current, labels)
+            _carried_scouts(scratch_abs, bound[1], set(), None, earlier)
             events = _codex_events
-        fire = _IN_SESSION if bound is None else bound[1].name
+        halting: dict[str, str] = {}
+        rescout: dict[str, tuple[str, str]] = {}
+        proven: dict[str, dict[Path, bytes]] = {}
+        if strict:
+            halting, rescout, proven = _capture_findings(
+                scratch_abs, fire, earlier, current, events, labels if bound else None)
+        else:
+            fire = _IN_SESSION
+        judged = _IN_SESSION if bound is None else fire
         lost = {}
         for chunk in CHUNKS:
-            if not (paths := writers.get(chunk)):
+            if not (own := current.get(chunk)):
                 continue
             # Earlier fires' writers supply the preimage only: their losses are judged when their scout is carried.
-            first = 0 if bound is None else len(paths) - len(own[chunk])
-            if losses := _writer_losses(chunk, scratch, [events(p) for p in paths], paths, first):
-                lost[chunk] = fire, losses
-        return lost
-    except (ImportError, OSError, RuntimeError, TypeError, ValueError) as exc:
+            paths = earlier.get(chunk, []) + own
+            if losses := _writer_losses(chunk, scratch, [events(p) for p in paths], paths,
+                                        len(paths) - len(own), proven.get(chunk)):
+                lost[chunk] = judged, losses
+        return lost, fire, halting, rescout
+    except (ImportError, OSError, RuntimeError, TypeError, ValueError, capture_mod.CaptureRefused) as exc:
         print(f"advisory: .prev copy check for {scratch} not run: {exc}", file=sys.stderr)
-        return {}
+        if not strict:
+            return {}, _IN_SESSION, {}, {}
+        fire, halting = _unread_capture(scratch_abs, run_id)
+        return {}, fire, halting, {}
 
 
 def _loss_remedies(chunk: str, fire: str, losses: list[tuple[Path, str]]) -> list[str]:
@@ -1405,38 +1743,68 @@ def _prev_remedy(chunk: str, reason: str) -> str:
 
 def gate_scout(brief: Path, scratch: Path, projects: Path, plugin_roots=None, resolve_key=None,
                run_id: "str | None" = None) -> dict:
-    layers, _, refused = _resolve(brief, plugin_roots, resolve_key)
+    layers, unmatched, refused = _resolve(brief, plugin_roots, resolve_key)
     if refused:
         return refused
     families = [(layer["plugin"], fam) for layer in layers for fam in layer["families"]]
     if not families:
-        checks: dict = {"reason": "no overlay applies or none declares scout tool families"}
-        lost_chunks = _lost_without_overlay(scratch, projects, run_id)
-        if lost_chunks:
-            checks["chunks"] = {c: {"inventory_prev": _headline(losses)} for c, (_, losses) in lost_chunks.items()}
-        lines = [line for c, (fire, losses) in lost_chunks.items() for line in _loss_remedies(c, fire, losses)]
-        return _verdict(not lost_chunks, layers, lines, checks, list(lost_chunks))
+        checks: dict = {"reason": _no_families_reason(layers, unmatched)}
+        lost_chunks, fire, halting, rescout = _lost_without_overlay(scratch, projects, run_id)
+        entries: dict[str, dict] = {c: {"inventory_prev": _headline(losses)} for c, (_, losses) in lost_chunks.items()}
+        lines = [line for c, (lost_fire, losses) in lost_chunks.items() for line in _loss_remedies(c, lost_fire, losses)]
+        for chunk, reason in halting.items():
+            entries.setdefault(chunk, {}).setdefault("inventory_prev", reason)
+            lines.append(_halt_remedy(chunk, reason, fire))
+        for chunk, (finding, line) in rescout.items():
+            entries.setdefault(chunk, {})["missing"] = [finding]
+            lines.append(line)
+        failed = [c for c in CHUNKS if c in entries]
+        if failed:
+            checks["chunks"] = {c: entries[c] for c in failed}
+        return _verdict(not failed, layers, lines, checks, failed)
     wanted = {t for _, fam in families for t in fam["tools"]}
     repo_arg = out_of_tree_repo(target_repo(brief)[0])
     try:
         bound = _codex_fire(scratch.resolve(), run_id)
         wrote: dict[str, list[Path]] = {}
-        codex = _codex_scouts(*bound, scratch.resolve(), wanted, repo_arg, wrote) if bound else None
+        labels: dict[Path, str] = {}
+        refused_calls: dict[Path, int] = {}
+        codex = (_codex_scouts(*bound, scratch.resolve(), wanted, repo_arg, wrote, labels, refused_calls)
+                 if bound else None)
+        strict = bound is not None or _in_pipeline_folder(scratch.resolve())
         # Taken before carried scouts join `codex`: only this fire's own scouts earn a proof.
         own = set(codex or ())
         earlier: dict[str, list[Path]] = {}
         refusals: dict[str, tuple[str, list[tuple[Path, str]]]] = {}
         if codex is not None:
-            carried = _carried_scouts(scratch.resolve(), bound[1], wanted, repo_arg, earlier, refusals)
+            carried = _carried_scouts(scratch.resolve(), bound[1], wanted, repo_arg, earlier, refusals,
+                                      refused_calls)
             for chunk, scout in carried.items():
                 if chunk not in codex and not _floor(scratch / f"{chunk}-inventory.md", scout[1], families)[0]:
                     codex[chunk] = scout
-    except (ImportError, OSError, RuntimeError, TypeError, ValueError) as exc:
+        halting: dict[str, str] = {}
+        rescout: dict[str, tuple[str, str]] = {}
+        proven: dict[str, dict[Path, bytes]] = {}
+        fire = _IN_SESSION
+        before_start: dict[str, list[Path]] = {}
+        if codex is None:
+            transcripts = _claude_transcripts(scratch, projects)
+            if strict:
+                fire, start = _scratch_fire(scratch.resolve(), run_id)
+                before_start, current = _claude_writers(scratch, transcripts, start)
+                halting, rescout, proven = _capture_findings(
+                    scratch.resolve(), fire, before_start, current, _claude_events)
+        else:
+            fire = bound[1].name
+            halting, rescout, proven = _capture_findings(
+                scratch.resolve(), fire, earlier, wrote, _codex_events, labels)
+            for chunk in rescout:
+                if chunk not in own:
+                    codex.pop(chunk, None)
+    except (ImportError, OSError, RuntimeError, TypeError, ValueError, capture_mod.CaptureRefused) as exc:
         message = f"headless scout provenance for {scratch} is unresolved: {exc}"
         missing = {c: {"transcript": None, "missing": [message]} for c in CHUNKS}
         return _verdict(False, layers, [message], {"chunks": missing}, list(CHUNKS))
-    if codex is None:
-        transcripts = _claude_transcripts(scratch, projects)
     chunks: dict[str, dict] = {}
     remedy: list[str] = []
     # Claude path: chunks with no inventory and no writer. Reported, but failed only when every chunk is one.
@@ -1448,12 +1816,14 @@ def gate_scout(brief: Path, scratch: Path, projects: Path, plugin_roots=None, re
             if not inventory.is_file() or transcript is None:
                 missing = _MISSING if not inventory.is_file() else _UNBOUND
                 chunks[chunk] = {"transcript": None, "missing": [missing]}
+                _label_refused(chunks[chunk], counts, refused_calls.get(transcript, 0))
                 remedy.append(f"Chunk {chunk}: {missing}")
                 if chunk in own:
                     before = earlier.get(chunk, [])
                     paths = before + wrote[chunk]
                     try:
-                        losses = _writer_losses(chunk, scratch, [_codex_events(p) for p in paths], paths, len(before))
+                        losses = _writer_losses(chunk, scratch, [_codex_events(p) for p in paths], paths, len(before),
+                                                proven.get(chunk))
                     except (OSError, ValueError):
                         losses = []
                     if losses:
@@ -1472,24 +1842,27 @@ def gate_scout(brief: Path, scratch: Path, projects: Path, plugin_roots=None, re
                 unwritten.append(chunk)
                 continue
             if transcript is not None:
-                counts = _tool_counts(transcript, wanted, repo_arg)
+                counts = _tool_counts(transcript, wanted, repo_arg, refused_calls)
         if transcript is None:
             chunks[chunk] = {"transcript": None, "missing": [_UNNAMED]}
             remedy.append(f"Chunk {chunk}: no scout transcript found under {projects}; re-run its scout")
             continue
         short, exempt = _floor(inventory, counts, families)
         chunks[chunk] = {"transcript": str(transcript), "calls": counts, "short": short}
+        _label_refused(chunks[chunk], counts, refused_calls.get(transcript, 0))
         if exempt:
             chunks[chunk]["exempt"] = exempt
         lost: list[tuple[Path, str]] = []
         if codex is None:
             paths = _chunk_writers(chunk, scratch, transcripts)
-            lost = _writer_losses(chunk, scratch, [_claude_events(p) for p in paths], paths)
+            lost = _writer_losses(chunk, scratch, [_claude_events(p) for p in paths], paths,
+                                  len(before_start.get(chunk, [])), proven.get(chunk))
         elif chunk in own:
             before = earlier.get(chunk, [])
             paths = before + wrote[chunk]
             try:
-                lost = _writer_losses(chunk, scratch, [_codex_events(p) for p in paths], paths, len(before))
+                lost = _writer_losses(chunk, scratch, [_codex_events(p) for p in paths], paths, len(before),
+                                      proven.get(chunk))
             except (OSError, ValueError) as exc:
                 chunks[chunk]["missing"] = [f"scout transcript unreadable: {exc}"]
                 remedy.append(f"Chunk {chunk}: scout transcript unreadable: {exc}")
@@ -1501,8 +1874,17 @@ def gate_scout(brief: Path, scratch: Path, projects: Path, plugin_roots=None, re
             on_repo = f" with repo={repo_arg!r}" if repo_arg else ""
             remedy.append(f"Chunk {chunk}: below the required tool calls ({names}); re-scout it using "
                           f"{', '.join(sorted(wanted))}{on_repo}")
-        elif chunk in own and not lost:
+        elif chunk in own and not lost and chunk not in halting and chunk not in rescout:
             _write_proof(scratch.resolve(), chunk, bound[1].name, transcript)
+    for chunk, reason in halting.items():
+        chunks[chunk].setdefault("inventory_prev", reason)
+        remedy.append(_halt_remedy(chunk, reason, fire))
+    for chunk, (finding, line) in rescout.items():
+        missing = chunks[chunk].setdefault("missing", [])
+        if not missing:
+            missing.append(finding)
+        remedy.append(line)
+    unwritten = [c for c in unwritten if c not in halting and c not in rescout]
     if len(unwritten) == len(CHUNKS):
         return _verdict(False, layers, [f"no chunk inventories or scout transcripts found for {scratch}"],
                         {"chunks": chunks}, unwritten)
@@ -1578,6 +1960,14 @@ def gate_scout_disk(brief: Path, scratch: Path, projects: Path, plugin_roots=Non
     # Short on disk, short on the tool floor, or written by no scout of this fire: re-scout it.
     failed = [c for c in chunks_all if c in short_disk or (isinstance(entries.get(c), dict) and (
         entries[c].get("short") or any(m in _RESCOUTABLE for m in entries[c].get("missing", []))))]
+    # The brief command reads this list to tell a rescout from a first scout.
+    try:
+        folder = scratch.resolve()
+        fire = _scratch_fire(folder, run_id)[0] if ok else None
+        if fire and (_in_pipeline_folder(folder) or capture_mod.fire_state(folder, fire)["state"] != "absent"):
+            capture_mod.record_gate(folder, fire, failed)
+    except (ImportError, OSError, RuntimeError, TypeError, ValueError, capture_mod.CaptureRefused) as exc:
+        return closed(f"the gate record was not written: {exc}")
     return {"ok": ok, "failed": failed, "remedy": remedy, "checks": checks, "stdout": out}
 
 
@@ -1596,23 +1986,38 @@ def _canon(heading: str) -> str:
     return heading.strip().lstrip("#").strip().casefold()
 
 
+def _evidence_capture(scratch: Path) -> "str | None":
+    """Take or verify the fire capture under the fire id a keyed brief resolves; the one-line reason when it cannot."""
+    try:
+        folder = scratch.resolve()
+        if not folder.is_dir():
+            return f"scratch {folder} is not a directory"
+        capture_mod.capture_fire(folder, _scratch_fire(folder)[0])
+    except (ImportError, IndexError, OSError, RuntimeError, TypeError, ValueError, capture_mod.CaptureRefused) as exc:
+        return " ".join(str(exc).split("\n"))
+    return None
+
+
 def gate_evidence(brief: Path, scratch: Path, backend: str, plugin_roots=None, resolve_key=None,
                   run_id: "str | None" = None) -> dict:
     layers, _, refused = _resolve(brief, plugin_roots, resolve_key)
     if refused:
         return refused
-    if backend == "codex" or not any(layer["families"] for layer in layers):
-        return _verdict(True, layers, checks={"backend": backend})
     reason = None
-    if backend not in ("claude", "unknown"):
-        reason = f"the gate has no reader for {backend} scouts"
-    else:
-        try:
-            _codex_fire(scratch.resolve(), run_id)
-        except (OSError, RuntimeError, TypeError, ValueError) as exc:
-            reason = str(exc)
+    if backend != "codex" and any(layer["families"] for layer in layers):
+        if backend not in ("claude", "unknown"):
+            reason = f"the gate has no reader for {backend} scouts"
+        else:
+            try:
+                _codex_fire(scratch.resolve(), run_id)
+            except (OSError, RuntimeError, TypeError, ValueError) as exc:
+                reason = str(exc)
     if reason is None:
-        return _verdict(True, layers, checks={"backend": backend})
+        failure = _evidence_capture(scratch)
+        if failure is None:
+            return _verdict(True, layers, checks={"backend": backend})
+        return _verdict(False, layers, [f"this fire's inventory backup could not be taken: {failure}"],
+                        {"backend": backend})
     return _verdict(False, layers, [
         f"this run's scouts could not be checked against the installed research rules: {reason}; "
         "fire it on codex, or with the Workflow tool in a Claude session"], {"backend": backend})
@@ -1702,6 +2107,62 @@ def render_brief(stage: str, brief: Path, plugin_roots=None, resolve_key=None) -
     return "\n\n".join(out + eor) + "\n"
 
 
+def _assignment_block(receipt: dict) -> str:
+    lines = ["## Your assignment", "", f"stage: {receipt['stage']}", f"key: {receipt['key']}", f"fire: {receipt['fire']}"]
+    for chunk in receipt["assigned"]:
+        entry = receipt["chunks"][chunk]
+        lines.append(f"- {chunk}: inventory {entry['inventory']} | prev "
+                     f"{entry['prev'] or 'none: no inventory existed'}")
+    if not receipt["assigned"]:
+        lines.append("no chunks assigned")
+    return "\n".join(lines) + "\n"
+
+
+def _take_assignment(stage: str, key: str, scratch: Path, brief_text: str) -> str:
+    """Capture the writer's pre-images and return its assignment block; CaptureRefused when it cannot."""
+    if not scratch.is_dir():
+        raise capture_mod.CaptureRefused(f"scratch {scratch} is not a directory")
+    fire = _scratch_fire(scratch)[0]
+    if stage == "scout" and len(key) == 1 and key in CHUNKS and key in capture_mod.gate_failed(scratch, fire):
+        stage = "rescout"
+    if stage == "stub":
+        if key != "stub":
+            raise capture_mod.CaptureRefused(f"stage stub takes --key stub, not {key!r}")
+        assigned = [c for c in CHUNKS if _short_on_disk(scratch / f"{c}-inventory.md")]
+    else:
+        assigned = capture_mod.assigned_chunks(brief_text, key)
+    return _assignment_block(capture_mod.capture(scratch, fire, stage, key, assigned))
+
+
+def _brief_command(stage: str, brief: Path, key: "str | None", scratch: "str | None", plugin_roots) -> int:
+    """`brief`: the stage's rules, plus the backups and assignment block when the scope assigns scouts."""
+    text = render_brief(stage, brief, plugin_roots)
+    unknown = text.startswith("rules: unknown")
+    given = key is not None or scratch is not None
+    try:
+        scope = brief.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        scope = ""
+    table = capture_mod.has_scout_table(scope)
+    if stage not in _CAPTURE_STAGES or not (given or table):
+        sys.stdout.write(text)
+        return 1 if unknown else 0
+    try:
+        if unknown:
+            raise capture_mod.CaptureRefused(text.strip())
+        if not table:
+            raise capture_mod.CaptureRefused("the scope has no Chunks table with a Scout column")
+        for name, value in (("--key", key), ("--scratch", scratch)):
+            if not value or "{{" in value:
+                raise capture_mod.CaptureRefused(f"{name} is missing or unsubstituted")
+        block = _take_assignment(stage, key, Path(scratch).resolve(), scope)
+    except (ImportError, IndexError, OSError, RuntimeError, TypeError, ValueError, capture_mod.CaptureRefused) as exc:
+        print("no brief: " + " ".join(str(exc).split("\n")), file=sys.stderr)
+        return 1
+    sys.stdout.write(text + "\n" + block)
+    return 0
+
+
 def _self_identity() -> dict[str, str]:
     """This script's resolved path and the sha256 of its bytes, so a stage's stdout proves which gate ran."""
     me = Path(__file__).resolve()
@@ -1721,6 +2182,8 @@ def main(argv=None) -> int:
         p.add_argument("--plugin-root", action="append", default=[])
         if name == "brief":
             p.add_argument("--stage", required=True)
+            p.add_argument("--key", help="the scout key of the scope's Chunks table, or `stub`")
+            p.add_argument("--scratch")
         if name in ("evidence", "scout", "scout-gate"):
             p.add_argument("--scratch", required=True)
             p.add_argument("--run-id", default=None, help="the driving run id; empty or an unsubstituted {{..}} counts as absent")
@@ -1736,9 +2199,7 @@ def main(argv=None) -> int:
     roots = layer_mod.installed_plugin_roots(args.plugin_root)
     brief = Path(args.brief)
     if args.cmd == "brief":
-        text = render_brief(args.stage, brief, roots)
-        sys.stdout.write(text)
-        return 1 if text.startswith("rules: unknown") else 0
+        return _brief_command(args.stage, brief, args.key, args.scratch, roots)
     if args.cmd == "scout-gate":
         sys.stdout.write(json.dumps(gate_scout_disk(
             brief, Path(args.scratch), projects_root(args.projects_root), roots, run_id=args.run_id)))

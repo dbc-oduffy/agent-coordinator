@@ -6,7 +6,7 @@
 
 ## Scripted vs judgment
 
-The EM runs `distill_mechanical.py prepare` before the Workflow and `finalize` after it (`commands/distill.md` § Execution vehicle). Scripted, no agent: input and shard load, deterministic topic-key clustering, source-hash, candidates, promote, verify-citations, archive moves, scratch drop, index regen. `prepare --pointer-index PATH` (JSONL `{path, heading, start_line, end_line, tag}` per line; a malformed line exits 2) leaves nuggets whose source path the index lists out of synth, sends the rest judge-only, and carries a `pointer_index` note in every synth payload. A repo whose single launch exceeds the launch budget is sharded: prepare writes `prepared-NN.json` per shard (a set of synth payloads, at most 3, never splitting a cluster across shards) plus `shards.json`; the Workflow fires once per shard, `finalize` takes one `--manifest` per shard and merges them into `merged-manifest.json`, and leg 2 resumes shard 0's run only. Coverage and disposal run once, after the merge. A repo that fits keeps the single `prepared.json`.
+The EM runs `distill_mechanical.py prepare` before the Workflow and `finalize` after it (`commands/distill.md` § Execution vehicle). Scripted, no agent: input and shard load, deterministic topic-key clustering, source-hash, candidates, promote, verify-citations, archive moves, scratch drop, index regen. `prepare --pointer-index PATH` (JSONL `{path, heading, start_line, end_line, tag}` per line; a malformed line exits 2) leaves nuggets whose source path the index lists out of synth, homes the rest like any other nugget, and carries a `pointer_index` note in every synth payload. A repo whose single launch exceeds the launch budget is sharded: prepare writes `prepared-NN.json` per shard (a set of synth payloads, at most 3, never splitting a cluster across shards) plus `shards.json`; the Workflow fires once per shard, `finalize` takes one `--manifest` per shard and merges them into `merged-manifest.json`, and leg 2 resumes shard 0's run only. Coverage and disposal run once, after the merge. A repo that fits keeps the single `prepared.json`. A scope sharding cannot fit is cut by files into batches indexed in `launch-batches.json`, each launched and finalized in order under its own run id; the last to finalize promotes the parent's watermark.
 
 ### Judgment sites
 
@@ -16,8 +16,7 @@ An agent runs only at these sites; each is prose or classification that needs a 
 - Nugget scan (distill-writer, Haiku) only on the `args.batches` route with no `args.prepared`; on the prepared path no scan runs, because prepare gives every file it reads one fate (`prepared.classifiedFiles`): lifted nuggets or a recorded file fate
 - Synth: at most 3 single-turn, no-tool schema calls on `coordinator:distill-synth`, one prepared synth batch each (the model classifies nothing and reads nothing)
 - Judgment corpus and per-cluster judgment mining
-- Contradiction detection, escalation (Opus) and fidelity check
-- Phase 3d deletion manifest
+- Contradiction detection and escalation (Opus)
 - Citation-repoint apply
 - Artifact re-entry
 - Phase 0 reality-check scout and handoff outlier scouts (EM-dispatched, outside the Workflow)
@@ -59,37 +58,27 @@ One Haiku agent per batch. Each agent reads every artifact in its batch and extr
 
 ---
 
-## Phase 1.5: Scout Quality Gate (Haiku, parallel)
+## Phase 1.5: Scout Quality Gate (script, no agent)
 
-**Model:** Haiku. **Dispatch:** One per batch, all simultaneously.
-
-One Haiku agent per batch verifying Phase 1 output.
+`scanQualityGate` in `distill-harvest.workflow.js` checks each scan batch's return.
 
 **Checks:**
-- Nugget count > 0 per artifact
-- Template compliance (required fields present for each nugget type)
-- Spot-check 3 file path references per batch against actual filesystem
+- Every file has a nugget or a fate line
+- Required fields per nugget type are present
+- Every source is a file of the batch
 
 **Verdicts:**
-- **PASS** — all files covered, templates compliant, paths verified
-- **THIN** — coverage gaps (>20% of files missing entries) → re-dispatch Phase 1 for that batch
-- **FAIL** — systematic template violations or >50% path misses → skip batch, note the gap
+- **PASS**: all of the above hold
+- **THIN**: over 20% of files missing
+- **FAIL**: fields missing on over half the nuggets, or over half the sources outside the batch
 
-**DISPATCH:** Open `agent-prompts/phase-1-5.md`. Copy the **Phase 1.5: Haiku Quality Gate Prompt** verbatim. Fill in:
-- `[BATCH_NUMBER]` — batch number
-- `[BATCH_FILES]` — the original file list from Phase 0's batch table (ground truth for coverage check)
-- `[PHASE1_SCRATCH_PATH]` — path to the Phase 1 scratch file for this batch
-- `[SCRATCH_PATH]` — `state/scratch/artifact-distillation/{run-id}/batch-{N}-phase1.5-qg.md`
-
-Instruct each agent in its prompt to use Read, Write, and Glob (Glob for path verification spot-checks). (The Agent tool has no `tools` parameter — tool guidance goes in the prompt.) Dispatch with `run_in_background: true`.
-
-**Scratch verification:** Verify all expected QG files exist before proceeding to Clustering.
+THIN and FAIL are retried within `SCAN_ATTEMPTS`; a batch still not PASS is a failed batch whose files are `SKIP`. Missing files at or under 20% are logged and `SKIP`.
 
 ---
 
 ## Phase 3c: DIRECTORY_GUIDE.md Assembly (Coordinator, mechanical)
 
-**Model:** Coordinator (no subagent). **Runs after:** `distill-harvest.workflow.js` returns, before Phase 4 — despite its number, Phase 3c is deliberately NOT a mid-chain stage inside the Workflow. Phase 3d (which the Workflow does run, immediately after Phase 3b) does not consume Phase 3c's output, so no EM turn is needed between them; Phase 3c stays a post-Workflow, pre-Phase-4 coordinator step because it is already mechanical and needs no agent.
+**Model:** Coordinator (no subagent). **Runs after:** `distill-harvest.workflow.js` returns, before Phase 4 — despite its number, Phase 3c is deliberately NOT a mid-chain stage inside the Workflow. Phase 3d (script rows from `finalize`) does not consume Phase 3c's output, so no EM turn is needed between them; Phase 3c stays a post-Workflow, pre-Phase-4 coordinator step because it is already mechanical and needs no agent.
 
 The coordinator reads Phase 2 scratch frontmatter + Phase 0 wiki inventory and writes the `DIRECTORY_GUIDE.md` index table directly. This is index construction, not judgment — no subagent dispatch needed.
 
@@ -152,7 +141,7 @@ gap-synth call dispatches. A `[DECISION]` nugget lands as a wiki op; one no op c
 ## Artifact-Level Send_Back Re-Entry (folded into the Workflow — off the default path)
 
 **Model:** Sonnet, `coordinator:distill-synth` (no tools). **Gate:** runs only with `args.reentry: true`
-and `phase_3d_deletion_manifest.status` `ran`. Without it every `SEND_BACK` row resolves `BLOCKED`, the
+and Phase 3d status `ran` (rows arrived). Without it every `SEND_BACK` row resolves `BLOCKED`, the
 reason naming re-entry as off the default path, and no `artifact-reentry` agent is dispatched.
 
 `findCoverageGaps`' shape lifted from nugget level (§ Coverage gate, Clustering Interstitial
@@ -180,7 +169,7 @@ naming that.
 
 **Run completion condition.** A `/distill` run ends only when every in-scope artifact's final
 disposition is `DELETE`, `PRESERVE`, or `BLOCKED`-with-a-named-cause. A non-empty `SEND_BACK` set
-in the Workflow's returned `phase_3d_deletion_manifest.deletions` at the point this gate finishes
+in the run's deletion rows at the point this gate finishes
 is an **incomplete run** — this gate's bounded re-entry plus cap-to-BLOCKED conversion is what
 makes that condition true unconditionally, without requiring a separate EM turn between Phase 3d
 and Phase 4.

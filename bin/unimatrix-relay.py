@@ -541,6 +541,24 @@ def _with_minted_name(exported, memo):
     return {**exported, "name": minted, "nameSource": "derived"} if minted and minted != exported.get("name") else exported
 
 
+def relayed_from_third_box(d) -> bool:
+    """True for a reply-inbox row whose recorded origin box is neither the polling peer nor this box.
+
+    contract: a row with no recorded origin (`unimatrixBox`) or a roster poll with no `--peer` proves
+    nothing and stays exported."""
+    origin, peer = d.get("unimatrixBox"), _PEER.get("box")
+    if not isinstance(origin, str) or not origin or not peer:
+        return False
+
+    def ident(box) -> str:
+        try:
+            return _core_module("protocol").box_id(box)
+        except Exception:  # noqa: BLE001 - the forced command can run with no engine
+            return fold_box_id(box)
+
+    return ident(origin) not in (ident(peer), ident(local_box()))
+
+
 def roster(mirrors=False) -> None:
     """Print one JSON row per exportable local session. `mirrors` (read-only diagnosis) also lists the
     mirror rows, unmodified, that the export skips."""
@@ -557,6 +575,8 @@ def roster(mirrors=False) -> None:
             continue
         if d.get("macSocketPath") or (d.get("unimatrixMirror") and not reply_inbox):
             continue  # never re-export a far session we are only mirroring, whichever OS made the entry
+        if reply_inbox and relayed_from_third_box(d):
+            continue
         if codex_export_refused(d, codex_cache):
             continue
         exported = {**d, **helpers.session_identity(d)}
@@ -1208,9 +1228,9 @@ def _own_box():
 
 def _live_inbox_took(path, expected_session_id, reached_session) -> bool:
     """trap: a write to a path the live roster row no longer advertises (stale or sibling endpoint) is not injection evidence."""
-    if not expected_session_id or reached_session != expected_session_id:
+    if not expected_session_id or not reached_session:  # `reached_session` may be a re-resolved successor of the addressed id
         return False
-    return any(d.get("sessionId") == expected_session_id and d.get("messagingSocketPath") == path
+    return any(d.get("sessionId") == reached_session and d.get("messagingSocketPath") == path
                for _, d, _ in entries())
 
 
@@ -2269,7 +2289,7 @@ def receive_keypin():
     return relayed_grant_peer.receive_key_pin
 
 
-def _receive_via_door(env, op="groupem.suite_grant_receive", wrap=True):
+def _receive_via_door(env, op="groupem.suite_grant_receive", wrap=True) -> dict:
     """Arrival check through the settings-home door; never raises.
 
     The forced command can run under a system python with no engine and no lib/ beside this copy.
@@ -2278,7 +2298,8 @@ def _receive_via_door(env, op="groupem.suite_grant_receive", wrap=True):
         home = _default_settings_home(os.environ.get("COORDINATOR_SETTINGS_HOME"))
         exe = home / "bin" / ("coordinator-invoke.exe" if os.name == "nt" else "coordinator-invoke")
         proc = subprocess.run([str(exe), op, json.dumps({"envelope": env} if wrap else env)],
-                              capture_output=True, text=True, timeout=30)
+                              capture_output=True, text=True, timeout=30,
+                              creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     except Exception as exc:
         return {"ok": False, "reason": f"door_unavailable:{type(exc).__name__}"}
     try:

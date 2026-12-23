@@ -183,3 +183,11 @@ When a verification ask in a memo CAN be done locally in-session, do it rather t
 - [`cross-repo-citation-conventions.md`](./cross-repo-citation-conventions.md) — how to cite across repos in handoffs and plans
 - `coordinator/docs/wiki/cross-repo-communication.md` — when to use a sentinel vs. memo vs. archive link
 - [`scoped-safety-commits.md`](../concurrent-em-git-operations/scoped-safety-commits.md) — staging discipline when sentinel updates ride alongside other work
+
+## Never verify a Unimatrix SendMessage over SSH
+
+Never hand-run `ssh` (roster, receipts, probes) to check whether a cross-box SendMessage landed.
+
+**Why:** PM ruling 2026-11-23: Unimatrix SendMessage must never need SSH or a PM 1Password unlock.
+
+**How to apply:** Verify only from local logs (`<settings-home>/unimatrix/unimatrix-bridge-<peer>.log` `relay >>` line, router log). A wrong transport verdict gets filed to the owner. Never re-verify over SSH or resend.

@@ -638,3 +638,9 @@ The guard is idempotent: a not-yet-seeded baton passes through normally; a re-se
 
 <!-- PROVENANCE: run 2026-11-13-11h40, derived from batch-1-062 -->
 Spinoffs are forks, not continuations: `predecessor: none` is the link.
+
+## Sweeping for vocabulary drift
+
+Do not trust a single-literal grep as a vocabulary-drift sweep. The same stale vocabulary can be spelled in different literal forms: a grep scoped to the pair `{shipped, abandoned}` does not match a listing that spells out the five-member enum, or a close condition naming `shipped/declined/superseded`. Search for each spelling the vocabulary takes before recording a clean negative.
+
+_Source dated 2026-08-14; not checked against current code._

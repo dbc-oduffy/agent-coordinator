@@ -1,7 +1,7 @@
 ---
 name: cloud-spawn
 description: "Cloud-only: spawn a worker/probe session, admissible brief, report channel."
-version: 1.0.0
+engine-role: none
 allowed-tools: ["Read", "Bash", "ToolSearch"]
 ---
 

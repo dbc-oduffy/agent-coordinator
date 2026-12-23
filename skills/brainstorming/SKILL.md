@@ -2,7 +2,7 @@
 name: brainstorming
 description: Vague or multi-subsystem asks into requirements.
 description-budget: 135
-version: 1.0.0
+engine-role: none
 allowed-tools: ["Read","Write","Edit","Bash","Grep","Glob","Agent","Skill","AskUserQuestion","TaskCreate","TaskUpdate","TaskGet","TaskList"]
 ---
 

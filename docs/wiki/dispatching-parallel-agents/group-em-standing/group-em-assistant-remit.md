@@ -120,9 +120,8 @@ confirmed anything.
 `<engine_root>/coordinator_core/group_em/watch_heartbeat.py :: stamp(repo_root, holder_session_id,
 declinations, interval_seconds, subscribed_peers=…, tick_source=…, writer_session_id=…)` — a
 different function from this skill's own `coordinator/skills/group-em/watch_heartbeat.py :: stamp(repo_root,
-session_id, name, source, declinations, subscribed_peers=0)`, which `_stamp_watch` in
-`group-em-enter.py` calls for the `entry` tick only; that call is correct for the local copy. The
-two signatures are not interchangeable. For the ENGINE copy, copy its order: `declinations` is the
+session_id, name, source, declinations, subscribed_peers=0)`, which has no production caller: the `entry` tick
+also goes through the engine, which `group-em-enter.py` forwards to. The two signatures are not interchangeable. For the ENGINE copy, copy its order: `declinations` is the
 THIRD positional and `interval_seconds` the fourth and required; the local five-positional shape
 raises rather than stamping when passed to the engine copy. `writer_session_id` is a keyword,
 **optional in the signature and required at runtime** — it is YOUR session id, not

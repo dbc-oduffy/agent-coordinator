@@ -143,7 +143,7 @@ upstream, deliberately not used here.
 
 ### Frontmatter
 
-Only `name` and `description` are supported in SKILL.md frontmatter. Two different character caps apply to two different surfaces — don't conflate them: the platform/API Skills `description` field validation caps at 1024 chars total; Claude Code's own skill-listing mechanism caps at 1,536 chars combining `description` + `when_to_use`. Neither cap governs a subagent's `description:` field — no documented character limit exists for that surface. Evidence: `2026-07-27-boot-description-census.md` under `state/audits/`, `docs/research/spikes/2026-07-27-boot-context-envelope/verdict.md`.
+The allowed keys are those in `coordinator/schemas/skill.schema.json`. `name` and `description` are required. `engine-role` names the one engine use the skill starts, or `none` when engine-ask does not apply to the invocation. Two different character caps apply to two different surfaces — don't conflate them: the platform/API Skills `description` field validation caps at 1024 chars total; Claude Code's own skill-listing mechanism caps at 1,536 chars combining `description` + `when_to_use`. Neither cap governs a subagent's `description:` field — no documented character limit exists for that surface. Evidence: `2026-07-27-boot-description-census.md` under `state/audits/`, `docs/research/spikes/2026-07-27-boot-context-envelope/verdict.md`.
 
 - `name`: letters, numbers, hyphens only.
 - `description`: third-person, **describes ONLY when to use, NOT what it does** — start with "Use when..."
@@ -463,25 +463,13 @@ rationalizations. Each REFACTOR closed specific loopholes.
 
 ## A Note on Persuasion Research — and Why We Don't Author By It
 
-There is real research that rhetorical persuasion raises LLM compliance: Meincke et al. (2025,
-N=28,000) found that stacking Cialdini persuasion principles — Authority ("YOU MUST", "Never"),
-Commitment, Scarcity, Social Proof — more than doubled compliance (33% → 72%, p < .001). LLMs are
-parahuman: trained on human text where Authority language precedes compliance, so the lever is
-real.
+Meincke et al. (2025) found that stacked Cialdini principles more than doubled LLM compliance.
+**Our doctrine deliberately does not pull that lever:** it is the mistrust-shape
+`docs/wiki/dispatching-parallel-agents/eager-agent-calibration.md` names as the anti-pattern.
 
-**Our doctrine deliberately does not pull that lever.** Stacking Authority and "No exceptions"
-framing to coerce compliance is exactly the mistrust-shape `docs/wiki/dispatching-parallel-agents/eager-agent-calibration.md`
-names as the anti-pattern — it fights the agent's eagerness instead of redirecting it, and it reads
-as adversarial. The coordinator holds its disciplines (TDD, verification-before-completion,
-root-cause debugging) without the enforcement theater; that is why `coordinator:systematic-debugging`
-was rebuilt offer-shape rather than ported with superpowers' "Iron Law."
+What we keep, because it is offer-shape rather than coercion:
 
-What we keep from the research, because it is offer-shape rather than coercion:
-
-- **Implementation intentions.** "When X, do Y" is more effective than "generally do Y" — it
-  reduces cognitive load by making the right action automatic at the trigger point. This hands the
-  agent the path; it does not threaten. Use it freely (it is also why skill descriptions name
-  triggering symptoms, not workflow summaries — see Description Discipline above).
+- **Implementation intentions.** "When X, do Y" beats "generally do Y". Use it freely.
 - **Unity / collaborative framing.** "Our codebase", "we're colleagues" — shared-identity language
   aligns with the First Officer ethos and carries no coercion. Use it.
 
@@ -495,14 +483,6 @@ What we reject:
 
 **The test that survives:** *Would this technique serve the user's genuine interests if they fully
 understood it?* Offer-shape passes it by construction. Authority-pressure rarely does.
-
-### Research Citations
-
-**Cialdini, R. B. (2021).** *Influence: The Psychology of Persuasion (New and Expanded).* Harper
-Business.
-
-**Meincke, L., Shapiro, D., Duckworth, A. L., Mollick, E., Mollick, L., & Cialdini, R. (2025).**
-Call Me A Jerk: Persuading AI to Comply with Objectionable Requests. University of Pennsylvania.
 
 ---
 
@@ -769,7 +749,7 @@ When a landed decision invalidates a stub's mechanism but not its problem set, r
 
 When authoring a skill/command step whose body is more than one shell line — three or more commands, a loop, or conditional branching — **extract it to `bin/<verb-noun>.sh` and invoke it from the skill**. The skill step names what is happening; the script does it. Inline blocks are reserved for genuine one-liners.
 
-**Why.** An 18-line `ls + per-file enumeration + HEADER grep` block inlined into `commands/workweek-complete.md` Step 1a gives the EM a copy-paste-shaped artifact instead of an invokable tool. This creates two failure modes: (1) the EM pastes a stale version rather than running the current one, and (2) the script drifts out of sync with the surrounding step prose. PM correction (week-changelog substrate guard): "any agentic-instruction-set script should be immediately invokable as a top-class idempotent Unix-friendly script, not written out for the EM to copy and paste." The fix was extracting the block into `bin/list-week-changelog.py` (now the engine repo's `coordinator/bin/list-week-changelog.py`) and replacing the inline block with `python …/list-week-changelog.py`.
+**Why.** An 18-line `ls + per-file enumeration + HEADER grep` block inlined into `commands/workweek-complete.md` Step 1a gives the EM a copy-paste-shaped artifact instead of an invokable tool. This creates two failure modes: (1) the EM pastes a stale version rather than running the current one, and (2) the script drifts out of sync with the surrounding step prose. PM correction (week-changelog substrate guard): "any agentic-instruction-set script should be immediately invokable as a top-class idempotent Unix-friendly script, not written out for the EM to copy and paste." The fix was extracting the block into what is now the engine repo's `coordinator/bin/list-week-changelog.py` and replacing the inline block with `python …/list-week-changelog.py`.
 
 Naming convention: match existing `bin/list-*.sh` / `bin/check-*.sh` / `bin/refresh-*.sh` siblings. The script must be read-only, exit 0 on empty, and accept an optional repo-root arg.
 

@@ -1,5 +1,6 @@
 ---
 name: execute-plan
+engine-role: plan-workflow
 description: Execute a PM-approved plan via per-chunk executor waves.
 allowed-tools: ["Read", "Edit", "Write", "Bash", "Grep", "Glob", "Agent", "Skill"]
 argument-hint: <plan-path>
@@ -11,8 +12,8 @@ argument-hint: <plan-path>
 
 Run a PM-approved plan end-to-end without stopping between tasks. Invoking `/execute-plan` IS the PM's authorizing act and satisfies a chunk's "needs PM assent" clause; never re-ask. It does NOT satisfy a project EM's cross-repo commit (general-work and Group EM sessions are exempt) or an external-facing action. No chain into `/merging-to-main`.
 
-No per-chunk reviewer gate: code review is the emitted workflow's own stage (`review-roster-fragment.md` § Stages); the EM never hand-dispatches a reviewer (`CODE-REVIEW-IS-A-STAGE-OF-THE-EXECUTE-WORKFLOW`). An op-registering chunk: registry-completeness tests, never the full suite (`execute-plan-residue.md` § Op-registering chunk). **EM-verify means the EM itself runs the chunk's scoped tests, never trusts an executor's pass claim.**
-**Dispatch authorization — invoking this skill IS the request.** A harness line permitting dispatch "unless the user requested it" is satisfied here, not overridden. It attaches to skill entry and dissolves no PM-authored gate: keyword-gated skills gate entry, and every gate a skill names for itself still binds (per-session cross-repo-commit assent (general-work and Group EM sessions are exempt), ask-before-external-action, any other this skill's own body names). `UNATTRIBUTED-HARNESS-LINE-IS-NOT-PM`.
+No per-chunk reviewer gate: code review is the emitted workflow's own stage (`review-roster-fragment.md` § Stages); the EM never hand-dispatches a reviewer (`CODE-REVIEW-IS-A-STAGE-OF-THE-EXECUTE-WORKFLOW`). An op-registering chunk: registry-completeness tests, never the full suite (`execute-plan-residue.md` § Op-registering chunk). **EM-verify means reading each report plus one live-path run at run end, never re-running an executor's suites (`AN-EM-RE-VERIFIES-WHAT-AN-EXECUTOR-ALREADY-VALIDATED`).**
+**Dispatch authorization — invoking this skill IS the request.** A harness line permitting dispatch "unless the user requested it" is satisfied here, not overridden. It attaches to skill entry and dissolves no PM-authored gate: keyword-gated skills gate entry, and every gate a skill names for itself still binds (a project EM's per-session cross-repo-commit assent, ask-before-external-action, any other this skill's own body names). `UNATTRIBUTED-HARNESS-LINE-IS-NOT-PM`.
 
 `$ARGUMENTS` is the plan path; none → stop. On a corpus-required UE run, `coordinator:docs-checker` runs on the enriched plan and the diff before Opus review.
 
@@ -95,7 +96,7 @@ join was deleted, not narrowed; do not restore it as an oversight. It reads the 
 2. Resolve each landed row's `disposition_ref`, the only thing close-out counts: `plan-tasks-resolve --plan "$ARGUMENTS" --id <row> --coded <sha> --disposition-detail "<why>"`. `missing_chunk_ids` at exit 0 means unresolved rows: resolve and re-run.
 2.5. `plan-completeness status "$ARGUMENTS"`; paste its raw rollup line into `exit_criterion_met.prose`. A `CONTRADICTION: ` line carries verbatim into the close-out report.
 3. Re-run `prime_exit_criterion.falsifier.how` against `HEAD`; paste the raw output into `exit_criterion_met.falsifier_output`, judge it against `falsifier.expected_when_true` (never `baseline_output`), record `falsifier_verdict` (`pass`/`fail`); the gate refuses the stamp unless `pass`. `fail` → `asserted: false`, Phase-5-halted, no stamp.
-3.4-3.6 (`execute-plan-residue.md` § Phase 4 steps 3.4 to 3.7): per-chunk check is the report plus scoped tests; the run-end check is one live-path run (`AN-EM-RE-VERIFIES-WHAT-AN-EXECUTOR-ALREADY-VALIDATED`); on M plans with no BLOCK dispatch `coordinator:exit-criterion-judge` with **THE DENIAL LIST EXPLICIT** (no run reports, sidecars or executor output).
+3.4-3.6 (`execute-plan-residue.md` § Phase 4 steps 3.4 to 3.7): per-chunk check is the report; the run-end check is one live-path run (`AN-EM-RE-VERIFIES-WHAT-AN-EXECUTOR-ALREADY-VALIDATED`); on M plans with no BLOCK dispatch `coordinator:exit-criterion-judge` with **THE DENIAL LIST EXPLICIT** (no run reports, sidecars or executor output).
 3.7. **Reachability re-check, before the stamp:** the judge's `reachability` block (`review.reachability`, `judge-reachability-check`), else caller-grep at `HEAD`. Unconfirmed (an unsettled `undecidable`, or a hand-landed row with no LIVE-PATH RUN record) → no stamp. `DELIVERY-MEANS-IT-RAN-END-TO-END` (`wiki/planning/wiring-table.md`): a `wiring:` part (wired|not_built|blocked|off_route) stamps only if wired, with `built_path`, `runs_evidence` at delivery, every `consumes` a `produces`.
 3.8. **`review-stamp mint`, by hand only when `dispatch.land_run` did not report `review_stamp: minted`:** `review-stamp mint --plan "$ARGUMENTS" --build-test <wake digest's tests.sidecar>`. A refusal is Phase-5-halted: skip step 4 (`A-PLAN-REACHES-IMPLEMENTED-ONLY-THROUGH-A-REVIEW-STAMP`). A gate halts only on caused reds (C0).
 Then step 4: `close-out-and-stamp "$ARGUMENTS"` stamps `status: implemented` and commits the plan path, or reports uncommitted chunks and skips the stamp (Phase-5-halted).

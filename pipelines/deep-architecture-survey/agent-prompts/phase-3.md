@@ -34,14 +34,16 @@ system's report confirms the connection. Flag any one-sided connections (System 
 it calls System B, but System B's report doesn't list that entry point).
 
 Every path in the atlas is repo-root-relative (no leading `/`, no `./`, no drive letter).
-System-page shards use `dependencies` for directional dependencies on other systems in the
-inventory, `external_dependencies` for cross-repo targets, and `connected_systems` for connections
-confirmed on both pages. Use exact inventory slugs. Keep runtime dependencies directional even
-when the target page links back to its caller.
+System-page shards list every outgoing dependency on another system in the inventory under
+`dependencies`, using exact inventory slugs, and put anything else under `external_dependencies`.
+They do not write `connected_systems` or its count, and remove an existing `connected_systems` key:
+`atlas_anchor_write.py` writes both.
 
-The cross-system agent runs `python3 atlas_anchor_reciprocity.py --repo-root <repo root>` as a
-read-only check from this pipeline directory. Return one-sided pairs in `one_sided_connections`
-and invalid paths in `notes` for the EM's postflight. Only the per-system shards write system pages.
+The cross-system agent first runs `python3 atlas_anchor_write.py --repo-root <repo root>` (plus
+`--changed <names>` on refresh) from this pipeline directory, then reads the pages, then runs
+`python3 atlas_anchor_reciprocity.py --repo-root <repo root>` as a read-only check. Return one-sided
+pairs in `one_sided_connections` and invalid paths in `notes` for the EM's postflight. The agent
+never edits a system page by hand.
 
 ### 2. Produce Atlas Artifacts
 
@@ -154,7 +156,6 @@ last_mapped: [YYYY-MM-DD]
 # last_attested: carry the existing page's value forward verbatim if it has one;
 # never emit a new one — a new page has none
 entry_points: [count]
-cross_system_connections: [count]
 dependencies: [list of other system names]
 ---
 ```
@@ -174,7 +175,7 @@ No grade or status fields in YAML frontmatter — weekly-architecture-audit adds
 - Flag one-sided connections as potential inventory errors (note in system's atlas page)
 - The cross-system map must show ALL systems, even if they have zero cross-system connections
 - Per-system YAML frontmatter must include all required fields: system, last_mapped,
-  entry_points, cross_system_connections, dependencies
+  entry_points, dependencies (`atlas_anchor_write.py` adds connected_systems and its count)
 - Atlas frontmatter may carry additional fields owned by `/architecture-audit` (e.g. `last_attested`, `grade`, `health_status`); preserve them on rewrite.
 - Do NOT add grade or status to YAML frontmatter — those are weekly-audit domain
 - Do NOT write any code or modify any source files — produce markdown artifacts only

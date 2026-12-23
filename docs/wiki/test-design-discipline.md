@@ -653,3 +653,9 @@ Sections 32-178 (the second run, from "Autouse HOME-Isolation Fixtures" onward),
 - §92-§108 → `round-trip-contract-tests.md`
 - §109-§136 → `integration-test-at-schema-boundary.md`
 - §137-§178, Field rules, Tiers → `substrate-pin-doctrine.md`
+
+## Gating on generated contracts: a red is fixed at the source
+
+- A red contract gate means re-emit and commit, or triage. Never hand-edit generated JSON to turn it green.
+- Assert that the output matches at the current contract version; do not couple the gate to a specific version number.
+- A real parity divergence is fixed at the source or quarantined. Do not weaken the parity assertion to make it pass.

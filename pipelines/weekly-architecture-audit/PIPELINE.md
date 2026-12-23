@@ -37,11 +37,24 @@ Read `state/health-ledger.md`. For each system in the index, calculate a rotatio
 | Significant growth since last audit | +3 | New code = new risk, regardless of current grade |
 | Security-sensitive system | +2 | Higher consequence of missed issues |
 
-**Pre-rotation drift surface (run before accepting the rotation pick):** invoke `bin/check-atlas-watch-drift.py` and surface any `DRIFT` / `MISSING` / `ERROR` / `MALFORMED` / `STALE` lines for systems that are rotation candidates. Drift on the proposed target system bumps it to the top of the rotation regardless of formula score — a stale baseline invalidates the audit. This is detection-leg coverage for atlases that have decayed mechanically between rotations.
+**Pre-rotation drift surface (run before accepting the rotation pick):** invoke `check-atlas-watch-drift` and surface any `DRIFT` / `MISSING` / `ERROR` / `MALFORMED` / `STALE` lines for systems that are rotation candidates. Drift on the proposed target system bumps it to the top of the rotation regardless of formula score — a stale baseline invalidates the audit. This is detection-leg coverage for atlases that have decayed mechanically between rotations.
 
 Select the system with the highest score. Report: _"Rotation target: [system] (score: N). Rationale: [top signals]."_
 
 **Note:** These weights are initial estimates — adjust after 4 weeks based on whether rotation targets match intuition.
+
+**Slice step.** After the pick, and also for a system named in `$ARGUMENTS`, run:
+
+```bash
+python3 "${CLAUDE_PLUGIN_ROOT}/pipelines/weekly-architecture-audit/audit_slice.py" --system <target>
+```
+
+- Verdict `whole`: audit the whole system.
+- Verdict `slice`: audit only `slice.paths` and announce the slice by name. Step 3 counts the slice's files. Step 3.6 passes the slice name to `coordinator-doc-new --system`.
+- Exit 2 ending `pass --root`: rerun with `--root <dirs named by the system's atlas page>`.
+- Any other exit 2: stop the audit with the printed cause.
+
+**Slice bookkeeping.** The atlas page and its gate stay on the parent system. The ledger row stays the parent's, and its note reads `slice <name>, <audited> of <total>`, where `<audited>` counts this run's slice. A slice grade never replaces the parent's grade, in the ledger or in the atlas frontmatter (Step 3's reviewer-grades rows, Step 6, Step 6.5 Branch A item 3), until every slice has a record; the parent then takes the lowest slice grade. On a slice, the Step 6.5 attestation covers the slice's files only, and the close-out commit message names the slice.
 
 ### Step 2: Review Existing Debt
 
@@ -75,9 +88,9 @@ Check the system's **live file count** at dispatch time — do not use the atlas
 
 0. **Generate run ID** — format: `YYYY-MM-DD-HHhMM`. Scratch directory: `tasks/scratch/weekly-architecture-audit/{run-id}/`
 1. **Sub-chunk** the system into groups of 8-12 files, organized by concern (not alphabetical — group by what the files do together)
-2. **Run the function-level inventory as script, not as agents.** Inventory is deterministic: for each sub-chunk, list definitions with project-rag symbol listing (`project_engine_document_symbols` / `project_symbol`), falling back to `git ls-files` plus a definition grep (`def `, `class `, `function `, `export `). Write the output to `tasks/scratch/weekly-architecture-audit/{run-id}/{chunk-letter}{sub-chunk}-phase1-haiku.md` (name kept for the scratch classifier) in the Phase 1 output shape from `deep-architecture-survey/agent-prompts.md`. No agent is dispatched for this step. Only when a file's role cannot be read from its symbols (generated, templated, or macro-heavy code) dispatch ONE Haiku agent for the whole residue, using the Phase 1: Haiku Function-Level Inventory Prompt, never an agent per sub-chunk.
+2. **Run the function-level inventory as script, not as agents.** Inventory is deterministic: for each sub-chunk, list definitions with project-rag symbol listing (`project_engine_document_symbols` / `project_symbol`), falling back to `git ls-files` plus a definition grep (`def `, `class `, `function `, `export `). Write the output to `tasks/scratch/weekly-architecture-audit/{run-id}/{chunk-letter}{sub-chunk}-phase1-haiku.md` (name kept for the scratch classifier) in the Phase 1 output shape from `${CLAUDE_PLUGIN_ROOT}/pipelines/deep-architecture-survey/agent-prompts/phase-1-inventory.md`. No agent is dispatched for this step. Only when a file's role cannot be read from its symbols (generated, templated, or macro-heavy code) dispatch ONE Haiku agent for the whole residue, using the Phase 1: Haiku Function-Level Inventory Prompt, never an agent per sub-chunk.
    **Scratch verification:** Before dispatching Sonnet, verify all expected inventory files exist and are non-empty. Re-run the script once on failure; skip that sub-chunk on second failure.
-3. **Dispatch Sonnet analysis agents (parallel)** — batch up to 3 sub-chunks (≤30 files) of the one target system per Sonnet agent; a system audited per run is one system, so one agent covers it unless it exceeds the cap. Each agent reads its inventories from `tasks/scratch/weekly-architecture-audit/{run-id}/*-phase1-haiku.md`. Use the Phase 2: Sonnet System Analysis Prompt from `deep-architecture-survey/agent-prompts.md` (the variant with grading). Include the existing atlas page as context so Sonnet focuses on changes and quality assessment, not rediscovery. Pass scratch path `tasks/scratch/weekly-architecture-audit/{run-id}/{chunk-letter}-phase2-sonnet.md` as `[SCRATCH_PATH]`. Instruct the agent in its prompt to use the Write tool for this and to return only that path plus a ≤150-word summary (never the findings body). (The Agent tool has no `tools` parameter — tool guidance goes in the prompt.)
+3. **Dispatch Sonnet analysis agents (parallel)** — batch up to 3 sub-chunks (≤30 files) of the one target system per Sonnet agent; a system audited per run is one system, so one agent covers it unless it exceeds the cap. Each agent reads its inventories from `tasks/scratch/weekly-architecture-audit/{run-id}/*-phase1-haiku.md`. Use the Phase 2: Sonnet System Analysis Prompt in `${CLAUDE_PLUGIN_ROOT}/pipelines/deep-architecture-survey/agent-prompts/phase-2-audit.md` (the variant with grading). Include the existing atlas page as context so Sonnet focuses on changes and quality assessment, not rediscovery. Pass scratch path `tasks/scratch/weekly-architecture-audit/{run-id}/{chunk-letter}-phase2-sonnet.md` as `[SCRATCH_PATH]`. Instruct the agent in its prompt to use the Write tool for this and to return only that path plus a ≤150-word summary (never the findings body). (The Agent tool has no `tools` parameter — tool guidance goes in the prompt.)
    **Scratch verification:** Before dispatching Opus reviewer, verify Sonnet scratch files exist. Re-dispatch once on failure.
 4. **Dispatch domain reviewer (Opus)** with **summarized Sonnet findings (read from `tasks/scratch/weekly-architecture-audit/{run-id}/*-phase2-sonnet.md`)** — reviewer brings judgment and cross-cutting insight, not file-reading labor. Do NOT send raw files to the domain reviewer.
 5. Reviewer grades the system and adds/updates the grade on the atlas page
@@ -85,7 +98,7 @@ Check the system's **live file count** at dispatch time — do not use the atlas
 
 **Opus failure recovery:** If the domain reviewer fails to return a valid grade, re-dispatch once. If second failure, record `grade: ?` and `health_status: AUDIT_INCOMPLETE` in the atlas frontmatter. Log the failure in the Step 7 report. Do NOT silently skip the grade update. Apply the same recovery pattern to any angle-motivated second reviewer.
 
-**Note:** Templates for Haiku and Sonnet agents are in `${CLAUDE_PLUGIN_ROOT}/pipelines/deep-architecture-survey/agent-prompts.md`. Do not duplicate them here — reference that file directly when dispatching.
+**Note:** Templates for Haiku and Sonnet agents are `${CLAUDE_PLUGIN_ROOT}/pipelines/deep-architecture-survey/agent-prompts/phase-1-inventory.md` and `${CLAUDE_PLUGIN_ROOT}/pipelines/deep-architecture-survey/agent-prompts/phase-2-audit.md`. Do not duplicate them here — reference those files directly when dispatching.
 
 ### Step 3.6: Scaffold the Canonical Audit Record
 
@@ -103,6 +116,8 @@ The scaffolded skeleton is the **authoritative shape** — it carries the requir
 1. **Populate frontmatter:** fill `grade` (A–F enum), `health_status` (HEALTHY|WATCH|ACTION|CRITICAL enum), `run_id` (format: `YYYY-MM-DD-HHhMM`), `reviewer`, and optionally `mode` (RESEARCH_ONLY|FULL|REMEDIATION).
 2. **Write the `### Diagram (ASCII)` fenced flow diagram** — ASCII only (no image links, no embedded SVG), one `### Diagram (ASCII)` section per artifact (numbered variants for multiple), and the diagram must not exceed 100 characters wide (split complex flows into labeled sub-diagrams if needed).
 3. **Fill all named prose sections without flattening grade-rationale or ambition-check prose.** These sections carry human judgment — the guardrail is that no prose section is ever dropped to make room.
+
+4. **Grade performance only against a production caller.** A performance finding may lower the grade only when it names a production caller as `file:line` and the path from it to the slow code. Without one, report the timing as an ungraded observation.
 
 The reviewer prompt references the scaffolded skeleton file, not an independent restatement of the section list. Parallel restatement of the canonical section list is the drift path the shared contract prevents.
 
@@ -162,7 +177,7 @@ If `docs/architecture/systems/{target-system}.md` does not exist, skip this step
 **Anti-scope (this gate ONLY):**
 - The gate does NOT extend to `/architecture-survey` — `Last full audit` is exclusively that command's clock and this gate never touches it.
 - The gate is NOT per-system hot-configurable (no per-system staleness window for the closeout gate).
-- The gate does NOT opportunistically refresh non-target atlas pages — the weekly walk (`/workweek-complete` invocation of `check-atlas-watch-drift.py`) surfaces drift on other pages; refresh of those is per-rotation EM judgment, not an inline side-effect of this audit.
+- The gate does NOT opportunistically refresh non-target atlas pages — the weekly walk (`/workweek-complete` invocation of `check-atlas-watch-drift`) surfaces drift on other pages; refresh of those is per-rotation EM judgment, not an inline side-effect of this audit.
 
 ### Step 6.75: Triage Scratch Files
 
@@ -174,7 +189,7 @@ If the large-systems path was used, delete all scratch files — Haiku/Sonnet ou
 
 **The chat report below is DISTINCT from the on-disk audit record.** The chat report is a session-close summary for the PM; the on-disk record at `docs/architecture/audit-records/<date>-<system>.md` is the durable machine-addressable artifact carrying frontmatter (`grade`, `health_status`, `run_id`) and the addressable `### Diagram (ASCII)` section. The chat report does not substitute for the disk record, and the disk record does not replace the chat report.
 
-**Precondition (atlas gate):** `bin/verify-arch-audit-atlas-refresh.py` returned `PASS branch=A` or `PASS branch=B` on the last attempt. If it returned `FAIL`, do NOT proceed to Step 7 — fix per Branch A or Branch B in Step 6.5 and re-attempt. The verbatim failure message is the iron-law signal:
+**Precondition (atlas gate):** `verify-arch-audit-atlas-refresh` returned `PASS branch=A` or `PASS branch=B` on the last attempt. If it returned `FAIL`, do NOT proceed to Step 7 — fix per Branch A or Branch B in Step 6.5 and re-attempt. The verbatim failure message is the iron-law signal:
 
 ```
 FAIL: /architecture-audit Step 6.5 atlas-refresh gate not satisfied for <TARGET_SYSTEM>.

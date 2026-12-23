@@ -741,14 +741,17 @@ ${SYNTHESIS_CONDENSE}
 Write ONE file: docs/architecture/systems/${system.system_name}.md, following the per-system page
 template and YAML-frontmatter conventions in
 ${PLUGIN_ROOT}/pipelines/deep-architecture-survey/agent-prompts/phase-3.md (last_mapped:, mode:,
-entry_points:, cross_system_connections:, dependencies:). Mode: ${MODE}. last_attested is carried
+entry_points:, dependencies:). Mode: ${MODE}. last_attested is carried
 forward from the existing page at that path if one exists and is never written by the survey. No
 grade or status fields — this is discovery, not weekly-architecture-audit.
 
 ${PATH_RULE}
 Use exact system slugs from the system inventory, including unchanged systems during refresh.
-Use dependencies for outgoing dependencies on other census systems and external_dependencies
-for cross-repo targets. Use connected_systems for connections confirmed on both endpoints.
+System inventory slugs: ${JSON.stringify([...new Set([...Object.keys(ANALYST_INVENTORY), ...STABLE_SYSTEMS])])}
+List every outgoing dependency on another system under dependencies, using those slugs, and put
+anything else under external_dependencies. Do not write connected_systems or
+cross_system_connections; atlas_anchor_write.py writes both. If the existing page has a
+connected_systems key, remove it.
 Label declaration-only and untraced edges so they are distinguishable from verified calls.
 
 Do NOT write any other file, any code, or modify any source file. Return artifacts_written
@@ -768,6 +771,9 @@ function synthesisCrossSystemBriefFor(systems) {
     : 'Write docs/architecture/file-index.md from the census, covering each tracked file in scope.'
   const censusCounts = Object.entries(ANALYST_INVENTORY).map(([name, row]) =>
     `- ${name}: ${row.files} paths, ${row.inventoried} inventoried, ${row.unsupported} unsupported`).join('\n')
+  const changedFlag = (MODE === 'refresh' && SELECTION)
+    ? ` --changed ${systems.map((s) => s.system_name).join(',')}`
+    : ''
   return COMMON + `
 
 You are the cross-system synthesis agent (Phase-3 of the /architecture-survey Workflow). You are a
@@ -776,7 +782,12 @@ LEAF agent — do NOT spawn further agents. The per-system pages already exist, 
 Changed/synthesised systems: ${systems.length}
 ${list}
 ${stableBlock}
-Read the system pages and analyses above directly (Read tool).
+First, before reading any page or writing any file, run
+\`python3 "${PLUGIN_ROOT}/pipelines/deep-architecture-survey/atlas_anchor_write.py" --repo-root "${REPO_ROOT}"${changedFlag}\`
+It writes connected_systems and its count on the system pages from their dependencies. You never
+edit a system page by hand. On exit 2 it wrote nothing: report its message under notes.
+
+Then read the system pages and analyses above directly (Read tool), and write the files below from them.
 ${structureBlock()}
 ${SYNTHESIS_CONDENSE}
 
@@ -788,7 +799,7 @@ cross-system connections bidirectionally across the system pages.
 ${fileIndexInstructions}
 ${censusCounts}
 
-Run \`python3 ${PLUGIN_ROOT}/pipelines/deep-architecture-survey/atlas_anchor_reciprocity.py --repo-root ${REPO_ROOT}\`
+Run \`python3 "${PLUGIN_ROOT}/pipelines/deep-architecture-survey/atlas_anchor_reciprocity.py" --repo-root "${REPO_ROOT}"\`
 as a read-only check. Record any one-sided pair under one_sided_connections and invalid paths
 under notes for the EM's postflight. Per-system pages are read-only
 for this agent. A directional dependency can have a backlink without a reverse dependency.
@@ -1049,6 +1060,10 @@ if (invalidInventory.length || (INPUT.analystInventory?.source_commit || null) !
 
 if (MODE === 'refresh' && SELECTION) {
   log(`selection: refresh scoped to ${systemsWithFiles.length} changed system(s); ${STABLE_SYSTEMS.length} stable page(s) are neither analysed, synthesised nor inlined`)
+  for (const c of SELECTION.changed_systems) {
+    const first = (c.reasons || [])[0]
+    if (first) log(`selection: ${c.name} — ${first.kind} (${first.certainty}) ${first.path || ''}`)
+  }
 }
 
 // Divergence between the selector and the consume-gate's file churn is logged, never a halt.

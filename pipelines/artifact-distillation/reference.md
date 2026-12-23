@@ -4,9 +4,9 @@ Part of [`PIPELINE.md`](PIPELINE.md); phases still run in its strict sequence.
 
 | Scenario | Haiku | Sonnet | Opus | Wall-Clock |
 |----------|-------|--------|------|------------|
-| Small (<30 artifacts, 2-4 systems) | 4 (2 scan + 2 QG) | 2-4 + 3a clusters + 3b + 3d | 0 (happy path) | ~20 min |
-| Medium (30-200, 4-8 systems) | 8-12 (4-6 + QG) | 4-8 + 3a clusters + 3b + 3d | 0 (happy path) | ~30 min |
-| Large (200+, 6-12 systems) | 16 (8 + QG) + 1 clustering | 6-12 + 3a clusters + 3b + 3d | 0–1 (escalation only) | ~45 min |
+| Small (<30 artifacts, 2-4 systems) | 2 scan | 2-4 + 3a clusters | 0 (happy path) | ~20 min |
+| Medium (30-200, 4-8 systems) | 4-6 | 4-8 + 3a clusters | 0 (happy path) | ~30 min |
+| Large (200+, 6-12 systems) | 8 + 1 clustering | 6-12 + 3a clusters | 0–1 (escalation only) | ~45 min |
 
 Interstitial overhead (coordinator reading scratch, clustering, dispatching) accounts for ~5-15 min depending on nugget volume.
 
@@ -38,7 +38,7 @@ Interstitial overhead (coordinator reading scratch, clustering, dispatching) acc
 | Phase 5 monolithic Apply-Agent A — function-based slicing puts ALL topic deltas in one process (14 guides in one agent, 20+ min) | Phase 5 step 2: A-role shards by guide-count; function split is role taxonomy, not agent count; wiki files are file-disjoint so deltas fan out freely |
 | Apply-agents under-count their own work in chat | Phase 5 step 3: verify with `git diff --stat`, treat the diff as ground truth, re-dispatch on missing changes |
 | `git rm -r tasks/<dir>/` sweeps up co-located research corpora (asar, `.next/`, datasets) | Phase 5 step 5: `.md`-only deletion lists; pre-commit audit `git status --porcelain \| awk '$1=="D"' \| grep -v '\.md$'` must be empty; PRESERVE/PROMOTE corpora never deleted regardless of manifest |
-| Phase 3d 32K output cap on per-file rows at N>~100 source artifacts — a single Sonnet agent's schema-forced structured return is O(N) rows and can trip the cap before it returns | The retired agentic path, kept only as a manual fallback at that scale, still uses the grouped-by-reference shape (`deletion_groups:` sibling key, `agent-prompts/phase-3d.md` § Output-budget self-check) at that scale. The Workflow-folded phase (§ Phase 3d above) returns a flat `deletions:` array only — a corpus large enough to trip the output cap on this vehicle is a known limitation of the current fold, not yet ported to a grouped shape; a run at that scale should watch for a truncated/failed 3d agent result and fall back to the agentic path if it occurs. |
+| *(Retired)* Phase 3d 32K output cap on per-file rows | Phase 3d rows are assembled by script (`phase-3d-deletion-manifest.md`); no agent returns them. |
 | *(Retired)* Phase 3d fanout fragments exist but canonical manifest was never assembled — Phase 5 reads fragments directly and over-counts or skips rows | This failure mode applied only to the now-retired N>500 fanout tier and its Phase 5 sentinel (AC17, retired) — the background Workflow being the unconditional vehicle removes the fragment/canonical-manifest split this row guarded against. |
 
 ---
@@ -53,5 +53,5 @@ This table covers PIPELINE.md-hosted ACs only; ACs not listed here are scoped to
 | ~~AC5~~ | **RETIRED.** Formerly: `PIPELINE.md` § Phase 0 carries a scope-gate row triggering Workflow-fanout-per-cluster mode at `N > 500` deletion-eligible candidates. The background Workflow is now the vehicle unconditionally (no size gate), so the single-Sonnet-vs-fanout mode distinction this AC tested no longer exists. | retired |
 | AC8 | Phase 5 implementation honors the new schema — `deletion_groups:` rows are expanded via scout-file YAML-block read (not glob or Markdown parse); `.md`-only audit guard still applies. Verify: cited at PIPELINE.md § Phase 5 step 5 `deletion_groups:` expansion. | met |
 | AC15 | Phase 5 consuming a `schema_version: 1` Phase 3d manifest (only `deletions:`, no `deletion_groups:`) succeeds — backward-compat invariant. Schema v1 parses as flat deletions-only under v2 consumer without error. Verify: covered by `coordinator/tests/test_artifact_distillation_phase3d_fixtures.py::TestFixture4SchemaVersion1Backcompat::test_ac15_schema_v1_backcompat`. | met |
-| AC16 | Phase 1 scout output includes a fenced YAML block with `artifact_paths:` list under each group section heading (EPHEMERAL / ALREADY_CAPTURED cluster sections), per § Phase 1 Scout Output Schema above. Verify: `artifact_paths:` appears in `agent-prompts/phase-1.md` (or phase-1-5.md / clustering.md — verified by C0 executor). | met |
+| AC16 | Phase 1 scout output includes a fenced YAML block with `artifact_paths:` list under each group section heading (EPHEMERAL / ALREADY_CAPTURED cluster sections), per § Phase 1 Scout Output Schema above. Verify: `artifact_paths:` appears in `agent-prompts/phase-1.md` (or clustering.md — verified by C0 executor). | met |
 | ~~AC17~~ | **RETIRED.** Formerly: fanout partial-completion sentinel in Phase 5 step 5, guarding the now-retired N>500 fanout tier. Removed alongside the sentinel and the scope-gate it depended on (AC5). | retired |

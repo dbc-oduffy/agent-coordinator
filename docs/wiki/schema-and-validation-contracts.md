@@ -185,3 +185,12 @@ and whether the validator is wired live or stubbed permissive.
 ## Field rules
 
 - **Consumer ingest of a vendored contract degrades an unrecognized enum value; it never drops the record.** Relax validation for the drifting field only (a second parse over the strict schema), keep the raw value, and warn once per distinct value.
+
+## Skill manifest schema is closed (`additionalProperties: false`)
+
+The SKILL.md frontmatter schema enumerates its keys and sets `additionalProperties: false`. The value of formalizing it is catching typo'd keys and malformed values; `true` would validate almost nothing.
+
+- A skill that adds a new key edits the schema in the same commit.
+- Some keys (`name`, `description`, `argument-hint`, `allowed-tools`, `user-invocable`) are vocabulary owned by Claude Code. A new key recognized by a Claude Code release and adopted by a coordinator skill fails the lint gate until a one-line schema edit is made.
+
+_Source dated 2026-06-27; not checked against current code._

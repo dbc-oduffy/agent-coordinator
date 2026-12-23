@@ -55,6 +55,10 @@ def _strip_heredocs(text: str) -> str:
     return "\n".join(out)
 
 
+class _Literal(str):
+    """A token whose first character was quoted or escaped, so it is never a redirect."""
+
+
 def _segments(text: str) -> list[list[str]]:
     """Token lists per pipeline segment (`|`, `||`, `&&`, `;`, `&`, newline, parens, backticks)."""
     segs: list[list[str]] = []
@@ -62,13 +66,14 @@ def _segments(text: str) -> list[list[str]]:
     cur: list[str] = []
     in_tok = False
     quote = ""
+    literal = False
     i, n = 0, len(text)
 
     def end_tok() -> None:
-        nonlocal in_tok, cur
+        nonlocal in_tok, cur, literal
         if in_tok:
-            tokens.append("".join(cur))
-        cur, in_tok = [], False
+            tokens.append((_Literal if literal else str)("".join(cur)))
+        cur, in_tok, literal = [], False, False
 
     def end_seg() -> None:
         nonlocal tokens
@@ -82,7 +87,10 @@ def _segments(text: str) -> list[list[str]]:
         if quote:
             if c == quote:
                 quote = ""
-            elif c == "\\" and quote == '"' and i + 1 < n and text[i + 1] in '"\\$`':
+                i += 1
+                continue
+            literal = literal or not cur
+            if c == "\\" and quote == '"' and i + 1 < n and text[i + 1] in '"\\$`':
                 i += 1
                 cur.append(text[i])
             else:
@@ -91,6 +99,7 @@ def _segments(text: str) -> list[list[str]]:
             quote, in_tok = c, True
         elif c == "\\" and i + 1 < n and text[i + 1] in _ESCAPED:
             i += 1
+            literal = literal or not cur
             cur.append(text[i])
             in_tok = True
         elif c in " \t\r":
@@ -147,6 +156,8 @@ def _drop_redirects(args: list[str]) -> list[str]:
     for t in args:
         if skip:
             skip = False
+        elif isinstance(t, _Literal):
+            out.append(t)
         elif _REDIR.match(t):
             skip = True
         elif not _REDIR_ATTACHED.match(t):

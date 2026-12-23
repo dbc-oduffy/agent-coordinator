@@ -280,6 +280,20 @@ was ported to naked Python.
 
 ---
 
+### Candidate-matcher contract (`goal.match_candidates`)
+
+The op is owned and built by agent-klabauter. DoE owns the artifact-shape contract it reads.
+
+- Params: `{"text": "<match string>", "repo": "<optional, informational>"}`. Path resolution uses the router-supplied repo root, not the `repo` param, so invoke it against the repo whose goals you want matched.
+- Returns `{"candidates": [{"goal_id", "title", "score"}]}`, with `score` a float 0 to 1 (4 dp), sorted by score descending and tie-broken by `goal_id`.
+- Ranking blends 0.7 sequence-similarity ratio with 0.3 keyword overlap.
+- Only `status: active` goals are returned. A goal with no status is skipped with a logged warning.
+- An empty or absent goals directory, or empty text, returns `{"candidates": []}`. A reader pointed at the wrong file extension therefore returns empty with no error.
+
+The initiative `goals` field has no referential check: a goal id that points nowhere is a soft dangling tag, not an error. Empty or absent `goals` validates.
+
+_Source dated 2026-07-06._
+
 ## Weekly KR Re-assessment
 
 **Slot:** workweek-complete Step 4.5 (between Step 4 triage and Step 4b).

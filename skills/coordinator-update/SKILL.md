@@ -1,5 +1,6 @@
 ---
 name: coordinator-update
+engine-role: none
 description: "Check for a published coordinator update and advise a preserve-by-default migration path — never a blind overwrite."
 allowed-tools: ["Bash", "Read", "Edit", "Write", "Grep"]
 oss-only: true

@@ -175,6 +175,15 @@ boundary, because nothing guarantees it is ever read.
 
 ---
 
+**Position in a shared hook stream decides delivery (historical, 2026-08-29).** The EM boot payload ran as a folded leg of the SessionStart fan-in, behind an orientation banner of about 5,568 B on the same stdout. The harness shows only about the first 2,048 characters of an oversized hook stdout inline, so the payload reached context in 4 of 279 archived sessions. Lessons that carry over:
+
+- A later leg can be evicted whatever its own size, even at zero bytes.
+- A separate top-level hook registration has its own stdout and is delivered independently of a folded leg.
+- A folded leg cannot use the `additionalContext` JSON channel: the fan-in concatenates raw bytes, so the combined output is not one JSON object.
+- Delivery is verified from what reaches context (`attachment.content`), not from captured `attachment.stdout`.
+
+_Source dated 2026-08-29._
+
 ## Keywords
 
 channel, surface, audience, placement, always-on, doctrine, routing, auto-memory, orientation

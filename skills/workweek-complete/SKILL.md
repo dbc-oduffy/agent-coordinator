@@ -1,5 +1,6 @@
 ---
 name: workweek-complete
+engine-role: none
 description: "Catch up missed weeks or conclude the release."
 ---
 

@@ -40,7 +40,9 @@ Guard 4 (`enforce-agent-dispatch-mode.py`) then runs on the rewritten payload.
 A guard-4 deny is emitted verbatim. Otherwise ONE envelope is emitted: guard
 4's `updatedInput` if it built one, else the last upstream `updatedInput`;
 every accumulated `additionalContext`/`systemMessage` joined with a blank
-line; guard 4's `permissionDecision` when it gave one, else an explicit
+line, minus any `additionalContext` note this caller was given within
+`_REPEAT_NOTE_SECONDS` (one parallel fan-out draws each note once; rewrites and
+denies are never deduplicated); guard 4's `permissionDecision` when it gave one, else an explicit
 `allow` whenever an `updatedInput` is emitted (auto mode denies a rewrite with
 no decision on a tool outside its exempt list; Agent is outside it), none when
 there is no rewrite.
@@ -112,11 +114,14 @@ Precedent this file follows: coordinator/hooks/scripts/stop-dispatch.py
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import importlib.util
 import io
 import json
+import os
 import re
 import sys
+import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, List, Optional, Tuple
@@ -378,6 +383,45 @@ def _collect_notes(env: Optional[dict], contexts: List[str], system_messages: Li
         system_messages.append(msg)
 
 
+_REPEAT_NOTE_SECONDS = 20.0
+
+
+def _drop_repeated_notes(contexts: List[str], payload: Any) -> List[str]:
+    """Notes not given to this caller within the window. Parallel dispatches race here, so the
+    claim is an exclusive create. Fail-open: any note that cannot be claimed is kept."""
+    try:
+        from _git_common_dir import resolve_git_common_dir
+        from _session_hub import ensure_session_dir, session_id_is_real
+        from _session_hub_path import hub_for_common
+
+        session_id = payload.get("session_id")
+        root = _git_root_walk(payload.get("cwd"))
+        if not contexts or not root or not session_id_is_real(session_id):
+            return contexts
+        session_dir = hub_for_common(Path(resolve_git_common_dir(root))) / session_id
+        ensure_session_dir(session_dir, session_id)
+        caller = str(payload.get("agent_id") or "")
+    except Exception:
+        return contexts
+    kept: List[str] = []
+    for note in contexts:
+        digest = hashlib.sha256(f"{caller}\0{note}".encode("utf-8")).hexdigest()[:16]
+        marker = session_dir / f"agent-note-{digest}"
+        try:
+            os.close(os.open(marker, os.O_CREAT | os.O_EXCL | os.O_WRONLY))
+        except FileExistsError:
+            try:
+                if 0 <= time.time() - marker.stat().st_mtime < _REPEAT_NOTE_SECONDS:
+                    continue
+                os.utime(marker)
+            except OSError:
+                pass
+        except OSError:
+            pass
+        kept.append(note)
+    return kept
+
+
 def _skipped_line(skipped: List[str]) -> str:
     return (
         "[preuse-agent-dispatch] guard(s) skipped (fail-open for those only): "
@@ -501,6 +545,7 @@ def main() -> int:
     advisory = _skill_stage_advisory(payload)
     if advisory:
         contexts.append(advisory)
+    contexts = _drop_repeated_notes(contexts, payload)
 
     hso = dict(_hso(env))
     if not isinstance(hso.get("updatedInput"), dict) and upstream_input is not None:

@@ -77,6 +77,8 @@ A last resort, never a shortcut past `gates['review_scale']`: reachable only onc
 A hand count also uses different definitions from the engine's, which is why it is never a
 substitute for a resolving gate: 1245/9 by hand against the engine's 976/26/4 on one diff.
 
+Check a doctrine surface that says a gate supplies measured inputs against what the gate returns.
+
 ## The review-owed close trampoline
 
 *Self — a PM catch on a workstream that capped with `PARTITION-MANDATORY reviewers_required=4` and zero reviewers run.* Greppable token: `REVIEW-OWED-CLOSE-TRAMPOLINES`.
@@ -182,13 +184,13 @@ A reviewer verdict of `OK` with N "below blocking threshold" observations is not
 
 **Rule:** all findings of any severity fold in via `coordinator:review-integrator` before the marker-trail write. P0 / P1 / P2 / nitpick / observation / note / "consider" — same treatment. The integrator escalates real disagreements; it does not silently skip on severity.
 
-**The only legitimate skip path** is a real tradeoff that escalates to PM per `global-doctrine/CLAUDE.md` § Flag Severity, "Reviewer findings — apply, don't ratify": cost/value, scope/polish, architectural direction. "Recorded below blocking threshold" framing in an EM wrap-up sentence is the tell that this rule was skipped — re-open the diff, fold the findings, then write the marker.
+**The only legitimate skip path** is a named tradeoff per `global-doctrine/AGENTS.md` § Flag Severity, a direction call going to the APM: cost/value, scope/polish, architectural direction. "Recorded below blocking threshold" framing in an EM wrap-up sentence is the tell that this rule was skipped — re-open the diff, fold the findings, then write the marker.
 
 **Verdict semantics under this rule.** The marker trail's `verdict` field records what the reviewer found on the *pre-fix* diff (`ok` / `warn` / `blocked`), not what shipped. The verdict is a downstream load-shedding signal; the trail is not a fix-completion log. A pre-fix `verdict=ok` with three observations all folded in is the expected shape, not a contradiction.
 
 ## Reviewer option-sets are bounded by the brief — the EM may synthesize a third shape
 
-A reviewer's enumerated options (do A, or do B) are bounded by the reviewer's brief and framing — they are not an exhaustive map of the decision space. When neither named option is right, the EM may synthesize a third shape the reviewer didn't surface; doing so is *application* of the review, not contradiction of it. The reviewer's value was exposing the tension, not pre-enumerating every resolution. (This is the inverse of rote ratification — the EM neither rubber-stamps option A nor treats the A/B menu as closed.) Pairs with `global-doctrine/CLAUDE.md` § Flag Severity, "Reviewer findings — apply, don't ratify". Source: example-game-workbench-repo.
+A reviewer's enumerated options (do A, or do B) are bounded by the reviewer's brief and framing — they are not an exhaustive map of the decision space. When neither named option is right, the EM may synthesize a third shape the reviewer didn't surface; doing so is *application* of the review, not contradiction of it. The reviewer's value was exposing the tension, not pre-enumerating every resolution. (This is the inverse of rote ratification — the EM neither rubber-stamps option A nor treats the A/B menu as closed.) Pairs with `global-doctrine/AGENTS.md` § Flag Severity. Source: example-game-workbench-repo.
 
 ## Re-check for overlapping peer spinoffs at workstream-complete — pickup-time reconcile is point-in-time
 
@@ -346,7 +348,7 @@ workaround and none of them recording it. Dispatching a `code-reviewer` because
 the gate said `UNCOVERED` spends review capacity re-deriving a verdict that already
 exists — the same failure `plan-delivery-audit`'s Oracle 3 committed. Tripwire: `A-RETIRED-PRODUCER-LEAVES-ITS-READERS-ANSWERING`.
 
-**Shared lib:** the coverage computation (SAFE_RANGE validator, per-record `git rev-list` union loop, JSON-OR-JSONL dual-shape parse) lives in `lib/review-coverage-core.py`, consumed by BOTH this gate and `lib/workweek-trail-scope.py`. The drift vector between the two gates is closed permanently: a naïve re-implementation would silently drop JSONL integrator-envelope records from `reviewed_set`, producing false UNCOVERED verdicts — sharing the core prevents this.
+**Shared lib:** the coverage computation (SAFE_RANGE validator, per-record `git rev-list` union loop, JSON-OR-JSONL dual-shape parse) lives in the engine's `coordinator/lib/review-coverage-core.py`, consumed by this gate and `coordinator/bin/workweek-trail-scope.py`. A naïve re-implementation would silently drop JSONL integrator-envelope records, producing false UNCOVERED verdicts.
 
 ### Ceremony-bookkeeping commits do not hold the verdict — code, not paperwork
 
@@ -626,7 +628,7 @@ Every non-weekly gate that dispatches it — `/workstream-complete`'s `d-freeze-
 
 **Tripwire for future EMs:** if you are dispatching `code-reviewer` and your brief contains no path under `state/review-trail/diffs/`, the reviewer is not reviewing a diff — it is reading files. Check the brief before dispatch, not after the findings come back thin.
 
-**Reciprocal note — the weekly gate carries no exception in this section.** `coordinator/skills/parallel-code-review/SKILL.md`'s Snapshot step and `coordinator/agents/code-reviewer-weekly.md:62` (that agent doesn't even carry Bash) freeze the weekly gate's diff correctly. All six call sites — the weekly gate included — invoke `coordinator/bin/freeze-review-diff.py` (`--range`, required and never defaulted, plus `--slice-id` and optional `--paths`) rather than carrying a raw `git diff` payload, writing `state/review-trail/diffs/<slice-id>.diff` + a sibling `.head.sha`.
+**Reciprocal note — the weekly gate carries no exception in this section.** `coordinator/skills/parallel-code-review/SKILL.md`'s Snapshot step and `coordinator/agents/code-reviewer-weekly.md:62` (that agent doesn't even carry Bash) freeze the weekly gate's diff correctly. All six call sites — the weekly gate included — invoke the engine's `freeze-review-diff` (`--range`, required and never defaulted, plus `--slice-id` and optional `--paths`) rather than carrying a raw `git diff` payload, writing `state/review-trail/diffs/<slice-id>.diff` + a sibling `.head.sha`.
 
 One asymmetry survives, and it must not be harmonised away: the weekly gate's range is `origin/main...HEAD`, because a frozen merge-boundary diff is its actual contract — the whole week's shipped delta, every time. Every other surface must instead pass a **scope-appropriate range** — session-scoped at `/workstream-complete` and `/handoff` (`--session-id`) — and must never default to `origin/main...HEAD` on a shared `work/*` branch, where that range would sweep concurrent sessions' already-reviewed commits into the review (the multi-EM-brightline-noise failure this section's `--session-id` fix above exists to prevent). `freeze-review-diff.py` refuses to default `--range` precisely so this stays an explicit caller decision rather than a silently-reused constant.
 

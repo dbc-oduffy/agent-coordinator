@@ -1,7 +1,7 @@
 ---
 name: repo-setup
 description: First-time setup for an existing repo, single or --batch.
-version: 2.0.0
+engine-role: none
 allowed-tools: ["Read","Write","Edit","Bash","Grep","Glob","Agent","Skill","AskUserQuestion","TaskCreate","TaskUpdate","TaskGet","TaskList"]
 ---
 

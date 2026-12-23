@@ -77,10 +77,13 @@ last_mapped: [YYYY-MM-DD]
 # last_attested: carry the existing page's value forward verbatim if it has one;
 # never emit a new one — a new page has none
 entry_points: [count]
-cross_system_connections: [count]
-dependencies: [list]
+dependencies: [every outgoing dependency on another system, by inventory slug]
+external_dependencies: [everything else]
 ---
 ```
+
+Do not write `connected_systems` or `cross_system_connections`, and remove an existing
+`connected_systems` key: `atlas_anchor_write.py --changed <names>` writes both.
 
 Do NOT add or change grade or status fields.
 
@@ -93,7 +96,7 @@ Do NOT add or change grade or status fields.
 - Validate cross-system connections bidirectionally
 - The cross-system map and connectivity matrix must reflect the CURRENT state of ALL systems
 - Per-system YAML frontmatter must include: system, last_mapped, entry_points,
-  cross_system_connections, dependencies — NO grade or status fields
+  dependencies — NO grade or status fields
 - Atlas frontmatter may carry additional fields owned by `/architecture-audit` (e.g. `last_attested`, `grade`, `health_status`); preserve them on rewrite.
 - Do NOT write any code or modify any source files — produce markdown artifacts only
 ```

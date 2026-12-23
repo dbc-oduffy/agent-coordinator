@@ -190,6 +190,10 @@ A handoff with `status: active` and `deployment_state: awaiting_gate` is BLOCKED
 A handoff with `status: active` and `deployment_state: shipped` is DONE, even though the
 record axis says `active` — the readiness axis takes precedence for terminal detection.
 
+State the terminal `deployment_state` set by reference to `HANDOFF_TERMINAL_DEPLOYMENT` (`shipped`, `abandoned`, `continued`, `closed`), not as an inline literal that drifts when the constant changes. The liveness, gate-eval and fleet archive consumers import that constant rather than declaring their own set. The design-complete mapping table carries `continued` and `closed` handoff rows as DONE.
+
+_Source dated 2026-08-14._
+
 ### Archive-Safe Predicate (physical `git mv` to `archive/`)
 
 **DONE** answers "is this record terminal for query/liveness" and combines BOTH axes.

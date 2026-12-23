@@ -1,7 +1,13 @@
-"""Refuse uncapped ad hoc launches and detached commands without bound ownership.
+"""Cap ad hoc python launches; refuse other uncapped launches and unowned detached commands.
 
-PreToolUse Bash|PowerShell JSON on stdin; a refusal is a deny envelope on stdout,
-exit zero. Ambient hook environment is never evidence for a tool's environment.
+PreToolUse Bash|PowerShell JSON on stdin, exit zero. A python script launch whose only
+fault is missing or invalid thread caps is rewritten: `updatedInput` carries the whole
+tool_input with `command` changed and no permissionDecision. It is denied instead when
+the caps cannot be placed without changing the command's meaning (nested shell bodies,
+heredocs, owned launches, uncertain quoting or position). Every other fault is a deny
+envelope and wins over a rewrite. PowerShell has no command-local environment, so caps
+added there hold for the rest of the command. Ambient hook environment is never evidence
+for a tool's environment.
 Only the exact owner_template forms establish ownership; they confer no authority
 over any other process. Unreadable Python files are not executed or traversed.
 """
@@ -36,6 +42,12 @@ _PS_VAR_ASSIGN = re.compile(
     r"^\$(?!env:)(?:\w+:)?[A-Za-z_]\w*\s*(?:[-+*/%]|\?\?)?=\s*(.*)$", re.I | re.S)
 _PYTHON = re.compile(r"python(?:3(?:\.\d+)?)?w?$")
 _MAX_SOURCE = 256 * 1024
+_WORD = re.compile(r"""(?:'[^']*'|"(?:\\.|[^"\\])*"|\\.|[^\s'"\\])+""", re.S)
+_WRAPPERS = {"env", "command", "exec", "nohup", "setsid", "time"}
+_CHDIR = {"cd", "pushd", "chdir", "set-location", "sl"}
+_PLAIN_SUBSTITUTION = re.compile(r"""\$\([^()"']*\)|\$\{[^{}"']*\}""")
+_PS_HERE_PYTHON = re.compile(r"""@(['"])[ \t\r]*\n(?:(?!\n\1@).)*?python""", re.I | re.S)
+_PS_CONTINUES = re.compile(r"(?:=|,|\s-(?:and|or|f|join))$", re.I)
 
 
 def _name(value: str) -> str:
@@ -57,7 +69,13 @@ def _here_string_end(command: str, i: int) -> int:
     return len(command) if close < 0 else close + 3
 
 
-def _segments(command: str, powershell: bool = False) -> Iterator[tuple[str, str]]:
+def _piece(command: str, start: int, end: int, sep: str) -> tuple[str, str, int]:
+    text = command[start:end]
+    return text.strip(), sep, start + len(text) - len(text.lstrip())
+
+
+def _segments(command: str, powershell: bool = False) -> Iterator[tuple[str, str, int]]:
+    """Yield (stripped segment, following separator, segment offset in ``command``)."""
     # Keep boundaries as well as the incumbent's tokens: a pipeline or subshell
     # cannot establish the environment of its following command.
     quote = ""
@@ -79,7 +97,7 @@ def _segments(command: str, powershell: bool = False) -> Iterator[tuple[str, str
         elif char == "#" and (i == 0 or command[i - 1].isspace()):
             end = command.find("\n", i)
             end = len(command) if end < 0 else end
-            yield command[start:i].strip(), "\n"
+            yield _piece(command, start, i, "\n")
             start = end + 1
             i = end
         elif char in ";\n|&()`":
@@ -91,12 +109,12 @@ def _segments(command: str, powershell: bool = False) -> Iterator[tuple[str, str
                 if command[i:i + 2] in ("&&", "||"):
                     sep = command[i:i + 2]
                     i += 1
-                yield command[start:i + 1 - len(sep)].strip(), sep
+                yield _piece(command, start, i + 1 - len(sep), sep)
                 start = i + 1
         elif char == "\\" and i + 1 < len(command) and command[i + 1] in ";&|()":
             i += 1
         i += 1
-    yield command[start:].strip(), ""
+    yield _piece(command, start, len(command), "")
 
 
 def _tokens(text: str) -> list[str]:
@@ -119,7 +137,7 @@ def _command(tokens: list[str], inherited: dict[str, str]) -> tuple[str, list[st
             index += 1
             continue
         name = _name(token)
-        if name in {"env", "command", "exec", "nohup", "setsid", "time"}:
+        if name in _WRAPPERS:
             index += 1
             if name == "env":
                 while index < len(tokens) and tokens[index].startswith("-"):
@@ -131,6 +149,8 @@ def _command(tokens: list[str], inherited: dict[str, str]) -> tuple[str, list[st
                         env.pop(tokens[index].upper(), None)
                     elif option.startswith("--unset="):
                         env.pop(option.split("=", 1)[1].upper(), None)
+                    elif option in ("-C", "--chdir"):
+                        index += 1  # its value is a directory, not the executable
                     elif option != "--":
                         env.clear()
                     index += 1
@@ -271,7 +291,7 @@ def owner_template(launch: str, cwd: str, session: str, tool: str) -> str:
     """
     if not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", session):
         raise ValueError("current session_id required")
-    parts = [(raw, sep) for raw, sep in _segments(launch) if raw]
+    parts = [(raw, sep) for raw, sep, _ in _segments(launch) if raw]
     if not parts or any(sep not in ("", ";") for _, sep in parts):
         raise ValueError("ownership template requires one simple launch")
     if tool == "Bash" and len(parts) != 1:
@@ -321,7 +341,85 @@ def owner_template(launch: str, cwd: str, session: str, tool: str) -> str:
             "if ($record_created) { Remove-Item -LiteralPath $owner_record -Force } }")
 
 
-def _reason(command: str, cwd: str, session: str, tool: str, depth: int = 0) -> str | None:
+def _uncertain(command: str, tool: str) -> bool:
+    """True when segment positions in ``command`` cannot be trusted for an in-place rewrite."""
+    powershell = tool == "PowerShell"
+    if powershell:
+        if any(mark in command for mark in ("`", '\\"', "<#", "--%")) or _PS_HERE_PYTHON.search(command):
+            return True
+    elif "<<" in command or "=(" in command:
+        return True
+    quote = ""
+    i = 0
+    while i < len(command):
+        char = command[i]
+        if quote == "'":
+            if char == "'":
+                quote = ""
+        elif quote == '"':
+            if char == '"':
+                quote = ""
+            elif char == "\\":
+                i += 1
+            elif command[i:i + 2] in ("$(", "${") and not _PLAIN_SUBSTITUTION.match(command, i):
+                return True
+        elif char in "'\"":
+            end = _here_string_end(command, i) if powershell else -1
+            if end >= 0:
+                i = end
+                continue
+            quote = char
+        elif not powershell and (command[i:i + 2] in ("\\'", '\\"', "$'")):
+            return True
+        elif not powershell and char == "\\":
+            i += 1
+        elif char == "#":
+            if i and command[i - 1] in ";&|()<>":
+                return True
+            if i == 0 or command[i - 1].isspace():
+                end = command.find("\n", i)
+                i = len(command) if end < 0 else end
+        i += 1
+    return False
+
+
+def _cap_offset(raw: str, tokens: list[str], python_at: int) -> int | None:
+    """Offset in a Bash segment where cap assignments reach the python word ``tokens[python_at]``."""
+    spans = list(_WORD.finditer(raw))[:python_at + 1]
+    if len(spans) <= python_at or any(_tokens(span[0]) != [tokens[i]] for i, span in enumerate(spans)):
+        return None
+    first = 0
+    while first < python_at and (_ASSIGN.fullmatch(tokens[first])
+                                 # `time` is a keyword only as the first word.
+                                 or (tokens[first] == "time" and all(t == "time" for t in tokens[:first]))):
+        first += 1
+    wrappers = [_name(t) for t in tokens[first:python_at] if _name(t) in _WRAPPERS]
+    # `env -C`/`--chdir` moves the script lookup where the pool scan does not follow.
+    if "env" in wrappers and any(t.startswith("--ch") or (t[:1] == "-" != t[1:2] and "C" in t)
+                                 for t in tokens[first:python_at]):
+        return None
+    if not wrappers or wrappers[-1] == "env":
+        return spans[python_at].start()
+    # An earlier `env -i`/`-u` would strip assignments placed in front of it.
+    return None if "env" in wrappers else spans[first].start()
+
+
+def _chdir(tokens: list[str], here: str) -> str:
+    """The directory a literal ``cd``-style segment moves to, else ``here``."""
+    args = [t for t in tokens[1:] if t.lower() not in ("--", "-l", "-p", "-path", "-literalpath")]
+    if len(args) != 1 or args[0].startswith("-") or any(c in args[0] for c in "$`*?["):
+        return here
+    target = Path(os.path.expanduser(_PARSER._norm(args[0])))
+    return str(target if target.is_absolute() else Path(here) / target)
+
+
+def _reason(command: str, cwd: str, session: str, tool: str, depth: int = 0,
+            inserts: list[tuple[int, str]] | None = None) -> str | None:
+    """Why ``command`` is refused, or None.
+
+    With ``inserts`` given, a missing-cap launch that can be rewritten appends its
+    (offset, cap text) there and inspection continues; without it, it is a refusal.
+    """
     if depth > 3:
         return "nested shell launch exceeds bounded inspection; issue the launch directly"
     if command.startswith("# owned-launch:"):
@@ -337,7 +435,16 @@ def _reason(command: str, cwd: str, session: str, tool: str, depth: int = 0) -> 
         return None
     cap = thread_cap()
     persistent: dict[str, str] = {}
-    for raw, boundary in _segments(command, tool == "PowerShell"):
+    if inserts is not None and _uncertain(command, tool):
+        inserts = None
+    here = cwd
+    boundary_before, text_before = "", ""
+    for raw, boundary, offset in _segments(command, tool == "PowerShell"):
+        previous, preceding = boundary_before, text_before
+        if raw:
+            boundary_before, text_before = boundary, raw
+        elif boundary != "\n" or boundary_before == ")":
+            boundary_before = boundary
         if not raw:
             if boundary not in (";", "\n", "&&", ""):
                 persistent.clear()
@@ -349,6 +456,7 @@ def _reason(command: str, cwd: str, session: str, tool: str, depth: int = 0) -> 
                 persistent.clear()
             continue
         variable = _PS_VAR_ASSIGN.fullmatch(raw) if tool == "PowerShell" else None
+        statement = offset
         if variable:
             # A plain variable assignment leaves the process environment alone;
             # its right-hand side is still inspected when it could launch.
@@ -382,6 +490,8 @@ def _reason(command: str, cwd: str, session: str, tool: str, depth: int = 0) -> 
                 persistent.clear()
             continue
         name, args, env = _command(tokens, persistent)
+        if tokens[0].lower() in _CHDIR:
+            here = _chdir(tokens, here)
         if name in ("start-process", "start"):
             target, target_args = _detached_target(name, args)
             if _engine(target, target_args, cwd):
@@ -425,18 +535,36 @@ def _reason(command: str, cwd: str, session: str, tool: str, depth: int = 0) -> 
             script = _script(args)
             explicit = False
             if script:
-                _, source = _source(script, cwd)
-                if source is not None:
-                    lines = find_uncapped_pool(source)
+                # A `cd` may or may not take effect (subshell, `||`): both directories are read.
+                sources = [_source(script, directory)[1] for directory in dict.fromkeys((here, cwd))]
+                for source in sources:
+                    lines = find_uncapped_pool(source) if source is not None else None
                     if lines:
                         return f"{script}:{lines[0]} uncapped Pool/ProcessPoolExecutor or cpu_count sizing; specify processes=N/max_workers=N"
-                    explicit = _explicit_pool(source)
-            if script and not explicit and not all(_positive(env.get(key), cap) for key in THREAD_CAP_ENV_KEYS):
+                explicit = sources[0] is not None and all(
+                    _explicit_pool(source) for source in sources if source is not None)
+            missing = [key for key in THREAD_CAP_ENV_KEYS if not _positive(env.get(key), cap)]
+            if script and not explicit and missing:
                 if tool == "PowerShell":
                     remedy = "; ".join(f"$env:{key}='{cap}'" for key in THREAD_CAP_ENV_KEYS) + "; " + raw
+                    at = None
+                    if previous in ("", ";", "\n") and not (previous == "\n" and _PS_CONTINUES.search(preceding)):
+                        at = statement
+                        head = command[:at].rstrip(" \t")
+                        if head.endswith("&") and not head.endswith("&&"):
+                            at = len(head) - 1
+                    prefix = "".join(f"$env:{key}='{cap}'; " for key in missing)
                 else:
                     remedy = " ".join(f"{key}={cap}" for key in THREAD_CAP_ENV_KEYS) + " " + raw
-                return "current-launch thread caps missing or invalid; use: " + remedy
+                    at = _cap_offset(raw, tokens, len(tokens) - len(args) - 1)
+                    if at is not None:
+                        at += offset
+                        if command[:at].rstrip(" \t").endswith(("\\\n", "\\\r\n")):
+                            at = None
+                    prefix = "".join(f"{key}={cap} " for key in missing)
+                if inserts is None or at is None:
+                    return "current-launch thread caps missing or invalid; use: " + remedy
+                inserts.append((at, prefix))
         if name == "git":
             # Skip option values before identifying the actual git subcommand.
             index = 0
@@ -449,8 +577,22 @@ def _reason(command: str, cwd: str, session: str, tool: str, depth: int = 0) -> 
     return None
 
 
+def inspect(command: str, cwd: str, session: str, tool: str) -> tuple[str | None, str | None]:
+    """(refusal reason, capped command); at most one of the two is set."""
+    inserts: list[tuple[int, str]] = []
+    reason = _reason(command, cwd, session, tool, inserts=inserts)
+    if reason or not inserts:
+        return reason, None
+    capped = command
+    for at, prefix in sorted(inserts, reverse=True):
+        capped = capped[:at] + prefix + capped[at:]
+    if _reason(capped, cwd, session, tool):
+        return _reason(command, cwd, session, tool), None
+    return None, capped
+
+
 def main(stdin=None, stdout=None) -> int:
-    """Read one hook payload, emitting only a PreToolUse deny when applicable."""
+    """Read one hook payload, emitting a PreToolUse deny or a capped `updatedInput`."""
     stdin = sys.stdin if stdin is None else stdin
     stdout = sys.stdout if stdout is None else stdout
     try:
@@ -461,11 +603,15 @@ def main(stdin=None, stdout=None) -> int:
         if not isinstance(tool_input, dict) or not isinstance(tool_input.get("command"), str):
             return 0
         cwd = payload.get("cwd") or os.getcwd()
-        reason = _reason(tool_input["command"], cwd, payload.get("session_id", ""), payload["tool_name"])
+        reason, capped = inspect(tool_input["command"], cwd, payload.get("session_id", ""),
+                                 payload["tool_name"])
         if reason:
             json.dump({"hookSpecificOutput": {"hookEventName": "PreToolUse",
                       "permissionDecision": "deny",
                       "permissionDecisionReason": "[guard] box-degrading runaway spawn: " + reason}}, stdout)
+        elif capped is not None:
+            json.dump({"hookSpecificOutput": {"hookEventName": "PreToolUse",
+                      "updatedInput": {**tool_input, "command": capped}}}, stdout)
     except (ValueError, TypeError, OSError) as exc:
         print(f"[guard-runaway-spawn] invalid hook payload: {exc}", file=sys.stderr)
     return 0

@@ -1,7 +1,7 @@
 ---
 name: learn-lessons
 description: "Turn lesson entries into doctrine changes."
-version: 1.0.0
+engine-role: backlog-workflow
 allowed-tools: ["Read","Write","Edit","Bash","Grep","Glob","Agent","Skill","AskUserQuestion","TaskCreate","TaskUpdate","TaskGet","TaskList"]
 ---
 
@@ -60,8 +60,10 @@ Local reads no engine brief or roots op.
 
 Discovery: the target repo's own `state/lessons`. **Candidates come from the changelog-first
 triage `/distill` runs, never a whole-queue model read**; each lifted baton's `## What I Learned`
-bullet is a candidate, never an auto-promote. Since-last-run set: `project-rag doc-delta --json
---since <watermark>` (CLI via `machine-local get repos.project_rag`), ripeness `doc-corpus-digest`, clusters `doc-topic-groups` (exit 3 is a named
+bullet is a candidate, never an auto-promote. Since-last-run set: `project-rag-cli doc-delta --json
+--project-root "$(pwd)" --since <watermark>` (a commit sha, a `YYYY-MM-DD` date or `gen:<n>`),
+ripeness `project-rag-cli doc-corpus-digest --json --project-root "$(pwd)"`, clusters `project-rag-cli doc-topic-groups --json --project-root "$(pwd)"`
+(CLI: on PATH, else `machine-local get project_rag.bin.project_rag_cli`; both missing is a refusal naming that key; exit 3 is a named
 `no-producer` line, never a git or frontmatter scan). Cluster and dedupe model-free, one synthesis
 for each topic; spend counts against `whole_backlog_token_bar` in `coordinator/contract/ceremony-budget.json`,
 one run a `slice`. Never fan out over the corpus.
@@ -69,11 +71,11 @@ one run a `slice`. Never fan out over the corpus.
 One flow per run kind: `pre-run directives → emit → fire → consume hand-back → post-run directive`:
 
 - **local:** `prepare -> triage workflow -> finalize -> bounded grind` via
-  `coordinator/pipelines/learn-lessons/lessons_mechanical.py` (contract: `coordinator/pipelines/learn-lessons/PIPELINE.md`); no agent before the triage workflow.
+  `coordinator/pipelines/learn-lessons/lessons_mechanical.py` (`coordinator/pipelines/learn-lessons/PIPELINE.md`).
   `lessons_mechanical.py prepare --repo-root <repo> --run-dir <run_dir>` → fire
-  `lessons-triage.workflow.js` (args `{prepared}` by default, saving `synth-results.json` and
-  `budget-ledger.json`) → `lessons_mechanical.py finalize --run-dir <run_dir>` (reports
-  `residue_for_grind`, `remaining_budget`). Empty residue: Phase 8 report. Non-empty: emit
+  `lessons-triage.workflow.js` (args `{prepared}`) → `lessons_mechanical.py finalize --run-dir <run_dir>
+  --journal <notice's journal.jsonl>` (reports `residue_for_grind`, `remaining_budget`; Phase 8
+  lists `id_repairs`, `rejected`, `reasked`, `unrefuted`, `tokens`). No residue: Phase 8. Else: emit
   `emit-dispatch-workflow --queue state/lessons --profile lessons --appetite standard` over that residue only, fire the printed `Workflow` call
   (never `--fire`) with `budget_tokens: <remaining_budget>`, a hard cap. Records land under
   `<run_dir>/records/`, never `state/lessons/`. Step commands, mechanical rules:
@@ -85,7 +87,7 @@ One flow per run kind: `pre-run directives → emit → fire → consume hand-ba
 - **central apply:** emit `--profile lessons-central-apply`, fire, then write the run stamp once
   every apply commit has landed and the fail-close holds.
 - **strip:** emit `--profile lessons-strip` per repository after the apply run (`--where
-  promoted_to in [...]` from its settled list); a sibling launch needs the session's standing cross-repo commit assent (general-work and Group EM sessions are exempt).
+  promoted_to in [...]` from its settled list); a project EM's sibling launch needs the session's standing cross-repo commit assent.
 
 Commit authority stays EM-only. **Post-run consumption:** `needs-judgment`,
 `doe-escalation`, `direction-call` → an adjudicator agent, never the PM; `route-to-central` →

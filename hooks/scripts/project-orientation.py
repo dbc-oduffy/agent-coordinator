@@ -2467,6 +2467,7 @@ def _read_current_full_sha_boot(repo_root: Optional[str]) -> str:
 # banner returns on its own). Tunable per-repo via COORDINATOR_ORIENTATION_STALENESS_GRACE_MINUTES
 # for a quieter/noisier commit cadence without a code change.
 _ORIENTATION_STALENESS_GRACE_MINUTES_DEFAULT = 30
+_ORIENTATION_BODY_MAX_AGE_MINUTES = 24 * 60
 
 _GENERATED_AT_FORMAT = "%Y-%m-%dT%H:%M:%SZ"  # matches the generator's actual on-disk value
 
@@ -2833,7 +2834,19 @@ def handle_cache_present(cache: Path, repo_root: Optional[str]) -> bool:
     return True
 
 
-def handle_cache_present_boot(cache: Path, cache_text: Optional[str] = None) -> bool:
+def _cache_body_is_outdated(repo_root: Optional[str], cache_text: str) -> bool:
+    """True only when the cache is over a day old AND provably behind HEAD. Zero subprocess."""
+    age = _cache_age_minutes(cache_text)
+    if age is None or age < _ORIENTATION_BODY_MAX_AGE_MINUTES:
+        return False
+    cache_head = _extract_cache_head(cache_text)
+    current_sha = _read_current_full_sha_boot(repo_root)
+    return bool(cache_head and current_sha and not current_sha.startswith(cache_head))
+
+
+def handle_cache_present_boot(
+    cache: Path, cache_text: Optional[str] = None, repo_root: Optional[str] = None
+) -> bool:
     """Boot fast-path cache-present handler — pure read, ZERO git subprocess calls.
 
     This is the boot/`--lightweight` counterpart to `handle_cache_present()`
@@ -2866,6 +2879,9 @@ def handle_cache_present_boot(cache: Path, cache_text: Optional[str] = None) -> 
     _w("\n")
     _w(cache_banner_line(cache_text))
     if _SOURCE in _CACHE_BODY_SKIPPED_SOURCES:
+        return True
+    if _cache_body_is_outdated(repo_root, cache_text):
+        _w("[omitted: over a day old and behind HEAD]\n")
         return True
     _w_cache(cache_text)
     _w("\n")
@@ -3194,7 +3210,7 @@ def _main(argv: list) -> int:
         )
 
         try:
-            if handle_cache_present_boot(cache, cache_text=cache_text):
+            if handle_cache_present_boot(cache, cache_text=cache_text, repo_root=repo_root):
                 return 0
         except Exception:
             pass

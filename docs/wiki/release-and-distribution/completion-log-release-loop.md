@@ -689,3 +689,9 @@ cut -f1 "$DISPATCHED" | grep -qxF "$AGENT_ID"
 tab-appended records, causing unbounded re-append of the same agent — inflating
 `agent_dispatches` counts and corrupting the LoE t-shirt derivation. The column-1-only
 comparison handles both legacy bare-agentId records and new tab-delimited records uniformly.
+
+## One-command completion entry (coordinator-complete-entry)
+
+Historical note (2026-07-06): the CLI was extracted because archiving uncaptured work at close-out was a nine-substep ladder walked by hand, of which only nature classification and the prose body needed a model.
+
+_Source dated 2026-07-06; not checked against current code._

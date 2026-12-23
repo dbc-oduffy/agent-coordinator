@@ -1,5 +1,6 @@
 ---
 name: merge-to-main
+engine-role: none
 description: "Validate and merge through a pull request."
 disable-model-invocation: true
 metadata:

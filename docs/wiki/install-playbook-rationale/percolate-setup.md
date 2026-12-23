@@ -583,3 +583,8 @@ If any step was skipped due to an existing artifact, note it explicitly so the P
 - **`.percolate-ignore` patterns are SOURCE_DIR-relative and carry no `coordinator/` prefix** (see this file's header) — a stray `coordinator/schemas/` pattern would double-prefix and silently match nothing. Not relevant here since no `.percolate-ignore` edit is needed, but worth restating so the next author doesn't reach for this file reflexively.
 
 **Verdict: no `.percolate-ignore` or `publish-targets.portable` action required for the vocabulary rename itself.** The one open item is a separate, PM-gated decision (not urgent, not caused by the rename): whether `coordinator/schemas/` should ever join the allowlist so schema consumers get the new fields.
+
+## Publish safety rules for the public mirror
+
+- **Never hand-author in the mirror.** It is entirely generated output. Every fix belongs in the source repo or the percolate config, including removal of a retired surface: mirror and flat-mirror modes run a Phase-2 delete sweep that removes destination files absent from source. Verify that sweep; do not delete by hand.
+- **A firing guard is the system working.** If the registry-codename guard aborts a publish, fix the content, never the guard.

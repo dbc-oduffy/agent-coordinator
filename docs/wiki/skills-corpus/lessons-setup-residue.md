@@ -33,9 +33,9 @@ chars per plan.
 Step order: `lessons_mechanical.py prepare --repo-root <repo> --run-dir <run_dir>` runs the age-sweep
 and mechanical dispositions (rows missing a required field are `malformed`, never triaged) and packs
 the residue into `<run_dir>/prepared.json`. Fire
-`Workflow({scriptPath: coordinator/pipelines/learn-lessons/lessons-triage.workflow.js, args: {prepared, budget_tokens}})`
-with the parsed `prepared.json` and the default budget; save `synth_results` and `budget_ledger` as
-`<run_dir>/synth-results.json` and `<run_dir>/budget-ledger.json`. `finalize --run-dir <run_dir>`
+`Workflow({scriptPath: coordinator/pipelines/learn-lessons/lessons-triage.workflow.js, args: {prepared}})`
+with the parsed `prepared.json`; pass no `budget_tokens`, since an explicit one overrides the packed
+cap. `finalize --run-dir <run_dir> --journal <journal.jsonl the completion notice names>`
 applies refute-upheld verdicts and reports `residue_for_grind` and `remaining_budget`.
 
 Empty residue: go to the Phase 8 report. Non-empty: emit `emit-dispatch-workflow --queue state/lessons

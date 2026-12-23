@@ -27,7 +27,7 @@ The pipeline runs roughly: **Phase 0** (dedup/overlap check) → **plan-triage**
 
 * **DR-2 — apply-agent A/B/C slicing preserved:** A PM intuition that per-slice apply felt inefficient was addressed by adding manifest-driven done-conditions per slice, not by re-slicing the work. Don't re-architect the slicing in response to a vague efficiency complaint — add verifiable done-conditions instead.
 * **DR-3 — Phase 1.5 disposition — investigate before deciding:** Run the diagnostic chunk first. If Phase 1.5 turns out non-functional, a new manifest-driven quality gate subsumes it (consolidate). If Phase 1.5 is doing real work, the new QG is additive — different altitude: 1.5 checks Phase 1 internal consistency, the new QG checks Phase 1→2 coverage.
-* **DR-4 — different failure modes need different gates:** Opus contradiction-escalation output *replaces* source nuggets — a semantic transformation, so it needs a Sonnet fidelity check. Phase 2 synthesis *transforms* nuggets into deltas — a mechanical mapping, so it needs an ID set-diff, not a fidelity re-read.
+* **DR-4 — a gate checks only what it can:** Opus contradiction-escalation output *replaces* source nuggets, and the check on it is membership (every flagged claim has an entry with a rationale and a winner or sources), which a script does. Phase 2 synthesis *transforms* nuggets into deltas, so it needs an ID set-diff. Neither needs an agent.
 
 <!-- src: plan12-034, plan12-035 -->
 ### Root problem: no machine-checkable contracts past Phase 2
@@ -214,7 +214,7 @@ drift on run one is doing its job, not miscalibrated.
 | Ripeness predicate | plan-delivery-audit skill | Harvesting non-ripe/partial plans | Blocking (oracle) |
 | `memo.triage` op | the engine repo (`COMPUTE_ONLY`) | Inline classification drift in skill prose | N/A (dispatch surface) |
 | Disposal success-rate gate | `/distill` disposal manifest | Mass-throttle disposing on empty scan | Blocking |
-| Opus fidelity check | Phase 3b (contradiction-escalation) | Semantic drift on nugget replacement | Blocking |
+| Escalation membership check (script) | Phase 3a (contradiction-escalation) | Semantic drift on nugget replacement | Blocking |
 | Phase 2 ID set-diff | Phase 3b (synthesis) | Mechanical coverage gaps nugget→delta | Blocking |
 
 ## Artifact Shape Contract — Decisions and Distribution Facts

@@ -31,19 +31,19 @@ export const meta = {
   phases: [
     { title: 'load', detail: 'no agent: args.prepared (the inline payload `distill_mechanical.py prepare` writes) supplies batches, wikiSlugs, counts and optional curated verdicts; declared counts are asserted against what arrived' },
     { title: 'plan-triage', detail: 'conditional (fires only when a docs/plans or archive plan sits in the files to scan: with args.prepared.clusters, only the residue prepare did not classify): one Haiku coordinator:distill-writer reads the run logs only and drops every probably_not plan before the scan wave' },
-    { title: 'scan', detail: 'with args.prepared.clusters: no agent for a file prepare classified; parallel Haiku xN over the residue files only (no Work Completed / Decisions / Systems bullets), whose nuggets return as residue_scan for `prepare --nuggets`; without clusters (invocation A): xN over every batch (schema-forced, journaled; a dead or zero-nugget batch is scanned once more)' },
+    { title: 'scan', detail: 'with args.prepared.clusters: no agent for a file prepare classified; parallel Haiku xN over the residue files only (no Work Completed / Decisions / Systems bullets), whose nuggets stay in the journal under their batch labels; without clusters (invocation A): xN over every batch (schema-forced, journaled). No agent: scanQualityGate checks each batch result; one that does not pass is scanned once more, then reported failed' },
     { title: 'homing', detail: 'skipped with args.prepared.clusters (prepare homed them and cut the synth payloads against that home); otherwise a cluster whose cited records one page holds (args.prepared.pageFacts, optional) homes there with no call; otherwise ONE batched Haiku meaning-match call over the homeless clusters that share a stem with an existing page (no candidate, no call); uncited KNOWLEDGE-only clusters are appended to the nearest page as one gotcha' },
     { title: 'candidates', detail: 'no agent: candidate_restatements per topic come from args.prepared.candidates (the driver ran bin/distill-candidates-batch.py); a topic with no record degrades to an empty candidate list and is logged' },
     { title: 'source-hash', detail: 'no agent: args.prepared.sourceHashes (the driver ran bin/distill-promote-staged.py check) decides which topics are skipped; no stored hash is never skipped' },
     { title: 'synth', detail: 'at most 3 single-turn no-tool coordinator:distill-synth calls, one per args.prepared.synth.payloads entry (curated nuggets plus page outline inline, no file read); each returns per-topic ops {section_heading, action, markdown, cites} under args.prepared.synth.schema' },
     { title: 'coverage-gate', detail: 'no agent: in-process report of nugget ids no landed op cites and topics without a synth entry (deferred topics ride the next run); a nugget left uncovered keeps its artifact SKIP' },
-    { title: 'promote', detail: 'no agent: the run returns phase_reached promote-ready with a promote_manifest carrying the raw synth_results; the EM runs `distill_mechanical.py finalize` (cite-checked splice, atomic swap with rollback, source hashes stored) and re-invokes with args.promoted and args.spliceReport to continue' },
+    { title: 'promote', detail: 'no agent: the run returns phase_reached promote-ready with counts and result_path; the EM runs `distill_mechanical.py collect` then `finalize` (cite-checked splice, atomic swap with rollback, source hashes stored) and re-invokes with args.promoted and args.spliceReport to continue' },
     { title: 'judgment-mining-2-5', detail: 'parallel Sonnet xM (one per topic-cluster, folded-in Phase 2.5): mines live reviewer sidecars for cross-spec convergence, emits judgment-proposals (schema-forced) for review and wiki promotion into docs/wiki/codebase-judgment/ — read-only orchestrator boundary, no nested sub-agents; runs only once Phase 2 and the Coverage Gate above are fully complete' },
     { title: 'contradiction-detection-3a', detail: 'parallel Sonnet xM (one per cluster, folded-in Phase 3a): reuses Phase 2.5\'s clusterTag grouping of Phase-2 topics to compare synthesized wiki content within each cluster for contradictions (schema-forced), plus an in-process mechanical cross-cluster contradiction check (no subagent dispatch) over every cluster\'s returned contradiction_refs' },
-    { title: 'contradiction-escalation', detail: 'conditional (fires only when any cluster reports unresolvable_contradictions > 0 or the cross-cluster check finds a candidate): single distill-writer agent resolves the flagged contradictions, followed by a single Sonnet fidelity-check agent verifying every flagged source id was cited — never an unconditional stage' },
-    { title: 'phase-3d', detail: 'single Sonnet agent (folded-in Phase 3d): resolves this Workflow\'s own mechanically-computed distillation_log_rows (DISTILLED/EPHEMERAL/SKIP) into the final DELETE/SEND_BACK/BLOCKED/PRESERVE deletion manifest — suppressed (no dispatch) when join_integrity verdict is failed, same suppression the mechanical pass is already subject to' },
+    { title: 'contradiction-escalation', detail: 'conditional (fires only when any cluster reports unresolvable_contradictions > 0 or the cross-cluster check finds a candidate): single distill-writer agent resolves the flagged contradictions, then the script checks that every flagged claim has an entry with a source — never an unconditional stage' },
+    { title: 'phase-3d', detail: 'no agent: the DELETE/SEND_BACK/BLOCKED/PRESERVE rows are the ones finalize assembled, read from args.spliceReport.disposal; this script only downgrades them. Absent rows mean no DELETE; suppressed when join_integrity verdict is failed' },
     { title: 'citation-repoint', detail: 'Sonnet probe runs distill-delete-guard over DISTILLED DELETE/BLOCKED rows; rows blocked only by docs/ or tasks/ citations get an apply agent that repoints the citations at the absorbing wiki page and re-runs the guard' },
-    { title: 'artifact-reentry', detail: 'off the default path: runs only with args.reentry true; otherwise every SEND_BACK artifact resolves BLOCKED naming that. Enabled, one tool-less distill-synth call per synth payload holding a SEND_BACK artifact nuggets return ops; they come back as `reentry_manifest` (promote-manifest shape) for `distill_mechanical.py finalize`, the only page writer. No re-entry row resolves DELETE in-run; bounded to SEND_BACK_REENTRY_CAP rounds, a call failure is caught and logged (never run-blocking), and any artifact still SEND_BACK after the cap becomes BLOCKED with the cap named as the reason' },
+    { title: 'artifact-reentry', detail: 'off the default path: runs only with args.reentry true; otherwise every SEND_BACK artifact resolves BLOCKED naming that. Enabled, one tool-less distill-synth call per synth payload holding a SEND_BACK artifact nuggets return ops; they stay in the journal, and `distill_mechanical.py collect` writes them as the reentry manifest (promote-manifest shape) for `finalize`, the only page writer. No re-entry row resolves DELETE in-run; bounded to SEND_BACK_REENTRY_CAP rounds, a call failure is caught and logged (never run-blocking), and any artifact still SEND_BACK after the cap becomes BLOCKED with the cap named as the reason' },
   ],
 }
 
@@ -137,26 +137,55 @@ function withDerivedSchemas(prepared, synth, payloads) {
 // Pure: one synth call's schema; mirror of distill_mechanical.payload_schema.
 function derivePayloadSchema(shared, payload) {
   const idsByKey = new Map()
-  const judgeOnly = new Set()
+  const judgeOnly = new Map()
+  const shown = new Set()
+  const needsTitle = new Set()
+  const pagesByKey = new Map()
+  const homedByKey = new Map()
   for (const t of payload.topics || []) {
     const have = idsByKey.get(t.topic_key) || []
     idsByKey.set(t.topic_key, have)
     have.push(...(t.cite_ids || []).filter((i) => !have.includes(i)))
-    if (t.judge_only) judgeOnly.add(t.topic_key)
+    judgeOnly.set(t.topic_key, judgeOnly.get(t.topic_key) !== false && !!t.judge_only)
+    if (t.needs_page_title) needsTitle.add(t.topic_key)
+    const outline = t.outline || {}
+    if (Object.keys(t.pages || {}).length || (outline.headings || []).length || (outline.gotchas || []).length) {
+      shown.add(t.topic_key)
+    }
+    pagesByKey.set(t.topic_key, [...new Set([...(pagesByKey.get(t.topic_key) || []), ...Object.keys(t.pages || {})])])
+    const homed = homedByKey.get(t.topic_key) || []
+    homedByKey.set(t.topic_key, homed)
+    for (const n of t.nuggets || []) if (n.candidates && n.candidates.length && !homed.includes(n.id)) homed.push(n.id)
   }
   const noItems = { maxItems: 0 }
   const items = JSON.parse(JSON.stringify(shared.properties.topics.items))
   items.properties.topic_key = { enum: [...idsByKey.keys()] }
   items.anyOf = [...idsByKey].map(([key, ids]) => {
     const cite = ids.length ? { enum: [...ids] } : { type: 'string' }
-    const only = judgeOnly.has(key)
-    return {
+    const only = judgeOnly.get(key)
+    const pages = [...pagesByKey.get(key)].sort()
+    const homed = homedByKey.get(key)
+    const op = pages.length
+      ? { required: ['wiki_path'], properties: { wiki_path: { enum: pages }, cites: { items: homed.length ? { enum: [...homed] } : cite } } }
+      : { properties: { cites: { items: cite } } }
+    const variant = {
       properties: {
         topic_key: { const: key },
-        ops: only ? noItems : { items: { properties: { cites: { items: cite } } } },
+        ops: only ? noItems : { items: op },
         nugget_reasons: { items: { properties: { nugget_id: cite } } },
       },
     }
+    if (!shown.has(key)) {
+      // no page was shown, so 'nothing-new-vs-page' is not a verdict
+      const readable = { enum: ['all-nuggets-duplicate', 'insufficient-substance', 'stale-code-state'] }
+      variant.properties.no_ops_reason = readable
+      variant.properties.nugget_reasons.items.properties.reason = readable
+    }
+    if (needsTitle.has(key) && !only) {
+      variant.if = { properties: { ops: { minItems: 1 } }, required: ['ops'] }
+      variant.then = { required: ['page_title'], properties: { page_title: { minLength: 1 } } }
+    }
+    return variant
   })
   return { type: 'object', required: ['topics'], properties: { topics: { type: 'array', items } } }
 }
@@ -169,6 +198,72 @@ function buildLoadStats(batches, wikiSlugs) {
     total_file_count: list.reduce((n, b) => n + ((b && b.files) ? b.files.length : 0), 0),
     wikiSlugCount: wikiSlugs ? Object.keys(wikiSlugs).length : 0,
   }
+}
+
+// Pure: the one shape every return takes. Agent results stay in the runtime journal; `collect` writes them to
+// result_path, so no return carries them.
+function buildReturn(runId, shard, loadStats, head) {
+  const { counts, load_stats, resume_hint, ...rest } = head
+  const suffix = shard ? `-${String(shard.index).padStart(2, '0')}` : ''
+  return {
+    ...rest,
+    run_id: runId,
+    result_path: `state/scratch/artifact-distillation/${runId}/workflow-result${suffix}.json`,
+    counts: counts || {},
+    load_stats: load_stats || loadStats,
+    resume_hint: resume_hint || 'distill_mechanical.py collect writes result_path from this run\'s transcript directory.',
+  }
+}
+
+// Pure: rows -> {value of `key`: number of rows}.
+function countBy(rows, key) {
+  return (rows || []).reduce((acc, r) => {
+    acc[r[key]] = (acc[r[key]] || 0) + 1
+    return acc
+  }, {})
+}
+
+// Pure: the deletion rows finalize put on the splice report; null when absent or any row is malformed.
+function disposalRowsOf(spliceReport) {
+  const disposal = spliceReport && spliceReport.disposal
+  if (!disposal || typeof disposal.status !== 'string' || !Array.isArray(disposal.rows)) return null
+  const ok = disposal.rows.every((r) => r && typeof r.artifact_path === 'string' && r.artifact_path !== '' &&
+    ['DELETE', 'SEND_BACK', 'BLOCKED', 'PRESERVE'].includes(r.disposition) && typeof r.reason === 'string')
+  return ok ? { status: disposal.status, rows: disposal.rows } : null
+}
+
+// Pure: every expected claim_id has a resolution with a rationale and either a winner or non-empty sources;
+// an unresolvable entry passes only with its sources listed.
+function escalationMembership(expected, resolutions) {
+  const valid = (r) => typeof r.rationale === 'string' && r.rationale.trim() !== '' &&
+    ((Array.isArray(r.sources) && r.sources.length > 0) || (Boolean(r.winner) && !r.unresolvable))
+  const dropped = [...new Set(expected)].filter((id) =>
+    !(resolutions || []).some((r) => r && r.claim_id === id && valid(r)))
+  return {
+    fidelity_verdict: dropped.length > 0 ? 'FAIL' : 'PASS',
+    dropped_claim_ids: dropped,
+    detail: dropped.length > 0 ? `no resolution with a rationale and a winner or sources for claim_id '${dropped[0]}'` : '',
+  }
+}
+
+// Pure: the nugget sources of every cluster named by an unresolved flagged claim. Unresolved: no Opus return,
+// no valid entry, or marked unresolvable. A claim names topics, not files.
+function unresolvedClaimSources(flaggedRefs, crossCandidates, resolution, clustersIn) {
+  const claims = [
+    ...(flaggedRefs || []).map((r) => ({ id: r.claim_id, topics: [r.topic_a, r.topic_b] })),
+    ...(crossCandidates || []).map((c) => ({ id: c.claim_id, topics: (c.topic_pairs || []).flat() })),
+  ]
+  const resolutions = (resolution && resolution.resolutions) || []
+  const dropped = new Set(escalationMembership(claims.map((c) => c.id), resolutions).dropped_claim_ids)
+  for (const r of resolutions) if (r && r.unresolvable) dropped.add(r.claim_id)
+  const topics = claims.filter((c) => dropped.has(c.id)).flatMap((c) => c.topics).filter(Boolean)
+  const sources = new Set()
+  for (const cluster of clustersIn) {
+    const keys = [cluster.topicKey, ...(cluster.mergedTopicKeys || [])]
+    if (!topics.some((t) => keys.some((k) => sameTopic(t, k)))) continue
+    for (const n of cluster.nuggets || []) if (n && n.source) sources.add(n.source)
+  }
+  return [...sources]
 }
 
 // Pure: compares each received cluster list (`lists`: name -> array|undefined) to `declared`
@@ -468,13 +563,14 @@ function mergeMechanicalScan(batches, prepared, residueResults) {
 }
 
 // Pure: a per-nugget topic reaches synth judge-only (wiki_path, outline, new_page dropped; finalize rejects
-// its page ops). A topic_key starting `nugget-` is per-nugget whatever its flag says.
+// its page ops). A topic_key starting `nugget-` is per-nugget whatever its flag says; a topic carrying
+// candidate `pages` keeps them.
 function judgeOnlyPayload(payload) {
   if (!payload || !Array.isArray(payload.topics)) return payload
   return {
     ...payload,
     topics: payload.topics.map((t) => {
-      if (!t || t.judge_only || !(t.per_nugget || (typeof t.topic_key === 'string' && t.topic_key.startsWith('nugget-')))) return t
+      if (!t || t.judge_only || t.pages || !(t.per_nugget || (typeof t.topic_key === 'string' && t.topic_key.startsWith('nugget-')))) return t
       const { wiki_path, new_page, outline, per_nugget, ...rest } = t
       return { ...rest, judge_only: true }
     }),
@@ -490,7 +586,7 @@ function synthBriefFor(rawPayload) {
     `citation, never something to open.
 
 Return the schema object: one entry per topic in the payload, topic_key copied exactly. Each entry's ` +
-    `ops[] holds {section_heading, action, markdown, cites}:
+    `ops[] holds {section_heading, action, markdown, cites, states_defect}:
 - action 'append' adds markdown under a heading already in the topic's outline; 'new_section' adds a heading.
 - cites lists the ids of the nuggets the markdown rests on (at least one, from that topic's nuggets). A claim ` +
     `with no nugget behind it is left out; nothing is written from memory.
@@ -504,6 +600,9 @@ Return the schema object: one entry per topic in the payload, topic_key copied e
 - A DECISION nugget is an ordinary nugget: land it as an op, stating the rule and its reason as it stands on ` +
     `the topic's page.
 - Every cite is one of that topic's cite_ids; the schema refuses any other.
+- A nugget id is '<batch id>-<file, 3 digits>-<item, 2 digits>', for example batch-1-004-02. Copy it whole. The ` +
+    `batch id is part of it: never drop it, and never add 'nugget:', 'nugget-' or a topic key. ` +
+    `'nugget-<batch id>' is a topic key, never a cite.
 - A topic you cannot synthesize gets empty ops and a no_ops_reason: 'nothing-new-vs-page' (the ` +
     `page already states it), 'all-nuggets-duplicate' (the nuggets restate each other), ` +
     `'insufficient-substance' (too thin to write a rule from) or 'stale-code-state' (every nugget is stale).
@@ -512,16 +611,28 @@ Return the schema object: one entry per topic in the payload, topic_key copied e
     `skip it with no_ops_reason 'stale-code-state'.
 - Every cite_id that no op of the entry cites gets a nugget_reasons[] entry ` +
     `{nugget_id, reason} with the same four reason codes, so no nugget leaves the entry unaccounted for.
+- A nugget's plan is its source plan's status, whether it shipped and the commits that landed it. With ` +
+    `shipped true, never write that something is a planned fix, will be done, or is broken or missing: state ` +
+    `what shipped, or leave it out with 'stale-code-state'.
 - A nugget with historical true is a plan's Problem or Background of work already shipped: land it only as a ` +
     `dated historical note naming its date, never in present tense; if it cannot land that way, skip it.
 - A pinned interface, a closed vocabulary (an enum such as UNRESOLVED_INCLUDE_REASONS) or a contract with ` +
     `file:line evidence is substance: write its rule, never 'insufficient-substance'.
-- A topic with judge_only true has no page: its topic_key only names the entry. Return empty ops, no ` +
-    `page_title and a nugget_reasons[] entry per cite_id; a DECISION nugget in it carries a home_suggestion ` +
-    `naming the wiki page that should hold its rule.
-- A nugget_reasons[] entry for a nugget stating a durable contract or a root cause carries home_suggestion ` +
-    `{wiki_path, kind: 'durable-contract' | 'root-cause'} naming the wiki page that should hold it; such a nugget ` +
-    `is never dropped as a bare no-op reason.
+- Inputs sharing a topic_key are parts of one topic: return one entry for them.
+- A topic with pages offers existing wiki pages (path -> outline) and each nugget lists its candidates. Prefer a ` +
+    `candidate page: give every op a wiki_path from that nugget's candidates, cite only nuggets that list it, and ` +
+    `take 'append' headings from that page's outline. No op cites a nugget without candidates.
+- A topic with judge_only true and no other part with pages has no page: its topic_key only names the entry. ` +
+    `Return empty ops, no page_title and a nugget_reasons[] entry per cite_id; a DECISION nugget in it carries a ` +
+    `home_suggestion.
+- A topic shown no page (no pages and no outline headings) never gives 'nothing-new-vs-page' as a reason.
+- A nugget_reasons[] entry for a nugget stating a durable contract or a root cause that no op cites carries ` +
+    `home_suggestion {wiki_path, kind: 'durable-contract' | 'root-cause'} with title, section_heading, markdown ` +
+    `and states_defect, only when none of its candidates fits: wiki_path names the page that should hold it, title ` +
+    `is a content-based page title and markdown the text to add. Such a nugget is never dropped as a bare no-op reason.
+- Every op and home_suggestion sets states_defect: true when its markdown says something is broken or missing. ` +
+    `It then carries defect_checks [{path, text, expect: 'present' | 'absent'}], each a repo file and a string, ` +
+    `both written in a cited nugget, whose presence or absence in that file proves the defect still holds.
 
 Payload:
 ${JSON.stringify(payload)}
@@ -544,17 +655,18 @@ function synthUnitsOf(payloads) {
   return units
 }
 
-function unitSlugOfCluster(cluster, units) {
+// Pure: every unit that carried part of a cluster; prepare can send one cluster's nuggets in its own topic, a
+// batch topic and decision topics at once.
+function unitSlugsOfCluster(cluster, units) {
   const own = slugifyTopic(cluster.topicKey)
-  if (units.has(own)) return own
-  const first = (cluster.nuggets || []).find((n) => n && n.id)
-  if (first) for (const [slug, unit] of units) if (unit.ids.has(first.id)) return slug
-  return own
+  const ids = (cluster.nuggets || []).map((n) => n && n.id).filter(Boolean)
+  return [...units].filter(([slug, unit]) => slug === own || ids.some((id) => unit.ids.has(id))).map(([slug]) => slug)
 }
 
 // Pure: mechanical per-topic results from the raw synth returns. A nugget is covered when a landed op cites it;
 // `spliceReport` dispositions replace the cite-derived ones. An unnamed topic has no
-// result; one with no page op is 'skipped'.
+// result; one with no page op is 'skipped'. A nugget finalize landed through a home_suggestion counts from the report. A cluster of a `nugget-` batch topic has a page op only when an op
+// cites its own nugget. In a topic with candidate pages the citing op's wiki_path is the cluster's page.
 function deriveSynthResults(clustersIn, returns, payloads, runId, wikiPathFor, spliceReport) {
   const byTopic = new Map()
   for (const ret of returns) {
@@ -567,32 +679,54 @@ function deriveSynthResults(clustersIn, returns, payloads, runId, wikiPathFor, s
     }
   }
   const newPages = new Set()
+  const paged = new Set()
   for (const p of payloads || []) {
-    for (const t of (p && p.topics) || []) if (t && t.new_page) newPages.add(slugifyTopic(t.topic_key))
+    for (const t of (p && p.topics) || []) {
+      if (t && t.new_page) newPages.add(slugifyTopic(t.topic_key))
+      if (t && t.pages) paged.add(slugifyTopic(t.topic_key))
+    }
   }
   const landed = (spliceReport && Array.isArray(spliceReport.dispositions))
     ? new Map(spliceReport.dispositions.filter((d) => !['uncited', 'uncovered'].includes(d.disposition) && !String(d.disposition).startsWith('JUDGED:')).map((d) => [d.nugget_id, d.disposition]))
     : null
   const spliced = (spliceReport && Array.isArray(spliceReport.spliced)) ? spliceReport.spliced : null
+  const homedPage = new Map(((spliceReport && spliceReport.home_actions) || [])
+    .filter((a) => a.action !== 'rejected').map((a) => [a.nugget_id, a.wiki_path]))
   const omitted = 'single-turn synth: not resolvable from the prepared payload'
   const units = synthUnitsOf(payloads)
   const out = []
   for (const cluster of clustersIn) {
     const slug = slugifyTopic(cluster.topicKey)
-    const entry = byTopic.get(unitSlugOfCluster(cluster, units))
-    if (!entry) continue
+    const slugs = units.size > 0 ? unitSlugsOfCluster(cluster, units) : [slug]
+    const answered = slugs.filter((u) => byTopic.has(u))
+    if (answered.length === 0) continue
     const ids = new Set(cluster.nuggets.map((n) => n.id))
     const cited = new Map()
-    for (const op of entry.ops) for (const c of (op && op.cites) || []) if (ids.has(c)) cited.set(c, { op: 'ADD_SECTION' })
+    let citedPage
+    for (const unitSlug of answered) {
+      for (const op of byTopic.get(unitSlug).ops) {
+        for (const c of (op && op.cites) || []) {
+          if (!ids.has(c)) continue
+          if (landed && !landed.has(c)) continue
+          cited.set(c, { op: 'ADD_SECTION' })
+          if (paged.has(unitSlug) && op.wiki_path) citedPage = citedPage || op.wiki_path
+        }
+      }
+    }
+    for (const id of ids) {
+      if (!homedPage.has(id) || (landed && !landed.has(id))) continue
+      cited.set(id, { op: 'ADD_SECTION' })
+      citedPage = citedPage || homedPage.get(id)
+    }
     const dispositions = []
     for (const [id, d] of cited) {
-      if (landed && !landed.has(id)) continue
       dispositions.push({ nugget_id: id, op: landed ? landed.get(id) : d.op })
     }
-    const hasPage = spliced ? spliced.some((k) => sameTopic(k, cluster.topicKey)) : entry.ops.length > 0
+    const opLands = cited.size > 0 || (!slug.startsWith('nugget-') && answered.includes(slug) && byTopic.get(slug).ops.length > 0)
+    const hasPage = spliced ? spliced.some((k) => sameTopic(k, cluster.topicKey)) : opLands
     out.push({
       topic_key: cluster.topicKey,
-      wiki_path: wikiPathFor(cluster),
+      wiki_path: citedPage || wikiPathFor(cluster),
       op: hasPage ? (newPages.has(slug) ? 'created' : 'updated') : 'skipped',
       ...(hasPage ? {} : { reason: 'no-page-ops' }),
       dispositions,
@@ -646,9 +780,9 @@ function synthOutcomeOf(clustersIn, results, payloads, returns) {
   let assigned = 0
   let covered = 0
   for (const cluster of clustersIn) {
-    const unit = units.get(unitSlugOfCluster(cluster, units))
-    if (!unit) continue
-    if (unit.ids.size === 0) assigned += (cluster.nuggets || []).length
+    const mine = unitSlugsOfCluster(cluster, units).map((slug) => units.get(slug))
+    if (mine.length === 0) continue
+    if (mine.every((unit) => unit.ids.size === 0)) assigned += (cluster.nuggets || []).length
     const r = results.find((x) => sameTopic(x.topic_key, cluster.topicKey))
     covered += r ? (r.dispositions || []).length : 0
   }
@@ -740,22 +874,23 @@ function settleReentryRows(rows, entries, returns) {
 let loadedInput = null
 const loadStats = () => buildLoadStats(loadedInput && loadedInput.batches, loadedInput && loadedInput.wikiSlugs)
 const PREPARED = restorePrepared(RAW_ARGS_INPUT && RAW_ARGS_INPUT.prepared)
+const finish = (head) => buildReturn(
+  (loadedInput && loadedInput.runId) || (PREPARED && PREPARED.runId) || RAW_ARGS_INPUT.runId,
+  (PREPARED && PREPARED.launchShard) || null, loadStats(), head)
 
 if (RAW_ARGS_INPUT && RAW_ARGS_INPUT.curatedFile) {
-  return {
+  return finish({
     phase_reached: 'load',
     halted: 'curated-file-retired',
     detail: 'distill-harvest: args.curatedFile is no longer loaded in-workflow — put the saved distill.curate_clusters return at args.prepared.curated, or pass curatedTags inline',
-    load_stats: loadStats(),
-  }
+  })
 }
 if (PREPARED && PREPARED.curated && RAW_ARGS_INPUT.curatedTags != null) {
-  return {
+  return finish({
     phase_reached: 'load',
     halted: 'curated-input-ambiguous',
     detail: 'distill-harvest: args carries both prepared.curated and curatedTags — pass exactly one curated channel',
-    load_stats: loadStats(),
-  }
+  })
 }
 
 if (RAW_ARGS_INPUT && RAW_ARGS_INPUT.inputFile && !PREPARED) {
@@ -782,34 +917,41 @@ if (LAUNCH_SHARD && LAUNCH_SHARD.index >= 1) {
   const clustersOfShard = (preparedClustersOf(PREPARED) || []).map((c) => ({ ...c, bucket: c.homed ? 'homed' : 'new', mergedTopicKeys: [c.topicKey] }))
   const payloadsOfShard = synthPayloadsOf(PREPARED)
   if (payloadsOfShard === null) {
-    return { phase_reached: 'consolidate', halted: 'prepared-synth-missing', run_id: RUN_ID, shard: LAUNCH_SHARD }
+    return finish({ phase_reached: 'consolidate', halted: 'prepared-synth-missing', shard: LAUNCH_SHARD })
   }
   phase('synth')
   const returnsOfShard = await runSynthCalls(payloadsOfShard, PREPARED.synth)
   const failedOfShard = returnsOfShard.map((ret, i) => (ret ? null : `synth-${i + 1}`)).filter(Boolean)
   if (failedOfShard.length > 0) {
-    return { phase_reached: 'synth', halted: 'synth-partial-failure', run_id: RUN_ID, shard: LAUNCH_SHARD, failed_synth_calls: failedOfShard }
+    return finish({
+      phase_reached: 'synth', halted: 'synth-partial-failure', shard: LAUNCH_SHARD, failed_synth_calls: failedOfShard,
+      counts: { synth_calls: payloadsOfShard.length, failed_synth_calls: failedOfShard.length },
+    })
   }
   const resultsOfShard = deriveSynthResults(clustersOfShard, returnsOfShard, payloadsOfShard, RUN_ID,
     (c) => c.wikiPath || `${((loadedInput && loadedInput.wikiDirs) || ['docs/wiki'])[0]}/${slugifyTopic(c.topicKey)}.md`, null)
-  const hashesOfShard = Object.fromEntries(clustersOfShard.map((c) => [c.topicKey, ((PREPARED.sourceHashes || {})[c.topicKey] || {}).sha256 || null]))
-  return {
+  const outcomeOfShard = synthOutcomeOf(clustersOfShard, resultsOfShard, payloadsOfShard, returnsOfShard)
+  return finish({
     phase_reached: 'promote-ready',
-    run_id: RUN_ID,
-    promote_manifest: { ...buildPromoteManifest(RUN_ID, resultsOfShard, returnsOfShard, hashesOfShard), wikiDirs: (loadedInput && loadedInput.wikiDirs) || ['docs/wiki'], shard: LAUNCH_SHARD },
-    synth_results: resultsOfShard,
-    synth_outcome: synthOutcomeOf(clustersOfShard, resultsOfShard, payloadsOfShard, returnsOfShard),
-  }
+    shard: LAUNCH_SHARD,
+    counts: {
+      synth_calls: payloadsOfShard.length,
+      topics_sent: outcomeOfShard.topics_sent,
+      topics_with_ops: outcomeOfShard.topics_with_ops,
+      nuggets_covered: outcomeOfShard.covered,
+      nuggets_assigned: outcomeOfShard.assigned,
+    },
+    resume_hint: `Shard ${LAUNCH_SHARD.index} of ${LAUNCH_SHARD.count}: run distill_mechanical.py collect --leg 1 with this shard's --prepared and transcript directory, then finalize with one --manifest per shard. This shard is never resumed.`,
+  })
 }
 let BATCHES = (loadedInput && loadedInput.batches) || RAW_ARGS_INPUT.batches
 if (!Array.isArray(BATCHES) || BATCHES.length === 0) {
-  return {
+  return finish({
     phase_reached: 'load',
     halted: 'empty-input-batches',
     detail: `distill-harvest: input has empty or missing "batches"` +
       (RAW_ARGS_INPUT.inputFile ? ` (args.inputFile="${RAW_ARGS_INPUT.inputFile}" — run distill_mechanical.py prepare and pass its prepared.json as args.prepared)` : ' (args-passed input)'),
-    load_stats: loadStats(),
-  }
+  })
 }
 const countHalt = assertRelayedCounts(
   BATCHES,
@@ -822,11 +964,11 @@ const countHalt = assertRelayedCounts(
   loadedInput !== null
 )
 if (countHalt) {
-  return { ...countHalt, load_stats: loadStats() }
+  return finish(countHalt)
 }
 const curatedMissing = curatedMissingHalt(PREPARED, RAW_ARGS_INPUT, loadedInput)
 if (curatedMissing) {
-  return { ...curatedMissing, load_stats: loadStats() }
+  return finish(curatedMissing)
 }
 const listCountHalt = assertRelayedListCounts(
   {
@@ -854,7 +996,7 @@ const listCountHalt = assertRelayedListCounts(
   loadedInput !== null
 )
 if (listCountHalt) {
-  return { ...listCountHalt, load_stats: loadStats() }
+  return finish(listCountHalt)
 }
 // wikiDirs/wikiSlugs (disk-resolved) supersede the legacy wikiInventory; a caller still passing it derives
 // an empty slug index. `[]` is truthy, so the explicit length guard keeps `INPUT.wikiDirs: []` from leaving
@@ -870,7 +1012,7 @@ if ((loadedInput && (
   (typeof wikiSlugDeclaredCount === 'number' && wikiSlugDeclaredCount !== wikiSlugLoadedCount) ||
   (wikiSlugDeclaredCount === undefined && wikiSlugLoadedCount === 0 && wikiDirsCandidate && wikiDirsCandidate.length)
 )) || (wikiSlugArgsCount !== undefined && wikiSlugArgsCount !== wikiSlugLoadedCount)) {
-  return {
+  return finish({
     phase_reached: 'load',
     halted: 'wiki-slugs-dropped',
     detail: `distill-harvest: loaded wikiSlugs count=${wikiSlugLoadedCount} but ` +
@@ -880,8 +1022,7 @@ if ((loadedInput && (
           ? `args declares wikiSlugCount=${wikiSlugArgsCount}`
           : `wikiDirs=${JSON.stringify(wikiDirsCandidate)} are present`) +
       ` (args.inputFile="${RAW_ARGS_INPUT.inputFile}") — the input loader dropped the slug index; re-run rather than minting duplicate wiki guides.`,
-    load_stats: loadStats(),
-  }
+  })
 }
 // Fate-prose enforcement's context-term check is opt-in: absent input it reports 'unavailable', never a silent pass.
 const CONTEXT_TERMS = (loadedInput && loadedInput.contextTerms) || RAW_ARGS_INPUT.contextTerms || []
@@ -1026,12 +1167,12 @@ if (TRIAGE_PLAN_PATHS.length > 0) {
   BATCHES = triaged.batches
   PLAN_TRIAGE_REPORT = triaged.report
   if (BATCHES.length === 0) {
-    return {
+    return finish({
       phase_reached: 'plan-triage',
       halted: 'all-plans-triaged-out',
       detail: 'distill-harvest: the plan triage judged every file in the run probably_not; nothing to scan',
-      plan_triage: PLAN_TRIAGE_REPORT,
-    }
+      counts: { plans_dropped: PLAN_TRIAGE_REPORT.dropped },
+    })
   }
 }
 
@@ -1100,10 +1241,49 @@ became of its content — NOT a process tag like "scaffolding" or a mechanical r
 counts ("harvested 2 nuggets on X, Y"). Write it the way you'd describe the artifact to a
 colleague who asked what it covered and whether it mattered.`
 
-// judgment-keeper: nugget scan and fate prose (lean-shell). A batch whose scan agent died or returned zero nuggets
-// is scanned once more before it counts as a failure (the scanner is nondeterministic on identical input).
+// judgment-keeper: nugget scan and fate prose (lean-shell). A batch that does not pass scanQualityGate is
+// scanned once more before it counts as a failure (the scanner is nondeterministic on identical input).
 const SCAN_ATTEMPTS = 2
+
+// Pure: {verdict: PASS|THIN|FAIL, missing} for one batch's scan result. FAIL: no result, or over half the
+// nuggets lack a required field or name a source outside the batch. THIN: no nugget at all, or over 20% of
+// the files have neither a nugget nor a fate line.
+function scanQualityGate(batch, result) {
+  const files = (batch && batch.files) || []
+  if (!result || !Array.isArray(result.nuggets)) return { verdict: 'FAIL', missing: files }
+  const byBase = new Map()
+  for (const f of files) {
+    const base = f.split('/').pop()
+    byBase.set(base, byBase.has(base) ? null : f)
+  }
+  // A unique basename stands for its file, as normalizeNuggetSources repairs it.
+  const fileOf = (p) => (files.includes(p) ? p : byBase.get(String(p || '').split('/').pop()) || null)
+  const filled = (v) => typeof v === 'string' && v.trim() !== ''
+  const covered = new Set()
+  let outside = 0
+  let incomplete = 0
+  for (const n of result.nuggets) {
+    const file = fileOf(n.source)
+    if (file) covered.add(file)
+    else outside++
+    const complete = filled(n.id) && filled(n.type) && filled(n.source) && filled(n.content) &&
+      (n.type !== 'KNOWLEDGE' || filled(n.system_tag) || filled(n.topic)) &&
+      (n.type !== 'AMBIGUOUS' || filled(n.reason))
+    if (!complete) incomplete++
+  }
+  for (const f of result.file_fates || []) {
+    const file = fileOf(f.path)
+    if (file && filled(f.fate_prose)) covered.add(file)
+  }
+  const missing = files.filter((f) => !covered.has(f))
+  const total = result.nuggets.length
+  if (incomplete > total / 2 || outside > total / 2) return { verdict: 'FAIL', missing }
+  if (total === 0 || missing.length > files.length * 0.2) return { verdict: 'THIN', missing }
+  return { verdict: 'PASS', missing }
+}
+
 const scanResults = []
+const scanFailedIds = []
 // Prepared clusters carry every file prepare classified: the scan sees only the residue, none when empty.
 const SCAN_BATCHES = PREPARED_CLUSTERS ? residueBatchesOf(BATCHES, MECHANICAL_FILES) : BATCHES
 if (PREPARED_CLUSTERS) {
@@ -1126,22 +1306,28 @@ for (let attempt = 1; attempt <= SCAN_ATTEMPTS && scanPending.length > 0; attemp
   const retry = []
   scanPending.forEach((batch, i) => {
     const r = got[i]
-    const read = r && Array.isArray(r.nuggets) && r.nuggets.length > 0
-    if (read || attempt === SCAN_ATTEMPTS) {
-      if (r) scanResults.push(r)
-    } else {
-      log(`${batch.batchId}: scan ${r ? 'returned zero nuggets' : 'agent failed'} — scanning once more`)
+    const gate = scanQualityGate(batch, r)
+    if (gate.verdict === 'PASS') {
+      if (gate.missing.length > 0) log(`${batch.batchId}: no nugget or fate line for ${gate.missing.join(', ')} — left SKIP`)
+      scanResults.push(r)
+    } else if (attempt < SCAN_ATTEMPTS) {
+      log(`${batch.batchId}: scan ${r ? gate.verdict : 'agent failed'} — scanning once more`)
       retry.push(batch)
+    } else {
+      log(`${batch.batchId}: scan ${r ? gate.verdict : 'agent failed'} after ${SCAN_ATTEMPTS} attempts — batch failed`)
+      scanFailedIds.push(batch.batchId)
     }
   })
   scanPending = retry
 }
 
 if (scanResults.length === 0 && SCAN_BATCHES.length > 0 && !PREPARED_CLUSTERS) {
-  return { phase_reached: 'scan', halted: 'all-scan-agents-failed', plan_triage: PLAN_TRIAGE_REPORT, concurrency_cap: CONCURRENCY_CAP }
+  return finish({
+    phase_reached: 'scan', halted: 'all-scan-agents-failed', failed_batch_ids: scanFailedIds,
+    counts: { batches: BATCHES.length, failed_batches: scanFailedIds.length },
+  })
 }
-// Residue scan nuggets stay outside the prepared clusters (their files stay SKIP) and ride the return for
-// `prepare --nuggets`.
+// Residue scan nuggets stay outside the prepared clusters (their files stay SKIP); the journal holds them.
 const RESIDUE_SCAN = { files: PREPARED_CLUSTERS ? SCAN_BATCHES.reduce((n, b) => n + b.files.length, 0) : 0, nuggets: [] }
 if (PREPARED_CLUSTERS) {
   RESIDUE_SCAN.nuggets = scanResults.flatMap((r) => (r.nuggets || []).filter((n) => !['EPHEMERAL', 'ALREADY_CAPTURED', 'PRESERVE'].includes(n.type)))
@@ -1214,8 +1400,13 @@ const failedBatchIds = BATCHES
 
 // Every batch failed or came back empty: halt rather than let join-integrity call an empty join clean.
 if (failedBatchIds.length === BATCHES.length) {
-  return { phase_reached: 'scan', halted: 'empty-scan', failed_batch_ids: failedBatchIds, plan_triage: PLAN_TRIAGE_REPORT, concurrency_cap: CONCURRENCY_CAP }
+  return finish({
+    phase_reached: 'scan', halted: 'empty-scan', failed_batch_ids: failedBatchIds,
+    counts: { batches: BATCHES.length, failed_batches: failedBatchIds.length },
+  })
 }
+// What a return names: a failed residue batch is reported even where its classified files still settle.
+const reportedFailedBatchIds = [...new Set([...failedBatchIds, ...scanFailedIds])]
 
 // Source normalization: repair basename-shortened nugget sources against the batch file list here, where
 // the list is in scope; Phase 5c must not fall back to a basename join (downstream treats `source` as an
@@ -1338,7 +1529,7 @@ if (PREPARED && PREPARED.curated) {
     true
   )
   if (curatedCountHalt) {
-    return curatedCountHalt
+    return finish(curatedCountHalt)
   }
 }
 const CURATED_TAGS = loadedCurated
@@ -1376,27 +1567,24 @@ if (!CURATED_TAGS && !PREPARED_CLUSTERS) {
     : `mature (nugget_count=${carryForwardNuggetCount}, wiki_slug_count=${wikiSlugCount}) — ` +
       "agent-klabauter's default threshold=2 measured at 17.1% drop on the full 433-nugget census"
 
-  return {
+  return finish({
     phase_reached: 'join-integrity',
-    run_id: RUN_ID,
     tag_counts: tagCounts,
     recommended_keep_threshold: recommendedKeepThreshold,
     recommended_keep_threshold_reason: recommendedKeepThresholdReason,
-    join_integrity: joinIntegrity,
-    failed_batch_ids: failedBatchIds,
-    plan_triage: PLAN_TRIAGE_REPORT,
+    join_verdict: joinVerdict,
+    failed_batch_ids: reportedFailedBatchIds,
+    counts: { batches: BATCHES.length, failed_batches: reportedFailedBatchIds.length, carry_forward_nuggets: carryForwardNuggetCount },
     load_stats: buildLoadStats(BATCHES, WIKI_SLUGS),
-    // The carry-forward nuggets, each tagged with its raw cluster key: the input of `prepare --nuggets`.
-    scan_nuggets: tagCensusClusters.flatMap((c) => c.nuggets.map((n) => ({ ...n, tag: c.topicKey }))),
     resume_hint:
       `Run agent-klabauter distill.curate_clusters over tag_counts with keep_threshold=${recommendedKeepThreshold} ` +
-      `(${recommendedKeepThresholdReason}); run distill_mechanical.py prepare with --nuggets (scan_nuggets) ` +
+      `(${recommendedKeepThresholdReason}); run distill_mechanical.py collect --leg 1 (it prints nuggets_path), then prepare with --nuggets (that file) ` +
       'and --verdicts (the saved op return, which prepare inlines at prepared.curated); then re-invoke this SAME script with args.prepared set to ' +
       'that prepared.json unedited and curatedVerdictCount set to its curated.counts.total, or with curatedTags set to the inline {tag: verdict} map; ' +
       'runId set to run_id above, and resumeFromRunId set to the wf_... runId ' +
       "from THIS invocation's Workflow tool result — NOT to run_id, which is a distillation slug " +
       'and will silently re-dispatch the whole scan wave.',
-  }
+  })
 }
 
 
@@ -2062,39 +2250,52 @@ const newCount = allClusters.filter((c) => c.bucket === 'new').length
 log(`consolidation: ${rawClusters.length} raw -> ${homedCount} homed + ${newCount} new ` +
   `(no-misc: curation already decided upstream which tags survive, per plan chunk C4)`)
 
+const scanCounts = {
+  batches: BATCHES.length,
+  files: BATCHES.reduce((n, b) => n + b.files.length, 0),
+  batches_scanned: scanResults.length,
+  failed_batches: reportedFailedBatchIds.length,
+  empty_content_batches: emptyContentBatchIds.length,
+  malformed_tag_batches: malformedTagBatchIds.length,
+  malformed_tag_nuggets: malformedTagNuggetCount,
+  plans_dropped: PLAN_TRIAGE_REPORT.dropped,
+  residue_files: RESIDUE_SCAN.files,
+  residue_nuggets: RESIDUE_SCAN.nuggets.length,
+}
+// Admission counts the input may carry.
+for (const name of ['not_admitted_count', 'deferred_count']) {
+  const value = (loadedInput && loadedInput[name]) ?? RAW_ARGS_INPUT[name]
+  if (Number.isInteger(value)) scanCounts[name] = value
+}
+
 if (allClusters.length === 0) {
-  return {
+  return finish({
     phase_reached: 'scan',
     halted: 'zero-clusters-after-scan',
-    scan_results: scanResults,
-    failed_batch_ids: failedBatchIds,
-    plan_triage: PLAN_TRIAGE_REPORT,
-    empty_content_batch_ids: emptyContentBatchIds,
-    malformed_tag_batch_ids: malformedTagBatchIds,
-    malformed_tag_nugget_count: malformedTagNuggetCount,
-  }
+    failed_batch_ids: reportedFailedBatchIds,
+    join_verdict: joinVerdict,
+    counts: scanCounts,
+  })
 }
 
 const SYNTH_PAYLOADS = synthPayloadsOf(PREPARED)
 if (SYNTH_PAYLOADS === null) {
-  return {
+  return finish({
     phase_reached: 'consolidate',
     halted: 'prepared-synth-missing',
-    run_id: RUN_ID,
     detail: 'distill-harvest: args.prepared.synth carries no payloads or schema — re-run distill_mechanical.py prepare and pass its prepared.json as args.prepared',
-  }
+    failed_batch_ids: reportedFailedBatchIds,
+    counts: scanCounts,
+  })
 }
 const dispatchEstimate = SYNTH_PAYLOADS.length
 if (dispatchEstimate > AGENT_CEILING) {
-  return {
+  return finish({
     phase_reached: 'consolidate',
     halted: 'agent-ceiling-exceeded',
-    run_id: RUN_ID,
-    dispatch_estimate: dispatchEstimate,
-    agent_ceiling: AGENT_CEILING,
-    clusters_total: allClusters.length,
-    resume_hint: 'Re-invoke with args.agentCeiling >= dispatch_estimate, or narrow the scope.',
-  }
+    counts: { ...scanCounts, dispatch_estimate: dispatchEstimate, agent_ceiling: AGENT_CEILING, clusters: allClusters.length },
+    resume_hint: 'Re-invoke with args.agentCeiling >= counts.dispatch_estimate, or narrow the scope.',
+  })
 }
 
 // Skip-unchanged: args.prepared.sourceHashes (keyed by topic); a topic with no hash is never skipped.
@@ -2193,32 +2394,31 @@ log(`synth: ${synthOutcome.topics_with_ops}/${synthOutcome.topics_sent} topic(s)
 
 if (failedSynthCalls.length > 0) {
   // A call that returned nothing is retried by re-invoking with resumeFromRunId set to this run's `wf_...` id.
-  return {
+  return finish({
     phase_reached: 'synth',
     halted: 'synth-partial-failure',
-    run_id: RUN_ID,
-    concurrency_cap: CONCURRENCY_CAP,
-    scan_results: scanResults,
-    failed_batch_ids: failedBatchIds,
-    plan_triage: PLAN_TRIAGE_REPORT,
-    empty_content_batch_ids: emptyContentBatchIds,
-    malformed_tag_batch_ids: malformedTagBatchIds,
-    malformed_tag_nugget_count: malformedTagNuggetCount,
-    clusters_attempted: clusters.length,
-    synth_results: synthResults,
+    failed_batch_ids: reportedFailedBatchIds,
     failed_synth_calls: failedSynthCalls,
+    join_verdict: joinVerdict,
+    counts: {
+      ...scanCounts,
+      clusters_attempted: clusters.length,
+      synth_calls: SYNTH_PAYLOADS.length,
+      failed_synth_calls: failedSynthCalls.length,
+    },
     resume_hint:
       "Re-invoke this Workflow with resumeFromRunId set to this invocation's Workflow-tool " +
       'runId (wf_...), NOT to run_id above; only failed synth agent()s re-run.',
-  }
+  })
 }
 
 // Coverage gate: mechanical set-diff (each cluster's dispositions[] nugget_ids vs its assigned IDs), no
 // dispatch, run in-process right after Wave 2 succeeds.
 
-// A nugget is covered by a synth disposition, by prepare's `pointer_covered` marker, or by deferral to
-// the next run (deferred topic, or deferred nugget id: judge keys name no cluster). A topic with no result
-// that is none of these was never sent: its nuggets are gaps. (A failed synth call halts the run first.)
+// A nugget is covered by a synth disposition, by prepare's `pointer_covered` or `settled_nuggets` marker,
+// or by deferral to the next run (deferred topic, or deferred nugget id: judge keys name no cluster).
+// A topic with no result that is none of these was never sent: its nuggets are gaps. (A failed synth
+// call halts the run first.)
 function findCoverageGaps(clusters, results, deferred = [], deferredIds = []) {
   const resultsByTopic = new Map(results.map((r) => [slugifyTopic(r.topic_key), r]))
   const deferredSlugs = new Set(deferred.map((k) => slugifyTopic(String(k))))
@@ -2229,6 +2429,7 @@ function findCoverageGaps(clusters, results, deferred = [], deferredIds = []) {
     const coveredIds = new Set([
       ...(result ? (result.dispositions || []).map((d) => d.nugget_id) : []),
       ...(Array.isArray(cluster.pointer_covered) ? cluster.pointer_covered : []),
+      ...(Array.isArray(cluster.settled_nuggets) ? cluster.settled_nuggets : []),
       ...deferredIds.map(String),
     ])
     const uncoveredNuggets = cluster.nuggets.filter((n) => !coveredIds.has(n.id))
@@ -2245,6 +2446,7 @@ const coverageGaps = findCoverageGaps(clusters, synthResults, deferredTopics, de
 const totalUncoveredNuggets = coverageGaps.reduce((n, g) => n + g.uncoveredNuggets.length, 0)
 const unsynthesizedTopicKeys = clusters
   .filter((c) => !synthResults.some((r) => sameTopic(r.topic_key, c.topicKey)))
+  .filter((c) => !c.nuggets.length || c.nuggets.some((n) => !(c.settled_nuggets || []).includes(n.id)))
   .map((c) => c.topicKey)
 log(`coverage gate: ${totalAssignedNuggets - totalUncoveredNuggets}/${totalAssignedNuggets} ` +
   `nuggets covered (${coverageGaps.length} gap cluster(s)` +
@@ -2260,28 +2462,31 @@ if (remainingGaps.length > 0) {
     `${remainingGaps.map((g) => `${g.topicKey} [${g.uncoveredNuggets.map((n) => n.id).join(', ')}]`).join('; ')}`)
 }
 
-// Staged promote: the Workflow cannot exec, so it stops with the promote manifest (synth_results are the
-// raw synth returns). The EM runs `distill_mechanical.py finalize --manifest <promote_manifest> --no-scratch
-// --no-archive` and re-invokes with args.promoted and args.spliceReport (phases['synth-splice']); later
-// phases read the promoted pages, so promotion must precede them.
+// Staged promote: the Workflow cannot exec, so it stops here. The EM runs `distill_mechanical.py collect`
+// (the promote manifest comes from the journal) then `finalize`, and re-invokes with args.promoted and
+// args.spliceReport; later phases read the promoted pages, so promotion must precede them.
 phase('promote')
-const promoteManifest = buildPromoteManifest(RUN_ID, synthResults, synthReturns.filter(Boolean), topicSourceHashes)
 const promotedByDriver = Array.isArray(RAW_ARGS_INPUT.promoted)
 // A sharded shard 0 stops here even with no synth results: finalize's merge refuses a missing shard index.
 const shardedRun = Boolean(LAUNCH_SHARD && LAUNCH_SHARD.count > 1)
-if ((promoteManifest.synth_results.length > 0 || shardedRun) && !promotedByDriver) {
-  return {
+if ((synthReturns.some(Boolean) || shardedRun) && !promotedByDriver) {
+  return finish({
     phase_reached: 'promote-ready',
-    run_id: RUN_ID,
-    promote_manifest: { ...promoteManifest, wikiDirs: WIKI_DIRS, ...(LAUNCH_SHARD ? { shard: LAUNCH_SHARD } : {}) },
-    synth_results: synthResults,
-    synth_outcome: synthOutcome,
-    deferred_topics: deferredTopics,
-    skipped_unchanged: unchangedClusters.map((c) => c.topicKey),
-    residue_scan: RESIDUE_SCAN,
-    resume_hint: (LAUNCH_SHARD && LAUNCH_SHARD.count > 1 ? `Sharded run of ${LAUNCH_SHARD.count}: finalize takes one --manifest per shard return; resume this run only. ` : '') +
-      'Run distill_mechanical.py finalize --manifest <promote_manifest> --no-scratch --no-archive; on exit 0 finalize has written promoted.json and splice-report.json (finalize-report leg2.promoted_path, leg2.splice_report_path); the EM commits finalize-report commit_paths (promoted pages plus the promoted run watermark); run agent-klabauter distill.launch_args with {leg: 2, run_id, repo_root, promoted_path, splice_report_path} and re-invoke this SAME script from the launch-args-leg2.json it writes (it carries args.promoted and args.spliceReport), with resumeFromRunId set to this Workflow-tool runId (wf_...). On a halt the working tree is untouched and staged files remain under the run dir staged/.',
-  }
+    failed_batch_ids: reportedFailedBatchIds,
+    join_verdict: joinVerdict,
+    counts: {
+      ...scanCounts,
+      synth_calls: SYNTH_PAYLOADS.length,
+      topics_sent: synthOutcome.topics_sent,
+      topics_with_ops: synthOutcome.topics_with_ops,
+      nuggets_covered: synthOutcome.covered,
+      nuggets_assigned: synthOutcome.assigned,
+      deferred_topics: deferredTopics.length,
+      skipped_unchanged: unchangedClusters.length,
+    },
+    resume_hint: (LAUNCH_SHARD && LAUNCH_SHARD.count > 1 ? `Sharded run of ${LAUNCH_SHARD.count}: finalize takes one --manifest per shard; resume this run only. ` : '') +
+      'Run distill_mechanical.py collect --leg 1 with this run\'s transcript directory (it writes result_path), then finalize --manifest <manifest_path collect printed> --no-scratch --no-archive; on exit 0 finalize has written promoted.json and splice-report.json (finalize-report leg2.promoted_path, leg2.splice_report_path); the EM commits every path in finalize-report commit_paths; run agent-klabauter distill.launch_args with {leg: 2, run_id, repo_root, promoted_path, splice_report_path} and re-invoke this SAME script from the launch-args-leg2.json it writes (it carries args.promoted and args.spliceReport), with resumeFromRunId set to this Workflow-tool runId (wf_...). On a halt before promote the working tree is untouched and staged files remain under the run dir staged/; on any later halt the pages are already promoted: on page-registration-failed fix each finalize-report failures row and add its missing register row or index entry by hand. Classify every page in finalize-report needs_classification before committing.',
+  })
 }
 const promoteResult = { status: 'ok', promoted: promotedByDriver ? RAW_ARGS_INPUT.promoted : [], error: '' }
 log(`promote: ${promoteResult.promoted.length} staged file(s) moved into place; ${unchangedClusters.length} unchanged topic(s) skipped`)
@@ -2311,7 +2516,9 @@ for (const result of scanResults) {
   }
 }
 
-const dispositionOpByNuggetId = new Map()
+// A settled nugget was landed or judged by an earlier run.
+const dispositionOpByNuggetId = new Map(
+  clusters.flatMap((c) => c.settled_nuggets || []).map((id) => [id, 'PRIOR_HARVEST']))
 for (const r of [...synthResults, ...unchangedResults]) {
   for (const d of r.dispositions || []) {
     // Non-SKIP wins: last-write-wins would let an incidental SKIP mask a real integration.
@@ -2964,53 +3171,14 @@ unresolvable entry surfaces in the returned opus_escalation object; a fabricated
       ...flaggedRefs.map((r) => r.claim_id),
       ...crossClusterCandidates.map((c) => c.claim_id),
     ]
-
-    const FIDELITY_SCHEMA = {
-      type: 'object',
-      required: ['fidelity_verdict'],
-      properties: {
-        fidelity_verdict: { type: 'string', enum: ['PASS', 'FAIL'] },
-        dropped_claim_ids: { type: 'array', items: { type: 'string' } },
-        detail: { type: 'string' },
-      },
-    }
-
-    const fidelityBrief = COMMON + `
-
-You are a Sonnet fidelity-check agent (disk-first verification of the Phase 3-Esc
-contradiction-resolution output). You do NOT re-resolve anything — you only verify every flagged
-claim_id was addressed with a cited source.
-
-Expected claim_ids (every one MUST appear in the resolutions below, each with either \`winner\`
-or a non-empty \`sources\` list, and \`rationale\` present): ${JSON.stringify(expectedClaimIds)}
-
-Escalation resolutions to verify: ${JSON.stringify(opusResult.resolutions || [], null, 2)}
-
-Return fidelity_verdict: 'PASS' if every expected claim_id has a matching resolutions[] entry
-carrying \`winner\` or a non-empty \`sources\` array plus \`rationale\`. Otherwise 'FAIL', with
-dropped_claim_ids listing every expected claim_id missing a valid entry, and detail explaining
-the first violation found.`
-
-    // judgment-keeper: fidelity check — verifies the resolution cited every flagged source.
-    const [fidelity] = (await parallel(
-      [() => agent(fidelityBrief, {
-        schema: FIDELITY_SCHEMA,
-        agentType: 'coordinator:distill-writer',
-        phase: 'contradiction-escalation',
-        label: 'opus-3esc-fidelity',
-        model: 'sonnet',
-      })],
-      { concurrency: 1 }
-    )).filter(Boolean)
-    fidelityResult = fidelity || null
-
-    if (fidelityResult && fidelityResult.fidelity_verdict === 'FAIL') {
-      log(`contradiction-escalation: fidelity check FAILED — dropped claim_ids: ` +
-        `${(fidelityResult.dropped_claim_ids || []).join(', ')}. ${fidelityResult.detail || ''}`)
+    fidelityResult = escalationMembership(expectedClaimIds, opusResult.resolutions)
+    if (fidelityResult.fidelity_verdict === 'FAIL') {
+      log(`contradiction-escalation: membership check FAILED — dropped claim_ids: ` +
+        `${fidelityResult.dropped_claim_ids.join(', ')}. ${fidelityResult.detail}`)
     }
   } else {
-    log('contradiction-escalation: escalation resolution agent failed to return a result — surfacing ' +
-      'unresolved in the returned object rather than blocking the run.')
+    log('contradiction-escalation: escalation resolution agent failed to return a result — every flagged ' +
+      'claim stays unresolved; the run continues.')
   }
 
   opusEscalation = {
@@ -3031,32 +3199,9 @@ const contradictionDetection = {
   cross_cluster_candidates: crossClusterCandidates,
 }
 
-// Phase 3d — deletion manifest (Sonnet, single): resolves the mechanical DISTILLED/EPHEMERAL/SKIP rows into
-// DELETE/SEND_BACK/BLOCKED/PRESERVE from external state. Not dispatched when join integrity failed
-// (disposalSuppressed). A SKIP row (batch never scanned) resolves to SEND_BACK, never DELETE or a bare retain.
+// Phase 3d — deletion manifest, no agent: `finalize` assembles the rows from disk with the engine op as guard
+// and leg 2 receives them at args.spliceReport.disposal. This script only downgrades them.
 phase('phase-3d')
-
-const DELETION_MANIFEST_SCHEMA = {
-  type: 'object',
-  required: ['deletions'],
-  properties: {
-    deletions: {
-      type: 'array',
-      items: {
-        type: 'object',
-        required: ['artifact_path', 'disposition', 'reason'],
-        properties: {
-          artifact_path: { type: 'string' },
-          disposition: { type: 'string', enum: ['DELETE', 'SEND_BACK', 'BLOCKED', 'PRESERVE'] },
-          reason: { type: 'string' },
-          source_nugget_ids: { type: 'array', items: { type: 'string' } },
-          citation_target: { type: 'string' },
-          citation_written: { type: 'boolean' },
-        },
-      },
-    },
-  },
-}
 
 // A DELETE verdict stands only with an on-disk citation of the artifact's full repo-relative path
 // inside the wiki/decision page that absorbed it (the delete guard's harvest-provenance reads it).
@@ -3073,7 +3218,7 @@ function enforceProvenanceCitation(deletions) {
   return { rows, downgraded }
 }
 
-// The citation claim is checked on disk by finalize's verify-citations over `finalize_manifest.deletions`;
+// The citation claim is checked on disk by finalize's verify-citations over the rows it assembles;
 // an unconfirmed row lands in `send_back` and halts finalize (`unconfirmed-citation`), and no delete applies.
 
 // Pure: args.logRoots when it is a non-empty array of repo-relative strings, else the defaults.
@@ -3113,158 +3258,59 @@ function enforceIntakeAndClass(deletions, logRoots) {
   return { rows, downgraded }
 }
 
-// Pure: splits distillation_log_rows into mechanical rows (archive/handoffs/ omitted, SKIP -> SEND_BACK,
-// paths enforceIntakeAndClass would refuse to DELETE -> PRESERVE) and rows needing the agent; with no open
-// row it is not dispatched.
-function presettleDeletionRows(rows, logRoots) {
-  const settled = []
-  const open = []
-  for (const r of rows || []) {
-    if (artifactClassOf(r.path, logRoots) === 'handoff') continue
-    if (r.disposition === 'SKIP') {
-      const reason = r.skip_cause === 'nuggets-not-harvested'
-        ? 'scanned, but its nuggets landed in no wiki op'
-        : r.skip_cause === 'no-nuggets-no-classification'
-          ? 'scanned batch returned no nuggets for this artifact'
-          : 'batch never scanned'
-      settled.push({ artifact_path: r.path, disposition: 'SEND_BACK', reason, source_nugget_ids: [] })
-      continue
-    }
-    const probe = enforceIntakeAndClass([{ artifact_path: r.path, disposition: 'DELETE', reason: 'mechanical pre-settle' }], logRoots)
-    if (probe.downgraded.length > 0) {
-      settled.push({ ...probe.rows[0], reason: probe.rows[0].reason.replace(/ \(was DELETE: mechanical pre-settle\)$/, ''), source_nugget_ids: [] })
-    } else {
-      open.push(r)
-    }
-  }
-  return { settled, open }
-}
-
 let phase3d = { deletions: [], status: 'suppressed' }
-let phase3dSplit = { settled: [], open: [] }
+const DISPOSAL = disposalRowsOf(RAW_ARGS_INPUT.spliceReport)
 if (disposalSuppressed) {
-  log(`phase-3d: SUPPRESSED (no dispatch) — ${disposalSuppressedReason}`)
-} else if (distillationLogRows.length === 0) {
-  phase3d = { deletions: [], status: 'skipped-empty' }
-  log('phase-3d: SKIPPED (no dispatch) — zero distillation_log_rows to classify.')
-} else if ((phase3dSplit = presettleDeletionRows(distillationLogRows, LOG_ROOTS)).open.length === 0) {
-  phase3d = { deletions: phase3dSplit.settled, status: 'settled-mechanically' }
-  log(`phase-3d: SETTLED (no dispatch) — all ${phase3dSplit.settled.length} row(s) are SKIP, log/intake or non-delete-class.`)
+  log(`phase-3d: SUPPRESSED — ${disposalSuppressedReason}`)
+} else if (!DISPOSAL) {
+  phase3d = { deletions: [], status: 'rows-missing' }
+  log('phase-3d: ROWS MISSING — args.spliceReport.disposal is absent or malformed; no row is DELETE.')
 } else {
-  const deletionManifestBrief = COMMON + `
-
-You are a Sonnet deletion-manifest agent (Phase 3d of the /distill harvest Workflow, folded
-into this Workflow per PIPELINE.md § "Phase 3d: Deletion Manifest"). This Workflow already
-mechanically classified every source artifact as DISTILLED (nuggets carried into a non-SKIP
-disposition), EPHEMERAL (scanned, nothing carried forward), or SKIP (not harvested; skip_cause names why) — see
-distillation_log_rows below. Your job is resolving each row into its FINAL disposition: DELETE,
-SEND_BACK, BLOCKED, or PRESERVE.
-
-Run ID: ${RUN_ID}
-distillation_log_rows (path, mechanical disposition, fate prose). The Workflow already settled
-every SKIP, log/intake and non-delete-class row in code; these are the rest:
-${JSON.stringify(phase3dSplit.open, null, 2)}
-${opusEscalation.triggered
-      ? `Phase 3-Esc ran — artifacts whose contradictions were resolved there are fully extracted: ` +
-        `${JSON.stringify(opusEscalation.resolution, null, 2)}`
-      : 'Phase 3-Esc did not run this pass.'}
-
-Resolve each row:
-- **DISTILLED -> DELETE** — all non-ephemeral knowledge extracted; no active references; not
-  otherwise PRESERVE/BLOCKED below.
-- **EPHEMERAL -> DELETE** — nothing to extract; not otherwise PRESERVE/BLOCKED below.
-- **SKIP -> SEND_BACK** — this artifact's batch never scanned; the run's own incompleteness,
-  never treated as settled. Name "batch never scanned" as the reason.
-- **SEND_BACK** (override DISTILLED/EPHEMERAL) — delete-guard failed (no docs/wiki or
-  docs/decisions citation found for this artifact's extracted knowledge), or unresolved
-  synthesis ambiguity left extraction incomplete. Name what is missing.
-- **BLOCKED** (override DISTILLED/EPHEMERAL) — a real EXTERNAL condition, not run
-  incompleteness: actively referenced by a live state/handoffs/*.md or state/handoffs/YYYY-MM/*.md file or in-progress task
-  (Read state/handoffs/ to check — name the referencing file); a linked
-  state/cross-repo-commitments/ entry is status: open; an accepted/partial memo has an
-  absent/unverifiable realized_by; or the artifact is an in-progress/unapproved design spec.
-- **PRESERVE** (overrides everything) — research outputs (docs/research/, ~/docs/research/,
-  Pipeline A/B/C/D outputs), NotebookLM outputs, Pipeline C outputs (manifest_version: files).
-  Never DELETE these regardless of extraction status.
-- **Log/intake roots** (archive/daily-summaries/, archive/week-changelogs/, archive/release-notes/)
-  and any source that is not a completion record (archive/completed/), archived plan
-  (archive/specs/, archive/plans/) or cross-repo memo (state/cross-repo/archive/, cross-repo/archive/) are NEVER DELETE:
-  return PRESERVE naming the root or class. The Workflow downgrades any such DELETE regardless.
-- **archive/handoffs/** paths are NEVER eligible for any disposition — omit any such path from
-  the manifest entirely if one appears in the rows above (they are not a distillation cohort).
-
-Either an artifact was harvested or it wasn't — do NOT emit a disposition that records an
-un-harvested artifact as settled. An artifact whose knowledge is not fully extracted is
-SEND_BACK or BLOCKED, never DELETE and never a bare "retain".
-
-**Provenance write (required for every DELETE).** Before you return DELETE for an artifact,
-make its capture guard-visible on disk: Grep docs/wiki/ and docs/decisions/ for the artifact's
-full repo-relative path. If a page already cites it, set citation_target to that page. If none
-does, open the wiki page that absorbed its nuggets and add the artifact's
-full repo-relative path to that page's frontmatter provenance block (a source_artifacts list,
-additive, no other edit), then set citation_target to that page. Return citation_written: true
-only after the citation is on disk. Cannot write it: return SEND_BACK, never DELETE. This
-verdict is final — no PM approval step follows it; the delete guards decide at apply time.
-
-For each artifact_path, include reason (explicit — name the missing citation, the blocking
-reference, or the extracted nugget ids) and source_nugget_ids (nugget IDs actually cited in
-this row's mechanical disposition — [] for SEND_BACK/BLOCKED/PRESERVE). Every row above must
-appear exactly once in your returned deletions[] (minus any archive/handoffs/ rows, which you
-omit per the rule above). Do NOT git commit — the EM commits; Phase 5 (apply) is downstream of
-this Workflow.`
-
-  // judgment-keeper: Phase 3d deletion manifest — final DELETE/SEND_BACK/BLOCKED/PRESERVE verdicts.
-  const [deletionManifestResult] = (await parallel(
-    [() => agent(deletionManifestBrief, {
-      schema: DELETION_MANIFEST_SCHEMA,
-      agentType: 'coordinator:distill-writer',
-      phase: 'phase-3d',
-      label: 'deletion-manifest',
-      model: 'sonnet',
-    })],
-    { concurrency: 1 }
-  )).filter(Boolean)
-
-  if (!deletionManifestResult) {
-    phase3d = { deletions: phase3dSplit.settled, status: 'agent-failed' }
-    log('phase-3d: deletion-manifest agent failed to return a result — surfacing in the returned manifest rather than halting the run.')
-  } else {
-    const enforced = enforceProvenanceCitation(deletionManifestResult.deletions)
-    if (enforced.downgraded.length > 0) {
-      log(`phase-3d: ${enforced.downgraded.length} DELETE row(s) without a written provenance citation downgraded to SEND_BACK`)
-    }
-    const guarded = enforceIntakeAndClass(enforced.rows, LOG_ROOTS)
-    if (guarded.downgraded.length > 0) {
-      log(`phase-3d: ${guarded.downgraded.length} DELETE row(s) under a log/intake root or of an unrecognised class downgraded to PRESERVE`)
-    }
-    phase3d = { ...deletionManifestResult, deletions: [...phase3dSplit.settled, ...guarded.rows], status: 'ran' }
-    const dispositionCounts = phase3d.deletions.reduce((acc, d) => {
-      acc[d.disposition] = (acc[d.disposition] || 0) + 1
-      return acc
-    }, {})
-    log(`phase-3d: ${phase3d.deletions.length} row(s) — ` +
-      Object.entries(dispositionCounts).map(([k, v]) => `${k}: ${v}`).join(', '))
+  const enforced = enforceProvenanceCitation(DISPOSAL.rows)
+  if (enforced.downgraded.length > 0) {
+    log(`phase-3d: ${enforced.downgraded.length} DELETE row(s) without a written provenance citation downgraded to SEND_BACK`)
   }
+  const guarded = enforceIntakeAndClass(enforced.rows, LOG_ROOTS)
+  if (guarded.downgraded.length > 0) {
+    log(`phase-3d: ${guarded.downgraded.length} DELETE row(s) under a log/intake root or of an unrecognised class downgraded to PRESERVE`)
+  }
+  phase3d = { deletions: guarded.rows, status: 'ran', disposal_status: DISPOSAL.status }
+  log(`phase-3d: ${phase3d.deletions.length} row(s) (assembly ${DISPOSAL.status}) — ${JSON.stringify(countBy(phase3d.deletions, 'disposition'))}`)
 }
 
-// Cross-Repo Archive Specialist Branch merge: rows are merged into the Phase 3d manifest unconditionally (never dropped because
-// phase3d is 'suppressed'/'skipped-empty'/'agent-failed'); absent input is a logged no-op. When phase3d
-// never ran, `cross_repo_merged_without_manifest` flags the manifest as cross-repo-only.
+// Cross-Repo Archive Specialist Branch merge: an assembled row wins; a cross-repo row no assembly carries is
+// added but never as DELETE, since no delete guard saw it. When phase3d never ran,
+// `cross_repo_merged_without_manifest` flags the manifest as cross-repo-only.
 const crossRepoPaths = new Set(CROSS_REPO_DISPOSITIONS.map((r) => r.artifact_path))
 if (CROSS_REPO_DISPOSITIONS.length > 0) {
-  const mergedWithoutManifest = phase3d.status !== 'ran' && phase3d.status !== 'settled-mechanically'
+  const mergedWithoutManifest = phase3d.status !== 'ran'
+  const assembled = new Set((phase3d.deletions || []).map((d) => d.artifact_path))
+  const extra = CROSS_REPO_DISPOSITIONS.filter((r) => !assembled.has(r.artifact_path)).map((r) =>
+    r.disposition === 'DELETE'
+      ? { ...r, disposition: 'BLOCKED', reason: `cross-repo DELETE absent from the assembled rows, so no delete guard saw it (${r.reason})` }
+      : r)
   phase3d = {
     ...phase3d,
-    deletions: [...(phase3d.deletions || []).filter((d) => !crossRepoPaths.has(d.artifact_path)), ...CROSS_REPO_DISPOSITIONS],
+    deletions: [...(phase3d.deletions || []), ...extra],
     ...(mergedWithoutManifest ? { cross_repo_merged_without_manifest: true } : {}),
   }
-  log(`phase-3d: merged ${CROSS_REPO_DISPOSITIONS.length} cross-repo disposition row(s) into the ` +
-    `deletion manifest (${phase3d.deletions.length} row(s) total after merge)` +
-    (mergedWithoutManifest
-      ? ` — phase-3d status was '${phase3d.status}', not 'ran'; merged anyway (manifest is cross-repo-only).`
-      : '.'))
+  log(`phase-3d: merged ${extra.length} of ${CROSS_REPO_DISPOSITIONS.length} cross-repo disposition row(s) ` +
+    `(${phase3d.deletions.length} row(s) total)`)
 } else {
   log('phase-3d: no cross-repo disposition rows supplied — no-op.')
+}
+
+// A source of an unresolved flagged claim is BLOCKED; PRESERVE stays, being stricter.
+const UNRESOLVED_SOURCES = new Set((opusEscalation.triggered
+  ? unresolvedClaimSources(opusEscalation.flagged_refs, opusEscalation.cross_cluster_candidates, opusEscalation.resolution, allClusters)
+  : []).map(normArtifactPath))
+phase3d = {
+  ...phase3d,
+  deletions: (phase3d.deletions || []).map((d) => {
+    if (d.disposition === 'PRESERVE' || !UNRESOLVED_SOURCES.has(normArtifactPath(d.artifact_path))) return d
+    const { citation_target, citation_written, ...rest } = d
+    return { ...rest, disposition: 'BLOCKED', reason: `source of an unresolved contradiction (was ${d.disposition}: ${d.reason})` }
+  }),
 }
 
 // Citation repoint: distill-delete-guard refuses a record cited only from docs/ or tasks/; the apply agent
@@ -3363,7 +3409,8 @@ if (disposalSuppressed || phase3d.status !== 'ran') {
   const distilledPaths = new Set(distillationLogRows.filter((r) => r.disposition === 'DISTILLED').map((r) => r.path))
   const probeRows = (phase3d.deletions || []).filter((d) =>
     (d.disposition === 'DELETE' || d.disposition === 'BLOCKED') &&
-    distilledPaths.has(d.artifact_path) && !crossRepoPaths.has(d.artifact_path))
+    distilledPaths.has(d.artifact_path) && !crossRepoPaths.has(d.artifact_path) &&
+    !UNRESOLVED_SOURCES.has(normArtifactPath(d.artifact_path)))
   if (probeRows.length === 0) {
     citationRepoint = { ...citationRepoint, status: 'skipped-empty' }
     log('citation-repoint: SKIPPED (no dispatch) — no DISTILLED DELETE/BLOCKED row to probe.')
@@ -3548,7 +3595,6 @@ if (REENTRY_ENABLED && phase3d.status === 'ran') {
     reentryRoundsRun++
   }
 }
-const reentryManifest = reentryReturns.length > 0 ? buildPromoteManifest(RUN_ID, [], reentryReturns, {}) : null
 
 const cappedArtifactPaths = []
 currentDeletions = currentDeletions.map((d) => {
@@ -3593,74 +3639,52 @@ const artifactReentry = {
   capped_to_blocked: cappedArtifactPaths,
 }
 
-return {
+log(`curation drop summary: ${JSON.stringify(dropSummary)}`)
+log(`join integrity: ${JSON.stringify(joinIntegrity)}`)
+const deletionCounts = countBy(phase3d.deletions, 'disposition')
+const manifestIncomplete = phase3d.status === 'rows-missing' || phase3d.disposal_status === 'guard-unavailable'
+return finish({
   done: true,
-  run_id: RUN_ID,
-  concurrency_cap: CONCURRENCY_CAP,
+  failed_batch_ids: reportedFailedBatchIds,
+  failed_synth_calls: failedSynthCalls,
+  join_verdict: joinVerdict,
+  ...(disposalSuppressed || phase3d.disposal_status === 'suppressed' ? { disposal_suppressed: true } : {}),
+  ...(manifestIncomplete ? { manifest_incomplete: true } : {}),
   load_stats: buildLoadStats(BATCHES, WIKI_SLUGS),
-  // Hand-off to `distill_mechanical.py finalize`; `files` is empty because the first finalize call promoted the pages.
-  finalize_manifest: {
-    run_id: RUN_ID,
-    wikiDirs: WIKI_DIRS,
-    files: [],
-    hashes: {},
-    deletions: (phase3d.deletions || [])
-      .filter((d) => d.disposition === 'DELETE' && d.citation_target)
-      .map((d) => ({ artifact_path: d.artifact_path, citation_target: d.citation_target })),
-    archive: [],
+  counts: {
+    ...scanCounts,
+    pages_homed: homedCount,
+    pages_new: newCount,
+    homing_overrides: homingOverrideCount,
+    dropped_nuggets: droppedTags.length,
+    clusters_synthesized: synthResults.length,
+    synth_calls: SYNTH_PAYLOADS.length,
+    topics_sent: synthOutcome.topics_sent,
+    topics_with_ops: synthOutcome.topics_with_ops,
+    deferred_topics: deferredTopics.length,
+    unsynthesized_topics: unsynthesizedTopicKeys.length,
+    skipped_unchanged: unchangedClusters.length,
+    promoted_files: promoteResult.promoted.length,
+    nuggets_assigned: totalAssignedNuggets,
+    nuggets_covered: totalAssignedNuggets - remainingGaps.reduce((n, g) => n + g.uncoveredNuggets.length, 0),
+    gap_clusters: coverageGaps.length,
+    log_rows: distillationLogRows.length,
+    fate_prose_passing: fateProseEnforcement.passing,
+    provenance_complete: provenanceCompleteness.complete,
+    judgment_proposals: judgmentMining.proposals.length,
+    unresolvable_contradictions: contradictionDetection.total_unresolvable_contradictions,
+    unresolved_claim_sources: UNRESOLVED_SOURCES.size,
+    delete_rows: deletionCounts.DELETE || 0,
+    send_back_rows: deletionCounts.SEND_BACK || 0,
+    blocked_rows: deletionCounts.BLOCKED || 0,
+    preserve_rows: deletionCounts.PRESERVE || 0,
+    reentry_rounds: artifactReentry.rounds_run,
+    reentry_returns: reentryReturns.length,
+    repointed: citationRepoint.repointed.length,
+    repoint_edited_files: citationRepoint.edited_files.length,
+    repoint_still_blocked: citationRepoint.still_blocked.length,
   },
-  batches_scanned: scanResults.length,
-  failed_batch_ids: failedBatchIds,
-  plan_triage: PLAN_TRIAGE_REPORT,
-  empty_content_batch_ids: emptyContentBatchIds,
-  malformed_tag_batch_ids: malformedTagBatchIds,
-  malformed_tag_nugget_count: malformedTagNuggetCount,
-  join_integrity: joinIntegrity,
-  consolidation: { homed: homedCount, new: newCount },
-  // Tags overridden to `keep` for an existing wiki home; dropped tags survive here as data (tag, nugget id,
-  // agent-klabauter's reason) so the log can file them EPHEMERAL-with-reason.
-  homing_override_count: homingOverrideCount,
-  dropped_tags: droppedTags,
-  drop_summary: dropSummary,
-  threshold_applied: CURATED_THRESHOLD_APPLIED,
-  threshold_auto: CURATED_THRESHOLD_AUTO,
-  nugget_drop_share: CURATED_NUGGET_DROP_SHARE,
-  ...(disposalSuppressed ? { disposal_suppressed: true, disposal_suppressed_reason: disposalSuppressedReason } : {}),
-  // An agent-failed Phase 3d also returns deletions: []; this flag keeps it distinguishable from disposalSuppressed.
-  ...(phase3d.status === 'agent-failed'
-    ? { manifest_incomplete: true, manifest_incomplete_reason: 'phase-3d deletion-manifest agent failed to return a result' }
-    : {}),
-  clusters_synthesized: synthResults.length,
-  synth_outcome: synthOutcome,
-  synth_calls: SYNTH_PAYLOADS.length,
-  deferred_topics: deferredTopics,
-  unsynthesized_topic_keys: unsynthesizedTopicKeys,
-  dispatch_estimate: dispatchEstimate,
-  agent_ceiling: AGENT_CEILING,
-  skipped_unchanged: unchangedClusters.map((c) => c.topicKey),
-  promoted_files: promoteResult.promoted,
-  residue_scan: RESIDUE_SCAN,
-  scan_results: scanResults,
-  synth_results: synthResults,
-  distillation_log_rows: distillationLogRows,
-  fate_prose_enforcement: fateProseEnforcement,
-  provenance_completeness: provenanceCompleteness,
-  coverage: {
-    total_assigned_nuggets: totalAssignedNuggets,
-    total_covered_nuggets: totalAssignedNuggets - remainingGaps.reduce((n, g) => n + g.uncoveredNuggets.length, 0),
-    gap_clusters: coverageGaps.map((g) => g.topicKey),
-    unresolved_gap_clusters: remainingGaps.map((g) => g.topicKey),
-  },
-  judgment_mining: judgmentMining,
-  contradiction_detection: contradictionDetection,
-  opus_escalation: opusEscalation,
-  phase_3d_deletion_manifest: phase3d,
-  artifact_reentry: artifactReentry,
-  ...(reentryManifest
-    ? {
-        reentry_manifest: { ...reentryManifest, wikiDirs: WIKI_DIRS },
-        reentry_resume_hint: 'Run distill_mechanical.py finalize --manifest <reentry_manifest> --no-scratch --no-archive; the returned ops land through the same cite-checked splice as the promote manifest, and no re-entry row is DELETE until a later run settles it.',
-      }
-    : {}),
-  citation_repoint: citationRepoint,
-}
+  resume_hint: 'Run distill_mechanical.py collect --leg 2 with every transcript directory of this run, in order (it writes result_path), then finalize --manifest <manifest_path collect printed>.' +
+    (citationRepoint.edited_files.length > 0 ? ' citation-repoint edited files: commit the repointed_files under agents["repoint-apply"] in result_path.' : '') +
+    (reentryReturns.length > 0 ? ' Re-entry ran: finalize the reentry_manifest_path collect prints with --no-scratch --no-archive; no re-entry row is DELETE until a later run settles it.' : ''),
+})

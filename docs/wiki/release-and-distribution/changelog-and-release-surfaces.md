@@ -54,3 +54,12 @@ The version anchor of [versioning-convention.md](../install-playbook-rationale/v
 Where the bundle root is the repo root (a published mirror), the root `CHANGELOG.md` is the anchor, keyed by published version, and it is the only changelog.
 
 In an authoring repo, a change that ships in the published product is written in the `dist/` changelog only, and the root section carries one line pointing at it.
+
+## Local day versus UTC instant
+
+- Day-granularity keys use the local day everywhere. When a date window and its key disagree, move the window to local; never move the key to UTC, which breaks the evening timezone-coherence tests.
+- Instant timestamps (`created_at`, audit lines, review-trail timestamps) stay UTC. `coordinator_local_day` is for day granularity only.
+- A backfill entry point wraps the existing scan, analyst and step9 logic rather than forking it, so it cannot drift from the auto-scan path.
+- The regex that excludes step9's own changelog commit from the commit count must tolerate the `[backfill]` token.
+
+_Source dated 2026-07-07._

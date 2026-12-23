@@ -51,7 +51,7 @@ The cleanup wave consumed roughly two days of EM time tracing exactly this patte
 Explicit catalogue. Any write to these surfaces triggers the completeness rule:
 
 - **`machine-local/` registry entries** — keys read via `machine-local get <key>` or its Python/PowerShell siblings.
-- **Install and setup scripts** — `bin/install.sh`, `setup/install.sh`, `setup/publish.sh`, per-plugin `install-*.sh`, and their templates.
+- **Install and setup scripts** — installers, publishers, per-plugin `install-*` scripts, and their templates.
 - **Sentinel files** — anything matching the `addon-health-sentinel.md` family, `install-status*.json`, `*-sentinel.json`, drift markers.
 - **Hook configurations** — `settings.json`, `settings.local.json`, anything that wires a hook into the session lifecycle.
 - **Environment variables and shell-startup additions** — `~/.bashrc`, `~/.zshrc`, PowerShell `$PROFILE`, any per-machine env baseline.
@@ -62,7 +62,7 @@ Explicit catalogue. Any write to these surfaces triggers the completeness rule:
 
 A file or registry a fresh `~/.claude/` clone wouldn't have is install surface; default to yes when uncertain.
 
-**Bootstrap gap — machine-local/ creation and seeding.** `coordinator/lib/install-substrate.py:81` creates `~/.claude/machine-local/` on the `coordinator:install` Phase 3 path; the OSS `coordinator/dist/publish-repo-setup/install.sh` calls `install-substrate.py --setup-only`, so both populations receive the full machine-local layer (tracked baselines incl. `hardware.toml`, registry seed, bin/ resolver shims, hardware audit). The deprecated `publish-targets.sh` fallback silently activates when the registry directory is absent and stays as a bootstrap backstop. Work that depends on `machine-local/` keys must verify which population the operator used (`coordinator-doctor.md` hardware-probe remediation text).
+**Bootstrap gap — machine-local/ creation and seeding.** `coordinator/lib/install-substrate.py` creates `<settings-home>/machine-local/` on the `coordinator:install` Phase 3 path (tracked baselines incl. `hardware.toml`, registry seed, bin/ resolver shims, hardware audit). The OSS `coordinator/dist/publish-repo-setup/install.py` seeds it via a registered engine's `install-substrate.py --setup-only`, failing unless `machine-local/registry.toml` and `bin/machine-local` then exist under the settings home. With no engine it says so, prints the `agent-klabauter` setup commands, and exits 0. The deprecated `publish-targets.sh` fallback applies only when neither `publish-targets.portable` nor the registry resolves a target. Work that depends on `machine-local/` keys must verify which population the operator used (`coordinator-doctor.md` hardware-probe remediation text).
 
 ## The completeness test — three concrete checks
 
@@ -153,7 +153,7 @@ Three observed shapes:
 Per PM ruling, not all cross-repo writes are the same. The install-surface rule combines with the cross-repo memo doctrine differently at the two altitudes:
 
 - **Doctrine-altitude doctrine seeding** (CLAUDE.md additions, `docs/wiki/` entries, agent-prompt amendments authored from central-EM under PM direction) is a legitimate direct cross-repo write. The doctrine repo has standing to seed "how we work" into sibling repos. Provenance is noted in the commit message; sibling EM may amend on receipt.
-- **Code / install-surface changes in a sibling repo** (source edits, machine-local entries, install scripts, sentinel files, registry edits) by a project EM route via `cross-repo-memo` CLI (general-work and Group EM sessions are exempt) (writes ONE dirty file into `<receiver>/cross-repo/`). The memo file is the persistent record. The sibling EM lands the change with their own implementation context. PM-authorized direct writes are the documented exception, not the default.
+- **Code / install-surface changes in a sibling repo** (source edits, machine-local entries, install scripts, sentinel files, registry edits) by a project EM route via `cross-repo-memo` CLI (writes ONE dirty file into `<receiver>/cross-repo/`). The memo file is the persistent record. The sibling EM lands the change in their own context. PM-authorized direct writes are the documented exception, not the default.
 - **Why the altitudes differ.** Doctrine is alignment work the doctrine repo owns; code is implementation work the sibling EM owns. Conflating them produces churn in both directions — doctrine that never lands because it routed through a slow memo loop, OR sibling-repo code edits that lose the implementing EM's context.
 
 The cleanup wave was largely the *code/install-surface* failure mode: EMs and executors making manual install-surface tweaks across the trio without the affected EM's coordination.
@@ -183,7 +183,7 @@ The `agents/code-reviewer.md` agent carries an install-surface coverage lens tha
 - Hook scripts under `.claude/`, `settings.json`, `settings.local.json`
 - Sentinel files matching `*-sentinel.json`, `addon-health-*`, `install-status*`
 - `pyproject.toml` paired with live `.venv/` editable-install MAPPING changes
-- `INSTALL.md`, `setup/publish-targets.sh`, percolate registration
+- `INSTALL.md`, `setup/publish-targets.portable`, percolate registration
 
 For each match the reviewer asks two questions:
 
@@ -428,7 +428,7 @@ Empirical basis (Machine-c coordinator-install-seed-phase dogfood): a manifest-o
 
 ### Contract-required publish targets in the portable publish-targets template silently drop on new devices — use machine-local registry
 
-The active `setup/publish-targets.sh` is gitignored/per-machine. A fresh device that hand-copies only the `mirror` row from `setup/publish-targets.portable` loses the contract-required `toplevel-install` and `toplevel-wiki` targets with no error — those rows simply don't exist in the per-machine file.
+When the active target file was the gitignored, per-machine `setup/publish-targets.sh` (now only a legacy fallback), a fresh device that hand-copied only the `mirror` row from `setup/publish-targets.portable` lost the contract-required `toplevel-install` and `toplevel-wiki` targets with no error.
 
 **Fix:** write required targets into the machine-local registry via `machine-local array-append publish.targets` / `machine-local array-set publish.targets`, combined with a registry-aware pre-flight that derives and injects required toplevel rows at publish time. Documentation telling operators to hand-copy rows is install-surface-incomplete — the enforcement must be structural, not prose.
 
@@ -464,7 +464,7 @@ Empirical basis (Machine-c portability-tracked-per-machine-config C5): moving a 
 
 An editable `pip install -e` of a coordinator-owned Python package into the bare system `python3` failed in two independent ways that were invisible at authoring time. First, Homebrew Python and Debian Python now refuse direct `pip install` into the system interpreter (PEP 668 — "externally managed environment"), so the install command errored on fresh macOS/Linux machines. Second, even where the install initially succeeded, a system Python bump (e.g. Homebrew upgrading from 3.12 to 3.13) silently invalidated the `.dist-info` entry — the package raised `ImportError` after the upgrade with no signal pointing at the coordinator install.
 
-The fix: a coordinator-owned venv builder — originally `bin/ensure-coordinator-venv.sh`, since ported to the native `coordinator_core.install.ensure_venv` (engine-resident, invoked via `/coordinator:install` Phase 3 Step 6 / `install-substrate`) — creates a coordinator-owned venv under the home directory (`.coordinator-venv/`), seeds the dependency-bearing package via editable install into that venv, and writes the absolute interpreter path to the machine-local registry as `coordinator.python`. The `coordinator.python` resolution contract resolves `COORDINATOR_PYTHON` env → `machine-local get coordinator.python` → PATH fallback, with a loud error if the pin is stale (formerly implemented by `lib/resolve-python.sh`; that FLOOR shim is retired — see `machine-local-registry.md § coordinator.python resolution contract`). The coordinator doctor (P-5) uses the resolved interpreter, not bare `python3`, so it catches venv-absent and pin-stale states and self-heals via the venv builder (`/coordinator:install` Phase 3 Step 6).
+The fix: a coordinator-owned venv builder — originally a shell script, since ported to the native `coordinator_core.install.ensure_venv` (engine-resident, invoked via `/coordinator:install` Phase 3 Step 6 / `install-substrate`) — creates a coordinator-owned venv under the home directory (`.coordinator-venv/`), seeds the dependency-bearing package via editable install into that venv, and writes the absolute interpreter path to the machine-local registry as `coordinator.python`. The `coordinator.python` resolution contract resolves `COORDINATOR_PYTHON` env → `machine-local get coordinator.python` → PATH fallback, with a loud error if the pin is stale (see `machine-local-registry.md § coordinator.python resolution contract`). The coordinator doctor (P-5) uses the resolved interpreter, not bare `python3`, so it catches venv-absent and pin-stale states and self-heals via the venv builder (`/coordinator:install` Phase 3 Step 6).
 
 This instance illustrates the **editable-install label drift** failure shape (§ Three recurring failure shapes, shape 2) combined with a **PEP-668 install block** that prevents recovery via the old remediation path. The venv is the canonical solution: interpreter isolation + drift-proof re-pinning via the registry + doctor-driven self-heal closes all three gaps.
 
@@ -542,7 +542,7 @@ The `--preflight` step implements this doctrine for all env-prereq probes except
 - **Backup before every write** — every mutation creates a timestamped backup before applying; `--restore` reverts to the pre-run state. The backup/restore discipline covers Windows PATH edits and registry mutations AND the macOS `~/.bash_profile` reconstruction (the one consent-gated macOS mutation — see § macOS/Linux = offers only below).
 - **Blast-radius-last ordering** — higher-impact mutations (e.g. global PATH changes) are offered after lower-impact ones (e.g. enabling a Windows feature flag).
 - **macOS/Linux = offers only, with one named carve-out** — advisory text only, EXCEPT one consent-gated macOS mutation: for an operator on a bash login shell (via `chsh`) with an absent or minimal `~/.bash_profile`, the script reconstructs it from a snapshot of the prior shell's PATH (§ Worked example: brew bash on macOS). Coordinator NEVER proactively suggests `chsh`.
-- **Contract — `scripts/lib/prereq_probe.sh` stays bash-3.2-parseable; `normalize-env` itself does not.** `normalize-env` is Python and calls the native `coordinator_core.install.prereq_probe` port; the shell file stays on disk as the byte-stable vendor SSOT that project-rag-ue-addon and deep-research vendor. See `coordinator-installer-shape.md` § Step Zero and `cross-platform-shell-portability.md`.
+- **Contract — one probe SSOT.** `normalize-env` calls `coordinator_core.install.prereq_probe`, which sibling repos vendor byte-stable; the shell probe it was ported from is retired. See `coordinator-installer-shape.md` § Step Zero and `cross-platform-shell-portability.md`.
 
 **Probe lib = read-only SSOT, fixer (`normalize-env`) = sole writer, gate (`--preflight`) = reader** — the probe never mutates state mid-check (vacuous-pass anti-pattern).
 
@@ -591,7 +591,7 @@ No entrypoint's invocation depends on the git exec bit. A script runs through an
 
 `100755` in the index is Windows-P0 debt: `core.fileMode=false` hides it on Windows. The fleet POSIX-exec ratchet (`check_posix_exec_assumptions`, wired by `coordinator/tests/test_posix_exec_assumptions_baseline.py`) owns git-mode policy: `mode_100755` is counted against a shrink-only baseline and a carve-out is an `EXEMPTIONS` entry in that engine module. **Never flip a file to `100755` to satisfy a gate.** A shebanged `100644` script that breaks on a Unix clone has a bareword caller: fix the caller.
 
-The install-time chmod in `coordinator/dist/publish-repo-setup/install.sh` stays (installed copy only, never the index).
+The install-time chmod in `coordinator/dist/publish-repo-setup/install.py` stays (installed copy only, never the index).
 
 ### Windows-chmod commit mechanic
 

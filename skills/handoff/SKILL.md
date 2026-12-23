@@ -1,5 +1,6 @@
 ---
 name: handoff
+engine-role: none
 description: "Save in-progress work for pickup."
 allowed-tools: ["Read", "Write", "Bash", "Grep", "Glob"]
 argument-hint: "[optional context]"

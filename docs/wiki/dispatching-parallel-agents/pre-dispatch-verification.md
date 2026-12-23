@@ -313,3 +313,23 @@ Dismissing a downstream throw/guard risk with "the input can't be malformed, it'
 - **Derive a migration's remaining work by enumerating the surface and subtracting,** never by searching for the new form — that finds only finished work.
 - **Grep a config write-target's history for a paired frozen guard before pinning write-files.** A test asserting equality with the config does not announce itself from the config side.
 - **Before mass-repointing citations, verify what each names.** An edge to a live stub is not stale because the stub's own pointer resolves to a tombstone; fix the locus, not the symptoms.
+
+## Widening an Identifier Format: Enumerate Every Consumer
+
+When a recorded identifier gains a new shape (for example teammate ids `name@session-<short>` alongside bare hex), run a reverse-reference scan of every reader of the record and of the directories named after it. Classify each one:
+
+- routed through the shared resolver and covered by a test;
+- opaque to the id (counts, or globs directory names without parsing them), stating whether that is test-covered or only asserted by reading;
+- parsing the id from result text with a hex-only regex, which does not match the teammate shape;
+- guarding on a different field (such as `session_id`), so outside the bug class.
+
+Name the by-inspection cases explicitly rather than assuming them tolerant.
+
+## An Empty Index-Tool Result Is Not Evidence of No Callers
+
+Check what an index tool actually serves before granting it to an agent, and measure it on a symbol known to have references. Do not judge it by its name.
+
+- `project_symbol_callers` resolves symbols, but where the SCIP call-graph substrate is empty an empty result cannot be told apart from missing data. It can corroborate a dead-structure finding, never conclude one. The finding rests on reading the code.
+- `project_duplicate_blocks` confirms exact byte-identical block matches, but answers from a snapshot. Blocks added by the diff under review are absent until the next index run and are listed in `data.unindexed_paths`.
+
+_Source dated 2026-08-29._

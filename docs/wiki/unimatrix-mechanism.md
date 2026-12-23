@@ -282,7 +282,7 @@ Onboarding rules live here and in the box-onboarding SKILL, not a separate page.
 Required onboarding item, every box and OS: `crossSessionInbound=accept` in the box's `settings.json`,
 seeded by `seed-cross-session-inbound.py` (`commands/install.md`; box-onboarding step 4 verifies it).
 Without it an arriving peer frame stops at an approval prompt.
-Key roles; each private half is passphrase-encrypted, the passphrase in the vault. One key per box pair, named `<role>: <from> → <to>`:
+Key roles; an installer-minted private half is a passphraseless file readable only by its owner, and no private half enters a tracked tree. One key per box pair, named `<role>: <from> → <to>`:
 
 - **Unimatrix-01**: the full shell, break-glass. Carries nothing routine. A full mesh: any box can
   be the controller or the controlled, so long as the keys authenticate.
@@ -292,22 +292,20 @@ Key roles; each private half is passphrase-encrypted, the passphrase in the vaul
 - **Unimatrix-02**: the project-rag tunnel only. Forwarding, no shell, no relay.
 - **Unimatrix-File**: the file leg (`put`/`get`) only. Its own forced-command key (forced command
   `unimatrix-file-relay.py`; the installer mints it at `<settings home>/.secrets/ssh/unimatrix-file`),
-  `authorized_keys` line and vault item, never the relay key; a missing file key is a typed refusal naming it, with no
+  `authorized_keys` line and key file, never the relay key; a missing file key is a typed refusal naming it, with no
   fallback (`A-UNIMATRIX-FILE-LEG-USES-ITS-OWN-FORCED-COMMAND-KEY`). Messaging is unaffected.
 
 Every key is pinned to its source subnets (LAN /24 plus tunnel /24) with `from=` in `authorized_keys`;
 the forced-command relay key is the real control.
 
-`unimatrix-install.py` mints a key locally under `<settings home>/.secrets/ssh/` at mode 600,
-passphrase-encrypted. The passphrase is a 1Password item the PM holds (system of record; the key
-file alone is useless), and unlocking 1Password is the intended gate. An unattended session uses
-the key through `ssh-agent`, loaded at login with the passphrase from `op read`; after a reboot
-Unimatrix waits for that unlock and names it. A box without `op` gets a typed refusal naming the
-missing passphrase source, unless the operator passes `--unencrypted-key`. Never write a
-key body or vault content into a tracked file. On macOS the `op` app integration
-needs Full Disk Access granted to the host app running Claude Code (Terminal); until then it fails
-with "No accounts configured" or "operation not permitted". That grant is a PM step, taken up
-front.
+A fleet key is a passphraseless private key file, minted locally by `unimatrix-install.py` and
+readable only by its owner: pair and file keys under `<settings home>/.secrets/ssh/`, the control
+key at `~/.ssh/unimatrix_control_<box>`. Fleet ssh never prompts the PM or waits on a 1Password
+unlock. Never write a key body or vault content into a tracked file. The `unimatrix-signer` key is
+not a fleet key: it stays in 1Password, and signing a membership change needs the PM's approval.
+Where a step does use `op`, the macOS app integration needs Full Disk Access granted to the host
+app running Claude Code (Terminal); until then it fails with "No accounts configured" or
+"operation not permitted". That grant is a PM step, taken up front.
 
 The far-side `authorized_keys` line is installed by that box's EM or G-EM, by SendMessage over the
 existing Unimatrix or a pasted line, never by the PM by hand. `unimatrix-install.py` prints the
@@ -393,4 +391,4 @@ This page is generic (no IP, subnet, box name or key body); box facts live in `d
 toplevel-wiki allowlist without PM ratification.
 
 Mechanism: this page. Box names, addresses, key-role holders: the operator's private fleet
-record. Key material: the vault.
+record. Fleet key material: the key files on the boxes that hold them (see "Keys").

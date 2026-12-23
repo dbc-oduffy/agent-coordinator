@@ -368,6 +368,16 @@ before codegen ran.
 Both additions happen before codegen to keep the bundle consistent with the wired
 envelope.
 
+**Singleton envelope blocks** (a nested object such as `backlog_history`, not an array of records):
+
+- Register it in `ENTITY_SCHEMAS` so it gets a standalone schema and a `$ref` in the envelope.
+- Give it no `MalformedRecords` bucket: a singleton parses or fails the whole envelope.
+- A required non-null property needs the emitter to assemble a valid stub in the same change, with arrays present and empty (`[]`, never omitted).
+- Validate a hand-assembled stub with `validate_main_record` at emit time, so malformation does not surface only at consumer ingest.
+- The round-trip test requires exactly one fixture per `ENTITY_SCHEMAS` entry.
+
+_Source dated 2026-07-06._
+
 ### Step (c) — Codegen
 
 Regenerate all derived artifacts:
@@ -587,6 +597,14 @@ suite (744 passed), and sent the confirmation. The emit was held until that repl
 Production emit was held until cockpit replied.
 
 ---
+
+Ordering rules wherever a sentinel hold applies:
+
+- The owner never creates a second concurrent pending revendor. Additions that arrive while one is pending take the next version number.
+- Landing a source bump is safe; emitting is not. A consumer such as cockpit hard-throws on a `schema_version` above its vendored contract, which breaks ingest of all entities.
+- Never edit another repo's decision record to reflect a supersession. Record it on the owner side and have that repo mirror it.
+
+_Source dated 2026-07-06._
 
 #### MINOR/PATCH bump path — one-way reader-ready announcement
 

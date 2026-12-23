@@ -1,7 +1,7 @@
 ---
 name: strategic-self-description-refresh
 description: Reconcile a self-description draft against the ratified one.
-version: 1.1.0
+engine-role: none
 allowed-tools: ["Read", "Write", "Edit", "Bash", "Grep", "Glob"]
 ---
 
@@ -12,8 +12,7 @@ allowed-tools: ["Read", "Write", "Edit", "Bash", "Grep", "Glob"]
 ## Purpose
 
 Reconciles the canonical `state/strategic/self-description.yaml` against a generated draft
-(`state/strategic/self-description.draft.yaml`) through a human ceremony gate. Generation SEEDS
-curation — it never auto-commits over human-ratified content. Draft fields are ratified
+(`state/strategic/self-description.draft.yaml`) through a human ceremony gate. Draft fields are ratified
 per-field with provenance, or left for the human to curate.
 
 ## When to Use
@@ -24,15 +23,13 @@ per-field with provenance, or left for the human to curate.
 
 ## Out of scope
 
-- **Does not build the generator.** Consumes an emitted draft; computes no version highlights or
-  competitor deltas.
+- Drafting competitor deltas.
 - No query surface or harvest index — per-repo emission only.
 - **Authors no handoffs, spinoffs, or `kind:` stub.** Artifact surface is exactly
   `self-description.yaml` (write) and `self-description.draft.yaml` (read, post-ratify
   archive/clear).
 - **Not a scheduler** — the human running the ceremony IS the gate. Reaching for
   `CronCreate`/`RemoteTrigger` is a scope violation — stop.
-- Never writes the canonical file with unreconciled generated output (§ Non-clobber invariant).
 - Operates only on this repo, never a sibling's self-description.
 
 ## Destructive-action prohibition
@@ -73,13 +70,18 @@ direction never reverses.
 1. **Locate the canonical file** (`state/strategic/self-description.yaml`); scaffold via the
    `coordinator-doc-new --type strategic-self-description` command above if absent — schema-
    validated on write, never hand-authored.
-2. **Locate the draft** (`self-description.draft.yaml`). Present → Step 3. Absent → prompt the
-   human directly for curation over the canonical file's existing fields; nothing to reconcile.
+2. **Draft.** From the target repo run
+   `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/self_description_draft.py"`; tell the reader which weeks
+   had no bullets. `self-description.draft.yaml` present → Step 3. Script wrote none or is not
+   installed, and no draft exists → prompt the human directly for curation over the canonical
+   file's existing fields.
 3. **Per-field diff-and-confirm.** For each `provenance: generated` draft field differing from
    canonical: show old value, new value, semantic role. Ask ratify (write draft value,
    `generated`) / override (human types replacement, `curated` or `asserted`) / skip (leave
    untouched). Human-curated-only fields (`competitors[].relationship`, `vision`) are NEVER
-   auto-proposed even if present in the draft by mistake — flag and skip.
+   auto-proposed even if present in the draft by mistake — flag and skip. `version_highlights` is
+   reviewed one entry at a time; a ratified entry is added to the canonical list, newest first.
+   Existing entries are never replaced or dropped.
 <!-- engine-gap: field=strategic_self_description.draft_diff producer=unknown memo=engine-gap-markers-name-a-memo-that-was-never-filed.md -->
 4. **Write the canonical file** with the reconciled set, each field's resolved provenance marker,
    schema-validated at write time via the authoring surface — never a raw file write outside it.
@@ -98,6 +100,3 @@ silence is not a disposition.
 That schedules the gate — it does not displace it. Nothing fires this skill automatically or
 writes the canonical file without the Step 3 ratify pass. No human available: `blocked`,
 recorded, not a generated write.
-
-Known residual: detection is coupled to `/workweek-complete`; a repo whose ceremony skips weeks
-gets no nudge.

@@ -1,5 +1,6 @@
 ---
 name: workday-start
+engine-role: workday-start
 description: "Morning orient: triage handoffs, staleness, priorities."
 ---
 

@@ -1,5 +1,6 @@
 ---
 name: pickup
+engine-role: engine-ask
 description: Resume from a handoff or action a cross-repo memo.
 allowed-tools: ["Read", "Grep", "Glob", "Bash", "TaskCreate", "TaskUpdate"]
 argument-hint: "[handoff-file-path | memo-file-path]"

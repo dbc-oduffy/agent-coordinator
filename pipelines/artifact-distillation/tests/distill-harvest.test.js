@@ -68,7 +68,7 @@ test('empty-input-batches: guard halts before any scan dispatch and names the in
   assert.ok(SOURCE.indexOf(m[0]) < SOURCE.indexOf('const SCAN_ATTEMPTS = '),
     'guard must precede the scan dispatch');
   const run = (RAW_ARGS_INPUT, BATCHES) =>
-    new Function('RAW_ARGS_INPUT', 'BATCHES', 'loadStats', 'ADMISSION_REPORT', m[0])(RAW_ARGS_INPUT, BATCHES, () => ({}), {});
+    new Function('RAW_ARGS_INPUT', 'BATCHES', 'finish', m[0])(RAW_ARGS_INPUT, BATCHES, (h) => h);
   for (const b of [undefined, null, []]) {
     const r = run({ inputFile: '/x/input.json' }, b);
     assert.equal(r.halted, 'empty-input-batches');
@@ -1429,6 +1429,7 @@ function runEscalationGuard({ totalUnresolvableContradictions, crossClusterCandi
     'phase', 'agent', 'parallel', 'log', 'COMMON',
     `
     const countedAgent = agent;
+    ${extractFunctionSource(SOURCE, 'escalationMembership')}
     return (async () => {
       let opusEscalation = { triggered: false, cross_cluster_candidates: crossClusterCandidates };
       ${escalationBlockSrc}
@@ -1464,7 +1465,6 @@ test('3-Esc: a nonzero unresolvable-contradiction count triggers a real escalati
     contradictionResults: [{ cluster_tag: 'c1', unresolvable_contradictions: 2, contradiction_refs: [{ claim_id: 'claim-1' }] }],
     agentImpl: (brief, opts) => {
       if (opts.label === 'opus-3esc') return { resolutions: [{ claim_id: 'claim-1', winner: 'src-a', rationale: 'temporal' }] };
-      if (opts.label === 'opus-3esc-fidelity') return { fidelity_verdict: 'PASS' };
       throw new Error(`unexpected agent label: ${opts.label}`);
     },
     parallelImpl: defaultParallelImpl,
@@ -1480,7 +1480,7 @@ test('3-Esc: a nonzero cross-cluster candidate count alone triggers escalation, 
     totalUnresolvableContradictions: 0,
     crossClusterCandidates: [{ claim_id: 'c1' }],
     contradictionResults: [],
-    agentImpl: (brief, opts) => (opts.label === 'opus-3esc' ? { resolutions: [] } : { fidelity_verdict: 'PASS' }),
+    agentImpl: () => ({ resolutions: [] }),
     parallelImpl: defaultParallelImpl,
   });
   assert.equal(opusEscalation.triggered, true);
@@ -1705,7 +1705,7 @@ test('Finding 3: a supplied crossRepoDispositions row appears in the merged Phas
   assert.ok(result.deletions.some((d) => d.artifact_path === 'other-repo/foo.md'), 'the cross-repo row must be spliced into the manifest');
 });
 
-test('a path carried by crossRepoDispositions is emitted once, as the cross-repo row', () => {
+test('a path carried by crossRepoDispositions is emitted once, as the assembled row; an unassembled DELETE never deletes', () => {
   const dup = 'state/cross-repo/archive/2026-07/m.md';
   const row = { artifact_path: dup, disposition: 'DELETE', reason: 'cross-repo settled', source_nugget_ids: [] };
   const result = runCrossRepoMerge({
@@ -1714,8 +1714,10 @@ test('a path carried by crossRepoDispositions is emitted once, as the cross-repo
   });
   const forDup = result.deletions.filter((d) => d.artifact_path === dup);
   assert.equal(forDup.length, 1);
-  assert.equal(forDup[0].reason, 'cross-repo settled');
+  assert.equal(forDup[0].reason, 'agent');
   assert.equal(result.deletions.length, 2);
+  const bare = runCrossRepoMerge({ phase3d: { status: 'rows-missing', deletions: [] }, CROSS_REPO_DISPOSITIONS: [row] });
+  assert.equal(bare.deletions[0].disposition, 'BLOCKED');
 });
 
 test('Finding 3: an absent/empty crossRepoDispositions input is a clean no-op', () => {
@@ -2005,7 +2007,7 @@ function runWikiSlugGuard(loadedInput, RAW_ARGS_INPUT) {
   const end = SOURCE.indexOf('// Fate-prose enforcement', start);
   const body = SOURCE.slice(start, end);
   const wikiDirsCandidate = (loadedInput && loadedInput.wikiDirs) || RAW_ARGS_INPUT.wikiDirs;
-  return new Function('loadedInput', 'RAW_ARGS_INPUT', 'wikiDirsCandidate', 'loadStats', 'ADMISSION_REPORT', `${body}\nreturn undefined`)(loadedInput, RAW_ARGS_INPUT, wikiDirsCandidate, () => ({}), {});
+  return new Function('loadedInput', 'RAW_ARGS_INPUT', 'wikiDirsCandidate', 'finish', `${body}\nreturn undefined`)(loadedInput, RAW_ARGS_INPUT, wikiDirsCandidate, (h) => h);
 }
 
 test('wiki-slugs-dropped: empty slugs with wikiDirs present halts; count mismatch halts; matching count passes', () => {
@@ -2109,7 +2111,7 @@ const schemaConst = (name) => new Function(
 
 
 
-test('SKIP rows carry a skip_cause; presettle words the SEND_BACK reason from it; only a failed batch reads "batch never scanned"', () => {
+test('SKIP rows carry a skip_cause naming why', () => {
   const rows = runDistillationLogRows({
     scanResults: [{
       batch_id: 'b1',
@@ -2128,14 +2130,6 @@ test('SKIP rows carry a skip_cause; presettle words the SEND_BACK reason from it
     'p/omitted.md': 'no-nuggets-no-classification',
     'p/failed.md': 'batch-never-scanned',
   });
-  const presettle = new Function(
-    `${CLASSIFIER_SRC}
-${extractFunctionSource(SOURCE, 'enforceIntakeAndClass')}\n${extractFunctionSource(SOURCE, 'presettleDeletionRows')}\nreturn presettleDeletionRows`)();
-  const { settled } = presettle(rows.map((r) => ({ ...r, path: `archive/specs/2026-10/${r.path.slice(2)}` })), []);
-  const reasonOf = Object.fromEntries(settled.map((d) => [d.artifact_path.split('/').pop(), d.reason]));
-  assert.equal(reasonOf['failed.md'], 'batch never scanned');
-  assert.ok(!/never scanned/.test(reasonOf['unharvested.md']));
-  assert.ok(!/never scanned/.test(reasonOf['omitted.md']));
 });
 
 test('a classified file is never SKIP for a never-scanned batch (assignment, not wording)', () => {
@@ -2157,35 +2151,65 @@ test('re-entry cap: BLOCKED reason names no rounds when none ran, and the real c
   assert.match(capFor(2).reason, /after 2 send_back re-entry round\(s\)/);
 });
 
-test('presettleDeletionRows: SKIP, intake and non-delete-class rows settle in code; handoffs drop; deletable rows stay open', () => {
-  const presettle = new Function(
-    `${CLASSIFIER_SRC}
-${extractFunctionSource(SOURCE, 'enforceIntakeAndClass')}\n${extractFunctionSource(SOURCE, 'presettleDeletionRows')}\nreturn presettleDeletionRows`)();
-  const rows = [
-    { path: 'archive/week-changelogs/2026-05-15/WEEK-SUMMARY.md', disposition: 'DISTILLED' },
-    { path: 'docs/research/x/synthesis.md', disposition: 'EPHEMERAL' },
-    { path: 'archive/specs/2026-10/p.md', disposition: 'SKIP' },
-    { path: 'archive/handoffs/h.md', disposition: 'DISTILLED' },
-    { path: 'archive/completed/c.md', disposition: 'DISTILLED' },
-    { path: 'archive/specs/2026-10/q.md', disposition: 'EPHEMERAL' },
-  ];
-  const { settled, open } = presettle(rows, []);
-  assert.deepEqual(open.map((r) => r.path), ['archive/completed/c.md', 'archive/specs/2026-10/q.md']);
-  assert.deepEqual(settled.map((d) => [d.artifact_path, d.disposition]), [
-    ['archive/week-changelogs/2026-05-15/WEEK-SUMMARY.md', 'PRESERVE'],
-    ['docs/research/x/synthesis.md', 'PRESERVE'],
-    ['archive/specs/2026-10/p.md', 'SEND_BACK'],
-  ]);
-  assert.match(settled[0].reason, /^intake-root: archive\/week-changelogs/);
-  assert.ok(!settled[0].reason.includes('was DELETE'));
-  assert.equal(presettle([{ path: 'archive/daily-summaries/d.md', disposition: 'DISTILLED' }], []).open.length, 0);
+test('disposalRowsOf: assembled rows are read; absent or malformed is null', () => {
+  const { disposalRowsOf } = functionsOf('disposalRowsOf');
+  const row = { artifact_path: 'archive/specs/a.md', disposition: 'DELETE', reason: 'r' };
+  assert.deepEqual(disposalRowsOf({ disposal: { status: 'ran', rows: [row] } }), { status: 'ran', rows: [row] });
+  for (const bad of [null, {}, { disposal: {} }, { disposal: { status: 'ran', rows: 'x' } },
+    { disposal: { status: 'ran', rows: [{ ...row, disposition: 'KEEP' }] } },
+    { disposal: { status: 'ran', rows: [row, null] } }]) {
+    assert.equal(disposalRowsOf(bad), null, JSON.stringify(bad));
+  }
 });
 
-test('phase-3d: no agent dispatch when every row settles mechanically; the brief carries only open rows', () => {
-  assert.match(LIVE_CODE, /\.open\.length === 0\) \{\n  phase3d = \{ deletions: phase3dSplit\.settled, status: 'settled-mechanically' \}/);
-  assert.match(LIVE_CODE, /\$\{JSON\.stringify\(phase3dSplit\.open, null, 2\)\}/);
-  assert.match(LIVE_CODE, /deletions: \[\.\.\.phase3dSplit\.settled, \.\.\.guarded\.rows\], status: 'ran'/);
-  assert.match(LIVE_CODE, /phase3d\.status !== 'ran' && phase3d\.status !== 'settled-mechanically'/);
+test('escalationMembership: rationale plus winner or sources passes; an unresolvable entry needs its sources', () => {
+  const { escalationMembership } = functionsOf('escalationMembership');
+  const check = (r) => escalationMembership(['c'], r ? [{ claim_id: 'c', ...r }] : []).fidelity_verdict;
+  assert.equal(check({ rationale: 'r', winner: 'a' }), 'PASS');
+  assert.equal(check({ rationale: 'r', sources: ['a', 'b'] }), 'PASS');
+  assert.equal(check({ rationale: 'r', unresolvable: true, sources: ['a'] }), 'PASS');
+  for (const bad of [null, { rationale: 'r' }, { winner: 'a' }, { rationale: 'r', sources: [] },
+    { rationale: 'r', unresolvable: true, winner: 'a' }]) {
+    assert.equal(check(bad), 'FAIL', JSON.stringify(bad));
+  }
+  assert.deepEqual(escalationMembership(['c', 'd'], []).dropped_claim_ids, ['c', 'd']);
+});
+
+test('unresolvedClaimSources: no Opus return, no valid entry or unresolvable names the topics sources; resolved does not', () => {
+  const { unresolvedClaimSources } = functionsOf('slugifyTopic', 'sameTopic', 'escalationMembership', 'unresolvedClaimSources');
+  const clusters = [{ topicKey: 'a', nuggets: [{ source: 'x.md' }] }, { topicKey: 'b', nuggets: [{ source: 'y.md' }] },
+    { topicKey: 'c', nuggets: [{ source: 'z.md' }] }];
+  const refs = [{ claim_id: 'k', topic_a: 'a', topic_b: 'b' }];
+  const run = (resolution) => unresolvedClaimSources(refs, [], resolution, clusters);
+  assert.deepEqual(run(null), ['x.md', 'y.md']);
+  assert.deepEqual(run({ resolutions: [] }), ['x.md', 'y.md']);
+  assert.deepEqual(run({ resolutions: [{ claim_id: 'k', rationale: 'r', sources: ['s'], unresolvable: true }] }), ['x.md', 'y.md']);
+  assert.deepEqual(run({ resolutions: [{ claim_id: 'k', rationale: 'r', winner: 's' }] }), []);
+});
+
+test('scanQualityGate: PASS, THIN over 20% of files missing, FAIL on missing fields or outside sources', () => {
+  const { scanQualityGate } = functionsOf('scanQualityGate');
+  const batch = { files: ['a.md', 'b.md', 'c.md', 'd.md', 'e.md'] };
+  const nug = (source, extra = {}) => ({ id: source, type: 'KNOWLEDGE', system_tag: 't', source, content: 'x', ...extra });
+  const verdict = (nuggets, file_fates) => scanQualityGate(batch, { nuggets, file_fates }).verdict;
+  assert.equal(verdict(batch.files.map((f) => nug(f))), 'PASS');
+  assert.equal(verdict(['a.md', 'b.md', 'c.md', 'd.md'].map((f) => nug(f))), 'PASS');
+  assert.equal(verdict(['a.md', 'b.md', 'c.md'].map((f) => nug(f))), 'THIN');
+  assert.equal(verdict([nug('a.md')], batch.files.slice(1).map((path) => ({ path, fate_prose: 'p' }))), 'PASS');
+  assert.equal(verdict([], []), 'THIN');
+  assert.equal(verdict(batch.files.map((f) => nug(f, { system_tag: '' }))), 'FAIL');
+  assert.equal(verdict([nug('a.md'), nug('q.md'), nug('r.md')]), 'FAIL');
+  assert.equal(scanQualityGate(batch, null).verdict, 'FAIL');
+});
+
+test('a scan batch below the quality gate is retried once and then reported failed', async () => {
+  const batches = [{ batchId: 'b1', files: ['a/one.md', 'a/two.md'] }];
+  const r = await runScanBlock({ batches }, batches, () => ({
+    batch_id: 'b1', nuggets_file: null, nuggets: [{ id: 'n', type: 'DECISION', source: 'a/one.md', content: 'k' }], file_fates: [],
+  }));
+  assert.deepEqual(r.dispatched.map((d) => d.opts.label), ['b1', 'b1-r2']);
+  assert.equal(r.halted, 'all-scan-agents-failed');
+  assert.deepEqual(r.failed_batch_ids, ['b1']);
 });
 
 
@@ -2293,7 +2317,7 @@ test('assertRelayedListCounts: call site follows the batch-count guard and prece
   const call = LIVE_CODE.indexOf('const listCountHalt = assertRelayedListCounts(');
   assert.ok(call > LIVE_CODE.indexOf('const countHalt = assertRelayedCounts('));
   assert.ok(call < LIVE_CODE.indexOf('const SCAN_ATTEMPTS = '));
-  assert.ok(/return \{ \.\.\.listCountHalt, load_stats: loadStats\(\) \}/.test(LIVE_CODE));
+  assert.ok(/return finish\(listCountHalt\)/.test(LIVE_CODE));
 });
 
 // ---------------------------------------------------------------------------
@@ -2480,6 +2504,16 @@ test('findCoverageGaps: an unsent topic is a gap unless deferred or pointer-cove
   assert.ok(findCoverageGaps(clusters, results).some((g) => g.topicKey === 'deferred'));
   // A deferred judge batch names no cluster: its nugget ids exempt the unsent clusters' nuggets.
   assert.deepEqual(findCoverageGaps(clusters, results, ['deferred'], ['c', 'd', 'h']), []);
+});
+
+test('settled_nuggets from a prepared input are no coverage gap and count as an earlier harvest', () => {
+  const findCoverageGaps = new Function(`const slugifyTopic = (s) => String(s).toLowerCase().replace(/[^a-z0-9]+/g, '-'); ${extractFunctionSource(SOURCE, 'findCoverageGaps')}; return findCoverageGaps;`)();
+  const clusters = [{ topicKey: 'old', nuggets: [{ id: 'a' }], settled_nuggets: ['a'] },
+    { topicKey: 'half', nuggets: [{ id: 'b' }, { id: 'c' }], settled_nuggets: ['b'] }];
+  assert.deepEqual(findCoverageGaps(clusters, []).map((g) => g.uncoveredNuggets.map((n) => n.id)), [['c']]);
+  const seed = SOURCE.match(/const dispositionOpByNuggetId = new Map\(\n.*\)\n/)[0];
+  const ops = new Function('clusters', `${seed}return dispositionOpByNuggetId;`)(clusters);
+  assert.deepEqual([...ops], [['a', 'PRIOR_HARVEST'], ['b', 'PRIOR_HARVEST']]);
 });
 
 // ---------------------------------------------------------------------------
@@ -2747,7 +2781,7 @@ test('planTriage: phase runs between load and scan with one haiku op-relay agent
   assert.equal((call.match(/agent\(/g) || []).length, 1);
   assert.match(call, /agentType: DISTILL_WRITER_TYPE[^}]*model: 'haiku'/);
   assert.match(call, /halted: 'all-plans-triaged-out'/);
-  assert.ok((LIVE_CODE.match(/plan_triage: PLAN_TRIAGE_REPORT/g) || []).length >= 3, 'every return carries the triage report');
+  assert.match(LIVE_CODE, /plans_dropped: PLAN_TRIAGE_REPORT\.dropped/);
   assert.ok(fs.existsSync(path.join(__dirname, '..', 'agent-prompts', 'plan-triage.md')));
 });
 
@@ -2867,7 +2901,7 @@ test('artifactClassOf: one classifier gives each fixture path its class, and tri
   for (const [p, cls] of Object.entries(CLASS_FIXTURES)) assert.equal(artifactClassOf(p, []), cls, p);
   assert.equal(artifactClassOf('notes/intake/a.md', ['notes/intake']), 'intake');
   assert.equal(artifactClassOf('notes/intake/a.md', []), 'unrecognised');
-  for (const name of ['planPathsOf', 'enforceIntakeAndClass', 'presettleDeletionRows']) {
+  for (const name of ['planPathsOf', 'enforceIntakeAndClass']) {
     assert.match(extractFunctionSource(SOURCE, name), /artifactClassOf\(/, `${name} calls artifactClassOf`);
   }
 });
@@ -2942,11 +2976,11 @@ test('re-entry BLOCKED: every BLOCKED row that never entered a round names that 
 });
 
 test('intake guard: wired after the provenance downgrade at build and again on the final merged manifest', () => {
-  const prov = LIVE_CODE.indexOf('const enforced = enforceProvenanceCitation(deletionManifestResult.deletions)');
+  const prov = LIVE_CODE.indexOf('const enforced = enforceProvenanceCitation(DISPOSAL.rows)');
   const build = LIVE_CODE.indexOf('enforceIntakeAndClass(enforced.rows, LOG_ROOTS');
   assert.ok(prov > 0 && build > prov, 'build-time guard follows enforceProvenanceCitation');
-  assert.match(LIVE_CODE, /deletions: \[\.\.\.phase3dSplit\.settled, \.\.\.guarded\.rows\], status: 'ran'/);
-  const merge = LIVE_CODE.indexOf('...CROSS_REPO_DISPOSITIONS]');
+  assert.match(LIVE_CODE, /phase3d = \{ deletions: guarded\.rows, status: 'ran'/);
+  const merge = LIVE_CODE.indexOf('...extra]');
   const repoint = LIVE_CODE.indexOf("phase('citation-repoint')");
   const final = LIVE_CODE.indexOf('enforceIntakeAndClass(currentDeletions, LOG_ROOTS');
   assert.ok(merge > 0 && repoint > merge && final > repoint, 'final guard follows merge and repoint');
@@ -3345,7 +3379,7 @@ test('synth brief: states the op contract, forbids tool use, and carries the dec
 test('synth: a stale-code-state return is counted as that reason, not unreasoned; the brief carries the stale rule', () => {
   const synthOutcomeOf = new Function(
     `${extractFunctionSource(SOURCE, 'slugifyTopic')}; ${extractFunctionSource(SOURCE, 'sameTopic')}; ` +
-    `${extractFunctionSource(SOURCE, 'synthUnitsOf')}; ${extractFunctionSource(SOURCE, 'unitSlugOfCluster')}; ` +
+    `${extractFunctionSource(SOURCE, 'synthUnitsOf')}; ${extractFunctionSource(SOURCE, 'unitSlugsOfCluster')}; ` +
     `${extractFunctionSource(SOURCE, 'synthOutcomeOf')}; return synthOutcomeOf;`)();
   const clusters = [{ topicKey: 'topic-0', nuggets: [{ id: 'n0' }] }];
   const payloads = [{ topics: [{ topic_key: 'topic-0', nuggets: [{ id: 'n0' }], cite_ids: ['n0'] }] }];
@@ -3369,7 +3403,7 @@ test('synth: the brief asks for nugget_reasons, and a JUDGED or uncited disposit
   }
   const derive = new Function(
     `${extractFunctionSource(SOURCE, 'slugifyTopic')}; ${extractFunctionSource(SOURCE, 'sameTopic')}; ` +
-    `${extractFunctionSource(SOURCE, 'synthUnitsOf')}; ${extractFunctionSource(SOURCE, 'unitSlugOfCluster')}; ` +
+    `${extractFunctionSource(SOURCE, 'synthUnitsOf')}; ${extractFunctionSource(SOURCE, 'unitSlugsOfCluster')}; ` +
     `${extractFunctionSource(SOURCE, 'deriveSynthResults')}; return deriveSynthResults;`)();
   const clusters = [{ topicKey: 'topic-0', wikiPath: 'w.md', nuggets: [{ id: 'a' }, { id: 'b' }, { id: 'c' }, { id: 'd' }] }];
   const returns = [{ topics: [{ topic_key: 'topic-0', ops: [{ cites: ['a', 'b', 'c', 'd'] }],
@@ -3410,7 +3444,7 @@ test('judgeOnlyPayload: a flagless nugget-* topic is judge-only; a plain topic k
 });
 
 const synthUnitFns = () => [
-  'slugifyTopic', 'sameTopic', 'synthUnitsOf', 'unitSlugOfCluster', 'deriveSynthResults', 'synthOutcomeOf', 'judgeOnlyPayload', 'synthBriefFor',
+  'slugifyTopic', 'sameTopic', 'synthUnitsOf', 'unitSlugsOfCluster', 'deriveSynthResults', 'synthOutcomeOf', 'judgeOnlyPayload', 'synthBriefFor',
 ].map((name) => extractFunctionSource(SOURCE, name)).join('\n');
 const synthUnitHarness = () => new Function(`${synthUnitFns()}; return { deriveSynthResults, synthOutcomeOf, judgeOnlyPayload, synthBriefFor };`)();
 
@@ -3581,8 +3615,8 @@ test('workflow script parses whole, meta included', () => {
 test('scan retry: a batch whose scan agent died or returned zero nuggets is scanned once more before it counts as failed', () => {
   assert.match(SOURCE, /const SCAN_ATTEMPTS = 2\n/);
   const loop = SOURCE.slice(SOURCE.indexOf('const SCAN_ATTEMPTS = '), SOURCE.indexOf('scanPending = retry'));
-  assert.match(loop, /const read = r && Array\.isArray\(r\.nuggets\) && r\.nuggets\.length > 0/);
-  assert.match(loop, /if \(read \|\| attempt === SCAN_ATTEMPTS\)/);
+  assert.match(loop, /const gate = scanQualityGate\(batch, r\)/);
+  assert.match(loop, /attempt < SCAN_ATTEMPTS\)/);
   assert.match(loop, /label: attempt === 1 \? batch\.batchId : `\$\{batch\.batchId\}-r\$\{attempt\}`/);
   assert.equal((loop.match(/ agent\(scanBriefFor/g) || []).length, 1, 'one scan call site, looped');
 });
@@ -3636,11 +3670,12 @@ async function runScanBlock(prepared, batches, agentImpl) {
   const AsyncFunction = Object.getPrototypeOf(async () => {}).constructor;
   const run = new AsyncFunction('PREPARED', 'BATCHES', 'agent', 'parallel', 'log', 'scanBriefFor', 'NUGGET_SCHEMA',
     'CONCURRENCY_CAP', 'PLAN_TRIAGE_REPORT', 'RUN_ID', 'helpers', `
+    const finish = (head) => head;
     const { preparedClustersOf, mechanicalFilesOf, residueBatchesOf, mergeMechanicalScan } = helpers;
     const PREPARED_CLUSTERS = preparedClustersOf(PREPARED);
     const MECHANICAL_FILES = mechanicalFilesOf(PREPARED);
     ${scanBlockSrc}
-    return { scanResults, RESIDUE_SCAN, RESIDUE_NUGGET_IDS };
+    return { scanResults, scanFailedIds, RESIDUE_SCAN, RESIDUE_NUGGET_IDS };
   `);
   const out = await run(prepared, batches, agent, parallel, () => {}, (b) => `scan ${b.batchId}: ${b.files.join(',')}`,
     {}, 16, {}, 'run1', preparedHelpers);
@@ -3683,7 +3718,7 @@ test('prepared clusters: only the residue file is scanned, and its carry-forward
 test('prepared clusters: without clusters (invocation A) every batch is scanned, as before', async () => {
   const batches = [{ batchId: 'b1', files: ['a/one.md'] }];
   const r = await runScanBlock({ batches }, batches, () => ({
-    batch_id: 'b1', nuggets_file: null, nuggets: [{ id: 'b1-001', type: 'KNOWLEDGE', source: 'a/one.md', content: 'k' }], file_fates: [],
+    batch_id: 'b1', nuggets_file: null, nuggets: [{ id: 'b1-001', type: 'KNOWLEDGE', system_tag: 't', source: 'a/one.md', content: 'k' }], file_fates: [],
   }));
   assert.equal(r.dispatched.length, 1);
   assert.equal(r.scanResults.length, 1);
@@ -3861,11 +3896,9 @@ test('re-entry off the default path: SEND_BACK rows resolve BLOCKED naming it, o
   assert.equal(on.rows[0].disposition, 'SEND_BACK');
 });
 
-test('reentry_manifest carries the promote manifest top-level keys and is returned with a finalize hint', () => {
-  const m = reentryFns.buildPromoteManifest('r', [], [{ topics: [] }], {});
-  assert.deepEqual(Object.keys(m).sort(), Object.keys(reentryFns.buildPromoteManifest('r', [], [], {})).sort());
-  assert.match(LIVE_CODE, /reentry_manifest: \{ \.\.\.reentryManifest, wikiDirs: WIKI_DIRS \}/);
-  assert.match(SOURCE, /finalize --manifest <reentry_manifest> --no-scratch --no-archive/);
+test('re-entry returns stay in the journal; the resume hint names the manifest collect writes', () => {
+  assert.doesNotMatch(LIVE_CODE, /reentry_manifest:/);
+  assert.match(SOURCE, /reentry_manifest_path collect prints with --no-scratch --no-archive/);
 });
 
 test('synth brief asks a judge-only nugget stating a durable contract or root cause for home_suggestion', () => {
@@ -3947,10 +3980,12 @@ test('launch shard index 1: synth calls only, promote-ready with the shard on th
   const marker = { index: 1, count: 2, run_id: 'run-shard' };
   const { result, phases, calls } = await runWholeScript(shardPrepared(marker), async () => synthReturnFor());
   assert.equal(result.phase_reached, 'promote-ready');
-  assert.deepEqual(result.promote_manifest.shard, marker);
-  assert.equal(result.promote_manifest.run_id, 'run-shard');
-  assert.equal(result.promote_manifest.synth_results.length, 1);
-  assert.deepEqual(result.promote_manifest.hashes, { alpha: 'hash-alpha' });
+  assert.deepEqual(result.shard, marker);
+  assert.equal(result.run_id, 'run-shard');
+  assert.equal(result.result_path, 'state/scratch/artifact-distillation/run-shard/workflow-result-01.json');
+  assert.equal(result.counts.topics_with_ops, 1);
+  assert.equal(result.promote_manifest, undefined);
+  assert.equal(result.synth_results, undefined);
   assert.deepEqual(calls.map((c) => [c.phase, c.agentType]), [['synth', 'coordinator:distill-synth']]);
   assert.deepEqual(phases, ['load', 'synth']);
   assert.equal(result.deletion_manifest, undefined);
@@ -3986,8 +4021,58 @@ test('launch shard index 0 of a sharded run stops at promote-ready even with no 
   assert.equal(calls.length, 0);
   assert.equal(phases[phases.length - 1], 'promote');
   assert.equal(result.phase_reached, 'promote-ready');
-  assert.deepEqual(result.promote_manifest.shard, marker);
-  assert.equal(result.promote_manifest.synth_results.length, 0);
+  assert.equal(result.result_path, 'state/scratch/artifact-distillation/run-shard/workflow-result-00.json');
+  assert.equal(result.counts.synth_calls, 0);
+});
+
+const assertCountsOnly = (result, label) => {
+  for (const key of ['result_path', 'run_id', 'counts', 'load_stats', 'resume_hint']) assert.ok(result[key] !== undefined, `${label} lacks ${key}`);
+  for (const key of ['scan_results', 'synth_results', 'promote_manifest', 'phase_3d_deletion_manifest']) {
+    assert.ok(!(key in result), `${label} carries ${key}`);
+  }
+};
+
+test('every return of a whole run has result_path, run_id and counts and no agent payload', async () => {
+  const runs = {
+    final: await runWholeScript(shard0Prepared({ index: 0, count: 1, run_id: 'run-shard' }), async () => null),
+    halted: await runWholeScript(shardPrepared(null), async () => null),
+    promote: await runWholeScript({ ...shardPrepared(null), batches: [{ batchId: 'b1', description: 'd', files: ['a/one.md'] }],
+      batch_count: 1, total_file_count: 1 }, async () => synthReturnFor()),
+    synthFailed: await runWholeScript({ ...shardPrepared(null), batches: [{ batchId: 'b1', description: 'd', files: ['a/one.md'] }],
+      batch_count: 1, total_file_count: 1 }, async () => null),
+  };
+  assert.equal(runs.final.result.done, true);
+  assert.equal(runs.halted.result.halted, 'empty-input-batches');
+  assert.equal(runs.promote.result.phase_reached, 'promote-ready');
+  assert.equal(runs.synthFailed.result.halted, 'synth-partial-failure');
+  for (const [label, run] of Object.entries(runs)) {
+    assertCountsOnly(run.result, label);
+    for (const call of run.calls) assert.ok(!['deletion-manifest', 'opus-3esc-fidelity'].includes(call.label), call.label);
+  }
+  assert.equal(runs.final.result.manifest_incomplete, true, 'no disposal rows: incomplete, nothing deletable');
+  assert.equal(runs.final.result.counts.delete_rows, 0);
+  assert.doesNotMatch(LIVE_CODE, /label: '(deletion-manifest|opus-3esc-fidelity)'/);
+  assert.doesNotMatch(LIVE_CODE, /^\s*return \{ (\.\.\.|phase_reached)(?![^\n]*halted: 'input-count-mismatch')[^\n]*run_id/m);
+});
+
+test('a leg-2 run counts the assembled rows and deletes none without them', async () => {
+  const prepared = shard0Prepared({ index: 0, count: 1, run_id: 'run-shard' });
+  const src = fs.readFileSync(WORKFLOW_PATH, 'utf8').replace(/^export const meta\b/m, 'const meta');
+  const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
+  const disposal = { status: 'ran', rows: [{ artifact_path: 'archive/specs/a.md', disposition: 'DELETE', reason: 'ok',
+    citation_target: 'docs/wiki/alpha.md', citation_written: true }] };
+  const run = new AsyncFunction('args', 'agent', 'parallel', 'phase', 'log', src);
+  const result = await run({ prepared, promoted: [], spliceReport: { disposal } }, async () => null,
+    (t) => Promise.all(t.map((f) => f())), () => {}, () => {});
+  assert.equal(result.counts.delete_rows, 1);
+  assert.equal(result.manifest_incomplete, undefined);
+});
+
+test('synth brief states the nugget id prefix rule', () => {
+  const synthBriefFor = new Function(`${extractFunctionSource(SOURCE, 'judgeOnlyPayload')}; ${extractFunctionSource(SOURCE, 'synthBriefFor')}; return synthBriefFor;`)();
+  const brief = synthBriefFor({ topics: [] }).replace(/\s+/g, ' ');
+  assert.ok(brief.includes("A nugget id is '<batch id>-<file, 3 digits>-<item, 2 digits>', for example batch-1-004-02."));
+  assert.ok(brief.includes("'nugget-<batch id>' is a topic key, never a cite."));
 });
 
 test('an unsharded run with no synth results continues past promote instead of stopping there', async () => {
@@ -4000,4 +4085,134 @@ test('no launchShard: the unsharded path still demands batches, so a batch-less 
   const { result, calls } = await runWholeScript(shardPrepared(null), async () => synthReturnFor());
   assert.equal(result.halted, 'empty-input-batches');
   assert.equal(calls.length, 0);
+});
+
+const functionsOf = (...names) => new Function(
+  `${names.map((n) => extractFunctionSource(SOURCE, n)).join('\n')}\nreturn { ${names.join(', ')} };`)();
+
+const pagedTopic = () => ({
+  topic_key: 'nugget-b', cite_ids: ['b-001-01', 'b-001-02'],
+  pages: { 'docs/wiki/z.md': { headings: ['# Zed'], gotchas: [] }, 'docs/wiki/a.md': { headings: ['# Aye'], gotchas: [] } },
+  nuggets: [{ id: 'b-001-01', text: 'one', candidates: ['docs/wiki/z.md', 'docs/wiki/a.md'] }, { id: 'b-001-02', text: 'two' }],
+});
+
+test('candidate pages: a nugget- topic carrying pages is not made judge-only, one without pages is', () => {
+  const { judgeOnlyPayload } = functionsOf('judgeOnlyPayload');
+  const [paged, bare] = judgeOnlyPayload({ topics: [pagedTopic(), { topic_key: 'nugget-c', nuggets: [] }] }).topics;
+  assert.deepEqual(Object.keys(paged.pages), ['docs/wiki/z.md', 'docs/wiki/a.md']);
+  assert.ok(!('judge_only' in paged));
+  assert.equal(bare.judge_only, true);
+});
+
+test('candidate pages: the brief shows the pages and states the wiki_path, home_suggestion and defect rules', () => {
+  const { synthBriefFor } = functionsOf('judgeOnlyPayload', 'synthBriefFor');
+  const brief = synthBriefFor({ topics: [pagedTopic()] });
+  for (const needle of ['docs/wiki/z.md', '# Aye', 'every op a wiki_path', 'only when none of its candidates fits',
+    'states_defect', 'defect_checks']) {
+    assert.ok(brief.includes(needle), needle);
+  }
+});
+
+test('candidate pages: derivePayloadSchema limits wiki_path to the topic pages and cites to homed nuggets', () => {
+  const { derivePayloadSchema } = functionsOf('derivePayloadSchema');
+  const shared = { properties: { topics: { items: { properties: {} } } } };
+  const variants = (topics) => derivePayloadSchema(shared, { topics }).properties.topics.items.anyOf;
+  const part = { topic_key: 'nugget-b', judge_only: true, cite_ids: ['b-001-03'], nuggets: [{ id: 'b-001-03' }] };
+  const [v] = variants([pagedTopic(), part]);
+  assert.deepEqual(v.properties.ops.items.required, ['wiki_path']);
+  assert.deepEqual(v.properties.ops.items.properties.wiki_path, { enum: ['docs/wiki/a.md', 'docs/wiki/z.md'] });
+  assert.deepEqual(v.properties.ops.items.properties.cites.items, { enum: ['b-001-01'] });
+  assert.deepEqual(variants([part])[0].properties.ops, { maxItems: 0 });
+  const [titled] = variants([{ topic_key: 'decision-d', needs_page_title: true, cite_ids: ['d'], nuggets: [{ id: 'd' }] }]);
+  assert.deepEqual(titled.then.required, ['page_title']);
+});
+
+test('candidate pages: in a batch only the cited nugget\'s cluster is updated, on the op\'s page, and only it stores a hash', () => {
+  const { deriveSynthResults, buildPromoteManifest } = functionsOf('slugifyTopic', 'sameTopic', 'synthUnitsOf',
+    'unitSlugsOfCluster', 'deriveSynthResults', 'buildPromoteManifest');
+  const clusters = ['b-001-01', 'b-001-02'].map((id) => ({ topicKey: `nugget-${id}`, nuggets: [{ id }] }));
+  const returns = [{ topics: [{ topic_key: 'nugget-b', ops: [{ cites: ['b-001-01'], wiki_path: 'docs/wiki/z.md' }] }] }];
+  const results = deriveSynthResults(clusters, returns, [{ topics: [pagedTopic()] }], 'r',
+    (c) => `docs/wiki/${c.topicKey}.md`, null);
+  assert.deepEqual(results.map((r) => [r.topic_key, r.op]),
+    [['nugget-b-001-01', 'updated'], ['nugget-b-001-02', 'skipped']]);
+  assert.equal(results[0].wiki_path, 'docs/wiki/z.md');
+  const manifest = buildPromoteManifest('r', results, returns, { 'nugget-b-001-01': 'h1', 'nugget-b-001-02': 'h2' });
+  assert.deepEqual(manifest.hashes, { 'nugget-b-001-01': 'h1' });
+});
+
+test('derivePayloadSchema refuses nothing-new-vs-page for a topic shown no page', () => {
+  const { derivePayloadSchema } = functionsOf('derivePayloadSchema');
+  const shared = { properties: { topics: { items: { properties: {} } } } };
+  const variant = (topic) => derivePayloadSchema(shared,
+    { topics: [{ topic_key: 't', cite_ids: ['n'], nuggets: [{ id: 'n' }], ...topic }] }).properties.topics.items.anyOf[0];
+  const limited = ['all-nuggets-duplicate', 'insufficient-substance', 'stale-code-state'];
+  for (const topic of [{ judge_only: true }, { needs_page_title: true },
+    { new_page: true, outline: { headings: [], gotchas: [] } }]) {
+    const v = variant(topic);
+    assert.deepEqual(v.properties.no_ops_reason, { enum: limited });
+    assert.deepEqual(v.properties.nugget_reasons.items.properties.reason, { enum: limited });
+  }
+  for (const topic of [{ pages: { 'docs/wiki/a.md': {} } }, { outline: { headings: ['# T'], gotchas: [] } }]) {
+    const v = variant(topic);
+    assert.ok(!('no_ops_reason' in v.properties));
+    assert.ok(!('reason' in v.properties.nugget_reasons.items.properties));
+  }
+});
+
+test('a packed nugget reaches the synth brief with its plan state', () => {
+  const { restorePrepared, synthBriefFor } = functionsOf('restoreClusters', 'unpackWikiSlugs', 'derivePayloadSchema',
+    'withDerivedSchemas', 'restorePrepared', 'judgeOnlyPayload', 'synthBriefFor');
+  const plan = { status: 'executing', shipped: true, commits: ['abc1234'] };
+  const restored = restorePrepared({ clusters: [{ nuggets: [{ id: 'n', content: 'c', source: 'p.md' }] }],
+    synth: { payloadsPacked: true, payloads: [{ topics: [{ topic_key: 't', nuggets: [{ id: 'n', plan }] }] }] } });
+  assert.ok(synthBriefFor(restored.synth.payloads[0]).includes(JSON.stringify(plan)));
+});
+
+test('deriveSynthResults: a nugget landed by a home_suggestion is covered on the page finalize wrote', () => {
+  const { deriveSynthResults } = synthUnitHarness();
+  const { clusters, payloads } = r7bFixture();
+  const landedId = 'batch-1-001-01';
+  const report = {
+    spliced: [clusters[0].topicKey],
+    dispositions: [{ nugget_id: landedId, disposition: 'ADD_SECTION' }],
+    home_actions: [{ nugget_id: landedId, action: 'minted', wiki_path: 'docs/wiki/lease-rules.md' },
+      { nugget_id: 'batch-1-007-01', action: 'rejected', wiki_path: 'x.md' }],
+  };
+  const out = deriveSynthResults(clusters, [{ topics: [{ topic_key: 'nugget-batch-1', ops: [] }] }],
+    payloads, 'r', (c) => c.wikiPath, report);
+  const [hit, ...rest] = [out.find((r) => r.topic_key === clusters[0].topicKey), ...out.filter((r) => r.topic_key !== clusters[0].topicKey)];
+  assert.equal(hit.op, 'updated');
+  assert.equal(hit.wiki_path, 'docs/wiki/lease-rules.md');
+  assert.deepEqual(hit.dispositions, [{ nugget_id: landedId, op: 'ADD_SECTION' }]);
+  assert.ok(rest.every((r) => r.op === 'skipped' && r.dispositions.length === 0));
+});
+
+test('deriveSynthResults: the page of an op finalize rejected is never the cluster page', () => {
+  const { deriveSynthResults } = synthUnitHarness();
+  const clusters = [{ topicKey: 'nugget-b-001-01', wikiPath: 'docs/wiki/none.md', nuggets: [{ id: 'b-001-01' }, { id: 'b-001-02' }] }];
+  const payloads = [{ topics: [{ topic_key: 'nugget-b', pages: { 'docs/wiki/a.md': {}, 'docs/wiki/b.md': {} }, cite_ids: ['b-001-01', 'b-001-02'], nuggets: [] }] }];
+  const op = (id, page) => ({ section_heading: 'H', action: 'append', markdown: 'm', cites: [id], wiki_path: page });
+  const out = deriveSynthResults(clusters, [{ topics: [{ topic_key: 'nugget-b', ops: [op('b-001-01', 'docs/wiki/a.md'), op('b-001-02', 'docs/wiki/b.md')] }] }],
+    payloads, 'r', (c) => c.wikiPath, { spliced: ['nugget-b-001-01'], dispositions: [{ nugget_id: 'b-001-02', disposition: 'ADD_SECTION' }] });
+  assert.equal(out[0].wiki_path, 'docs/wiki/b.md');
+});
+
+test('a cluster split across units is covered by every unit that carried one of its nuggets', () => {
+  const { deriveSynthResults, synthOutcomeOf } = synthUnitHarness();
+  const clusters = [{ topicKey: 'deep-research', wikiPath: 'docs/wiki/dr.md', nuggets: [{ id: 'b-001-01' }, { id: 'b-001-02' }, { id: 'b-001-03' }] },
+    { topicKey: 'registry', wikiPath: 'docs/wiki/reg.md', nuggets: [{ id: 'b-002-01' }, { id: 'b-002-02' }] }];
+  const payloads = [{ topics: [{ topic_key: 'deep-research', nuggets: [], cite_ids: ['b-001-01'] },
+    { topic_key: 'nugget-b', pages: { 'docs/wiki/a.md': {} }, nuggets: [], cite_ids: ['b-001-02', 'b-002-02'] }] }];
+  const op = (id) => ({ section_heading: 'H', action: 'append', markdown: 'm', cites: [id], wiki_path: 'docs/wiki/a.md' });
+  const returns = [{ topics: [{ topic_key: 'deep-research', ops: [], no_ops_reason: 'insufficient-substance' },
+    { topic_key: 'nugget-b', ops: [op('b-001-02'), op('b-002-02')] }] }];
+  const report = { spliced: ['deep-research', 'registry'],
+    dispositions: ['b-001-02', 'b-002-02'].map((nugget_id) => ({ nugget_id, disposition: 'ADD_SECTION' })) };
+  for (const spliceReport of [null, report]) {
+    const out = deriveSynthResults(clusters, returns, payloads, 'r', (c) => c.wikiPath, spliceReport);
+    assert.deepEqual(out.map((x) => [x.topic_key, x.op, x.dispositions.map((d) => d.nugget_id)]),
+      [['deep-research', 'updated', ['b-001-02']], ['registry', 'updated', ['b-002-02']]]);
+    assert.equal(synthOutcomeOf(clusters, out, payloads, returns).covered, 2);
+  }
 });

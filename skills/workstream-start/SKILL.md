@@ -1,5 +1,6 @@
 ---
 name: workstream-start
+engine-role: engine-ask
 description: Orient session — preflight, load context, choose work
 allowed-tools: ["Read", "Grep", "Glob", "Bash"]
 argument-hint: "[task-description]"
