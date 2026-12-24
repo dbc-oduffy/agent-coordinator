@@ -1,5 +1,6 @@
 {
   "SessionStart": [
+    {"matcher": "startup|resume", "script": "hook-launch-select.py", "flags": [], "timeout": 10},
     {"matcher": "startup|resume|clear|compact|fork", "script": "sessionstart-dispatch.py", "flags": [], "timeout": 15},
     {"matcher": "startup|resume|clear|compact|fork", "script": "assert-em-role.py", "flags": [], "timeout": 10},
     {"matcher": "startup|resume|clear", "script": "session-start-group-em-autoenter.py", "flags": [], "timeout": 30},
@@ -31,9 +32,7 @@
     {"matcher": "", "script": "userpromptexpansion-dispatch.py", "flags": [], "timeout": 45}
   ],
   "UserPromptSubmit": [
-    {"matcher": "", "script": "runtime-tripwire-em-check.py", "flags": [], "timeout": 15},
-    {"matcher": "", "script": "em-engine-nag.py", "flags": [], "timeout": 5},
-    {"matcher": "", "door_op": "hooks.em_submit_injection", "flags": ["advisory"], "timeout": 5}
+    {"matcher": "", "script": "runtime-tripwire-em-check.py", "flags": [], "timeout": 15}
   ],
   "PreToolUse": [
     {"matcher": "Bash|PowerShell", "door_op": "hooks.preuse_bash_dispatch", "flags": [], "timeout": 15},
@@ -46,20 +45,15 @@
     {"matcher": "Bash|PowerShell", "script": "guard-msys-ps-wait.py", "flags": [], "timeout": 5},
     {"matcher": "Bash|PowerShell", "script": "guard-family-stage-prompt-preamble.py", "flags": [], "timeout": 5},
     {"matcher": "Bash|PowerShell", "script": "guard-codex-exec-windows-sandbox.py", "flags": [], "timeout": 5},
-    {"matcher": "Agent", "door_op": "hooks.guard_agent_route_admission", "flags": [], "timeout": 10},
     {"matcher": "Agent", "door_op": "hooks.guard_ue_specialist_advisory", "flags": ["advisory"], "timeout": 10},
-    {"matcher": "Agent|Workflow", "door_op": "hooks.guard_brief_prescribed_method", "flags": [], "timeout": 10},
     {"matcher": "Agent|Workflow", "door_op": "hooks.nudge_em_agent_dispatch", "flags": ["quiet", "pass_2", "advisory"], "timeout": 5},
     {"matcher": "Bash|mcp__.*example-game-repo.*", "door_op": "hooks.guard_editor_python_direct", "flags": [], "timeout": 10},
     {"matcher": "Read|Grep|Glob", "door_op": "hooks.preuse_search_dispatch", "flags": ["quiet", "pass_2", "advisory"], "timeout": 5},
-    {"matcher": "Read|Grep|Glob|Bash|PowerShell|Workflow", "script": "em-presubmit-advisory.py", "flags": [], "timeout": 5},
-    {"matcher": "Read|Grep|Bash|Workflow", "door_op": "hooks.em_submit_injection", "flags": ["advisory"], "timeout": 5},
     {"matcher": "Grep|Glob", "script": "preuse-search-rag-hint.py", "flags": [], "timeout": 5},
     {"matcher": "WebSearch|WebFetch|Workflow|mcp__project-rag__.*|mcp__project_rag__.*", "script": "guard-corpus-first.py", "flags": [], "timeout": 5},
     {"matcher": "Agent", "script": "preuse-agent-dispatch.py", "flags": [], "timeout": 18},
     {"matcher": "Monitor", "script": "preuse-monitor-dispatch.py", "flags": [], "timeout": 10},
     {"matcher": "SendMessage", "script": "preuse-sendmessage-dispatch.py", "flags": [], "timeout": 10},
-    {"matcher": "SendMessage", "door_op": "hooks.block_group_em_agent_cap_grant", "flags": ["quiet", "pass_2", "advisory"], "timeout": 5},
     {"matcher": "SendMessage", "door_op": "hooks.rewrite_sendmessage_peer_name", "flags": ["quiet", "pass_2", "advisory"], "timeout": 5},
     {"matcher": "Agent", "script": "nudge-named-agent-report-delivery.py", "flags": [], "timeout": 18},
     {"matcher": "Skill", "script": "preuse-skill-dispatch.py", "flags": [], "timeout": 45},
@@ -97,9 +91,6 @@
     {"matcher": "", "script": "postusefailure-path-fault-advisory.py", "flags": [], "timeout": 5},
     {"matcher": "SendMessage", "script": "postuse-sendmessage-unimatrix-route.py", "flags": [], "timeout": 45},
     {"matcher": "mcp__project-rag__.*", "script": "project_rag_abort_banner.py", "flags": [], "timeout": 5}
-  ],
-  "CwdChanged": [
-    {"matcher": "", "script": "nudge-cross-repo-cwd-boundary.py", "flags": [], "timeout": 5}
   ],
   "ConfigChange": [
     {"matcher": "", "script": "guard-config-change-hookstack-selfdefence.py", "flags": [], "timeout": 5}

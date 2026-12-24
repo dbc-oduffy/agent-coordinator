@@ -65,18 +65,24 @@ def _box(entry: dict) -> str | None:
     return suffix if dot and suffix else None
 
 
+def _is_claude(entry: dict) -> bool:
+    """Whether SendMessage can reach this session; same vendor rule as `protocol.agent_row`."""
+    vendor = entry.get("unimatrixVendor") or entry.get("vendor")
+    return vendor == "claude" if vendor else not str(entry.get("sessionId") or "").startswith("peer-")
+
+
 NEAREST_LIMIT = 5
 
 
 def _suggest_nearest(to: str, addressing: ModuleType, cands: list, boxes: dict, stale: dict,
-                     local: set) -> list[str]:
+                     on_box: set) -> list[str]:
     """Owners' listed names for typo `to`: `addressing.suggest` hits (on this machine, live, not stale) first, then
     `addressing.nearest` over the other non-stale owners, at most NEAREST_LIMIT. Without `suggest` (older
     engine) this is `addressing.nearest` over every owner."""
     suggest = getattr(addressing, "suggest", None)
     if suggest is None:
         return addressing.nearest(to, sorted(boxes))
-    rows = [{"name": addr, "same_box": owner in local, "live": True, "stale": stale[owner]}
+    rows = [{"name": addr, "same_box": owner in on_box, "live": True, "stale": stale[owner]}
             for addr, owner, _c in cands]
     owner_of = {addr: owner for addr, owner, _c in cands}
     first = list(dict.fromkeys(owner_of[a] for a in suggest(to, rows, limit=NEAREST_LIMIT) if a in owner_of))
@@ -94,7 +100,8 @@ def resolve(to: str, entries: list[dict], *, local_box: str | None = None,
     Tiers: exact address, case-folded name, `<name>` plus this box's suffix (local sessions only), then a live
     name ending in '-<to>' (before or without '.<box>').
     A session is on this machine when it has no box or this box. `local` lists the addresses in `candidates`
-    or `nearest` that are, and is absent when none is; those come first in both lists.
+    or `nearest` that are Claude sessions on this machine, the only ones SendMessage reaches, and is absent when
+    none is; those come first in both lists. Another vendor's session here is reached over Unimatrix.
     `local_box` and `stale_fn` default to `paths.local_box()` and `not proc.entry_live(entry)`; both are local reads.
     """
     addressing, protocol = _unimatrix("addressing"), _unimatrix("protocol")
@@ -111,11 +118,12 @@ def resolve(to: str, entries: list[dict], *, local_box: str | None = None,
     if local_box is None:
         local_box = _unimatrix("paths").local_box()
     here = addressing.box_slug(local_box)
-    local = {o for o, box in boxes.items() if box is None or (here and addressing.box_slug(box) == here)}
+    on_box = {o for o, box in boxes.items() if box is None or (here and addressing.box_slug(box) == here)}
+    local = on_box & {e["name"] for e in peers if _is_claude(e)}
 
     def found(state: str, owners: list[str], near: list[str]) -> dict:
         owners, near = (sorted(names, key=lambda n: n not in local) for names in (owners, near))
-        rows = [{"address": o, "box": boxes[o]} for o in owners]
+        rows = [{"address": o, "box": boxes[o] or (local_box if o in on_box - local else None)} for o in owners]
         one = rows[0] if state == "unique" else {"address": None, "box": None}
         got = {"state": state, "address": one["address"], "box": one["box"], "candidates": rows, "nearest": near}
         marked = [n for n in dict.fromkeys((*owners, *near)) if n in local]
@@ -128,7 +136,7 @@ def resolve(to: str, entries: list[dict], *, local_box: str | None = None,
     canonical, matches = addressing.fold_unique(to, pool)
     if not matches:
         # A name for this box only ever reaches local sessions, off-box aliases of the same stem included.
-        pool = [c for c in cands if c[1] in local]
+        pool = [c for c in cands if c[1] in on_box]
         canonical, matches = addressing.fold_unique(to, pool, own_box=local_box)
     if canonical is not None:
         return found("unique", sorted({o for _a, o, c in pool if c == canonical}), [])
@@ -145,7 +153,7 @@ def resolve(to: str, entries: list[dict], *, local_box: str | None = None,
     stale: dict[str, bool] = {}
     for entry in peers:
         stale[entry["name"]] = stale.get(entry["name"], True) and bool(stale_fn(entry))
-    return found("unknown", [], _suggest_nearest(to, addressing, cands, boxes, stale, local))
+    return found("unknown", [], _suggest_nearest(to, addressing, cands, boxes, stale, on_box))
 
 
 def _send_script() -> Path:

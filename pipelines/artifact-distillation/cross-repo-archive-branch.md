@@ -41,6 +41,11 @@ unavailable:** revert to feeding the full `cross-repo/archive/*.md` cohort direc
 Sonnet specialist below with no pre-filter — degraded (the full per-memo LLM cost findings
 #1–#5/#8 diagnose), not broken.
 
+**Leave out refused senders.** Write the memo paths to a file in the run folder, one per line, and run
+`distill_mechanical.py memos --repo-root <repo> --list-file <file>`. The specialist gets only the printed `memos`;
+those in `left_out` come from a repo on `distill.refused_senders` or `distill.refused_repos` and are not opened.
+This also applies to the fallback path. `prepare` halts on a disposition naming one.
+
 **Lens:** commitment-closure + boundary-ratification. Full procedure, dispatch prompt,
 output schema, sharding rule, and out-of-scope list:
 `agent-prompts/cross-repo-archive-specialist.md`.

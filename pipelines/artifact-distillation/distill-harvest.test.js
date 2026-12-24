@@ -137,7 +137,7 @@ test('relay sites are gone: no op-relay agent type, exactly three haiku sites (p
   assert.ok(/MEANING_MATCH_SCHEMA/.test(homing) && /phase: 'homing'/.test(homing), 'the homing wave is a haiku site');
   assert.ok(!/distill-promote-staged\.py"/.test(SOURCE) && !/distill-candidates-batch\.py"/.test(SOURCE),
     'no script is dispatched through an agent');
-  assert.equal((SOURCE.match(/judgment-keeper:/g) || []).length, 13, 'every remaining agent() site is a marked keeper');
+  assert.equal((SOURCE.match(/judgment-keeper:/g) || []).length, 11, 'every remaining agent() site is a marked keeper');
 });
 
 test('inline prepared payload: declared counts are asserted against what arrived (relay-load guard)', () => {
@@ -274,8 +274,10 @@ test('synth outcome: topics that returned nothing to land are counted and named,
   const record = deriveSynthResults(clusters.slice(0, 1), recordReturns, payloads.slice(0, 1), 'r', (c) => c.wikiPath, null);
   assert.equal(synthOutcomeOf(clusters.slice(0, 1), record, payloads.slice(0, 1), recordReturns).no_ops_topics, 1,
     'a record-only return lands nothing');
-  assert.ok(/synth_outcome: synthOutcome/.test(SOURCE.slice(SOURCE.indexOf("phase_reached: 'promote-ready'"), SOURCE.indexOf('resume_hint', SOURCE.indexOf("phase_reached: 'promote-ready'")))));
-  assert.ok(/clusters_synthesized: synthResults\.length,\s*synth_outcome: synthOutcome/.test(SOURCE), 'the final result reports it too');
+  const reports = /topics_sent: synthOutcome\.topics_sent,\s*topics_with_ops: synthOutcome\.topics_with_ops/;
+  const promoteSrc = SOURCE.slice(SOURCE.indexOf("phase('promote')"), SOURCE.indexOf("phase('judgment-mining-2-5')"));
+  assert.ok(reports.test(promoteSrc), 'the promote-ready return counts them');
+  assert.ok(reports.test(SOURCE.slice(SOURCE.indexOf('clusters_synthesized: synthResults.length'))), 'the final result counts them too');
 });
 
 test('synth: call i gets its own schema, the shared one when schemas is absent; outcome carries coverage and reason codes', () => {
@@ -338,7 +340,11 @@ test('synth: a call that returned nothing halts with resume; deferred topics are
 test('scan retry: a dead or zero-nugget batch is scanned once more under a new label before it counts as failed', () => {
   assert.equal(constOf('SCAN_ATTEMPTS'), 2);
   assert.ok(/label: attempt === 1 \? batch\.batchId : `\$\{batch\.batchId\}-r\$\{attempt\}`/.test(SOURCE));
-  assert.ok(/r && Array\.isArray\(r\.nuggets\) && r\.nuggets\.length > 0/.test(SOURCE), 'zero nuggets counts as unread');
+  const { scanQualityGate } = new Function(`${extractFunctionSource(SOURCE, 'scanQualityGate')}; return { scanQualityGate };`)();
+  const batch = { batchId: 'b1', files: ['a.md'] };
+  assert.notEqual(scanQualityGate(batch, { nuggets: [] }).verdict, 'PASS', 'zero nuggets counts as unread');
+  assert.notEqual(scanQualityGate(batch, null).verdict, 'PASS', 'a dead batch counts as unread');
+  assert.ok(/if \(gate\.verdict === 'PASS'\) \{/.test(SOURCE), 'only a passing batch is kept');
 });
 
 test('judgment corpus scout is skipped, no dispatch, unless the prepared precheck says dispatch', () => {
@@ -393,9 +399,9 @@ test('promote: the manifest carries the raw synth returns for finalize\'s splice
   assert.ok(promote < SOURCE.indexOf("phase('judgment-mining-2-5')"));
   const promoteSrc = SOURCE.slice(promote, SOURCE.indexOf("phase('judgment-mining-2-5')"));
   assert.equal((promoteSrc.match(/agent\(/g) || []).length, 0, 'no agent runs the promote');
-  assert.ok(/phase_reached: 'promote-ready'/.test(promoteSrc) && /promote_manifest:/.test(promoteSrc));
-  assert.ok(/\(promoteManifest\.synth_results\.length > 0 \|\| shardedRun\) && !promotedByDriver/.test(promoteSrc), 'promote-ready is skipped once args.promoted is set');
-  assert.ok(/promote_manifest: \{ \.\.\.promoteManifest/.test(promoteSrc), 'the promote-ready return carries promote_manifest.synth_results');
+  assert.ok(/phase_reached: 'promote-ready'/.test(promoteSrc));
+  assert.ok(/\(synthReturns\.some\(Boolean\) \|\| shardedRun\) && !promotedByDriver/.test(promoteSrc), 'promote-ready is skipped once args.promoted is set');
+  assert.ok(/collect --leg 1/.test(promoteSrc), 'the driver collects the manifest from the journal');
   assert.ok(!/halted: 'promote-failed'/.test(SOURCE), 'a failed promote halts in the driver, not here');
 });
 
@@ -423,12 +429,9 @@ test('3d provenance: DELETE stands only with a written wiki/decision citation, e
   assert.deepEqual(downgraded, ['b.md', 'c.md']);
 });
 
-test('3d provenance: the on-disk citation check is the driver\'s, fed by the returned finalize_manifest', () => {
+test('3d provenance: the on-disk citation check is the driver\'s, and its rows pass the citation rule here', () => {
   assert.ok(!/verifyCitationsOnDisk/.test(SOURCE));
-  assert.ok(/const enforced = enforceProvenanceCitation\(deletionManifestResult\.deletions\)/.test(SOURCE));
-  const ret = SOURCE.slice(SOURCE.lastIndexOf('finalize_manifest: {'));
-  assert.ok(/d\.disposition === 'DELETE' && d\.citation_target/.test(ret));
-  assert.ok(/citation_target: d\.citation_target/.test(ret));
+  assert.ok(/const enforced = enforceProvenanceCitation\(DISPOSAL\.rows\)/.test(SOURCE));
 });
 
 test('no Phase 4 PM deletion gate remains in the workflow or PIPELINE', () => {

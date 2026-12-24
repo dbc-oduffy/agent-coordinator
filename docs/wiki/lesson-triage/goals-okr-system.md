@@ -282,7 +282,7 @@ was ported to naked Python.
 
 ### Candidate-matcher contract (`goal.match_candidates`)
 
-The op is owned and built by agent-klabauter. DoE owns the artifact-shape contract it reads.
+The engine owns the op; this plugin owns the artifact-shape contract it reads.
 
 - Params: `{"text": "<match string>", "repo": "<optional, informational>"}`. Path resolution uses the router-supplied repo root, not the `repo` param, so invoke it against the repo whose goals you want matched.
 - Returns `{"candidates": [{"goal_id", "title", "score"}]}`, with `score` a float 0 to 1 (4 dp), sorted by score descending and tie-broken by `goal_id`.

@@ -152,8 +152,8 @@ that validator, never one the write op emitted.
 `plan.prep_gate` and `plan.stamp_prepped` are the engine's, registered in
 `coordinator_core/ops/_registry_map.py` and reached through `coordinator-invoke`:
 
-    coordinator-invoke plan.prep_gate     '{"repo_root":"<repo>","plan":"docs/plans/<plan>.md"}'
-    coordinator-invoke plan.stamp_prepped '{"repo_root":"<repo>","plan":"docs/plans/<plan>.md"}'
+    coordinator-invoke --repo <repo> plan.prep_gate     '{"plan":"docs/plans/<plan>.md"}'
+    coordinator-invoke --repo <repo> plan.stamp_prepped '{"plan":"docs/plans/<plan>.md"}'
 
 `prep_gate` is the read twin — it runs the authoring bar and returns a per-class verdict, writing
 nothing. `stamp_prepped` is the **only** writer of the quartet, and it refuses unless `prep_gate`

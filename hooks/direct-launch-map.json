@@ -1,0 +1,1427 @@
+{
+ "engine": "0757f9ef0",
+ "reverified": "engine 659243125b68 on macOS: --corpus 55 payloads, the same 2 unexplained; --applicability 659 checks, 0 wrong; the three missing ops are still missing",
+ "host": "macOS; no Windows or Linux claim",
+ "entries": [
+  {
+   "event": "SessionStart",
+   "matcher": "startup|resume|clear|compact|fork",
+   "leg": "sessionstart-dispatch.py",
+   "route": "python",
+   "reason": "SessionStart stays on Python: no op for project-rag-detect and codex heal",
+   "missing_op": "none for this leg; event held by hooks.project_rag_detect and hooks.session_start_codex_windowsapps_heal",
+   "payload_kind": "replay-only; this route was not proven by it",
+   "payload": {
+    "hook_event_name": "SessionStart",
+    "session_id": "<SESSION>",
+    "cwd": "<CWD>",
+    "transcript_path": "/nonexistent"
+   }
+  },
+  {
+   "event": "SessionStart",
+   "matcher": "startup|resume|clear|compact|fork",
+   "leg": "assert-em-role.py",
+   "route": "python",
+   "reason": "SessionStart stays on Python: no op for project-rag-detect and codex heal",
+   "missing_op": "none for this leg; event held by hooks.project_rag_detect and hooks.session_start_codex_windowsapps_heal",
+   "payload_kind": "replay-only; this route was not proven by it",
+   "payload": {
+    "hook_event_name": "SessionStart",
+    "session_id": "<SESSION>",
+    "cwd": "<CWD>",
+    "transcript_path": "/nonexistent"
+   }
+  },
+  {
+   "event": "SessionStart",
+   "matcher": "startup|resume|clear",
+   "leg": "session-start-group-em-autoenter.py",
+   "route": "python",
+   "reason": "SessionStart stays on Python: no op for project-rag-detect and codex heal",
+   "missing_op": "none for this leg; event held by hooks.project_rag_detect and hooks.session_start_codex_windowsapps_heal",
+   "payload_kind": "replay-only; this route was not proven by it",
+   "payload": {
+    "hook_event_name": "SessionStart",
+    "session_id": "<SESSION>",
+    "cwd": "<CWD>",
+    "transcript_path": "/nonexistent"
+   }
+  },
+  {
+   "event": "SessionStart",
+   "matcher": "startup|resume|clear",
+   "leg": "project-rag-detect.py",
+   "route": "python",
+   "reason": "no engine op",
+   "missing_op": "hooks.project_rag_detect",
+   "payload_kind": "replay-only; this route was not proven by it",
+   "payload": {
+    "hook_event_name": "SessionStart",
+    "session_id": "<SESSION>",
+    "cwd": "<CWD>",
+    "transcript_path": "/nonexistent"
+   }
+  },
+  {
+   "event": "SessionStart",
+   "matcher": "startup|resume|clear|compact|fork",
+   "leg": "sessionstart-async-dispatch.py",
+   "route": "python",
+   "reason": "SessionStart stays on Python: no op for project-rag-detect and codex heal",
+   "missing_op": "none for this leg; event held by hooks.project_rag_detect and hooks.session_start_codex_windowsapps_heal",
+   "payload_kind": "replay-only; this route was not proven by it",
+   "payload": {
+    "hook_event_name": "SessionStart",
+    "session_id": "<SESSION>",
+    "cwd": "<CWD>",
+    "transcript_path": "/nonexistent"
+   }
+  },
+  {
+   "event": "SessionStart",
+   "matcher": "startup|resume|clear|fork",
+   "leg": "claude_external_registry.py",
+   "route": "python",
+   "reason": "SessionStart stays on Python: no op for project-rag-detect and codex heal",
+   "missing_op": "none for this leg; see reason",
+   "payload_kind": "replay-only; this route was not proven by it",
+   "payload": {
+    "hook_event_name": "SessionStart",
+    "session_id": "<SESSION>",
+    "cwd": "<CWD>",
+    "transcript_path": "/nonexistent"
+   }
+  },
+  {
+   "event": "SessionStart",
+   "matcher": "startup|resume|clear|fork",
+   "leg": "session-start-thread-caps.py",
+   "route": "python",
+   "reason": "SessionStart stays on Python: no op for project-rag-detect and codex heal",
+   "missing_op": "none for this leg; event held by hooks.project_rag_detect and hooks.session_start_codex_windowsapps_heal",
+   "payload_kind": "replay-only; this route was not proven by it",
+   "payload": {
+    "hook_event_name": "SessionStart",
+    "session_id": "<SESSION>",
+    "cwd": "<CWD>",
+    "transcript_path": "/nonexistent"
+   }
+  },
+  {
+   "event": "SessionStart",
+   "matcher": "startup",
+   "leg": "session-start-codex-windowsapps-heal.py",
+   "route": "python",
+   "reason": "no engine op",
+   "missing_op": "hooks.session_start_codex_windowsapps_heal",
+   "payload_kind": "replay-only; this route was not proven by it",
+   "payload": {
+    "hook_event_name": "SessionStart",
+    "session_id": "<SESSION>",
+    "cwd": "<CWD>",
+    "transcript_path": "/nonexistent"
+   }
+  },
+  {
+   "event": "Stop",
+   "matcher": "",
+   "leg": "stop-dispatch.py",
+   "route": "python",
+   "reason": "differs: hooks.stop_dispatch writes session state files the script did not write on the same payload",
+   "missing_op": "explained parity for hooks.stop_dispatch",
+   "payload": {
+    "hook_event_name": "Stop",
+    "session_id": "<SESSION>",
+    "cwd": "<CWD>",
+    "transcript_path": "/nonexistent",
+    "stop_hook_active": false,
+    "last_assistant_message": "I am blocked and cannot proceed; you will need to do this."
+   }
+  },
+  {
+   "event": "Stop",
+   "matcher": "",
+   "leg": "hooks.guard_manufactured_blocker",
+   "route": "op",
+   "evidence": "same op production calls in-process (_inproc_door); resolves on engine 0757f9ef0; same payload gave equal stdout, exit code and files",
+   "op": "hooks.guard_manufactured_blocker",
+   "payload": {
+    "hook_event_name": "Stop",
+    "session_id": "<SESSION>",
+    "cwd": "<CWD>",
+    "transcript_path": "/nonexistent",
+    "stop_hook_active": false,
+    "last_assistant_message": "I am blocked and cannot proceed; you will need to do this."
+   }
+  },
+  {
+   "event": "Stop",
+   "matcher": "",
+   "leg": "hooks.guard_turn_intent",
+   "route": "op",
+   "evidence": "same op production calls in-process (_inproc_door); resolves on engine 0757f9ef0; same payload gave equal stdout, exit code and files",
+   "op": "hooks.guard_turn_intent",
+   "payload": {
+    "hook_event_name": "Stop",
+    "session_id": "<SESSION>",
+    "cwd": "<CWD>",
+    "transcript_path": "/nonexistent",
+    "stop_hook_active": false,
+    "last_assistant_message": "Now I will run the tests."
+   }
+  },
+  {
+   "event": "SessionEnd",
+   "matcher": "",
+   "leg": "hooks.sessionend_archive_session",
+   "route": "op",
+   "evidence": "same op production calls in-process (_inproc_door); resolves on engine 0757f9ef0; same payload gave equal stdout, exit code and files",
+   "op": "hooks.sessionend_archive_session",
+   "payload": {
+    "hook_event_name": "SessionEnd",
+    "session_id": "<SESSION>",
+    "cwd": "<CWD>",
+    "transcript_path": "/nonexistent",
+    "reason": "exit"
+   }
+  },
+  {
+   "event": "SessionEnd",
+   "matcher": "",
+   "leg": "claude_external_registry.py",
+   "route": "python",
+   "reason": "needs the Claude client ancestor in the hook process (warm-door-allowlist: cannot)",
+   "missing_op": "an op proving host PID and birth time",
+   "payload": {
+    "hook_event_name": "SessionEnd",
+    "session_id": "<SESSION>",
+    "cwd": "<CWD>",
+    "transcript_path": "/nonexistent",
+    "reason": "exit"
+   }
+  },
+  {
+   "event": "SubagentStart",
+   "matcher": "",
+   "leg": "track-dispatched-agents.py",
+   "route": "python",
+   "reason": "differs: script emits sidecar context, op returns {}",
+   "missing_op": "parity for hooks.track_dispatched_agents",
+   "payload": {
+    "hook_event_name": "SubagentStart",
+    "session_id": "<SESSION>",
+    "cwd": "<CWD>",
+    "transcript_path": "/nonexistent",
+    "agent_id": "a1",
+    "agent_type": "coordinator:executor"
+   }
+  },
+  {
+   "event": "SubagentStart",
+   "matcher": "",
+   "leg": "subagent-start-unreal-training-notice.py",
+   "route": "python",
+   "reason": "differs: script emits the notice, op returns {}",
+   "missing_op": "parity for hooks.subagent_start_unreal_training_notice",
+   "payload": {
+    "hook_event_name": "SubagentStart",
+    "session_id": "<SESSION>",
+    "cwd": "<CWD>",
+    "transcript_path": "/nonexistent",
+    "agent_id": "a1",
+    "agent_type": "coordinator:executor"
+   },
+   "payload_files": {
+    "x.uproject": "{}",
+    ".claude/coordinator.local.md": "---\nproject_type: unreal-engine\n---\n"
+   }
+  },
+  {
+   "event": "SubagentStart",
+   "matcher": "",
+   "leg": "hooks.workflow_step_dispatch",
+   "route": "op",
+   "evidence": "same op production calls in-process (_inproc_door); resolves on engine 0757f9ef0; same payload gave equal stdout, exit code and files",
+   "op": "hooks.workflow_step_dispatch",
+   "payload": {
+    "hook_event_name": "SubagentStart",
+    "session_id": "<SESSION>",
+    "cwd": "<CWD>",
+    "transcript_path": "/nonexistent",
+    "agent_id": "a1",
+    "agent_type": "workflow-subagent"
+   }
+  },
+  {
+   "event": "SubagentStop",
+   "matcher": "",
+   "leg": "subagent-zero-tool-use-detect.py",
+   "route": "python",
+   "reason": "differs: for a research agent with no project-rag call the script records the stop check to hook-friction.jsonl (no stdout block: no protected act) and the engine records nothing; for deferring closing text the script alone runs deferral.challenge and writes em-flags (run on engine 1cb0ac9b)",
+   "missing_op": "the project-rag stop check and the deferral.challenge relay in hooks.subagent_zero_tool_use_detect",
+   "payload": {
+    "hook_event_name": "SubagentStop",
+    "session_id": "<SESSION>",
+    "cwd": "<CWD>",
+    "transcript_path": "/nonexistent",
+    "agent_id": "a1",
+    "agent_type": "coordinator:executor",
+    "agent_transcript_path": "<CWD>/t.jsonl",
+    "last_assistant_message": "I will defer this to a follow-up."
+   },
+   "payload_files": {
+    "t.jsonl": "{\"type\": \"assistant\", \"message\": {\"content\": [{\"type\": \"text\", \"text\": \"done\"}]}}\n"
+   }
+  },
+  {
+   "event": "SubagentStop",
+   "matcher": "",
+   "leg": "hooks.workflow_step_dispatch",
+   "route": "op",
+   "evidence": "same op production calls in-process (_inproc_door); resolves on engine 0757f9ef0; same payload gave equal stdout, exit code and files",
+   "op": "hooks.workflow_step_dispatch",
+   "payload": {
+    "hook_event_name": "SubagentStop",
+    "session_id": "<SESSION>",
+    "cwd": "<CWD>",
+    "transcript_path": "/nonexistent",
+    "agent_id": "a1",
+    "agent_type": "workflow-subagent"
+   }
+  },
+  {
+   "event": "UserPromptExpansion",
+   "matcher": "",
+   "leg": "userpromptexpansion-dispatch.py",
+   "route": "python",
+   "reason": "differs: script emits the handoff brief notice, op emits residue segment list only",
+   "missing_op": "parity for hooks.userpromptexpansion_dispatch",
+   "payload": {
+    "hook_event_name": "UserPromptExpansion",
+    "session_id": "<SESSION>",
+    "cwd": "<CWD>",
+    "transcript_path": "/nonexistent",
+    "command_name": "coordinator:handoff",
+    "command_args": "",
+    "prompt": "/coordinator:handoff"
+   }
+  },
+  {
+   "event": "UserPromptSubmit",
+   "matcher": "",
+   "leg": "runtime-tripwire-em-check.py",
+   "route": "python",
+   "reason": "UserPromptSubmit stays on Python: a call the engine skips would cost the EM its role text",
+   "missing_op": "none; held for the measured rate of unanswered engine calls",
+   "payload_kind": "replay-only; this route was not proven by it",
+   "payload": {
+    "hook_event_name": "UserPromptSubmit",
+    "session_id": "<SESSION>",
+    "cwd": "<CWD>",
+    "transcript_path": "/nonexistent"
+   }
+  },
+  {
+   "event": "PreToolUse",
+   "matcher": "Bash|PowerShell",
+   "leg": "hooks.preuse_bash_dispatch",
+   "route": "dispatch_event",
+   "payload": {
+    "hook_event_name": "PreToolUse",
+    "session_id": "<SESSION>",
+    "cwd": "<CWD>",
+    "transcript_path": "/nonexistent",
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "git status",
+     "file_path": "<CWD>/a.txt"
+    }
+   },
+   "route_before_q2": "dispatch_event",
+   "evidence": "engine event table at agent-klabauter 68296425d0; parity on the installed release 3 is checked before this lands"
+  },
+  {
+   "event": "PreToolUse",
+   "matcher": "Bash|PowerShell",
+   "leg": "guard-recursive-grep-repo-root.py",
+   "route": "dispatch_event",
+   "payload": {
+    "hook_event_name": "PreToolUse",
+    "session_id": "<SESSION>",
+    "cwd": "<CWD>",
+    "transcript_path": "/nonexistent",
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "grep -r foo ."
+    }
+   },
+   "route_before_q2": "dispatch_event",
+   "evidence": "engine event table at agent-klabauter 68296425d0; parity on the installed release 3 is checked before this lands"
+  },
+  {
+   "event": "PreToolUse",
+   "matcher": "Bash|PowerShell|Write|Edit|MultiEdit|NotebookEdit",
+   "leg": "guard-home-root-write.py",
+   "route": "dispatch_event",
+   "evidence": "speaking payload: script denies, engine advises; recorded divergence (deny_registry ADVISORY_BY_RULING)",
+   "payload": {
+    "hook_event_name": "PreToolUse",
+    "session_id": "<SESSION>",
+    "cwd": "<CWD>",
+    "transcript_path": "/nonexistent",
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "echo x > ~/c2probe.txt"
+    }
+   }
+  },
+  {
+   "event": "PreToolUse",
+   "matcher": "Bash|PowerShell",
+   "leg": "guard-self-clone-into-repo.py",
+   "route": "dispatch_event",
+   "payload": {
+    "hook_event_name": "PreToolUse",
+    "session_id": "<SESSION>",
+    "cwd": "<CWD>",
+    "transcript_path": "/nonexistent",
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "git clone . ./inner"
+    }
+   },
+   "route_before_q2": "dispatch_event",
+   "evidence": "engine event table at agent-klabauter 68296425d0; parity on the installed release 3 is checked before this lands"
+  },
+  {
+   "event": "PreToolUse",
+   "matcher": "Bash|PowerShell",
+   "leg": "guard-runaway-spawn.py",
+   "route": "when-applies",
+   "payload": {
+    "hook_event_name": "PreToolUse",
+    "session_id": "<SESSION>",
+    "cwd": "<CWD>",
+    "transcript_path": "/nonexistent",
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "git status",
+     "file_path": "<CWD>/a.txt"
+    }
+   },
+   "route_before_q2": "when-applies",
+   "evidence": "named in the engine's PRODUCTION_LEG_RULES; --when-applies starts it only for a payload it could act on"
+  },
+  {
+   "event": "PreToolUse",
+   "matcher": "Grep",
+   "leg": "guard-grep-tool-scope.py",
+   "route": "dispatch_event",
+   "evidence": "speaking payload: script denies and hooks.dispatch_event denies",
+   "payload": {
+    "hook_event_name": "PreToolUse",
+    "session_id": "<SESSION>",
+    "cwd": "<CWD>",
+    "transcript_path": "/nonexistent",
+    "tool_name": "Grep",
+    "tool_input": {
+     "pattern": "foo",
+     "path": "/"
+    }
+   }
+  },
+  {
+   "event": "PreToolUse",
+   "matcher": "Bash|PowerShell",
+   "leg": "guard-git-merge-dirty-tree.py",
+   "route": "dispatch_event",
+   "payload": {
+    "hook_event_name": "PreToolUse",
+    "session_id": "<SESSION>",
+    "cwd": "<CWD>",
+    "transcript_path": "/nonexistent",
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "git status",
+     "file_path": "<CWD>/a.txt"
+    }
+   },
+   "route_before_q2": "when-applies",
+   "evidence": "engine event table at agent-klabauter 68296425d0; parity on the installed release 3 is checked before this lands"
+  },
+  {
+   "event": "PreToolUse",
+   "matcher": "Bash|PowerShell",
+   "leg": "guard-msys-ps-wait.py",
+   "route": "dispatch_event",
+   "payload": {
+    "hook_event_name": "PreToolUse",
+    "session_id": "<SESSION>",
+    "cwd": "<CWD>",
+    "transcript_path": "/nonexistent",
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "until ! ps -p 1; do sleep 1; done"
+    }
+   },
+   "evidence": "engine event table at agent-klabauter 68296425d0; parity on the installed release 3 is checked before this lands"
+  },
+  {
+   "event": "PreToolUse",
+   "matcher": "Bash|PowerShell",
+   "leg": "guard-family-stage-prompt-preamble.py",
+   "route": "when-applies",
+   "payload": {
+    "hook_event_name": "PreToolUse",
+    "session_id": "<SESSION>",
+    "cwd": "<CWD>",
+    "transcript_path": "/nonexistent",
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "codex exec \"stage prompt: do the work\""
+    }
+   },
+   "evidence": "named in the engine's PRODUCTION_LEG_RULES; --when-applies starts it only for a payload it could act on"
+  },
+  {
+   "event": "PreToolUse",
+   "matcher": "Bash|PowerShell",
+   "leg": "guard-codex-exec-windows-sandbox.py",
+   "route": "dispatch_event",
+   "payload": {
+    "hook_event_name": "PreToolUse",
+    "session_id": "<SESSION>",
+    "cwd": "<CWD>",
+    "transcript_path": "/nonexistent",
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "codex exec \"hi\""
+    }
+   },
+   "evidence": "engine event table at agent-klabauter 68296425d0; parity on the installed release 3 is checked before this lands"
+  },
+  {
+   "event": "PreToolUse",
+   "matcher": "Agent",
+   "leg": "hooks.guard_ue_specialist_advisory",
+   "route": "dispatch_event",
+   "evidence": "engine event table at agent-klabauter 68296425d0; parity on the installed release 3 is checked before this lands",
+   "payload": {
+    "hook_event_name": "PreToolUse",
+    "session_id": "<SESSION>",
+    "cwd": "<CWD>",
+    "transcript_path": "/nonexistent",
+    "tool_name": "Agent",
+    "tool_input": {
+     "prompt": "Edit the MetaHuman asset in the Unreal editor blueprint",
+     "subagent_type": "coordinator:executor",
+     "description": "ue"
+    }
+   },
+   "payload_files": {
+    "x.uproject": "{}"
+   }
+  },
+  {
+   "event": "PreToolUse",
+   "matcher": "Agent|Workflow",
+   "leg": "hooks.nudge_em_agent_dispatch",
+   "route": "dispatch_event",
+   "evidence": "EVENT_TABLE row; production runs this same op; check-dispatch-event-parity --corpus payloads for this tool are equal or recorded",
+   "payload_kind": "replay-only; this route was not proven by it",
+   "payload": {
+    "hook_event_name": "PreToolUse",
+    "session_id": "<SESSION>",
+    "cwd": "<CWD>",
+    "transcript_path": "/nonexistent",
+    "tool_name": "Agent",
+    "tool_input": {
+     "command": "git status",
+     "file_path": "<CWD>/a.txt"
+    }
+   }
+  },
+  {
+   "event": "PreToolUse",
+   "matcher": "Bash",
+   "leg": "hooks.guard_editor_python_direct",
+   "route": "dispatch_event",
+   "evidence": "engine event table at agent-klabauter 68296425d0; parity on the installed release 3 is checked before this lands",
+   "payload": {
+    "hook_event_name": "PreToolUse",
+    "session_id": "<SESSION>",
+    "cwd": "<CWD>",
+    "transcript_path": "/nonexistent",
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "UnrealEditor-Cmd x.uproject -run=pythonscript -script=a.py"
+    }
+   },
+   "payload_files": {
+    "x.uproject": "{}"
+   }
+  },
+  {
+   "event": "PreToolUse",
+   "matcher": "mcp__.*example-game-repo.*",
+   "leg": "hooks.guard_editor_python_direct",
+   "route": "op",
+   "evidence": "same op production calls in-process (_inproc_door); resolves on engine 0757f9ef0; same payload gave equal stdout, exit code and files",
+   "op": "hooks.guard_editor_python_direct",
+   "payload": {
+    "hook_event_name": "PreToolUse",
+    "session_id": "<SESSION>",
+    "cwd": "<CWD>",
+    "transcript_path": "/nonexistent",
+    "tool_name": "mcp__example_game_repo__execute_python_code",
+    "tool_input": {
+     "code": "print(1)"
+    }
+   },
+   "payload_kind": "replay-only; this route was not proven by it"
+  },
+  {
+   "event": "PreToolUse",
+   "matcher": "Read|Grep|Glob",
+   "leg": "hooks.preuse_search_dispatch",
+   "route": "dispatch_event",
+   "evidence": "EVENT_TABLE row; production runs this same op; check-dispatch-event-parity --corpus payloads for this tool are equal or recorded",
+   "payload_kind": "replay-only; this route was not proven by it",
+   "payload": {
+    "hook_event_name": "PreToolUse",
+    "session_id": "<SESSION>",
+    "cwd": "<CWD>",
+    "transcript_path": "/nonexistent",
+    "tool_name": "Read",
+    "tool_input": {
+     "command": "git status",
+     "file_path": "<CWD>/a.txt"
+    }
+   }
+  },
+  {
+   "event": "PreToolUse",
+   "matcher": "Grep|Glob",
+   "leg": "preuse-search-rag-hint.py",
+   "route": "dispatch_event",
+   "payload": {
+    "hook_event_name": "PreToolUse",
+    "session_id": "<SESSION>",
+    "cwd": "<CWD>",
+    "transcript_path": "/nonexistent",
+    "tool_name": "Grep",
+    "tool_input": {
+     "pattern": "def main"
+    }
+   },
+   "payload_files": {
+    ".project-rag/x": "1"
+   },
+   "evidence": "engine event table at agent-klabauter 68296425d0; parity on the installed release 3 is checked before this lands"
+  },
+  {
+   "event": "PreToolUse",
+   "matcher": "WebSearch|WebFetch|Workflow|mcp__project-rag__.*|mcp__project_rag__.*",
+   "leg": "guard-corpus-first.py",
+   "route": "dispatch_event",
+   "evidence": "EVENT_TABLE row runs hooks.guard_corpus_first, the engine port of this script; needs an engine that carries that op",
+   "payload_kind": "replay-only; this route was not proven by it",
+   "payload": {
+    "hook_event_name": "PreToolUse",
+    "session_id": "<SESSION>",
+    "cwd": "<CWD>",
+    "transcript_path": "/nonexistent",
+    "tool_name": "WebSearch",
+    "tool_input": {
+     "command": "git status",
+     "file_path": "<CWD>/a.txt"
+    }
+   }
+  },
+  {
+   "event": "PreToolUse",
+   "matcher": "Agent",
+   "leg": "preuse-agent-dispatch.py",
+   "route": "dispatch_event",
+   "evidence": "speaking payload: both return updatedInput; corpus Agent payloads equal or recorded",
+   "payload": {
+    "hook_event_name": "PreToolUse",
+    "session_id": "<SESSION>",
+    "cwd": "<CWD>",
+    "transcript_path": "/nonexistent",
+    "tool_name": "Agent",
+    "tool_input": {
+     "prompt": "do x",
+     "description": "d"
+    }
+   }
+  },
+  {
+   "event": "PreToolUse",
+   "matcher": "Monitor",
+   "leg": "preuse-monitor-dispatch.py",
+   "route": "dispatch_event",
+   "evidence": "engine adds a timer-only advice; recorded divergence; corpus Monitor equal",
+   "payload": {
+    "hook_event_name": "PreToolUse",
+    "session_id": "<SESSION>",
+    "cwd": "<CWD>",
+    "transcript_path": "/nonexistent",
+    "tool_name": "Monitor",
+    "tool_input": {
+     "command": "sleep 600",
+     "description": "d"
+    }
+   }
+  },
+  {
+   "event": "PreToolUse",
+   "matcher": "SendMessage",
+   "leg": "preuse-sendmessage-dispatch.py",
+   "route": "dispatch_event",
+   "evidence": "EVENT_TABLE composes hooks.preuse_sendmessage_dispatch; check-dispatch-event-parity --corpus payloads for this tool are equal or recorded",
+   "payload_kind": "replay-only; this route was not proven by it",
+   "payload": {
+    "hook_event_name": "PreToolUse",
+    "session_id": "<SESSION>",
+    "cwd": "<CWD>",
+    "transcript_path": "/nonexistent",
+    "tool_name": "SendMessage",
+    "tool_input": {
+     "command": "git status",
+     "file_path": "<CWD>/a.txt"
+    }
+   }
+  },
+  {
+   "event": "PreToolUse",
+   "matcher": "SendMessage",
+   "leg": "hooks.rewrite_sendmessage_peer_name",
+   "route": "dispatch_event",
+   "evidence": "EVENT_TABLE row; production runs this same op; check-dispatch-event-parity --corpus payloads for this tool are equal or recorded",
+   "payload_kind": "replay-only; this route was not proven by it",
+   "payload": {
+    "hook_event_name": "PreToolUse",
+    "session_id": "<SESSION>",
+    "cwd": "<CWD>",
+    "transcript_path": "/nonexistent",
+    "tool_name": "SendMessage",
+    "tool_input": {
+     "command": "git status",
+     "file_path": "<CWD>/a.txt"
+    }
+   }
+  },
+  {
+   "event": "PreToolUse",
+   "matcher": "Agent",
+   "leg": "nudge-named-agent-report-delivery.py",
+   "route": "dispatch_event",
+   "evidence": "engine event table at agent-klabauter 68296425d0; parity on the installed release 3 is checked before this lands",
+   "payload": {
+    "hook_event_name": "PreToolUse",
+    "session_id": "<SESSION>",
+    "cwd": "<CWD>",
+    "transcript_path": "/nonexistent",
+    "tool_name": "Agent",
+    "tool_input": {
+     "name": "w1",
+     "prompt": "do x",
+     "description": "d",
+     "subagent_type": "general-purpose"
+    }
+   }
+  },
+  {
+   "event": "PreToolUse",
+   "matcher": "Skill",
+   "leg": "preuse-skill-dispatch.py",
+   "route": "dispatch_event",
+   "evidence": "EVENT_TABLE composes hooks.preuse_skill_dispatch; check-dispatch-event-parity --corpus payloads for this tool are equal or recorded",
+   "payload_kind": "replay-only; this route was not proven by it",
+   "payload": {
+    "hook_event_name": "PreToolUse",
+    "session_id": "<SESSION>",
+    "cwd": "<CWD>",
+    "transcript_path": "/nonexistent",
+    "tool_name": "Skill",
+    "tool_input": {
+     "command": "git status",
+     "file_path": "<CWD>/a.txt"
+    }
+   }
+  },
+  {
+   "event": "PreToolUse",
+   "matcher": "Skill|CronCreate|ScheduleWakeup",
+   "leg": "guard-loop-arming-cadence.py",
+   "route": "when-applies",
+   "evidence": "production-only; named in engine PRODUCTION_LEG_RULES, so --when-applies filters it; check-dispatch-event-parity --applicability",
+   "payload_kind": "replay-only; this route was not proven by it",
+   "payload": {
+    "hook_event_name": "PreToolUse",
+    "session_id": "<SESSION>",
+    "cwd": "<CWD>",
+    "transcript_path": "/nonexistent",
+    "tool_name": "Skill",
+    "tool_input": {
+     "command": "git status",
+     "file_path": "<CWD>/a.txt"
+    }
+   }
+  },
+  {
+   "event": "PreToolUse",
+   "matcher": "Workflow",
+   "leg": "preuse-workflow-dispatch.py",
+   "route": "python",
+   "reason": "plan choice, not a missing op: only our own process can deny engine-ask/bug-blitz by name when hook-run is missing or the submission is cut off",
+   "missing_op": "none for this leg; see reason",
+   "payload_kind": "replay-only; this route was not proven by it",
+   "payload": {
+    "hook_event_name": "PreToolUse",
+    "session_id": "<SESSION>",
+    "cwd": "<CWD>",
+    "transcript_path": "/nonexistent",
+    "tool_name": "Workflow",
+    "tool_input": {
+     "command": "git status",
+     "file_path": "<CWD>/a.txt"
+    }
+   }
+  },
+  {
+   "event": "PreToolUse",
+   "matcher": "mcp__.*example-game-repo.*",
+   "leg": "guard-p4-no-submit-mcp.py",
+   "route": "when-applies",
+   "evidence": "production-only; named in engine PRODUCTION_LEG_RULES, so --when-applies filters it; check-dispatch-event-parity --applicability",
+   "payload_kind": "replay-only; this route was not proven by it",
+   "payload": {
+    "hook_event_name": "PreToolUse",
+    "session_id": "<SESSION>",
+    "cwd": "<CWD>",
+    "transcript_path": "/nonexistent",
+    "tool_name": "mcp__.*example-game-repo.*",
+    "tool_input": {
+     "command": "git status",
+     "file_path": "<CWD>/a.txt"
+    }
+   }
+  },
+  {
+   "event": "PreToolUse",
+   "matcher": "Write|Edit|MultiEdit|NotebookEdit",
+   "leg": "preuse-write-dispatch.py",
+   "route": "when-applies",
+   "payload_kind": "replay-only; this route was not proven by it",
+   "payload": {
+    "hook_event_name": "PreToolUse",
+    "session_id": "<SESSION>",
+    "cwd": "<CWD>",
+    "transcript_path": "/nonexistent",
+    "tool_name": "Write",
+    "tool_input": {
+     "file_path": "<CWD>/a.txt",
+     "content": "a"
+    }
+   },
+   "evidence": "named in the engine's PRODUCTION_LEG_RULES, one rule per filtered guard in _guard_runner.REAL_GUARD_REGISTRY; --when-applies starts it only for a path some guard covers"
+  },
+  {
+   "event": "PreToolUse",
+   "matcher": "Write|Edit|MultiEdit|NotebookEdit",
+   "leg": "hooks.preuse_write_dispatch",
+   "route": "dispatch_event",
+   "evidence": "EVENT_TABLE row; production runs this same op; check-dispatch-event-parity --corpus payloads for this tool are equal or recorded",
+   "payload_kind": "replay-only; this route was not proven by it",
+   "payload": {
+    "hook_event_name": "PreToolUse",
+    "session_id": "<SESSION>",
+    "cwd": "<CWD>",
+    "transcript_path": "/nonexistent",
+    "tool_name": "Write",
+    "tool_input": {
+     "command": "git status",
+     "file_path": "<CWD>/a.txt"
+    }
+   }
+  },
+  {
+   "event": "PreToolUse",
+   "matcher": "Write|Edit|MultiEdit",
+   "leg": "pretooluse-config-abs-path-guard.py",
+   "route": "when-applies",
+   "evidence": "production-only; named in engine PRODUCTION_LEG_RULES, so --when-applies filters it; check-dispatch-event-parity --applicability",
+   "payload_kind": "replay-only; this route was not proven by it",
+   "payload": {
+    "hook_event_name": "PreToolUse",
+    "session_id": "<SESSION>",
+    "cwd": "<CWD>",
+    "transcript_path": "/nonexistent",
+    "tool_name": "Write",
+    "tool_input": {
+     "command": "git status",
+     "file_path": "<CWD>/a.txt"
+    }
+   }
+  },
+  {
+   "event": "PreToolUse",
+   "matcher": "EnterWorktree|ExitWorktree",
+   "leg": "block-worktree-tool.py",
+   "route": "python",
+   "reason": "differs: script silent, hooks.block_worktree_tool denies",
+   "missing_op": "hooks.block_worktree_tool parity with the advise-and-record script",
+   "payload": {
+    "hook_event_name": "PreToolUse",
+    "session_id": "<SESSION>",
+    "cwd": "<CWD>",
+    "transcript_path": "/nonexistent",
+    "tool_name": "EnterWorktree",
+    "tool_input": {
+     "name": "x"
+    }
+   }
+  },
+  {
+   "event": "PreToolUse",
+   "matcher": "AskUserQuestion",
+   "leg": "hooks.nudge_autonomous_askuserquestion",
+   "route": "dispatch_event",
+   "evidence": "EVENT_TABLE row; production runs this same op; check-dispatch-event-parity --corpus payloads for this tool are equal or recorded",
+   "payload_kind": "replay-only; this route was not proven by it",
+   "payload": {
+    "hook_event_name": "PreToolUse",
+    "session_id": "<SESSION>",
+    "cwd": "<CWD>",
+    "transcript_path": "/nonexistent",
+    "tool_name": "AskUserQuestion",
+    "tool_input": {
+     "command": "git status",
+     "file_path": "<CWD>/a.txt"
+    }
+   }
+  },
+  {
+   "event": "PreToolUse",
+   "matcher": "TaskList|TaskGet|TaskOutput|ListAgents|ReadNotifications",
+   "leg": "hooks.flag_em_poll_in_flight",
+   "route": "op",
+   "evidence": "same op production calls in-process (_inproc_door); resolves on engine 0757f9ef0; same payload gave equal stdout, exit code and files",
+   "op": "hooks.flag_em_poll_in_flight",
+   "payload": {
+    "hook_event_name": "PreToolUse",
+    "session_id": "<SESSION>",
+    "cwd": "<CWD>",
+    "transcript_path": "/nonexistent",
+    "tool_name": "TaskList",
+    "tool_input": {}
+   }
+  },
+  {
+   "event": "PreToolUse",
+   "matcher": "TaskStop",
+   "leg": "hooks.taskstop_reaper",
+   "route": "op",
+   "evidence": "same op production calls in-process (_inproc_door); resolves on engine 0757f9ef0; same payload gave equal stdout, exit code and files",
+   "op": "hooks.taskstop_reaper",
+   "payload": {
+    "hook_event_name": "PreToolUse",
+    "session_id": "<SESSION>",
+    "cwd": "<CWD>",
+    "transcript_path": "/nonexistent",
+    "tool_name": "TaskStop",
+    "tool_input": {
+     "task_id": "abc123"
+    }
+   }
+  },
+  {
+   "event": "PreToolUse",
+   "matcher": "Bash|PowerShell",
+   "leg": "preuse-bash-bulk-cpu-priority.py",
+   "route": "dispatch_event",
+   "payload": {
+    "hook_event_name": "PreToolUse",
+    "session_id": "<SESSION>",
+    "cwd": "<CWD>",
+    "transcript_path": "/nonexistent",
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "python3 script.py"
+    }
+   },
+   "route_before_q2": "dispatch_event",
+   "evidence": "engine event table at agent-klabauter 68296425d0; parity on the installed release 3 is checked before this lands"
+  },
+  {
+   "event": "PostToolUse",
+   "matcher": "",
+   "leg": "postuse-subagent-compaction-warning.py",
+   "route": "dispatch_event",
+   "payload": {
+    "hook_event_name": "PostToolUse",
+    "session_id": "<SESSION>",
+    "cwd": "<CWD>",
+    "transcript_path": "<CWD>/t.jsonl",
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "ls"
+    },
+    "agent_id": "a1",
+    "agent_type": "coordinator:executor"
+   },
+   "payload_files": {
+    "t.jsonl": "{\"type\": \"assistant\", \"message\": {\"model\": \"claude-sonnet-5\", \"usage\": {\"input_tokens\": 190000, \"output_tokens\": 100, \"cache_read_input_tokens\": 0, \"cache_creation_input_tokens\": 0}}}\n"
+   },
+   "evidence": "engine event table at agent-klabauter 68296425d0; parity on the installed release 3 is checked before this lands"
+  },
+  {
+   "event": "PostToolUse",
+   "matcher": "SendMessage",
+   "leg": "postuse-sendmessage-unimatrix-route.py",
+   "route": "when-applies",
+   "evidence": "production-only; named in engine PRODUCTION_LEG_RULES, so --when-applies filters it; check-dispatch-event-parity --applicability",
+   "payload_kind": "replay-only; this route was not proven by it",
+   "payload": {
+    "hook_event_name": "PostToolUse",
+    "session_id": "<SESSION>",
+    "cwd": "<CWD>",
+    "transcript_path": "/nonexistent",
+    "tool_name": "SendMessage",
+    "tool_input": {
+     "command": "git status",
+     "file_path": "<CWD>/a.txt"
+    }
+   }
+  },
+  {
+   "event": "PostToolUse",
+   "matcher": "Write|Edit|MultiEdit|Bash|PowerShell",
+   "leg": "postuse-stop-family-dispatch.py",
+   "route": "dispatch_event",
+   "payload": {
+    "hook_event_name": "PostToolUse",
+    "session_id": "<SESSION>",
+    "cwd": "<CWD>",
+    "transcript_path": "/nonexistent",
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "git commit -m x"
+    },
+    "tool_response": {
+     "stdout": ""
+    }
+   },
+   "evidence": "engine event table at agent-klabauter 68296425d0; parity on the installed release 3 is checked before this lands"
+  },
+  {
+   "event": "PostToolUse",
+   "matcher": "Write|Edit|MultiEdit",
+   "leg": "postuse-split-readme-autosync.py",
+   "route": "when-applies",
+   "evidence": "production-only; named in engine PRODUCTION_LEG_RULES, so --when-applies filters it; check-dispatch-event-parity --applicability",
+   "payload_kind": "replay-only; this route was not proven by it",
+   "payload": {
+    "hook_event_name": "PostToolUse",
+    "session_id": "<SESSION>",
+    "cwd": "<CWD>",
+    "transcript_path": "/nonexistent",
+    "tool_name": "Write",
+    "tool_input": {
+     "command": "git status",
+     "file_path": "<CWD>/a.txt"
+    }
+   }
+  },
+  {
+   "event": "PostToolUse",
+   "matcher": "Write|Edit|MultiEdit",
+   "leg": "postuse-declaration-gate.py",
+   "route": "dispatch_event",
+   "payload": {
+    "hook_event_name": "PostToolUse",
+    "session_id": "<SESSION>",
+    "cwd": "<CWD>",
+    "transcript_path": "/nonexistent",
+    "tool_name": "Write",
+    "tool_input": {
+     "file_path": "<CWD>/docs/plans/a.md",
+     "content": "status: shipped"
+    },
+    "tool_response": {}
+   },
+   "payload_files": {
+    "docs/plans/a.md": "---\nstatus: shipped\n---\nThis is delivered and verified.\n"
+   },
+   "evidence": "engine event table at agent-klabauter 68296425d0; parity on the installed release 3 is checked before this lands"
+  },
+  {
+   "event": "PostToolUse",
+   "matcher": "Bash|PowerShell",
+   "leg": "hooks.taskstop_launch_recorder",
+   "route": "dispatch_event",
+   "payload": {
+    "hook_event_name": "PostToolUse",
+    "session_id": "<SESSION>",
+    "cwd": "<CWD>",
+    "transcript_path": "/nonexistent",
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "sleep 100",
+     "run_in_background": true
+    },
+    "tool_response": {
+     "backgroundTaskId": "b123"
+    }
+   },
+   "route_before_q2": "op",
+   "evidence": "engine event table at agent-klabauter 68296425d0; parity on the installed release 3 is checked before this lands"
+  },
+  {
+   "event": "PostToolUse",
+   "matcher": "AskUserQuestion",
+   "leg": "hooks.record_askuserquestion_answer",
+   "route": "dispatch_event",
+   "evidence": "engine event table at agent-klabauter 68296425d0; parity on the installed release 3 is checked before this lands",
+   "payload": {
+    "hook_event_name": "PostToolUse",
+    "session_id": "<SESSION>",
+    "cwd": "<CWD>",
+    "transcript_path": "/nonexistent",
+    "tool_name": "AskUserQuestion",
+    "tool_input": {
+     "questions": [
+      {
+       "question": "Which?",
+       "header": "h",
+       "options": [
+        {
+         "label": "a"
+        }
+       ]
+      }
+     ]
+    },
+    "tool_response": {
+     "answers": {
+      "Which?": "a"
+     }
+    }
+   }
+  },
+  {
+   "event": "PostToolUse",
+   "matcher": "ExitPlanMode",
+   "leg": "hooks.plan_persistence_check",
+   "route": "dispatch_event",
+   "evidence": "EVENT_TABLE row; production runs this same op; check-dispatch-event-parity --corpus payloads for this tool are equal or recorded",
+   "payload_kind": "replay-only; this route was not proven by it",
+   "payload": {
+    "hook_event_name": "PostToolUse",
+    "session_id": "<SESSION>",
+    "cwd": "<CWD>",
+    "transcript_path": "/nonexistent",
+    "tool_name": "ExitPlanMode",
+    "tool_input": {
+     "command": "git status",
+     "file_path": "<CWD>/a.txt"
+    }
+   }
+  },
+  {
+   "event": "PostToolUse",
+   "matcher": "Agent",
+   "leg": "postuse-agent-dispatch.py",
+   "route": "dispatch_event",
+   "evidence": "EVENT_TABLE runs hooks.agent_postuse_dispatch; op equal to script on speaking payload",
+   "payload": {
+    "hook_event_name": "PostToolUse",
+    "session_id": "<SESSION>",
+    "cwd": "<CWD>",
+    "transcript_path": "/nonexistent",
+    "tool_name": "Agent",
+    "tool_input": {
+     "prompt": "x",
+     "description": "d"
+    },
+    "tool_response": {
+     "status": "async_launched",
+     "agentId": "a9"
+    }
+   }
+  },
+  {
+   "event": "PostToolUse",
+   "matcher": "Agent",
+   "leg": "hooks.runtime_tripwire_em_check",
+   "route": "dispatch_event",
+   "evidence": "engine event table at agent-klabauter 68296425d0; parity on the installed release 3 is checked before this lands",
+   "payload": {
+    "hook_event_name": "PostToolUse",
+    "session_id": "<SESSION>",
+    "cwd": "<CWD>",
+    "transcript_path": "/nonexistent",
+    "tool_name": "Agent",
+    "tool_input": {
+     "prompt": "x",
+     "run_in_background": true
+    },
+    "tool_response": {
+     "status": "async_launched",
+     "agentId": "a9"
+    }
+   }
+  },
+  {
+   "event": "PostToolUse",
+   "matcher": "Write|Edit|MultiEdit|NotebookEdit|Agent|Workflow",
+   "leg": "hooks.postuse_advisory_dispatch",
+   "route": "dispatch_event",
+   "evidence": "EVENT_TABLE row; production runs this same op; check-dispatch-event-parity --corpus payloads for this tool are equal or recorded",
+   "payload_kind": "replay-only; this route was not proven by it",
+   "payload": {
+    "hook_event_name": "PostToolUse",
+    "session_id": "<SESSION>",
+    "cwd": "<CWD>",
+    "transcript_path": "/nonexistent",
+    "tool_name": "Write",
+    "tool_input": {
+     "command": "git status",
+     "file_path": "<CWD>/a.txt"
+    }
+   }
+  },
+  {
+   "event": "PostToolUse",
+   "matcher": "Skill|Agent|Workflow",
+   "leg": "hooks.watchdog_undischarged_next_move",
+   "route": "dispatch_event",
+   "evidence": "engine event table at agent-klabauter 68296425d0; parity on the installed release 3 is checked before this lands",
+   "payload": {
+    "hook_event_name": "PostToolUse",
+    "session_id": "<SESSION>",
+    "cwd": "<CWD>",
+    "transcript_path": "/nonexistent",
+    "tool_name": "Skill",
+    "tool_input": {
+     "skill": "coordinator:handoff"
+    },
+    "tool_response": {}
+   }
+  },
+  {
+   "event": "PostToolUse",
+   "matcher": "mcp__project-rag__.*",
+   "leg": "project_rag_abort_banner.py",
+   "route": "dispatch_event",
+   "evidence": "engine event table at agent-klabauter 68296425d0; parity on the installed release 3 is checked before this lands",
+   "payload": {
+    "hook_event_name": "PostToolUse",
+    "session_id": "<SESSION>",
+    "cwd": "<CWD>",
+    "transcript_path": "/nonexistent",
+    "tool_name": "mcp__project-rag__.*",
+    "tool_input": {
+     "command": "git status",
+     "file_path": "<CWD>/a.txt"
+    }
+   }
+  },
+  {
+   "event": "PreCompact",
+   "matcher": "",
+   "leg": "context-pressure-precompact.py",
+   "route": "python",
+   "reason": "differs: script prints the PM turns line, op returns {}",
+   "missing_op": "parity for hooks.context_pressure_precompact",
+   "payload": {
+    "hook_event_name": "PreCompact",
+    "session_id": "<SESSION>",
+    "cwd": "<CWD>",
+    "transcript_path": "/nonexistent",
+    "trigger": "auto"
+   }
+  },
+  {
+   "event": "PostToolUseFailure",
+   "matcher": "",
+   "leg": "postusefailure-cross-repo-memo-remediate.py",
+   "route": "python",
+   "reason": "differs: on a cross-repo-memo exit 127 the script and the op word the remediation differently (run on engine 1cb0ac9b)",
+   "missing_op": "the script's wording in hooks.postusefailure_cross_repo_memo_remediate",
+   "payload": {
+    "hook_event_name": "PostToolUseFailure",
+    "session_id": "<SESSION>",
+    "cwd": "<CWD>",
+    "transcript_path": "/nonexistent",
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "cross-repo-memo send"
+    },
+    "error": "Exit code 127\nzsh: command not found: cross-repo-memo",
+    "tool_response": "Exit code 127\nzsh: command not found: cross-repo-memo"
+   }
+  },
+  {
+   "event": "PostToolUseFailure",
+   "matcher": "",
+   "leg": "postusefailure-path-fault-advisory.py",
+   "route": "python",
+   "reason": "differs: for a command not found under a PATH holding <dir> the script advises and the op answers nothing, because it reads the warm server's PATH (run on engine 1cb0ac9b); its WebSearch ledger falls back to another settings home (read of the source)",
+   "missing_op": "the caller's PATH and the coordinator settings home in hooks.postusefailure_path_fault_advisory",
+   "payload": {
+    "hook_event_name": "PostToolUseFailure",
+    "session_id": "<SESSION>",
+    "cwd": "<CWD>",
+    "transcript_path": "/nonexistent",
+    "tool_name": "Read",
+    "tool_input": {
+     "file_path": "/x/nope/y.py"
+    },
+    "error": "File does not exist. ENOENT: no such file or directory /x/nope/y.py",
+    "tool_response": "File does not exist. ENOENT: no such file or directory /x/nope/y.py"
+   }
+  },
+  {
+   "event": "PostToolUseFailure",
+   "matcher": "SendMessage",
+   "leg": "postuse-sendmessage-unimatrix-route.py",
+   "route": "when-applies",
+   "evidence": "production-only; named in engine PRODUCTION_LEG_RULES, so --when-applies filters it; check-dispatch-event-parity --applicability",
+   "payload_kind": "replay-only; this route was not proven by it",
+   "payload": {
+    "hook_event_name": "PostToolUseFailure",
+    "session_id": "<SESSION>",
+    "cwd": "<CWD>",
+    "transcript_path": "/nonexistent",
+    "tool_name": "SendMessage",
+    "tool_input": {
+     "command": "git status",
+     "file_path": "<CWD>/a.txt"
+    }
+   }
+  },
+  {
+   "event": "PostToolUseFailure",
+   "matcher": "mcp__project-rag__.*",
+   "leg": "project_rag_abort_banner.py",
+   "route": "python",
+   "reason": "parity unproven: both sides were silent on the failed-call payload; --when-applies no longer filters this leg (not in engine PRODUCTION_LEG_RULES, so --when-applies would start it for any tool) and the engine has its own abort-banner op; the event stays on Python for the other legs",
+   "missing_op": "speaking proof for the engine's abort-banner op",
+   "payload_kind": "replay-only; this route was not proven by it",
+   "payload": {
+    "hook_event_name": "PostToolUseFailure",
+    "session_id": "<SESSION>",
+    "cwd": "<CWD>",
+    "transcript_path": "/nonexistent",
+    "tool_name": "mcp__project-rag__.*",
+    "tool_input": {
+     "command": "git status",
+     "file_path": "<CWD>/a.txt"
+    }
+   }
+  },
+  {
+   "event": "ConfigChange",
+   "matcher": "",
+   "leg": "guard-config-change-hookstack-selfdefence.py",
+   "route": "python",
+   "reason": "differs: on a local_settings edit the script and the op word the flag differently (run on engine 1cb0ac9b); it must also fire independent of the engine (allowlist: cannot)",
+   "missing_op": "an engine-independent op with the script's wording",
+   "payload": {
+    "hook_event_name": "ConfigChange",
+    "session_id": "<SESSION>",
+    "cwd": "<CWD>",
+    "transcript_path": "/nonexistent",
+    "source": "local_settings",
+    "file_path": "<CWD>/.claude/settings.local.json"
+   },
+   "payload_files": {
+    ".claude/settings.local.json": "{\"disableAllHooks\": true}"
+   }
+  },
+  {
+   "event": "SessionStart",
+   "matcher": "startup|resume",
+   "leg": "hook-launch-select.py",
+   "route": "python",
+   "reason": "SessionStart stays on Python: no op for project-rag-detect and codex heal",
+   "missing_op": "none for this leg; event held by hooks.project_rag_detect and hooks.session_start_codex_windowsapps_heal",
+   "payload_kind": "replay-only; this route was not proven by it",
+   "payload": {
+    "hook_event_name": "SessionStart",
+    "session_id": "<SESSION>",
+    "cwd": "<CWD>",
+    "transcript_path": "/nonexistent"
+   }
+  }
+ ],
+ "python_tools": [
+  "Write",
+  "Edit",
+  "MultiEdit",
+  "NotebookEdit",
+  "Workflow",
+  "EnterWorktree",
+  "ExitWorktree"
+ ],
+ "python_events": [
+  "ConfigChange",
+  "PostToolUseFailure",
+  "PreCompact",
+  "SessionEnd",
+  "SessionStart",
+  "Stop",
+  "SubagentStart",
+  "SubagentStop",
+  "UserPromptExpansion",
+  "UserPromptSubmit"
+ ],
+ "python_tool_legs": [
+  [
+   "PreToolUse",
+   "Write|Edit|MultiEdit|NotebookEdit",
+   "preuse-write-dispatch.py"
+  ],
+  [
+   "PreToolUse",
+   "Workflow",
+   "preuse-workflow-dispatch.py"
+  ],
+  [
+   "PreToolUse",
+   "EnterWorktree|ExitWorktree",
+   "block-worktree-tool.py"
+  ]
+ ],
+ "unmet": "Root-and-branch ask is UNMET for Write and Edit (write guards with no engine rule), Workflow, and every event with a python leg. The python route keeps the guards but does not count as done.",
+ "parity_corpus": {
+  "result": "55 payloads, 2 unexplained",
+  "unexplained": {
+   "PreToolUse-Bash_py.json": "thread caps come from guard-runaway-spawn.py, a PRODUCTION_ONLY leg that runs beside the door",
+   "PreToolUse-PowerShell.json": "thread caps come from guard-runaway-spawn.py, a PRODUCTION_ONLY leg that runs beside the door"
+  },
+  "recorded": "all other non-equal lines carry an engine-recorded reason (RECORDED_DIVERGENCES)"
+ },
+ "questions": {
+  "1_exec_form_from_path_and_missing_binary": {
+   "answer": "yes and yes",
+   "evidence": "claude -p (haiku, --setting-sources '', temp --settings) on this macOS host: exec-form {command:'hook-run'} ran its --when-applies child; an absent binary name left the Bash call unblocked"
+  },
+  "2_two_updatedInput_winner": {
+   "answer": "not fixed: the registration that finishes last wins",
+   "evidence": "claude -p (haiku, --setting-sources '', temp --settings) on this macOS host: A delayed 0s/B 2s -> B's command ran; A 2s/B 0s -> A's. so the filtered Bash and PowerShell guards run with --no-rewrite and dispatch_event alone rewrites"
+  },
+  "3_exit_2_through_when_applies_with_advisory": {
+   "answer": "yes, exit 2 passes through",
+   "evidence": "hook-run --stdin-hook --advisory --when-applies=guard-runaway-spawn -- sh -c \"exit 2\": rc 2 for a python command, rc 0 (not started) for ls"
+  },
+  "4_deny_holds_over_allow": {
+   "answer": "yes",
+   "evidence": "claude -p (haiku, --setting-sources '', temp --settings) on this macOS host: one registration deny, one allow -> blocked with the deny reason"
+  }
+ }
+}

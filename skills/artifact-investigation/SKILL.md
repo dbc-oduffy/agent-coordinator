@@ -31,8 +31,8 @@ at no other time.
 
 ## Degraded mode
 
-No stage is wired to a sibling tool yet; each sibling primitive wires in as it lands. For every
-stage whose sibling primitive has not landed, the run record writes `coverage: unknown` for that
+Only native-binary ingest (Gates step 4) and the ledger writer (step 5) are wired to a sibling tool;
+the rest wire in as they land. For every stage whose sibling primitive has not landed, the run record writes `coverage: unknown` for that
 stage, labelled provisional, and the investigation's conclusions name that stage as unchecked.
 `coverage: unknown` is a provisional label, not a record shape: project-rag owns the record shape
 for unknowns and claims. A stage is never reported covered because it was skipped.

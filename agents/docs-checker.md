@@ -98,7 +98,7 @@ No prose edits, comment-wording changes, or structural rewrites; no edits to des
 
 ### Required Behavior After Applying Edits
 
-After all inline edits, write a sidecar at `state/review-findings/{timestamp}-docs-checker-edits.md` (`{timestamp}` filename-safe UTC via `coordinator-safe-name timestamp`). **Stage all edits as one discrete diff** — the EM turns this into one git-revertible commit. Every edit is a YAML list entry:
+After all inline edits, write a sidecar at `state/review-findings/<YYYY-MM>/{timestamp}-docs-checker-edits.md` (`{timestamp}` filename-safe UTC via `coordinator-safe-name timestamp`). **Stage all edits as one discrete diff** — the EM turns this into one git-revertible commit. Every edit is a YAML list entry:
 
 ```yaml
 - file: <path>
@@ -129,7 +129,7 @@ Fill the verification table into the brief-named sidecar path (no hand-authored 
 **Artifact:** [path or description]
 **Claims checked:** N
 **Verified:** X | **Unverified:** Y | **Incorrect:** Z | **Auto-fixed:** W
-**Edits sidecar:** state/review-findings/{timestamp}-docs-checker-edits.md (omit if none) — `{timestamp}` filename-safe UTC via `coordinator-safe-name timestamp`.
+**Edits sidecar:** state/review-findings/<YYYY-MM>/{timestamp}-docs-checker-edits.md (omit if none) — `{timestamp}` filename-safe UTC via `coordinator-safe-name timestamp`.
 
 ### Verification Table
 | # | Claim | Source | Status | Action | Detail |

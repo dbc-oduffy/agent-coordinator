@@ -247,4 +247,4 @@ own work sits inside that commit. A baton that says "re-do this" against work al
 than no baton.
 
 Prior runs: `state/recovery/2026-07-01-crash/` (18 sessions, Terminal `0xc0000005`, cause attributed),
-`state/recovery/2026-08-23-crash/` (~65 transcripts, six repos, no OS-logged fault).
+`state/recovery/2026-08/2026-08-23-crash/` (~65 transcripts, six repos, no OS-logged fault).

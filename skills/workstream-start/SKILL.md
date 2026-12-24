@@ -82,7 +82,7 @@ menu, no "what should this agent work on?", no "want me to proceed?" Read any re
 not yet in context, then **route the first action item** per pickup (`skills/pickup/SKILL.md`). Multiple next steps → execute in order
 unless the PM redirects.
 
-**Fresh work, including confident XS, sizing-only or research-only?** Follow the warp-ask entry and receipt instructions in the loaded peer block under [When the PM addresses you as EM](../../templates/unimatrix/peer-doctrine.md#when-the-pm-addresses-you-as-em).
+**Fresh work, including confident XS, sizing-only or research-only?** Do it yourself only if it is quick and you are sure of it, otherwise submit it through engine-ask ([When the PM addresses you as EM](../../templates/unimatrix/peer-doctrine.md#when-the-pm-addresses-you-as-em)).
 
 > **Do not ask whether to dispatch** — invoking this skill IS the request; it dissolves no gate this skill's own body names.
 

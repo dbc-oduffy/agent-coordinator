@@ -6,7 +6,7 @@
 <!-- `ToolSearch("select:...")` incantation and the snake_case-fallback caveat — zero -->
 <!-- per-consumer customization. Relocated from 3 byte-identical resident carriers -->
 <!-- (senior-front-end, staff-data-sci, staff-ux) per -->
-<!-- state/audits/2026-08-06-cross-body-duplication-census.md § Span 3. Also wired to staff-eng, -->
+<!-- state/audits/2026-08/2026-08-06-cross-body-duplication-census.md § Span 3. Also wired to staff-eng, -->
 <!-- eng-director, and executor: those three carried independently-worded paraphrases of the same -->
 <!-- fact ("try the underscore variant" / "snake_case fallback if empty" / "retry with -->
 <!-- underscores") — leaving three divergent hand-written paraphrases beside one canonical -->

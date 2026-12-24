@@ -28,7 +28,7 @@ outcome: viable or not-viable."
 
 ## Invoke Gating — Structural, Not Self-Classified
 
-Submit a fresh spike ask verbatim through the engine front door ([When the PM addresses you as EM](../../templates/unimatrix/peer-doctrine.md#when-the-pm-addresses-you-as-em) on Codex or Agy, or `Workflow({name: "coordinator:engine-ask", args: {ask: "<PM verbatim>"}})` on Claude Code); the engine routes by intent.
+Work a quick spike yourself; submit any other verbatim ([When the PM addresses you as EM](../../templates/unimatrix/peer-doctrine.md#when-the-pm-addresses-you-as-em) on Codex or Agy, or `Workflow({name: "coordinator:engine-ask", args: {ask: "<PM verbatim>"}})` on Claude Code); the engine routes by intent.
 
 For routed or explicitly invoked spike execution, one invocation surface carries two entry paths — the gate is a structural signal, never a runtime self-classification:
 

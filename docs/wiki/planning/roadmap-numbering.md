@@ -143,6 +143,10 @@ When a plan ports logic from a reference implementation (another repo, upstream 
   verify entry" transfers its shape, not its dependency graph — re-derive who owns the op from
   which repo the dependencies actually live in.
 
+**Derive a status predicate from the schema enum, not from what is on disk.** A liveness predicate over roadmap or goal records classifies every value in the kind's schema `status.enum` as live, terminal or intermediate-not-live. An unrecognised value refuses and never defaults to live. A disk census is narrower than the schema: a predicate bound to it would refuse on `achieved`, a goal's normal success state. The roadmap schema also declares two vocabularies on one field, so the predicate must say explicitly whether it reconciles them or refuses to span them.
+
+_Source dated 2026-09-07; only its names were checked against current code._
+
 ## Verify-Before-Prescribe Rules
 
 - **Grep a field's declared type before prescribing a rewrite of its value.** A generated enum or

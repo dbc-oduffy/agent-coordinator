@@ -18,6 +18,9 @@ repeat for `--settle-passes` passes, then prints that last pass. Each leg is tim
 and counted with an audit hook on `open`, `os.listdir` and `os.scandir`; `_tick_other` is the tick's own
 code around the legs and `_other_threads` is the process CPU no tick thread spent (threads a leg starts).
 
+Without `--work-dir` the copy is a mirror kept between runs, one per source list: only files whose size or
+mtime differ are copied again, and everything but the record folders is rebuilt.
+
 The private copy never touches a live repo: records are copied with timestamps kept, pids and session ids
 live on this machine are replaced, and every spawn other than `git` is refused in the measured processes
 (a refused spawn is counted as `blocked_spawns`). The private settings home leaves `paths.scratch_root` and
@@ -32,11 +35,13 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import hashlib
 import inspect
 import json
 import os
 import re
 import shutil
+import stat
 import sys
 import tempfile
 import threading
@@ -154,13 +159,128 @@ def init_checkout(dest: Path) -> None:
     _git(dest, ["commit", "-q", "--allow-empty", "-m", "measure base"])
 
 
+def _remove(path: Path) -> None:
+    """Delete a file, link or folder, making a read-only entry writable when the platform refuses it."""
+
+    def retry(func: Callable[[str], None], target: str, _exc: object) -> None:
+        os.chmod(target, stat.S_IRWXU)
+        func(target)
+
+    if path.is_symlink() or not path.is_dir():
+        try:
+            path.unlink()
+        except FileNotFoundError:
+            pass
+        except PermissionError:
+            retry(os.unlink, str(path), None)
+    else:
+        shutil.rmtree(path, **{"onexc" if sys.version_info >= (3, 12) else "onerror": retry})
+
+
 def _copy_tree(src: Path, dst: Path) -> int:
-    """Copy `src` over `dst` keeping timestamps, folders included; the number of files copied."""
-    if not src.is_dir():
+    """Make `dst` match `src`, keeping file and folder timestamps; the number of files copied.
+
+    A file is copied only when its size or mtime_ns differs, and what `src` lacks is deleted from `dst`.
+    invariant: symlinks are left out, since a copied absolute link would lead the measured engine back into the live repo."""
+    if src.is_symlink() or not src.is_dir():
+        if os.path.lexists(dst):
+            _remove(dst)
         return 0
-    count = sum(len(files) for _, _, files in os.walk(src))
-    shutil.copytree(src, dst, symlinks=True, copy_function=shutil.copy2, dirs_exist_ok=True)
-    return count
+    if dst.is_symlink() or (os.path.lexists(dst) and not dst.is_dir()):
+        _remove(dst)
+    dst.mkdir(parents=True, exist_ok=True)
+    with os.scandir(dst) as entries:
+        have = {entry.name: entry for entry in entries}
+    copied = 0
+    with os.scandir(src) as entries:
+        wanted = [entry for entry in entries if not entry.is_symlink()]
+    for entry in wanted:
+        old = have.pop(entry.name, None)
+        target = dst / entry.name
+        if entry.is_dir(follow_symlinks=False):
+            copied += _copy_tree(Path(entry.path), target)
+            continue
+        try:
+            new = entry.stat(follow_symlinks=False)
+            if old is not None:
+                if old.is_file(follow_symlinks=False):
+                    st = os.lstat(target)
+                    if (st.st_size, st.st_mtime_ns) == (new.st_size, new.st_mtime_ns):
+                        continue
+                _remove(target)
+            shutil.copy2(entry.path, target)
+        except FileNotFoundError:  # the live source dropped it mid-walk
+            continue
+        copied += 1
+    for name in have:
+        _remove(dst / name)
+    shutil.copystat(src, dst)
+    return copied
+
+
+def _repo_copy(work: Path, index: int, src: Path) -> Path:
+    return work / "repos" / f"{index}-{src.name}"
+
+
+def mirror_dir(sources: list) -> Path:
+    """The persistent work folder for this source list, under the managed temp root."""
+    from coordinator_core.temp_layout import managed_tempdir
+
+    key = hashlib.sha256("\n".join(str(src) for src in sources).encode("utf-8")).hexdigest()[:16]
+    path = managed_tempdir() / "warm-idle-mirror" / key
+    path.mkdir(parents=True, exist_ok=True)
+    return path
+
+
+def wipe_mirror(work: Path, sources: list) -> None:
+    """Delete everything in the tool's own mirror except the copied record folders."""
+    keep = {_repo_copy(work, i, src) / rel for i, src in enumerate(sources) for rel in REPO_RECORD_DIRS}
+    keep.update(work / "settings" / rel for rel in SETTINGS_RECORD_DIRS)
+    keep.update(work.glob("settings/machine-local/engine-records/*/coordinator-warp-stage-waits"))
+    above = {parent for path in keep for parent in path.parents}
+
+    def prune(folder: Path) -> None:
+        for path in list(folder.iterdir()):
+            real_dir = path.is_dir() and not path.is_symlink()
+            if real_dir and path in keep:
+                continue
+            if real_dir and path in above:
+                prune(path)
+            else:
+                _remove(path)
+
+    prune(work)
+
+
+@contextlib.contextmanager
+def _work_dir(requested: Optional[str], sources: list) -> Iterator[Path]:
+    """The private work folder: `requested` as is, else the locked and wiped mirror, else a fresh temp dir."""
+    if requested:
+        work = Path(requested).resolve()
+        work.mkdir(parents=True, exist_ok=True)
+        yield work
+        return
+    from coordinator_core.locked_write import _plat_try_lock, _plat_unlock
+    from coordinator_core.temp_layout import make_managed_temp_dir
+
+    mirror = mirror_dir(sources)
+    fd = os.open(mirror.with_name(mirror.name + ".lock"), os.O_RDWR | os.O_CREAT, 0o600)
+    try:
+        if _plat_try_lock(fd):
+            try:
+                wipe_mirror(mirror, sources)
+                yield mirror
+            finally:
+                _plat_unlock(fd)
+            return
+    finally:
+        os.close(fd)
+    print("another run holds the mirror; copying into a fresh temp dir", file=sys.stderr, flush=True)
+    fresh = make_managed_temp_dir("warm-idle-cpu-measure")
+    try:
+        yield fresh
+    finally:
+        shutil.rmtree(fresh, ignore_errors=True)
 
 
 def _stage_wait_dir(root: Path) -> Optional[Path]:
@@ -279,7 +399,7 @@ def build_fixture(
     copied: dict = {}
     for index, src in enumerate(sources):
         src = Path(src).resolve()
-        dst = work / "repos" / f"{index}-{src.name}"
+        dst = _repo_copy(work, index, src)
         init_checkout(dst)
         counts = {rel: _copy_tree(src / rel, dst / rel) for rel in REPO_RECORD_DIRS}
         waits_src, waits_dst = src_waits.get(src), _stage_wait_dir(dst)
@@ -289,9 +409,8 @@ def build_fixture(
         repos.append(dst)
     home.mkdir(parents=True, exist_ok=True)
     for rel in SETTINGS_RECORD_DIRS:
-        copied.setdefault("settings", {})[rel] = (
-            _copy_tree(real_settings_home / rel, home / rel) if real_settings_home else 0
-        )
+        source = real_settings_home / rel if real_settings_home else home / "absent"
+        copied.setdefault("settings", {})[rel] = _copy_tree(source, home / rel)
     write_settings_home(home, repos, idle_minutes=idle_minutes)
     alive = psutil.pid_exists
     sids = live_session_ids(home, alive)
@@ -746,7 +865,7 @@ def _parser() -> argparse.ArgumentParser:
     p.add_argument("--engine-root", help="measure this engine tree (a directory holding coordinator_core/)")
     p.add_argument("--legs", action="store_true", help="per-leg cpu_ms, opens and listings per pass")
     p.add_argument("--repo", action="append", default=[], help="source repo to copy (repeatable; default: registered repos)")
-    p.add_argument("--work-dir", help="private work directory (default: a managed temp dir removed at exit)")
+    p.add_argument("--work-dir", help="private work directory (default: a mirror kept in the managed temp root between runs)")
     p.add_argument("--sample-secs", type=float, default=SAMPLE_SECS)
     p.add_argument("--settle-min", type=float, default=SETTLE_MIN_SECS)
     p.add_argument("--settle-max", type=float, default=SETTLE_MAX_SECS)
@@ -774,18 +893,10 @@ def main(argv: Optional[list] = None, *, pair_factory: Optional[Callable[..., An
     if not sources:
         out(json.dumps({"error": "no source repo holds record folders; pass --repo"}))
         return EXIT_INVALID
-    if args.work_dir:
-        work = Path(args.work_dir).resolve()
-        work.mkdir(parents=True, exist_ok=True)
-        cleanup = False
-    else:
-        from coordinator_core.temp_layout import make_managed_temp_dir
-
-        work, cleanup = make_managed_temp_dir("warm-idle-cpu-measure"), True
     minutes = max(IDLE_MINUTES_FLOOR, int((args.settle_max + args.seconds) / 60) + 30)
     src_waits = {src: _stage_wait_dir(src) for src in sources}
-    home = work / "settings"
-    try:
+    with _work_dir(args.work_dir, sources) as work:
+        home = work / "settings"
         with private_env(home, work, stub=True) as log:
             fixture = build_fixture(
                 sources, src_waits, work, real_home, idle_minutes=minutes,
@@ -796,9 +907,6 @@ def main(argv: Optional[list] = None, *, pair_factory: Optional[Callable[..., An
                 _install_spawn_stub()
                 return run_legs(args, out)
             return run_default(args, pair_factory or RealPair, out)
-    finally:
-        if cleanup:
-            shutil.rmtree(work, ignore_errors=True)
 
 
 if __name__ == "__main__":

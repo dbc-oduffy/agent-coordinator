@@ -6,9 +6,16 @@ status: active
 
 # Group-EM standing
 
-The Group EM has **no control flow** over peer sessions. Peers are independent Claude Code
+The Group EM has **no control flow** over peer sessions. Peers are independent
 sessions the Group EM cannot route, halt, or override — not its subagents. Its authority is
 delegated by the PM, not enforced by control flow.
+
+## Any supported engine may hold it
+
+Claude, Codex, Agy, Grok, Vibe and Muse sessions can all be the Group EM, and a verified holder has
+the same authority on each. Claude is the suggestion; Codex is accepted without remark; the other
+four earn the PM one warning that they are untested in the role, at the moment of choice or entry,
+and are never refused. A peer never discounts a verified holder for its engine.
 
 ## What standing does deliver
 
@@ -26,9 +33,10 @@ claims and confused-deputy propagation — a compromised or manipulated agent as
 does not hold — are documented risks in the wider multi-agent literature; resolving from the
 record rather than the claim is the mitigation available here.
 
-The record proves who claimed the standing, not who granted it. Authority also needs proof that a
-human typed `/group-em` in the holder's own session, which only the harness can stamp
-(`origin.kind: human` on the holder's transcript). The engine's `read_authoritative` checks for that stamp,
+The record proves who claimed the standing, not who granted it. Authority also needs proof that the
+PM entered it: a human typed `/group-em` in the holder's own session, or started that session in the
+group-em home. Only the harness, or Cockpit for the sessions it launches, can stamp either one. The
+engine's `read_authoritative` checks for that stamp,
 and the SessionStart presence line grants the PM-delegated clause only when it is found. Any other
 claimant is unverified and gets treated as an ordinary peer. Tripwire:
 `GROUP-EM-AUTHORITY-REQUIRES-A-HUMAN-TYPED-ENTRY`.

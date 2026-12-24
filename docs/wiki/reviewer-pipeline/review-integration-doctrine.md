@@ -125,6 +125,10 @@ outside its own slice; a missed `Edit` is re-read and re-applied. Kira
 changed lines per dispatch) and logs each finding past it `"status": "handed-off"`, target file
 and change described, for an executor chunk the EM routes; Kira never re-implements it. The EM sweeps `verify` over every sidecar and lands one scoped commit.
 
+Worked case, observed 2026-10-23: serial plan review was measured as a cost driver. In one XL run, plan plus plan review took 41% of the time and 48% of the cost before any code was written. The PM ruled the unconditional serial order too cautious for chatty runs, where reviewers can tell each other through the mailbox when a finding shifts a peer's ground. The change was one of ordering only: the size ladder still decided which reviewers ran.
+
+_Source dated 2026-10-23; not checked against current code._
+
 ## No integration pass
 
 There is no separate integrator agent and no integrate remit. Every reviewer applies its own

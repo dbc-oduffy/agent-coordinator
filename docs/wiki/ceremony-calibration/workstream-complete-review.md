@@ -797,3 +797,23 @@ recurred within the hour on a different directory (3,301 staged deletions); chec
 **Before escalating a mass-deletion read as data loss, check whether the content moved to a
 known local/ignored mirror.** One `ls` against the obvious candidate location settles it far
 cheaper than an escalation the PM then has to re-diagnose.
+
+## Closing from an old record: re-derive before acting
+
+Worked case, observed 2026-09-07: a workstream was closed three weeks after its work landed. The instrument its handoff prescribed for writing review records no longer existed, all six commit shas it named failed to resolve in the clone, and its branch was gone. The first act was a live re-derivation of the uncovered set, not execution of the record's commit list.
+
+Points that carry over:
+
+- Write a per-commit range as `<sha>~1..<sha>`, never with `^`: `cmd.exe` eats a literal `^` in argv on Windows.
+- A `review_receipt:` is spliced at spawn, so a crashed or still-running reviewer carries one identical to a finished reviewer's. Confirm the return (`scan_dispatch_output`) before reading `gates.review_receipt` as green.
+- Sessions that closed under the retired review-trail mechanism are not revisited, and no trail records are backfilled. Reviewing their commits retroactively is the same backfill.
+
+_Source dated 2026-09-07; only its names were checked against current code._
+
+## A `review_trail` refusal is not a close blocker
+
+A refusal from `review_trail` is a retired op answering, not a blocker. A close whose reviewers stamped receipts is reviewed, so do not hand it back as blocked because the dead op declined.
+
+Do not revive `review_trail.write`, its CLI or any hand-rolled equivalent: it is a kill, and a kill is permanent.
+
+_Source dated 2026-09-07; only its names were checked against current code._

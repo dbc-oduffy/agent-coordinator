@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import sys
 from pathlib import Path
@@ -27,7 +28,6 @@ EXPECTED_HOOK_EVENTS = (
     "PostToolUse",
     "PreCompact",
     "PostToolUseFailure",
-    "CwdChanged",
     "ConfigChange",
 )
 
@@ -117,8 +117,93 @@ def resolve_exec_python3(
     }
 
 
+_DISPATCHER_PATH = "${CLAUDE_PLUGIN_ROOT}/hooks/scripts/" + fail_open_launcher.DISPATCHER_SCRIPT
+
+
+def _check_dispatcher_args(event: str, args, loader: str) -> None:
+    if not isinstance(args, list) or len(args) != 5:
+        raise AssertionError(f"{event}: expected 5-element args, got {args!r}")
+    if args[0] != "-c":
+        raise AssertionError(f"{event}: expected args[0] == '-c', got {args[0]!r}")
+    if args[1] != loader:
+        raise AssertionError(f"{event}: args[1] does not match expected fail_open_launcher loader")
+    if args[2] != _DISPATCHER_PATH:
+        raise AssertionError(f"{event}: unexpected args[2]={args[2]!r}")
+    if args[3] != event:
+        raise AssertionError(f"{event}: expected args[3]=={event!r}, got {args[3]!r}")
+    if args[-1] != fail_open_launcher.BOOTSTRAP_PATH:
+        raise AssertionError(f"{event}: unexpected args[-1]={args[-1]!r}")
+
+
+def _check_when_applies(event: str, legs: list, args: list) -> None:
+    expected = ["-c", fail_open_launcher.LOADER, _DISPATCHER_PATH, event, "--only",
+                ",".join(leg + ".py" for leg in legs), fail_open_launcher.BOOTSTRAP_PATH]
+    # beside dispatch_event, which rewrites the command itself, a filtered leg may only deny
+    if args != expected and args != [*expected[:-1], "--no-rewrite", expected[-1]]:
+        raise AssertionError(f"{event}: filtered registration must run the dispatcher --only its own legs, got {args!r}")
+
+
+def _single_hook(event: str, group: dict) -> dict:
+    hook_list = group.get("hooks")
+    if not isinstance(hook_list, list) or len(hook_list) != 1:
+        raise AssertionError(f"{event}: expected 1 hook entry, got {hook_list!r}")
+    hook = hook_list[0]
+    if hook.get("type") != "command":
+        raise AssertionError(f"{event}: expected type 'command', got {hook.get('type')!r}")
+    if hook.get("shell"):
+        raise AssertionError(f"{event}: exec-form hook must not set 'shell'")
+    return hook
+
+
+def _check_python_tools_are_mapped(event: str, matchers: list, hooks_json_path: Path) -> None:
+    """Beside direct registrations, a full-dispatcher matcher names only tools the launch map keeps on Python."""
+    path = hooks_json_path.parent / "direct-launch-map.json"
+    entries = json.loads(path.read_text(encoding="utf-8")).get("entries", []) if path.is_file() else []
+    kept = [e.get("matcher") or ".*" for e in entries if e.get("event") == event and e.get("route") == "python"]
+    unmapped = [t for m in matchers for t in m.split("|") if not any(re.fullmatch(k, t) for k in kept)]
+    if unmapped:
+        raise AssertionError(f"{event}: Python registration covers tools the launch map does not keep on Python: {unmapped}")
+
+
+_SPLIT_EVENTS = ("PreToolUse", "PostToolUse")
+
+
+def _check_event(event: str, entries: list, hooks_json_path: Path) -> None:
+    """One full-dispatcher registration per event; the tool events may use direct and filtered ones."""
+    if not isinstance(entries, list) or not entries or (event not in _SPLIT_EVENTS and len(entries) != 1):
+        raise AssertionError(f"{event}: expected 1 matcher block, got {len(entries) if isinstance(entries, list) else type(entries)}")
+    python_matchers, direct, workflow_covered = [], 0, False
+    filtered, event_tools = [], set()
+    for group in entries:
+        hook = _single_hook(event, group)
+        matcher = group.get("matcher") or ""
+        shape = fail_open_launcher.direct_shape(hook)
+        if shape and event in _SPLIT_EVENTS and (matcher or event == "PostToolUse"):
+            direct += 1
+            if shape[0] == "when-applies":
+                _check_when_applies(event, shape[1], shape[2])
+                filtered.append((matcher, "--no-rewrite" in shape[2]))
+            elif shape[1] == "hooks.dispatch_event":
+                event_tools.update(matcher.split("|"))
+            continue
+        if hook.get("command") != "python3":
+            raise AssertionError(f"{event}: expected command 'python3', got {hook.get('command')!r}")
+        workflow = event == "PreToolUse" and (not matcher or re.fullmatch(matcher, "Workflow") is not None)
+        workflow_covered = workflow_covered or workflow
+        _check_dispatcher_args(event, hook.get("args"),
+                               fail_open_launcher.WORKFLOW_LOADER if workflow else fail_open_launcher.LOADER)
+        python_matchers.append(matcher)
+    if event == "PreToolUse" and not workflow_covered:
+        raise AssertionError(f"{event}: no dispatcher registration covers Workflow with WORKFLOW_LOADER")
+    for matcher, deny_only in filtered:
+        if event == "PreToolUse" and not deny_only and event_tools & {"Bash", "PowerShell"} & set(matcher.split("|")):
+            raise AssertionError(f"{event}: filtered {matcher} registration beside dispatch_event needs --no-rewrite")
+    if direct:
+        _check_python_tools_are_mapped(event, python_matchers, hooks_json_path)
+
+
 def verify_hooks_json_entries(hooks_json_path: str | Path) -> dict:
-    """Assert all 13 event registrations in ``hooks.json`` match ``fail_open_launcher.wrap_command_exec``."""
+    """Assert ``hooks.json`` registers only the accepted launch shapes for all 12 events."""
     doc = json.loads(Path(hooks_json_path).read_text(encoding="utf-8"))
     hooks_map = doc.get("hooks")
     if not isinstance(hooks_map, dict):
@@ -130,37 +215,6 @@ def verify_hooks_json_entries(hooks_json_path: str | Path) -> dict:
         raise AssertionError(f"hooks.json event mismatch: missing={missing}, extra={extra}")
 
     for event in EXPECTED_HOOK_EVENTS:
-        entries = hooks_map[event]
-        if not isinstance(entries, list) or len(entries) != 1:
-            raise AssertionError(f"{event}: expected 1 matcher block, got {len(entries) if isinstance(entries, list) else type(entries)}")
-        hook_list = entries[0].get("hooks")
-        if not isinstance(hook_list, list) or len(hook_list) != 1:
-            raise AssertionError(f"{event}: expected 1 hook entry, got {hook_list!r}")
-        hook = hook_list[0]
-        if hook.get("type") != "command":
-            raise AssertionError(f"{event}: expected type 'command', got {hook.get('type')!r}")
-        if hook.get("shell"):
-            raise AssertionError(f"{event}: exec-form hook must not set 'shell'")
-        if hook.get("command") != "python3":
-            raise AssertionError(f"{event}: expected command 'python3', got {hook.get('command')!r}")
-
-        expected_loader = (
-            fail_open_launcher.WORKFLOW_LOADER
-            if event == "PreToolUse"
-            else fail_open_launcher.LOADER
-        )
-        args = hook.get("args")
-        if not isinstance(args, list) or len(args) != 5:
-            raise AssertionError(f"{event}: expected 5-element args, got {args!r}")
-        if args[0] != "-c":
-            raise AssertionError(f"{event}: expected args[0] == '-c', got {args[0]!r}")
-        if args[1] != expected_loader:
-            raise AssertionError(f"{event}: args[1] does not match expected fail_open_launcher loader")
-        if args[2] != "${CLAUDE_PLUGIN_ROOT}/hooks/scripts/hook-dispatch.py":
-            raise AssertionError(f"{event}: unexpected args[2]={args[2]!r}")
-        if args[3] != event:
-            raise AssertionError(f"{event}: expected args[3]=={event!r}, got {args[3]!r}")
-        if args[-1] != fail_open_launcher.BOOTSTRAP_PATH:
-            raise AssertionError(f"{event}: unexpected args[-1]={args[-1]!r}")
+        _check_event(event, hooks_map[event], Path(hooks_json_path))
 
     return {"ok": True, "events": list(EXPECTED_HOOK_EVENTS), "count": len(EXPECTED_HOOK_EVENTS)}

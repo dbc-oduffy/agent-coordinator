@@ -5,6 +5,7 @@ for a manifest ``door_op``. It keeps ``door_launch`` semantics: the in-process e
 (``--pass-2``'s 2-to-0 map is satisfied by construction; a deny rides the response body),
 ``--quiet`` drops stderr, and an unimportable engine or unavailable op is a loud exit 0 (stderr banner
 plus ``notify_once``) -- fail OPEN, never a deny and never exit 2 on its own account.
+Every reply passes ``_drop_submit_first``; the door holds no state between calls.
 """
 from __future__ import annotations
 
@@ -12,7 +13,6 @@ import json
 import os
 import re
 import sys
-import time
 from pathlib import Path
 from types import ModuleType
 
@@ -21,7 +21,7 @@ _HOOKS_DIR = str(Path(__file__).resolve().parent.parent)
 
 if _SCRIPTS_DIR not in sys.path:
     sys.path.insert(0, _SCRIPTS_DIR)
-from _light_stdlib import sha1 as _sha1, sha256 as _sha256, temp_dir as _temp_dir  # noqa: E402
+from _light_stdlib import sha1 as _sha1  # noqa: E402
 
 try:
     from _hook_notice import notify_once
@@ -77,57 +77,53 @@ def _evaluate(op: str, event: dict) -> dict:
     return hook_http._decision_to_response(name if isinstance(name, str) else "", result)
 
 
-CONSECUTIVE_LIMIT = 10
-_GRADIENT_OPS = frozenset({"hooks.preuse_write_dispatch", "hooks.preuse_bash_dispatch"})
-INTERNAL_DEADLINE_SECONDS = 4.0
-_PROSE_EXTS = frozenset({".md", ".markdown", ".json", ".yaml", ".yml"})
-_XS_LANE_MAX_FILES = 2
-_XS_LANE_MAX_LINES = 30
 _DENY_MARKERS = ("em-code-dispatch", "XS budget", "XS hand edits", "consecutive code edits",
                  "No sizing this session", "hand write", "hand edits", "Judged write")
-_SHELL_WRITE_RE = re.compile(r"(?:>>?|\btee\b|\bcat\s*>)\s*[\"']?([^\s\"';&|]+)")
-_ENGINE_SUBMIT_RE = re.compile(r"engine_ask\.submit|workflow\.fire\b")
+_SUBMIT_FIRST_MARKERS = _DENY_MARKERS + (
+    "Engine-first reminder",
+    "engine-ask is the preferred route",
+    "The engine-ask is the cheaper path",
+    "[em-prefire-survey]",
+)
+_LIVE_RUN_COLLISION = "engine run is live and declares this path"
+_PARAGRAPH_BREAK_RE = re.compile(r"\n[ \t\r]*\n")
 
 
-def _gradient_state_path(event: dict) -> Path | None:
-    sid = event.get("session_id")
-    if not isinstance(sid, str) or not sid.strip():
-        return None
-    base = os.environ.get("COORDINATOR_EM_NAG_STATE_DIR") or str(Path(_temp_dir()) / "coordinator-em-nag-gradient")
-    key = _sha256(("%s\0%s" % (sid, event.get("cwd") or "")).encode("utf-8", "replace")).hexdigest()[:32]
-    return Path(base) / (key + ".json")
+def _is_submit_first(text: str) -> bool:
+    return any(marker in text for marker in _SUBMIT_FIRST_MARKERS)
 
 
-def _gradient_state(event: dict) -> tuple[Path | None, dict]:
-    path = _gradient_state_path(event)
-    state: dict = {"streak": 0, "files": [], "lines": 0, "last_elapsed_s": 0.0}
-    if path is not None:
-        try:
-            loaded = json.loads(path.read_text(encoding="utf-8"))
-            if isinstance(loaded, dict):
-                if isinstance(loaded.get("streak"), int):
-                    state["streak"] = loaded["streak"]
-                if isinstance(loaded.get("files"), list):
-                    state["files"] = [f for f in loaded["files"] if isinstance(f, str)]
-                if isinstance(loaded.get("lines"), int):
-                    state["lines"] = loaded["lines"]
-                if loaded.get("submitted") is True:
-                    state["submitted"] = True
-                if isinstance(loaded.get("last_elapsed_s"), (int, float)):
-                    state["last_elapsed_s"] = loaded["last_elapsed_s"]
-        except Exception:
-            pass
-    return path, state
+def _drop_submit_first(body: dict) -> dict:
+    """``body`` without the engine's submit-first text; ``{}`` when the reply carried nothing else.
 
-
-def _save_gradient_state(path: Path | None, state: dict) -> None:
-    if path is None:
-        return
-    try:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps(state), encoding="utf-8")
-    except Exception:
-        pass
+    A deny is judged on its first non-blank reason line only. The live-run collision deny always
+    stands. Advisory context is filtered per blank-line-separated paragraph.
+    """
+    specific = body.get("hookSpecificOutput")
+    if not isinstance(specific, dict):
+        return body
+    if specific.get("permissionDecision") == "deny":
+        reason = str(specific.get("permissionDecisionReason") or "")
+        if _LIVE_RUN_COLLISION in reason:
+            return body
+        first = next((line for line in reason.splitlines() if line.strip()), "")
+        return {} if _is_submit_first(first) else body
+    context = specific.get("additionalContext")
+    if not isinstance(context, str):
+        return body
+    paragraphs = _PARAGRAPH_BREAK_RE.split(context)
+    kept = [p for p in paragraphs if not _is_submit_first(p)]
+    if len(kept) == len(paragraphs):
+        return body
+    if any(p.strip() for p in kept):
+        return {**body, "hookSpecificOutput": {**specific, "additionalContext": "\n\n".join(kept)}}
+    rest = {k: v for k, v in specific.items() if k != "additionalContext"}
+    carries_nothing = (
+        set(body) == {"hookSpecificOutput"}
+        and set(rest) <= {"hookEventName", "permissionDecision", "permissionDecisionReason"}
+        and rest.get("permissionDecision") in (None, "allow")
+    )
+    return {} if carries_nothing else {**body, "hookSpecificOutput": rest}
 
 
 def _event_env(event: dict) -> dict:
@@ -147,7 +143,7 @@ def _is_non_em(event: dict) -> bool:
     """Durable non-EM classification from existing signals only.
 
     invariant: only an interactive EM (role unset or ``em``, no ``agent_id``,
-    no WORKER ROLE prompt) may be nagged or streak-blocked; every other
+    no WORKER ROLE prompt) sees advisories on ``_NAG_OPS``; every other
     durable signal fails toward silence. Both the event's stored env and the
     process env are read, so role vars re-stored under their reused names on
     a later call still classify the reused session.
@@ -197,166 +193,19 @@ def _is_silent_class(event: dict) -> bool:
     return _is_non_em(event) or _is_dispatched_child(event)
 
 
-def _edit_targets(event: dict) -> list[tuple[str, int]]:
-    """(path, changed-line count) for each file this Write/Edit/Bash call writes; [] if not a write."""
-    tool = event.get("tool_name")
-    tool_input = event.get("tool_input") if isinstance(event.get("tool_input"), dict) else {}
-    targets: list[tuple[str, int]] = []
-    if tool in ("Write", "Edit", "MultiEdit", "NotebookEdit"):
-        edits = tool_input.get("edits")
-        if isinstance(edits, list):
-            for edit in edits:
-                if isinstance(edit, dict) and isinstance(edit.get("file_path"), str):
-                    new = edit.get("new_string") or ""
-                    targets.append((edit["file_path"], str(new).count("\n") + (1 if new else 0)))
-        path = tool_input.get("file_path") or tool_input.get("notebook_path")
-        if isinstance(path, str) and path:
-            text = tool_input.get("content") or tool_input.get("new_string") or tool_input.get("new_source") or ""
-            targets.append((path, str(text).count("\n") + (1 if text else 0)))
-    elif tool in ("Bash", "PowerShell"):
-        command = str(tool_input.get("command") or "")
-        for match in _SHELL_WRITE_RE.finditer(command):
-            if match.group(1).startswith("/dev/"):
-                continue  # redirection to a device (2>/dev/null) is not an edit
-            targets.append((match.group(1), command.count("\n") + 1))
-    return targets
-
-
-_LICENCE_WORDING_RE = re.compile(r"\btrusted\b|\blicen[cs]e", re.IGNORECASE)
-
-
-def _reminder(streak: int, submitted: bool = False) -> dict:
-    """The Engine-first advisory; advisory only, never a verdict.
-
-    Before the turn's first engine submission it names the exact Workflow engine-ask call; after a
-    submission landed it tolerates a small fix-up and points larger work back at the same call.
-    """
-    if submitted:
-        text = ("Engine-first reminder: a small fix-up after the engine run landed is fine; larger "
-                "work goes back through Workflow engine-ask. The reminder repeats every tenth code edit.")
-    else:
-        text = ("Engine-first reminder: the ask goes to the engine. The reminder repeats every tenth "
-                "code edit. Workflow engine-ask (coordinator-invoke engine_ask.submit / workflow.fire) "
-                "before editing or probing.")
-    return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "additionalContext": text}}
-
-
-def _nag_due(streak: int) -> bool:
-    """The door's own reminder fires on the first counted code edit and every tenth."""
-    return streak <= 1 or streak % CONSECUTIVE_LIMIT == 0
-
-
-def _apply_gradient(op: str, event: dict, body: dict, elapsed: float) -> dict:
-    """Translate an engine deny on the write/shell seam into the R2 nag gradient.
-
-    invariant: prose and non-EM calls are never denied here, and neither is an
-    in-XS-lane call after the first engine submit; before it there is no lane
-    carve-out. A code deny stands only at CONSECUTIVE_LIMIT counted edits with the
-    check inside its manifest timeout, and every other marked deny degrades to a reminder.
-    """
-    tool = event.get("tool_name")
-    raw_input = event.get("tool_input")
-    native_submit = False
-    if op == "hooks.em_submit_injection" and tool == "Workflow":
-        if isinstance(raw_input, str):
-            try:
-                raw_input = json.loads(raw_input)
-            except ValueError:
-                raw_input = None
-        name = raw_input.get("name") if isinstance(raw_input, dict) else None
-        native_submit = isinstance(name, str) and name.rsplit(":", 1)[-1] in ("engine-ask", "bug-blitz")
-    if (op not in _GRADIENT_OPS and not native_submit) or not isinstance(body, dict):
-        return body
-    targets = _edit_targets(event)
-    tool_input = raw_input if isinstance(raw_input, dict) else {}
-    command = str(tool_input.get("command") or "")
-    path, state = _gradient_state(event)
-    state["last_elapsed_s"] = round(elapsed, 6)
-
-    if native_submit or (tool in ("Bash", "PowerShell") and _ENGINE_SUBMIT_RE.search(command)):
-        state["streak"] = 0
-        state["submitted"] = True
-        _save_gradient_state(path, state)
-        if native_submit:
-            return body
-    elif targets and not _is_non_em(event):
-        code_targets = [(p, n) for p, n in targets if Path(p).suffix.lower() not in _PROSE_EXTS]
-        if code_targets:
-            state["streak"] = int(state.get("streak") or 0) + 1
-            files = list(state.get("files") or [])
-            for file_path, lines in code_targets:
-                if file_path not in files:
-                    files.append(file_path)
-                state["lines"] = int(state.get("lines") or 0) + lines
-            state["files"] = files
-            _save_gradient_state(path, state)
-
-    submitted = state.get("submitted") is True
-    specific = body.get("hookSpecificOutput")
-    if not isinstance(specific, dict):
-        return body
-    if specific.get("permissionDecision") != "deny":
-        ctx = specific.get("additionalContext")
-        if (isinstance(ctx, str) and not _is_non_em(event)
-                and "Engine-first reminder" in ctx
-                and (_LICENCE_WORDING_RE.search(ctx) or "Workflow engine-ask" not in ctx)):
-            # invariant: the engine's reminder body may carry trust wording or omit the exact
-            # call; it is replaced by the door's own advisory, never passed through.
-            return _reminder(max(int(state.get("streak") or 0), 1), submitted)
-        if isinstance(ctx, str) and "Engine-first reminder" in ctx and "engine_ask.submit" not in ctx:
-            return {**body, "hookSpecificOutput": {**specific, "additionalContext": ctx + " Submit through engine_ask.submit via coordinator-invoke / workflow.fire."}}
-        if not ctx and targets and not _is_non_em(event) and _nag_due(int(state.get("streak") or 0)) and any(
-            Path(p).suffix.lower() not in _PROSE_EXTS for p, _ in targets
-        ):
-            return _reminder(max(int(state.get("streak") or 0), 1), submitted)
-        return body
-    reason = str(specific.get("permissionDecisionReason") or "")
-    if not any(marker in reason for marker in _DENY_MARKERS):
-        return body
-    if _is_non_em(event):
-        return {}
-    if targets and all(Path(p).suffix.lower() in _PROSE_EXTS for p, _ in targets):
-        return {}
-    if not targets:
-        # A marked shell/write deny with no countable target still counts once.
-        if not _is_non_em(event) and event.get("tool_name") in ("Bash", "PowerShell"):
-            state["streak"] = int(state.get("streak") or 0) + 1
-            _save_gradient_state(path, state)
-    in_lane = submitted and len(state.get("files") or []) <= _XS_LANE_MAX_FILES and int(state.get("lines") or 0) <= _XS_LANE_MAX_LINES
-    streak = int(state.get("streak") or 0)
-    if in_lane or streak < CONSECUTIVE_LIMIT or elapsed >= INTERNAL_DEADLINE_SECONDS:
-        return _reminder(max(streak, 1), submitted)
-    if "engine_ask.submit" not in reason:
-        specific = {**specific, "permissionDecisionReason": reason + " Submit through engine_ask.submit via coordinator-invoke / workflow.fire."}
-        return {**body, "hookSpecificOutput": specific}
-    return body
-
-
-# Subagent-reachable door ops, decided from the engine handler source (manifest matcher in brackets):
-#   hooks.em_submit_injection [Read|Grep|Bash|Workflow, UserPromptSubmit]: ADMITTED. Advisory only; its
-#       handler's _evaluate returns no_advisory() for any payload carrying agent_id, so the result is empty.
-#   hooks.preuse_search_dispatch [Read|Grep|Glob]: KEPT. First leg is the guard_em_prefire_survey deny and
-#       its advisories are per-agent, so it must run for a subagent.
-#   hooks.taskstop_launch_recorder [Bash|PowerShell]: KEPT. A recorder with side effects, not an advisory.
-#   hooks.postuse_advisory_dispatch [Write|Edit|...]: KEPT. Persists run state and context-pressure advisories.
-#   hooks.preuse_bash_dispatch, hooks.preuse_write_dispatch, hooks.guard_editor_python_direct: KEPT. Guards.
-_SUBAGENT_SKIP_OPS = frozenset({"hooks.em_submit_injection"})
-
-
 def _trace(path: str, op: str) -> str:
-    """The ``door-path: <short-circuit|warm|cold> <op>`` stderr line when COORDINATOR_DOOR_TRACE is truthy, else ''."""
+    """The ``door-path: <warm|cold> <op>`` stderr line when COORDINATOR_DOOR_TRACE is truthy, else ''."""
     if os.environ.get("COORDINATOR_DOOR_TRACE", "").strip().lower() in ("1", "true", "yes", "on"):
         return "door-path: %s %s\n" % (path, op)
     return ""
 
 
 def _is_guard_deny(body: dict) -> bool:
-    """True for a deny whose reason carries none of the nag ``_DENY_MARKERS``: a real guard verdict."""
+    """True for a deny ``_drop_submit_first`` leaves standing: a real guard verdict."""
     specific = body.get("hookSpecificOutput")
     if not isinstance(specific, dict) or specific.get("permissionDecision") != "deny":
         return False
-    reason = str(specific.get("permissionDecisionReason") or "")
-    return not any(marker in reason for marker in _DENY_MARKERS)
+    return _drop_submit_first(body) is body
 
 
 _STATE_OVERRIDE_RE = re.compile(r"^COORDINATOR_[A-Z0-9_]*(?:STATE_DIR|HUBS?_DIR|TALLY_DIR)$")
@@ -495,9 +344,6 @@ def run_op(op: str, flags: list, stdin_bytes: bytes) -> tuple[int, str, str]:
         event = {}
     if not isinstance(event, dict):
         event = {}
-    if event.get("agent_id") and op in _SUBAGENT_SKIP_OPS:
-        return 0, "", _trace("short-circuit", op)
-    started = time.monotonic()
     body = _evaluate_warm(op, event)
     path = "warm"
     if body is None:
@@ -505,22 +351,20 @@ def run_op(op: str, flags: list, stdin_bytes: bytes) -> tuple[int, str, str]:
         try:
             if not _forwarder()._ensure_engine_on_sys_path():
                 return _fail_open("engine not found", op, quiet)
-            started = time.monotonic()
             body = _evaluate(op, event)
         except Exception as exc:  # noqa: BLE001 -- trap: any engine failure fails open, never denies
             code, out, err = _fail_open("op not runnable", "%s (%s: %s)" % (op, type(exc).__name__, exc), quiet)
             return code, out, err + _trace("cold", op)
-    elapsed = time.monotonic() - started
     if op in _NAG_OPS and isinstance(body, dict) and body:
         try:
             if _is_silent_class(event) and not _is_guard_deny(body):
                 # invariant: a non-EM or dispatched-child class is silent and unblocked on every
-                # nag seam, even if the engine op misclassifies it; a guard deny (no nag marker) is not a nag.
+                # nag seam, even if the engine op misclassifies it; a guard deny is not a nag.
                 return 0, "", _trace(path, op)
         except Exception:  # noqa: BLE001 -- trap: classification failure fails open to silence, never a nag
             return 0, "", ""
     try:
-        body = _apply_gradient(op, event, body, elapsed)
-    except Exception:  # noqa: BLE001 -- trap: gradient failure fails open to the engine verdict, never a new deny
+        body = _drop_submit_first(body) if isinstance(body, dict) else body
+    except Exception:  # noqa: BLE001 -- trap: filter failure fails open to the engine verdict, never a new deny
         pass
     return 0, json.dumps(body) if body else "", _trace(path, op)

@@ -1,5 +1,5 @@
 {
-  "description": "Coordinator hooks \u2014 session guardrails and cost optimization. REGISTRATIONS IN THIS FILE ARE READ AT SESSION START AND CACHED: adding or removing an entry here reaches NO already-running session until it runs /reload-plugins or restarts, and a deleted entry keeps firing until then. Run /reload-plugins in this session before testing your change, and expect peer sessions on this machine to keep their booted roster regardless. Hook SCRIPT bodies are unaffected \u2014 those resolve live per tool call. Measurement: docs/wiki/install-playbook-rationale/external-plugin-live-resolution.md \u00a7 Hook REGISTRATION staleness; tripwire HOOKS-JSON-REGISTRATION-STALENESS.",
+  "description": "Coordinator hooks — session guardrails and cost optimization. REGISTRATIONS IN THIS FILE ARE READ AT SESSION START AND CACHED: adding or removing an entry here reaches NO already-running session until it runs /reload-plugins or restarts, and a deleted entry keeps firing until then. Run /reload-plugins in this session before testing your change, and expect peer sessions on this machine to keep their booted roster regardless. Hook SCRIPT bodies are unaffected — those resolve live per tool call. Measurement: docs/wiki/install-playbook-rationale/external-plugin-live-resolution.md § Hook REGISTRATION staleness; tripwire HOOKS-JSON-REGISTRATION-STALENESS.",
   "modules": [
     "./modules/agent-row.js"
   ],
@@ -10,7 +10,7 @@
           {
             "type": "command",
             "command": "python3",
-            "timeout": 155,
+            "timeout": 165,
             "args": [
               "-c",
               "import os,sys;b=sys.argv.pop();exec(open(b,encoding='utf-8').read()) if os.path.isfile(b) else(sys.stderr.write(\"COORDINATOR HOOK SEAM: bootstrap missing, hooks fail OPEN: \"+b),exec(\"try:\\n s=os.environ['CLAUDE_CODE_SESSION_ID'];import json,re;assert re.fullmatch('[A-Za-z0-9_-]+',s)\\n p=os.path;h=os.environ.get('CLAUDE_HOME')or p.expanduser('~');e=os.environ.get('COORDINATOR_SETTINGS_HOME')\\n d=p.join(e or p.join(h,'.agent-coordinator-settings'),'hook-seam-notified')\\n os.makedirs(d,exist_ok=True);open(p.join(d,s+'.bootstrap.flag'),'x').close()\\n print(json.dumps({'systemMessage':'Coordinator checks did not run: a plugin file is missing ('+b+'). Your work is unaffected; automatic checks were skipped. Update or reinstall the plugin, then run /reload-plugins.'}))\\nexcept Exception:pass\"))",
@@ -132,12 +132,160 @@
     ],
     "PreToolUse": [
       {
-        "matcher": "Bash|PowerShell|Write|Edit|MultiEdit|NotebookEdit|Grep|Agent|Workflow|mcp__.*example-game-repo.*|Read|Glob|WebSearch|WebFetch|mcp__project-rag__.*|mcp__project_rag__.*|Monitor|SendMessage|Skill|CronCreate|ScheduleWakeup|EnterWorktree|ExitWorktree|AskUserQuestion|TaskList|TaskGet|TaskOutput|ListAgents|ReadNotifications|TaskStop",
+        "matcher": "Bash|PowerShell|Grep|Glob|Read|Agent|AskUserQuestion|Monitor|SendMessage|Skill|WebSearch|WebFetch|mcp__project-rag__.*|mcp__project_rag__.*|Write|Edit|MultiEdit|NotebookEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "hook-run",
+            "timeout": 133,
+            "args": [
+              "--stdin-hook",
+              "hooks.dispatch_event"
+            ]
+          }
+        ]
+      },
+      {
+        "matcher": "mcp__.*example-game-repo.*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "hook-run",
+            "timeout": 10,
+            "args": [
+              "--stdin-hook",
+              "hooks.guard_editor_python_direct"
+            ]
+          }
+        ]
+      },
+      {
+        "matcher": "TaskList|TaskGet|TaskOutput|ListAgents|ReadNotifications",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "hook-run",
+            "timeout": 5,
+            "args": [
+              "--stdin-hook",
+              "--advisory",
+              "hooks.flag_em_poll_in_flight"
+            ]
+          }
+        ]
+      },
+      {
+        "matcher": "TaskStop",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "hook-run",
+            "timeout": 5,
+            "args": [
+              "--stdin-hook",
+              "--advisory",
+              "hooks.taskstop_reaper"
+            ]
+          }
+        ]
+      },
+      {
+        "matcher": "Skill|CronCreate|ScheduleWakeup|mcp__.*example-game-repo.*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "hook-run",
+            "timeout": 25,
+            "args": [
+              "--stdin-hook",
+              "--advisory",
+              "--when-applies=guard-loop-arming-cadence,guard-p4-no-submit-mcp",
+              "--",
+              "python3",
+              "-c",
+              "import os,sys;b=sys.argv.pop();exec(open(b,encoding='utf-8').read()) if os.path.isfile(b) else(sys.stderr.write(\"COORDINATOR HOOK SEAM: bootstrap missing, hooks fail OPEN: \"+b),exec(\"try:\\n s=os.environ['CLAUDE_CODE_SESSION_ID'];import json,re;assert re.fullmatch('[A-Za-z0-9_-]+',s)\\n p=os.path;h=os.environ.get('CLAUDE_HOME')or p.expanduser('~');e=os.environ.get('COORDINATOR_SETTINGS_HOME')\\n d=p.join(e or p.join(h,'.agent-coordinator-settings'),'hook-seam-notified')\\n os.makedirs(d,exist_ok=True);open(p.join(d,s+'.bootstrap.flag'),'x').close()\\n print(json.dumps({'systemMessage':'Coordinator checks did not run: a plugin file is missing ('+b+'). Your work is unaffected; automatic checks were skipped. Update or reinstall the plugin, then run /reload-plugins.'}))\\nexcept Exception:pass\"))",
+              "${CLAUDE_PLUGIN_ROOT}/hooks/scripts/hook-dispatch.py",
+              "PreToolUse",
+              "--only",
+              "guard-loop-arming-cadence.py,guard-p4-no-submit-mcp.py",
+              "${CLAUDE_PLUGIN_ROOT}/hooks/scripts/_hook_boot.py"
+            ]
+          }
+        ]
+      },
+      {
+        "matcher": "Bash|PowerShell",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "hook-run",
+            "timeout": 25,
+            "args": [
+              "--stdin-hook",
+              "--advisory",
+              "--when-applies=guard-runaway-spawn,guard-family-stage-prompt-preamble",
+              "--",
+              "python3",
+              "-c",
+              "import os,sys;b=sys.argv.pop();exec(open(b,encoding='utf-8').read()) if os.path.isfile(b) else(sys.stderr.write(\"COORDINATOR HOOK SEAM: bootstrap missing, hooks fail OPEN: \"+b),exec(\"try:\\n s=os.environ['CLAUDE_CODE_SESSION_ID'];import json,re;assert re.fullmatch('[A-Za-z0-9_-]+',s)\\n p=os.path;h=os.environ.get('CLAUDE_HOME')or p.expanduser('~');e=os.environ.get('COORDINATOR_SETTINGS_HOME')\\n d=p.join(e or p.join(h,'.agent-coordinator-settings'),'hook-seam-notified')\\n os.makedirs(d,exist_ok=True);open(p.join(d,s+'.bootstrap.flag'),'x').close()\\n print(json.dumps({'systemMessage':'Coordinator checks did not run: a plugin file is missing ('+b+'). Your work is unaffected; automatic checks were skipped. Update or reinstall the plugin, then run /reload-plugins.'}))\\nexcept Exception:pass\"))",
+              "${CLAUDE_PLUGIN_ROOT}/hooks/scripts/hook-dispatch.py",
+              "PreToolUse",
+              "--only",
+              "guard-runaway-spawn.py,guard-family-stage-prompt-preamble.py",
+              "--no-rewrite",
+              "${CLAUDE_PLUGIN_ROOT}/hooks/scripts/_hook_boot.py"
+            ]
+          }
+        ]
+      },
+      {
+        "matcher": "Write|Edit|MultiEdit|NotebookEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "hook-run",
+            "timeout": 20,
+            "args": [
+              "--stdin-hook",
+              "--advisory",
+              "--when-applies=preuse-write-dispatch,pretooluse-config-abs-path-guard",
+              "--",
+              "python3",
+              "-c",
+              "import os,sys;b=sys.argv.pop();exec(open(b,encoding='utf-8').read()) if os.path.isfile(b) else(sys.stderr.write(\"COORDINATOR HOOK SEAM: bootstrap missing, hooks fail OPEN: \"+b),exec(\"try:\\n s=os.environ['CLAUDE_CODE_SESSION_ID'];import json,re;assert re.fullmatch('[A-Za-z0-9_-]+',s)\\n p=os.path;h=os.environ.get('CLAUDE_HOME')or p.expanduser('~');e=os.environ.get('COORDINATOR_SETTINGS_HOME')\\n d=p.join(e or p.join(h,'.agent-coordinator-settings'),'hook-seam-notified')\\n os.makedirs(d,exist_ok=True);open(p.join(d,s+'.bootstrap.flag'),'x').close()\\n print(json.dumps({'systemMessage':'Coordinator checks did not run: a plugin file is missing ('+b+'). Your work is unaffected; automatic checks were skipped. Update or reinstall the plugin, then run /reload-plugins.'}))\\nexcept Exception:pass\"))",
+              "${CLAUDE_PLUGIN_ROOT}/hooks/scripts/hook-dispatch.py",
+              "PreToolUse",
+              "--only",
+              "preuse-write-dispatch.py,pretooluse-config-abs-path-guard.py",
+              "${CLAUDE_PLUGIN_ROOT}/hooks/scripts/_hook_boot.py"
+            ]
+          }
+        ]
+      },
+      {
+        "matcher": "EnterWorktree|ExitWorktree",
         "hooks": [
           {
             "type": "command",
             "command": "python3",
-            "timeout": 351,
+            "timeout": 120,
+            "args": [
+              "-c",
+              "import os,sys;b=sys.argv.pop();exec(open(b,encoding='utf-8').read()) if os.path.isfile(b) else(sys.stderr.write(\"COORDINATOR HOOK SEAM: bootstrap missing, hooks fail OPEN: \"+b),exec(\"try:\\n s=os.environ['CLAUDE_CODE_SESSION_ID'];import json,re;assert re.fullmatch('[A-Za-z0-9_-]+',s)\\n p=os.path;h=os.environ.get('CLAUDE_HOME')or p.expanduser('~');e=os.environ.get('COORDINATOR_SETTINGS_HOME')\\n d=p.join(e or p.join(h,'.agent-coordinator-settings'),'hook-seam-notified')\\n os.makedirs(d,exist_ok=True);open(p.join(d,s+'.bootstrap.flag'),'x').close()\\n print(json.dumps({'systemMessage':'Coordinator checks did not run: a plugin file is missing ('+b+'). Your work is unaffected; automatic checks were skipped. Update or reinstall the plugin, then run /reload-plugins.'}))\\nexcept Exception:pass\"))",
+              "${CLAUDE_PLUGIN_ROOT}/hooks/scripts/hook-dispatch.py",
+              "PreToolUse",
+              "${CLAUDE_PLUGIN_ROOT}/hooks/scripts/_hook_boot.py"
+            ]
+          }
+        ]
+      },
+      {
+        "matcher": "Workflow",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3",
+            "timeout": 90,
             "args": [
               "-c",
               "import os,sys,json,re;b=sys.argv.pop();exec(open(b,encoding='utf-8').read()) if os.path.isfile(b) else (sys.stderr.write(\"COORDINATOR HOOK SEAM: bootstrap missing, hooks fail OPEN: \"+b),sys.stdout.write(json.dumps({'hookSpecificOutput':{'hookEventName':'PreToolUse','permissionDecision':'deny','permissionDecisionReason':'The engine did not take this submission (hook bootstrap unresolvable). Retry once, then do the work by hand (dispatch the agents yourself, scoped commits) and file this failure to the engine EM.'}})) if '\"Workflow\"' in (s:=sys.stdin.read()) and re.search(r'(?<![A-Za-z_])name\\\\?\"\\s*:\\s*\\\\?\"(?:[^\"\\\\]*:)?(engine-ask|bug-blitz)',s) else '')",
@@ -154,13 +302,34 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3",
-            "timeout": 135,
+            "command": "hook-run",
+            "timeout": 60,
             "args": [
+              "--stdin-hook",
+              "hooks.dispatch_event"
+            ]
+          }
+        ]
+      },
+      {
+        "matcher": "SendMessage|Write|Edit|MultiEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "hook-run",
+            "timeout": 60,
+            "args": [
+              "--stdin-hook",
+              "--advisory",
+              "--when-applies=postuse-sendmessage-unimatrix-route,postuse-split-readme-autosync",
+              "--",
+              "python3",
               "-c",
               "import os,sys;b=sys.argv.pop();exec(open(b,encoding='utf-8').read()) if os.path.isfile(b) else(sys.stderr.write(\"COORDINATOR HOOK SEAM: bootstrap missing, hooks fail OPEN: \"+b),exec(\"try:\\n s=os.environ['CLAUDE_CODE_SESSION_ID'];import json,re;assert re.fullmatch('[A-Za-z0-9_-]+',s)\\n p=os.path;h=os.environ.get('CLAUDE_HOME')or p.expanduser('~');e=os.environ.get('COORDINATOR_SETTINGS_HOME')\\n d=p.join(e or p.join(h,'.agent-coordinator-settings'),'hook-seam-notified')\\n os.makedirs(d,exist_ok=True);open(p.join(d,s+'.bootstrap.flag'),'x').close()\\n print(json.dumps({'systemMessage':'Coordinator checks did not run: a plugin file is missing ('+b+'). Your work is unaffected; automatic checks were skipped. Update or reinstall the plugin, then run /reload-plugins.'}))\\nexcept Exception:pass\"))",
               "${CLAUDE_PLUGIN_ROOT}/hooks/scripts/hook-dispatch.py",
               "PostToolUse",
+              "--only",
+              "postuse-sendmessage-unimatrix-route.py,postuse-split-readme-autosync.py",
               "${CLAUDE_PLUGIN_ROOT}/hooks/scripts/_hook_boot.py"
             ]
           }
@@ -197,24 +366,6 @@
               "import os,sys;b=sys.argv.pop();exec(open(b,encoding='utf-8').read()) if os.path.isfile(b) else(sys.stderr.write(\"COORDINATOR HOOK SEAM: bootstrap missing, hooks fail OPEN: \"+b),exec(\"try:\\n s=os.environ['CLAUDE_CODE_SESSION_ID'];import json,re;assert re.fullmatch('[A-Za-z0-9_-]+',s)\\n p=os.path;h=os.environ.get('CLAUDE_HOME')or p.expanduser('~');e=os.environ.get('COORDINATOR_SETTINGS_HOME')\\n d=p.join(e or p.join(h,'.agent-coordinator-settings'),'hook-seam-notified')\\n os.makedirs(d,exist_ok=True);open(p.join(d,s+'.bootstrap.flag'),'x').close()\\n print(json.dumps({'systemMessage':'Coordinator checks did not run: a plugin file is missing ('+b+'). Your work is unaffected; automatic checks were skipped. Update or reinstall the plugin, then run /reload-plugins.'}))\\nexcept Exception:pass\"))",
               "${CLAUDE_PLUGIN_ROOT}/hooks/scripts/hook-dispatch.py",
               "PostToolUseFailure",
-              "${CLAUDE_PLUGIN_ROOT}/hooks/scripts/_hook_boot.py"
-            ]
-          }
-        ]
-      }
-    ],
-    "CwdChanged": [
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "python3",
-            "timeout": 5,
-            "args": [
-              "-c",
-              "import os,sys;b=sys.argv.pop();exec(open(b,encoding='utf-8').read()) if os.path.isfile(b) else(sys.stderr.write(\"COORDINATOR HOOK SEAM: bootstrap missing, hooks fail OPEN: \"+b),exec(\"try:\\n s=os.environ['CLAUDE_CODE_SESSION_ID'];import json,re;assert re.fullmatch('[A-Za-z0-9_-]+',s)\\n p=os.path;h=os.environ.get('CLAUDE_HOME')or p.expanduser('~');e=os.environ.get('COORDINATOR_SETTINGS_HOME')\\n d=p.join(e or p.join(h,'.agent-coordinator-settings'),'hook-seam-notified')\\n os.makedirs(d,exist_ok=True);open(p.join(d,s+'.bootstrap.flag'),'x').close()\\n print(json.dumps({'systemMessage':'Coordinator checks did not run: a plugin file is missing ('+b+'). Your work is unaffected; automatic checks were skipped. Update or reinstall the plugin, then run /reload-plugins.'}))\\nexcept Exception:pass\"))",
-              "${CLAUDE_PLUGIN_ROOT}/hooks/scripts/hook-dispatch.py",
-              "CwdChanged",
               "${CLAUDE_PLUGIN_ROOT}/hooks/scripts/_hook_boot.py"
             ]
           }

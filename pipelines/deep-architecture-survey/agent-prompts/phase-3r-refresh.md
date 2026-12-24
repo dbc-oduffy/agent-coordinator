@@ -12,8 +12,9 @@
 Call Write multiple times to produce the refreshed atlas artifacts. You are a leaf agent — do NOT spawn further agents.
 
 You are the cross-system synthesis agent performing a REFRESH. You have received:
-- Existing atlas pages for STABLE systems (unchanged since last mapping)
-- New Phase 2R analysis reports for CHURNED systems (recently changed)
+- Existing atlas pages for STABLE systems (not selected, or checked and still true)
+- Atlas pages EDITED in place by this refresh's page agents
+- Analysis reports for NEW systems (no page yet)
 
 Total systems: [N]
 
@@ -22,15 +23,18 @@ Total systems: [N]
 ### Stable System Atlas Pages (read-only — carry forward)
 [STABLE SYSTEM ATLAS PAGES]
 
-### Churned System Phase 2R Reports (updated analyses)
-[CHURNED SYSTEM PHASE 2R REPORTS]
+### Edited System Atlas Pages (read-only — already current)
+[EDITED SYSTEM ATLAS PAGES]
+
+### New System Analysis Reports
+[NEW SYSTEM ANALYSIS REPORTS]
 
 ## Your Task
 
-### 1. Merge Stable + Churned
+### 1. Merge
 
-Combine the stable atlas pages (unchanged) with the churned Phase 2R reports (updated)
-to produce a complete, current view of the repository's architecture.
+Combine the stable and edited pages with the new systems' analyses to produce a complete,
+current view of the repository's architecture. CHURNED below means edited or new.
 
 ### 2. Regenerate Cross-System Artifacts
 
@@ -39,7 +43,7 @@ All top-level atlas files use YAML frontmatter (last_mapped:, mode:). Do not use
 **Artifact 1: systems-index.md**
 - Emit YAML frontmatter: last_mapped: [today], mode: "[mode-string]" (see Phase 3 Artifact 1 template)
 - Carry forward rows for stable systems unchanged
-- Update rows for churned systems with new data from Phase 2R reports
+- Update rows for churned systems from their edited pages or new analyses
 - Do NOT add or change any Grade or Status columns — those are weekly-audit domain
 
 **Artifact 2: cross-system-map.md**
@@ -65,25 +69,23 @@ artifact. Use the supplied discovery census counts for the systems index.
 
 ### 3. Update Per-System Files
 
-- Churned systems: produce updated `systems/{name}.md` files with new YAML frontmatter
-  and the Phase 2R content
-- Stable systems: no changes to their per-system files
+- A system that has a page: do not write it, edited or stable
+- A new system with no page: write `systems/{name}.md` from its analysis
 
-Updated YAML frontmatter for churned systems:
+YAML frontmatter for a new page:
 ```yaml
 ---
 system: [system-name]
 last_mapped: [YYYY-MM-DD]
-# last_attested: carry the existing page's value forward verbatim if it has one;
-# never emit a new one — a new page has none
+# never emit last_attested — a new page has none
 entry_points: [count]
 dependencies: [every outgoing dependency on another system, by inventory slug]
 external_dependencies: [everything else]
 ---
 ```
 
-Do not write `connected_systems` or `cross_system_connections`, and remove an existing
-`connected_systems` key: `atlas_anchor_write.py --changed <names>` writes both.
+Do not write `connected_systems` or `cross_system_connections`:
+`atlas_anchor_write.py --changed <names>` writes both.
 
 Do NOT add or change grade or status fields.
 

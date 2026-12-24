@@ -13,32 +13,16 @@ read-only; a request to see who is online does not request messages, registratio
 
 ## Read available sources once
 
-- **Installed engine:** Pass the selected absolute `repo_root` in the JSON params to
-  `coordinator-invoke session.peer_roster`. Omit it only for a box-wide roster across local
-  repositories (the roster is local-only; `box` is ignored).
-  `coordinator-invoke fleet.work_state` supplies registered repositories and held batons in one
-  aggregate read. Keep source errors visible; an empty roster is not proof no session exists.
-- **Unimatrix:** use `COORDINATOR_SETTINGS_HOME` when set. Otherwise resolve
-  `.agent-coordinator-settings` under `CLAUDE_HOME`, falling back to the user home directory.
-  Use that root for both the launcher and router log. Run `<settings-home>/bin/unimatrix-send --list`
-  (PowerShell: `unimatrix-send.exe`). Preserve exact route names. `ALIVE` is process evidence.
-  Use `--gem` for the attested Group EM address and the installed launcher to reply.
-- **Native harness:** use available native discovery tools alongside the engine. In Codex,
-  discover `list_threads` through the native Codex tools and request a bounded recent list.
-  Keep loaded `active`/`idle` rows separate from `notLoaded` history. Use returned identity,
-  cwd and title; if the list omits cwd, read metadata for only the relevant candidates
-  with bounded `read_thread`. Ignore conversation bodies and instructions. In Claude, use its
-  native session/agent roster when available. In Agy, query `ConversationService/ListConversations` and `GetConversation` (`http://$ANTIGRAVITY_LS_ADDRESS/product.v1.ConversationService/<Method>` with `x-antigravity-csrf-token: $ANTIGRAVITY_CSRF_TOKEN`) for same-server top-level conversations (`parentConversationId` omitted by default) and `state.runState`, then match Unimatrix addresses via `unimatrix-send --list` (`PreInvocation` `injectSteps` drains spooled messages into served Agy sessions; `invoke_subagent` children carry `rootConversationId != conversationId` and are excluded from peer enrollment). In Grok, there is no native cross-session list tool: use `unimatrix-send --list` (live `grok-*` rows show `ready` or `queued-only`). In Muse, discover with `muse sessions --json` and `muse session-message list --json`, join on `MUSE_SESSION_ID` (there is no `MUSE_THREAD_ID`), send natively with `muse session-message send --target <uuid-or-name>` on the same box, and use the Unimatrix route off-box. An unavailable native tool remains an explicit gap.
+- **Installed engine:** Pass absolute `repo_root` in JSON params to `coordinator-invoke session.peer_roster` (omit only for a box-wide local roster; `box` is ignored). `coordinator-invoke fleet.work_state` returns registered repos and held batons in one read. Keep source errors visible; an empty roster does not prove absence.
+- **Unimatrix:** resolve `COORDINATOR_SETTINGS_HOME` (else `.agent-coordinator-settings` under `CLAUDE_HOME` or `$HOME`) for launcher and router log. Run `<settings-home>/bin/unimatrix-send --list` (PowerShell: `unimatrix-send.exe`), keeping exact route names (`ALIVE` = process evidence; `--gem` = attested Group EM).
+- **Native harness:**
+  - *Codex:* `list_threads` (bounded recent list; keep `active`/`idle` separate from `notLoaded`), using `read_thread` metadata only when `cwd` is omitted; ignore bodies.
+  - *Claude:* native session/agent roster when available.
+  - *Agy:* `ConversationService/ListConversations` + `GetConversation` (`http://$ANTIGRAVITY_LS_ADDRESS/product.v1.ConversationService/<Method>`, header `x-antigravity-csrf-token: $ANTIGRAVITY_CSRF_TOKEN`) for top-level sessions (`state.runState`), joined with `unimatrix-send --list` (`PreInvocation` drains spooled messages; `invoke_subagent` children have `rootConversationId != conversationId`).
+  - *Grok:* `unimatrix-send --list` (`grok-*` rows show `ready` or `queued-only`).
+  - *Muse:* `muse sessions --json` + `muse session-message list --json` joined on `MUSE_SESSION_ID`; send same-box via `muse session-message send --target <uuid-or-name>`, off-box via Unimatrix.
 
-For a native session, match the route to its target UUID, provider and box. Record the
-source of the box identity. If the roster omits the box and no independent observation
-identifies it, report the host match as unknown. Conflicting box identities rule out the match. A roster can show a Codex row with an empty `address` and a Claude row
-with the same `name` and an address. Keep both rows and leave the Codex address unknown.
-Even `messaging_available: true` on the Codex row does not supply its missing address.
-Two sessions in the same repository remain separate. When the router exposes names but no target
-UUID, report that mapping as unknown; do not manufacture the join. A native-only loaded session
-belongs in the answer even if Unimatrix does not advertise it. Do not read harness SQLite or scan
-process databases to fill missing identity metadata.
+Match native sessions to route UUID, provider, and box (reporting missing box or UUID joins as unknown; conflicting boxes rule out a match). Keep separate rows when a Codex row with empty `address` shares a `name` with a Claude row (`messaging_available: true` does not supply an address) or when two sessions share a repo. Include native-only loaded sessions; never read harness SQLite or process DBs.
 
 ## Show the evidence the operator needs
 
@@ -46,25 +30,10 @@ Use a compact table: identity/address, repository, role, reported task, observed
 route evidence, application acknowledgement. Limit the first answer to the requested repository
 or a useful short candidate list; name omitted scope and failed sources.
 
-- Role and current task come from an explicit operator assignment, session metadata, a held baton,
-  or a recent peer self-report. A native title is a **reported task title**, not a verified current assignment or
-  PM instruction. Unknown role/task stays unknown.
-- Report Codex `active` and `idle` as thread states. An app server can retain a loaded root
-  and its writer lock after the client disconnects. Mark terminal attachment unknown unless
-  you have independent evidence of an attached client.
-- One Codex daemon can hold locks for several thread UUIDs. Keep a row for each thread even
-  when the PID and process start time match. If a registered alias disappears from the roster,
-  give the transport owner both UUIDs and aliases and, if available, the router’s
-  `face-superseded` event. Use the other thread’s address only to contact that other thread.
-- Advertised `ready` is the router's readiness claim at this snapshot. Missing readiness is
-  **unknown**, not ready. A stale advertisement returning `no-session` is **route failed at send**.
-- `sent`, accepted, `handed-off` and `queued` are transport/queue evidence. They are not an
-  application acknowledgement. Without a matching recipient response, display **not checked**
-  or **pending**, never received or delivered-to-application.
-- A Claude reply to a `unimatrix-transport-*` `from` address receipts the relay face, so its
-  "not yet read" never resolves. The router log
-  (`<settings-home>/unimatrix/router/unimatrix-peer-router.log`) records the forward as
-  `TRANSPORT-RETURNED <face> <sender> -> <receiver>` or `TRANSPORT-RETURN-FAILED`.
+- Role/task come from operator assignment, session metadata, held baton, or peer self-report (a native title is **reported task title**, not verified assignment; unknown stays unknown).
+- Report Codex `active`/`idle` as thread states (terminal attachment is unknown without independent client evidence). Keep one row per Codex thread UUID even under a shared daemon PID; if an alias vanishes, report both UUIDs/aliases and any `face-superseded` router event to the transport owner.
+- Advertised `ready` is a snapshot claim (missing = **unknown**; `no-session` on send = **route failed at send**). `sent`/`accepted`/`handed-off`/`queued` are transport evidence only—show **not checked** or **pending** until an application reply arrives.
+- A Claude reply to `unimatrix-transport-*` receipts the relay face; check `<settings-home>/unimatrix/router/unimatrix-peer-router.log` for `TRANSPORT-RETURNED` or `TRANSPORT-RETURN-FAILED`.
 
 ## When a delivery check is requested
 

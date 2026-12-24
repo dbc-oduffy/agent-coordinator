@@ -4,7 +4,6 @@ created: 2026-05-18
 type: doctrine
 related:
   - plugins/agent-coordinator/coordinator/agents/plan-coverage-checker.md
-  - plugins/agent-coordinator/coordinator/snippets/plan-coverage-check-consumption.md
   - plugins/agent-coordinator/coordinator/docs/wiki/reviewer-pipeline.md
   - plugins/agent-coordinator/coordinator/docs/wiki/reviewer-pipeline/docs-checker-pre-review.md
   - plugins/agent-coordinator/coordinator/docs/wiki/reviewer-pipeline/prior-art-checker.md

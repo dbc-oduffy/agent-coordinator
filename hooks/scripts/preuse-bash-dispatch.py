@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """PreToolUse(Bash|PowerShell) fan-in dispatcher -- the sole
 `Bash|PowerShell`-matcher registration in hooks.json
-(state/audits/2026-08-16-doe-hook-consolidation-feasibility.md).
+(state/audits/2026-08/2026-08-16-doe-hook-consolidation-feasibility.md).
 
 The five guards `guard-doctrine-surface-bash-write`,
 `guard-repo-setup-claude-home-refusal`, `guard-host-subagent-bash-ban`,

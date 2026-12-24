@@ -115,6 +115,20 @@ The *machinery* (manifest-SSOT, triage-first, selection grammar, VALIDATE-not-GE
 
 A consolidated diagnostic surface also stays **probe + addressability only** at this layer — it does not silently grow a diagnose+remediate (mutation) elevation. (The project-rag host bounds this as its WS-R rule: `--fix` adds visibility, never new remediation surface.) Addressability is about *aiming what you read*, not about *expanding what you change*.
 
+### Recovery from outside the harness
+
+The rule above covers a diagnostic run inside a session that still works. It does not cover the
+tool you run when hooks or `settings.json` have taken away `Bash`, `Write` and `Edit`: a guard that
+runs through the tool it guards can detect that break but never repair it. Two engine-repo entry
+points are the carve-out: `python3 coordinator/bin/doctor.py --fix`, and `coordinator/bin/break_glass.py`
+(double-click `break-glass.cmd`) when `settings.json` itself is broken. A repair step belongs in
+one of them only if all of these hold:
+
+- It runs from a plain terminal, with no session open and no plugin or hook working.
+- It fixes something a session may not be able to fix for itself.
+- It is a named step in a fixed list, and safe to run twice. A file with no other copy is backed up first.
+- Checks run and report first. What the tool will not fix, such as a setting an operator chose, it reports.
+
 ### Beyond doctors
 
 The rule generalizes to **any consolidated command or diagnostic surface**: when you collapse N scattered verbs into one (the correct anti-proliferation instinct), pair the consolidation with a selection grammar so the one surface stays aimable. Consolidation that forfeits addressability trades verb-sprawl for a hammer — a different anti-pattern, not a fixed one.

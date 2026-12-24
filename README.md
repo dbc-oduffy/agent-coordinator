@@ -99,9 +99,9 @@ commands, restarts and runtime checks vary by host. [Host installation guides](I
 Examples use Claude Code hook and slash-command names; your host's [install guide](INSTALL.md) lists its equivalents. Routines are woven into the session lifecycle. *Hooks* fire on their own (boot orientation, the context-pressure nudge); the slash commands are invoked by you or by the EM on your behalf.
 
 - **Starting up.** A `SessionStart` hook loads the current branch, pending handoffs, lessons, project vitals and an orientation cache, so there is no cold start.
-- **One engine front door.** Every eligible new request enters through one adaptive engine ask (`coordinator:engine-ask` on Claude Code; `engine_ask.submit` on Codex, Agy, and sibling hosts), which can select XS execution, sizing-only, research-only, `/brainstorming`, `/plan`, or `/shape`.
+- **Quick work by hand, the rest through the engine.** The engineering manager does small, quick work itself. Anything larger goes through one adaptive engine ask (`coordinator:engine-ask` on Claude Code; `engine_ask.submit` on Codex, Agy, and sibling hosts), which can select XS execution, sizing-only, research-only, `/brainstorming`, `/plan`, or `/shape`.
 - **Planning.** You review the plan before it runs. A prior-art check cross-references it against wikis, lessons and improvement queues, the Staff Engineer reviews it, and the findings are integrated. For bigger decisions, `/staff-session` has role-based engineers develop positions and debate to consensus.
-- **Building.** The EM delegates implementation to subagents, and a `PreToolUse` hook nudges it away from writing production code itself.
+- **Building.** The EM writes the code itself or delegates parts of it to subagents.
 - **Reviewing.** A domain expert reviews first, all findings are applied, then a generalist reviews the clean artifact, with mandatory fix gates in between. Reviewers are addressed by stable role name, not a hardcoded persona name.
 - **Staying coherent.** A `PostToolUse` hook watches context pressure and prompts a structured handoff before compaction fires; each handoff chains from its predecessor.
 - **Navigating the codebase.** An architecture atlas, orientation caches and structured comments give the model landmarks to find when it searches.
@@ -119,11 +119,11 @@ Examples use Claude Code hook and slash-command names; your host's [install guid
 | `/mise-en-place` | Heads-down time | The EM works through the backlog autonomously |
 | `/autonomous` | Override | Suppress handoff nudges to push through compaction |
 
-The EM drives everything else: delegation, review routing and doc maintenance.
+The EM drives everything else: implementation, delegation, review routing and doc maintenance.
 
 ### Flows
 
-- **Build a feature.** Describe intent; the EM proposes acceptance criteria and scope; you approve; implementation is delegated; a domain reviewer and then a generalist check it; for user-visible work the VP-Product Reviewer (`coordinator:vp-product`) challenges scope; `/merging-to-main` produces a ship verdict and you decide.
+- **Build a feature.** Describe intent; the EM proposes acceptance criteria and scope; you approve; the EM implements it; a domain reviewer and then a generalist check it; for user-visible work the VP-Product Reviewer (`coordinator:vp-product`) challenges scope; `/merging-to-main` produces a ship verdict and you decide.
 - **Fix a bug.** Reproduce first, find the root cause by the [systematic-debugging guide](docs/wiki/em-operating-model/systematic-debugging.md), make a minimal scoped fix, check for regressions, review, merge. `/bug-blitz` grinds a bug backlog.
 - **Resume work.** Boot orientation loads pending handoffs; `/pickup <handoff>` lands mid-context.
 - **Autonomous sprint.** `/mise-en-place` gathers ready work and runs through the backlog; `/autonomous` suppresses handoff nudges.
@@ -131,16 +131,16 @@ The EM drives everything else: delegation, review routing and doc maintenance.
 
 ## Following work as an engineering manager
 
-Submit new requests (XS, sizing-only, research-only, or implementation) through the engine ask front door (`coordinator:engine-ask` on Claude Code; `engine_ask.submit` on Codex, Agy, and sibling hosts). Start with [pickup](skills/pickup/SKILL.md) for a handoff or inbox memo — read the brief, resolve its pending decisions, apply it and check the completion receipt — and use [sizing](skills/sizing/SKILL.md) for human-invoked on-demand discovery. If a run already owns the request, keep its run ID and fire ID and steer it using the table below.
+The engineering manager does a small, quick request itself. It submits anything larger through the engine ask front door (`coordinator:engine-ask` on Claude Code; `engine_ask.submit` on Codex, Agy, and sibling hosts), which is also the default for small work on Agy. Start with [pickup](skills/pickup/SKILL.md) for a handoff or inbox memo — read the brief, resolve its pending decisions, apply it and check the completion receipt — and use [sizing](skills/sizing/SKILL.md) for human-invoked on-demand discovery. If a run already owns the request, keep its run ID and fire ID and steer it using the table below.
 
-| Host | Where to find pickup and sizing | Starting work |
+| Host | Where to find pickup and sizing | Starting an engine run |
 | --- | --- | --- |
-| Claude Code | Use `/coordinator:pickup` or `/coordinator:sizing` from the enabled coordinator plugin. `claude plugin list --json` gives the installed cache path. | Submit new asks with `coordinator:engine-ask`; sizing describes the native Workflow route and human discovery. |
-| Codex | Select `$pickup` or `$sizing` from the shared user skill catalog at `~/.agents/skills/`. | Submit new asks as positional JSON to `coordinator-invoke engine_ask.submit` from the registered EM session. Headless submission needs the launcher grant and access to the engine lock directory. |
+| Claude Code | Use `/coordinator:pickup` or `/coordinator:sizing` from the enabled coordinator plugin. `claude plugin list --json` gives the installed cache path. | Submit asks with `coordinator:engine-ask`; sizing describes the native Workflow route and human discovery. |
+| Codex | Select `$pickup` or `$sizing` from the shared user skill catalog at `~/.agents/skills/`. | Submit asks as positional JSON to `coordinator-invoke engine_ask.submit` from the registered EM session. Headless submission needs the launcher grant and access to the engine lock directory. |
 | Muse Code | Find `pickup` and `sizing` in `muse skills list --source user`. Both load from `~/.agents/skills/`. | Follow the engine CLI instructions after checking EM registration. The headless grant launcher accepts `muse`. Headless submission through worker completion remains unverified. |
 | Mistral Vibe | Find `pickup` and `sizing` in Vibe's local skill catalog under `~/.agents/skills/`. | The engine family is `mistral`. Check registration for the installed release. Headless preparation is available, with grant consumption and worker completion still requiring evidence. |
 | Grok | Start from the packaged pickup and sizing links above. The installed peer instructions live in `$GROK_HOME/rules/unimatrix-peer-doctrine.md`. Native pickup and sizing discovery remains unverified. | The documented CLI route uses `--permission-mode auto` and an absolute-path `--allow` rule for each operation. Pass parameters by file on Windows. |
-| Agy | Find `pickup` and `sizing` in the enrolled `coordinator` plugin catalog (`~/.gemini/config/plugins/coordinator/skills/` or `~/.agents/skills/`). Peer instructions live in `~/.gemini/GEMINI.md`. | Write `{ask, ask_source: "pm", session_id}` (`$ANTIGRAVITY_CONVERSATION_ID`) to `.coordinator-local/em-submit.json` and run `coordinator-invoke engine_ask.submit --params-file .coordinator-local/em-submit.json` from the registered Agy session (using `--params-file` on Windows PowerShell). Verify worker completion at the landed commit. |
+| Agy | Find `pickup` and `sizing` in the enrolled `coordinator` plugin catalog (`~/.gemini/config/plugins/coordinator/skills/` or `~/.agents/skills/`). Peer instructions live in `~/.gemini/GEMINI.md`. | For a submitted ask, write `{ask, ask_source: "pm", session_id}` (`$ANTIGRAVITY_CONVERSATION_ID`) to `.coordinator-local/em-submit.json` and run `coordinator-invoke engine_ask.submit --params-file .coordinator-local/em-submit.json` from the registered Agy session (using `--params-file` on Windows PowerShell). Verify worker completion at the landed commit. |
 
 Peer messaging was checked against the paired agent-coordinator and agent-klabauter release
 candidates. Live replies were observed for Claude Code and interactive Codex, including Codex

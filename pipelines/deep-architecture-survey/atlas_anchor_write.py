@@ -2,7 +2,8 @@
 
 Merges every page's `dependencies` and `connected_systems` into one edge list and
 writes both ends of each pair plus the `cross_system_connections` count. A target
-with no page moves to `unpaged_dependencies` / `unpaged_connections`. Only those
+with no page moves to `unpaged_dependencies` / `unpaged_connections`, and moves back
+once its page exists. Only those
 frontmatter keys (and satisfied `one_sided_connections` entries) change.
 
 Prints JSON {pages_written, pairs_added, pairs_removed, unpaged}. Exit 0 done;
@@ -149,6 +150,14 @@ class Page:
         return f"{key}:{newline}" + "".join(f"{indent}- {v}{newline}" for v in items)
 
 
+def _with_paged(listed: list[str], unpaged: list[str], by_name: dict[str, Page]) -> list[str]:
+    return list(dict.fromkeys(listed + [t for t in unpaged if t in by_name]))
+
+
+def _unpaged(targets: list[str], by_name: dict[str, Page]) -> list[str]:
+    return list(dict.fromkeys(t for t in targets if t not in by_name))
+
+
 def plan_writes(pages: list[Page], changed: set[str]) -> tuple[dict[Page, str], dict]:
     """Compute every page's new text before anything is written."""
     by_name: dict[str, Page] = {}
@@ -162,11 +171,14 @@ def plan_writes(pages: list[Page], changed: set[str]) -> tuple[dict[Page, str], 
     lists: dict[str, dict[str, list[str]]] = {}
     for page in pages:
         lists[page.name] = {key: page.read_list(key) for key in _LIST_KEYS}
-        deps[page.name] = lists[page.name]["dependencies"]
         own = lists[page.name]["connected_systems"]
         if page.count_is_list():
             own = list(dict.fromkeys(own + page.read_list(_COUNT_KEY)))
         conns[page.name] = own
+    for name, own_lists in lists.items():
+        # trap: an entry left here once its page exists would hide a real edge from the stale rule below.
+        deps[name] = _with_paged(own_lists["dependencies"], own_lists["unpaged_dependencies"], by_name)
+        conns[name] = _with_paged(conns[name], own_lists["unpaged_connections"], by_name)
 
     def paged(a: str, b: str) -> bool:
         return b in by_name and a != b
@@ -210,15 +222,13 @@ def plan_writes(pages: list[Page], changed: set[str]) -> tuple[dict[Page, str], 
         count = len(connected) + len(current["external_dependencies"])
         if str(page.fm.get(_COUNT_KEY)) != str(count) or page.count_is_list():
             updates[_COUNT_KEY] = count
-        if gone_deps:
-            updates["dependencies"] = [d for d in deps[name] if d in by_name]
-            updates["unpaged_dependencies"] = list(
-                dict.fromkeys(current["unpaged_dependencies"] + gone_deps)
-            )
-        if gone_conns:
-            updates["unpaged_connections"] = list(
-                dict.fromkeys(current["unpaged_connections"] + gone_conns)
-            )
+        for key, value in (
+            ("dependencies", [d for d in deps[name] if d in by_name]),
+            ("unpaged_dependencies", _unpaged(current["unpaged_dependencies"] + gone_deps, by_name)),
+            ("unpaged_connections", _unpaged(current["unpaged_connections"] + gone_conns, by_name)),
+        ):
+            if value != current[key]:
+                updates[key] = value
         one_sided = current["one_sided_connections"]
         kept = [o for o in one_sided if o not in partners]
         if kept != one_sided:

@@ -7,6 +7,10 @@ argument-hint: "[--dry-run] [--no-delete] [--min-convergence=N] [--threshold-rep
 
 # Distill — Artifact Distillation Pipeline
 
+**Limits in force:**
+- **Launch from a session opened in the repo being distilled**, with this plugin loaded. `collect` and `check-run` refuse another repo's transcripts.
+- **Deletion is on in every repo, on every box.** Run as `--no-delete` only when the resolved engine root has no `coordinator_core/ops/_distill_containment.py`, or `check-allowed` lists `linked_run_folders` and the `checks` in a `coordinator-invoke warp.consumed_cleanup '{"dry_run":true}'` reply lack `containment`: that engine's run-record clean-up can delete through a link, outside the repo.
+
 Extracts knowledge from accumulated session artifacts into wiki entries, trims and archives
 canonical specs, deletes scaffolding. Distill purges `<repo>/scratch/` via the `fleet.scratch_hygiene` op (see
 Scratch Purge below); per-file disposition of tracked artifacts stays `/workstream-complete`'s
@@ -18,27 +22,19 @@ guard schemas live below (they gate an irreversible `git rm`); rationale: the `d
 
 ## Pre-dispatch
 
+**First, before anything reads the repo:** `python3 ${CLAUDE_PLUGIN_ROOT}/pipelines/artifact-distillation/distill_mechanical.py check-allowed --repo-root <repo-root>`.
+It runs on any repo the user has not put on `distill.refused_repos`. On any halt, stop and tell the user. When it reports a number above 0, some
+documents here are left out: skip the triage doors and every Phase 0 scout, and open no document `prepare` did not list.
+When it reports `searches_old_commits: false`, neither you nor any agent runs a command there that shows or compares an old
+commit's files, and no plan's outcome is reconstructed from past commits.
+
 `--threshold-report="<line>"` carries the counts already measured: do not probe the threshold again,
 and quote the line in the report. The engine caps the total it prints, so call it a minimum, never
 the size of the backlog. It is never a path and never limits scope.
 
-For an off-box continuation, verify the sender's scope, prepared and sidecar checksums after
-transfer. Stage the scope and sidecars under the same run ID. Keep the original prepared files
-outside that destination and run `distill_mechanical.py rebase-prepared --repo-root <destination>
---input-file <transferred-prepared-NN.json> --sha256 <sender-sha256>` for each shard. The command
-writes a destination prepared shard with the same scope and local synth paths. Use the reported
-path as `prepared_path` for the destination's native `distill.launch_args`.
+For off-box continuation, verify sender scope, prepared and sidecar checksums after transfer, stage scope/sidecars under the same run ID, keep original prepared files outside the destination, and run `distill_mechanical.py rebase-prepared --repo-root <destination> --input-file <transferred-prepared-NN.json> --sha256 <sender-sha256>` per shard; pass the written path as `prepared_path` to `distill.launch_args`.
 
-Freshness is a standing invariant (`A-FRESHNESS-THE-OPERATOR-MUST-REMEMBER-IS-NOT-MAINTAINED`).
-Before the Workflow dispatches, run every check registered for `distill` in
-`coordinator/skill-preconditions.yaml` and state each verdict in the dispatch brief. Stale or
-missing: the entry's `on_stale` applies (`queue` = one line in the brief and the report, never a
-reindex).
-
-For a Codex session using `skill.preconditions`, resolve the plugin root before the call. If the
-reply has `registry_found: false`, retry with `CLAUDE_PLUGIN_ROOT` set for that process to the
-resolved plugin directory containing `skill-preconditions.yaml`. An empty result with a missing
-registry leaves the freshness check unverified.
+Freshness is a standing invariant (`A-FRESHNESS-THE-OPERATOR-MUST-REMEMBER-IS-NOT-MAINTAINED`). Before Workflow dispatch, run every check registered for `distill` in `coordinator/skill-preconditions.yaml` and state each verdict in the brief (`on_stale: queue` = one line in brief and report, never a reindex). On Codex, resolve the plugin root before `skill.preconditions`; if `registry_found: false`, retry with `CLAUDE_PLUGIN_ROOT` set to the plugin directory holding `skill-preconditions.yaml`.
 
 ## Execution vehicle
 
@@ -49,10 +45,10 @@ The triage doors are `project-rag` CLI verbs resolved through `machine-local get
 
 1. **Prepare (script):** first `python3 ${CLAUDE_PLUGIN_ROOT}/pipelines/artifact-distillation/mechanical_disposition.py state/scratch/artifact-distillation/<run-id>/input.json <repo-root> --pointer-index state/scratch/artifact-distillation/<run-id>/pointers.jsonl --pointer-page docs/pointer-index/durable-pointer-index.md --sha <HEAD sha> --widen` writes the zero-token pointer index over every non-captured scope row plus every tracked `archive/` and `state/` doc the scope never admits (the deep backlog) and merges it into the tracked page `docs/pointer-index/durable-pointer-index.md` (path, line span, sha, tag; the page is the coverage, never a capture, so commit it with the run); then `python3 ${CLAUDE_PLUGIN_ROOT}/pipelines/artifact-distillation/distill_mechanical.py prepare --repo-root <repo-root> --input-file <workflow_input_path> --pointer-index state/scratch/artifact-distillation/<run-id>/pointers.jsonl` (plus `--cross-repo-dispositions <file>` per cross-repo specialist output) writes `state/scratch/artifact-distillation/<run-id>/prepared.json` (load, clusters, source hashes, candidates). When one launch would exceed the launch budget, prepare instead writes `prepared-NN.json` per shard plus `shards.json` and reports `shards` (path and launch bytes each); there is no `prepared.json`. When sharding cannot fit it either, prepare reports `batches` (each with its own `run_id` and `prepared` or `shards`) and writes `launch-batches.json`; launch, finalize and continue every batch in order, finishing batch k's finalize before batch k+1's. Dropped plan boilerplate sections are in that directory's `dropped-boilerplate.json`.
 2. **Workflow (judgment only):** fire `distill-harvest.workflow.js` through `distill.launch_args` with `workflow_script: <coordinator-content-repo>/coordinator/pipelines/artifact-distillation/distill-harvest.workflow.js` and `prepared_path` set to that repo-relative `state/scratch/artifact-distillation/<run-id>/prepared.json` (the op inlines it as `args.prepared`; never a hand-built args file); synth is at most 3 single-turn, no-tool `distill-synth` calls over `prepared.synth.payloads`; it returns a path and counts. When prepare reported `shards`, fire the Workflow once per shard, each through `distill.launch_args` with that shard's `prepared_path` (the op suffixes that shard's launcher and args `-NN`, so shards never overwrite each other); collect each shard with `--prepared <that prepared-NN.json>`. With `batches`, call `distill.launch_args` once per batch, with that batch's `run_id` and its `prepared_path` (or its shards, as above). A `--verdicts` re-run of step 1 on a batched run takes the parent run id and rebuilds every batch, so do it before any batch is finalized. A leg-2 resume re-runs step 1 with `--verdicts <saved distill.curate_clusters return>` and the same `--run-id`, then launches with that `prepared.json` (the return rides at `prepared.curated`); `clustering-and-consolidation.md` § Curated-input channels. Tripwire: A-WORKFLOW-LAUNCH-CHECKS-ITS-AGENT-TYPES-AGAINST-THE-SESSION-ROSTER.
-   Omit `leg` for the first launch. The operator accepts an explicit `leg` only for continuation.
+   Omit `leg` on leg 1 (accepted only for continuation).
    **After each Workflow leg, collect:** `python3 ${CLAUDE_PLUGIN_ROOT}/pipelines/artifact-distillation/distill_mechanical.py collect --repo-root <repo-root> --run-id <run-id> --leg <1|2> --transcript-dir <dir the launch printed>`. After leg 2, or a resumed leg 1, repeat `--transcript-dir` for every launch of the run, in order. Always state `--leg`.
-3. **Finalize (script):** `python3 ${CLAUDE_PLUGIN_ROOT}/pipelines/artifact-distillation/distill_mechanical.py finalize --repo-root <repo-root> --manifest <manifest_path collect printed>` (sharded: one `--manifest` per shard, merged into `merged-manifest.json` against `shards.json`) splices the synth results (cite-checked; a decision nugget lands as a wiki op, never a record), then runs promote, verify-citations, archive, scratch drop and index regen; exit 1 names the halted phase. It writes `state/scratch/artifact-distillation/<run-id>/promoted.json` and `state/scratch/artifact-distillation/<run-id>/splice-report.json` and names them in its report. Read `home_actions` there: a `rejected` row is a suggestion that did not land. Read `held`: a held finding did not land. Before committing, check every landed claim about code against this repo and the published engine, and cut or correct each that no longer holds (the script checks only that names exist). With `batches`, finalize each batch in order; the parent's watermark reports `batches-pending` until the last one.
-4. **Continue (engine op):** `coordinator-invoke distill.launch_args` with `{leg: 2, run_id, repo_root, workflow_script (as in step 2), promoted_path, splice_report_path}` (those two repo-relative paths) writes `launch-args-leg2.json`; sharded, add shard 0's `prepared_path` (or `shard: "00"`) so leg 2 reads that shard's leg-1 args and writes `launch-args-leg2-00.json`. Re-fire the Workflow from it, resuming shard 0's runId only (shards 1..N-1 end at promote-ready and are never resumed). Never hand-compose the leg-2 args. Then collect (`--leg 2`) and finalize once more; Phase 5 reads `disposal-rows.json`. With `batches`, continue each batch from its own `run_id`, in order.
+3. **Finalize (script):** `python3 ${CLAUDE_PLUGIN_ROOT}/pipelines/artifact-distillation/distill_mechanical.py finalize --repo-root <repo-root> --manifest <manifest_path collect printed>` (sharded: one `--manifest` per shard, merged into `merged-manifest.json` against `shards.json`) splices the synth results (cite-checked; a decision nugget lands as a wiki op, never a record), then runs promote, verify-citations, archive, scratch drop and index regen; exit 1 names the halted phase. It writes `state/scratch/artifact-distillation/<run-id>/promoted.json` and `state/scratch/artifact-distillation/<run-id>/splice-report.json` and names them in its report. Read `home_actions` there: a `rejected` row is a suggestion that did not land. Read `held`: a held finding did not land. Before committing, check every landed claim about code against this repo and the published engine, and cut or correct each that no longer holds (the script checks only that names exist). Read each passage with the whole page it joined and correct whichever side is wrong where they disagree; cut a citation its date line says has no decision record. With `batches`, finalize each batch in order; the parent's watermark reports `batches-pending` until the last one.
+4. **Continue (engine op):** `coordinator-invoke distill.launch_args` with `{leg: 2, run_id, repo_root, workflow_script (as in step 2), promoted_path, splice_report_path}` (those two repo-relative paths) writes `launch-args-leg2.json`; sharded, add shard 0's `prepared_path` (or `shard: "00"`) so leg 2 reads that shard's leg-1 args and writes `launch-args-leg2-00.json`. Re-fire the Workflow from it, resuming shard 0's runId only (shards 1..N-1 end at promote-ready and are never resumed). Never hand-compose the leg-2 args. Then collect (`--leg 2`) and finalize once more; if `check-allowed` reported a number above 0, run `check-run` (`PIPELINE-reference.md` § Path bounds) and commit nothing on a halt; Phase 5 reads `disposal-rows.json`. With `batches`, continue each batch from its own `run_id`, in order.
 
 Distill authors `docs/wiki/` only; decision records are the PM's (`survey-cites-distill-authors` tripwire). Route by kind: a spec or requirement goes to a wiki page; a process rule goes to a doctrine, guard or engine change; a gap goes to a memo or a lesson; if unclear, ask the PM.
 
@@ -62,11 +58,7 @@ Distill authors `docs/wiki/` only; decision records are the PM's (`survey-cites-
 provenance citation the splice writes, required for every `DELETE` row. Additive knowledge writes (wiki
 harvest, distillation-log rows) go direct; Phase 4 is a non-blocking summary and atlas advisory.
 
-**Out-of-scope actions for all dispatched agents in this pipeline:** DO NOT run `gh pr create`,
-`gh pr merge`, `git push origin main`, `gh release create`, or any `gh` command that mutates
-GitHub state beyond pushing the current branch. DO NOT commit to `main` directly. If you find
-yourself reaching for a merge, STOP and surface the question to the EM in your final reply. The
-EM merges via `/merging-to-main`; distill agents do not.
+**Out-of-scope for all dispatched distill agents:** NEVER run `gh pr create`, `gh pr merge`, `git push origin main`, `gh release create`, or `gh` state mutations beyond pushing the active branch, and NEVER commit to `main` directly; surface merge questions to the EM (`/merging-to-main`).
 
 **Announce at start:** "I'm running `/distill` to extract knowledge from [N artifacts / artifacts
 in path] into wiki documents."
@@ -81,20 +73,10 @@ in path] into wiki documents."
 | Enriched stubs, reviewer outputs, integrator triage, docs-checker reports | Delete — recoverable via git |
 | Wiki entries | Write/update, provenance frontmatter |
 | Archived handoffs | **Not a cohort** — never harvested, never deleted here; bounded outlier scan only (pruning is `/update-docs` Phase 8b) |
-| Terminal `state/warp/<run>` run records (`run-outcome.json` present, `halted.json` not `HALT_PARKED`) | Harvest halt causes, findings and outcomes → wiki/lessons, log `DISTILLED`/`PROMOTE`/`EPHEMERAL` = consumed (`PRESERVE`/`SKIP` keeps the run); `distill.apply_disposal` then calls `warp.consumed_cleanup` itself on its success path, no manual step (`WARP-RUN-RECORDS-ARE-HARVESTED-BEFORE-PRUNED`) |
+| Terminal `state/warp/<run>` run records (`run-outcome.json` present, `halted.json` not `HALT_PARKED`) | Harvest halt causes, findings and outcomes → wiki/lessons, log `DISTILLED`/`PROMOTE`/`EPHEMERAL` = consumed (`PRESERVE`/`SKIP` keeps the run); commit the wiki pages first: a `DISTILLED` run whose row names no committed page is held; `distill.apply_disposal` then calls `warp.consumed_cleanup` itself, no manual step; it keeps the ask files and leaves a shell of `requirements.md` (`WARP-RUN-RECORDS-ARE-HARVESTED-BEFORE-PRUNED`) |
 | Batons | Exhaust, never harvest — see § Baton fate below |
 
-**Reading a plan's outcome.** For a canonical plan/spec carrying a `## Tasks` spine, fold its
-outcome from `plan-completeness status <plan-path>` — rows-resolved, chunks-reported, and the
-divergence rollup, straight off disk. The ledger is the read path this harvest step consumes, per
-`coordinator/docs/wiki/planning/plan-tasks-mutate-cli.md`. A plan predating the spine, or lacking a
-`## Tasks` block at all, falls back to the prior git-log/handoff reconstruction — the ledger
-answers nothing there. Before Phase 5 the EM runs
-`"${COORDINATOR_SETTINGS_HOME:-$HOME/.agent-coordinator-settings}/bin/deferral-prose-audit" --plan <path>` (PowerShell: `& "$env:COORDINATOR_SETTINGS_HOME\bin\deferral-prose-audit.exe"`, same arguments; report-only; the operator adds `--seed` only for hits they confirm) for each implemented plan
-in the harvest cohort that carries a `## Tasks` spine (`--plan` bypasses the `--since` cut, and a
-pre-spine plan would scan whole and is out of scope as a back-fill), because out-of-spine deferral
-prose is lost once the plan is archived; exit 2 is reported as missing coverage and never blocks
-the harvest.
+**Reading a plan's outcome.** For a canonical plan/spec with a `## Tasks` spine, read `plan-completeness status <plan-path>` (rows-resolved, chunks-reported, divergence rollup; `coordinator/docs/wiki/planning/plan-tasks-mutate-cli.md`); pre-spine plans lacking `## Tasks` fall back to git-log/handoff reconstruction. Before Phase 5, run `"${COORDINATOR_SETTINGS_HOME:-$HOME/.agent-coordinator-settings}/bin/deferral-prose-audit" --plan <path>` (PowerShell: `& "$env:COORDINATOR_SETTINGS_HOME\bin\deferral-prose-audit.exe"`, report-only; `--seed` only on operator-confirmed hits) per implemented spined plan in the cohort (`--plan` bypasses `--since`; exit 2 reports missing coverage without blocking).
 
 **Emitted workflow scripts.** `docs/plans/*.workflow.mjs`, `state/**/fire-*.mjs` and their
 receipts (`*.mjs.emitted.json`, `state/**/*.mjs.emitted.json`) are pruned, script and receipt together, by the engine op
@@ -127,7 +109,8 @@ mechanism: engine-plane, requested at
 
 - **`--dry-run`** — Phases 0-3d only; deletion-manifest preview, no writes. Additive wiki
   writes are unaffected on a real run either way.
-- **`--no-delete`** — applies wiki writes, skips scaffolding deletion and spec trim.
+- **`--no-delete`** — applies wiki writes, skips scaffolding deletion and spec trim. The scripts have no such
+  flag: pass `finalize` `--no-archive --no-scratch` and never call `distill.apply_disposal`.
 - **`--allow-drop`** — bypasses the negative-loss halt this run after EM eyeball confirms no
   semantic loss; logged to the distillation log's Manual Review section.
 - **`--min-convergence=N`** — overrides the Phase 2.5 convergence threshold (default 3).

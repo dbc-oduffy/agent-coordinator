@@ -21,7 +21,7 @@
  *
  * args contract:
  *   {
- *     findingsDir: string,        // e.g. "state/review-findings/20260712T120000Z"
+ *     findingsDir: string,        // e.g. "state/review-findings/2026-07/20260712T120000Z"
  *                                   // ($FINDINGS_DIR from the skill's Snapshot step — where
  *                                   //  chunk/specialist findings and synthesis.json land)
  *     diffPatchPath: string,      // the frozen diff path from the skill's Snapshot step
@@ -61,7 +61,7 @@
  *   Workflow({
  *     scriptPath: `${CLAUDE_PLUGIN_ROOT}/workflows/review-wave.mjs`,
  *     args: {
- *       findingsDir: "state/review-findings/20260712T120000Z",
+ *       findingsDir: "state/review-findings/2026-07/20260712T120000Z",
  *       pluginRoot: CLAUDE_PLUGIN_ROOT (resolved, absolute),
  *       diffPatchPath: "state/review-trail/diffs/weekly-20260712T120000Z.diff",
  *       chunks: [

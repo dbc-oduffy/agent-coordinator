@@ -113,6 +113,10 @@ Batons the pass cannot schedule get wave `null` rather than a wave: a blocker th
 handing its dependent a wave number would invite a caller to fire against a gate that stays shut.
 Cycles are reported by member, not as a bare "a cycle exists" — naming it is the repair.
 
+Worked case, observed 2026-10-22: the XS arm accepted only the blitz-em's `sizingBaton` echo, so an XS baton whose sizing already carried `baton:` on disk was routed elsewhere for whole waves instead of being re-sized. In the same script, the plannable-decision callback dereferenced `baton.planPath` for a baton absent from the wave's args, which failed the whole pipeline.
+
+_Source dated 2026-10-22; only its names were checked against current code._
+
 ## The pipeline, and where each model earns its cost
 
 ```
@@ -123,7 +127,7 @@ wave N:  sizing scouts (sonnet, 1/baton)   →  proposes a t-shirt + evidence
          corpus-checker (sonnet, 1/baton, UE, M+)  → the UE-aware corpus checker (installed plugin) writes
                                               corpus-basis.md via project-rag semantic search
               ↓
-         planners (opus, 1/baton)          →  writes the plan doc (prior-art pre-flight runs beside it)
+         planners (opus, 1/baton)          →  writes the plan doc (after the prior-art pre-flight, reading it)
               ↓
          pre-review check (sonnet, 1/baton, L+) → does the plan's premise hold against the tree now?
                                               (single-plan mode: plan-coverage verdict in the same dispatch)
@@ -206,9 +210,12 @@ entry as `readyOpReply` and to no other entry; a failure lands in the trail as `
 as a pull reason. Absent, nothing changes. The contract is the engine's
 `coordinator_core/contract/plan-blitz-ready-op-contract.md`.
 
-**Prior-art runs beside the planner.** In single-plan mode the prior-art pre-flight starts before
-the planner and is awaited after authoring, before the premise check; its sidecar path and verdict
-reach every reviewer, so a CONFLICT the planner did not see is still reconciled before any verdict.
+**Prior-art runs after sizing and before planning.** In single-plan mode the planner starts only when
+the prior-art pre-flight has written its sidecar, and reads it first. The sidecar carries conflicts,
+relevant pages, and `## Stale pages`: live docs that state the behaviour the ask changes, found by a
+literal search on the ask's file, flag and command names. The planner puts each stale page in a row's
+`writes:`. The sidecar path and verdict also reach every reviewer. A pre-flight that throws blocks
+the baton before review.
 The premise check stays after authoring and ahead of the first reviewer.
 
 A wave whose every baton carries an accepted sizing, or a single-mode fire, runs no blitz-em; the
@@ -614,3 +621,11 @@ back from the planner's return (`reviewSignals`) and merged after the sized revi
 `staff-eng`; `security-audit-worker` scans diffs and runs in the execute review wave, never over a
 plan. A linear `blocked_by` chain is the standing case for `--waves n`: each wave opens exactly the
 next, so one wave per run costs a re-freeze, recycle-check, emit and fire per baton.
+
+## Chatty review wave
+
+- The review slot count is read from `chattyReview.roster`, never from a DoE constant.
+- DoE mints no nonce, roster shape or brief text. The scripts make only the two literal substitutions, `{BATON}` and `{PEERS}`.
+- The chatty branch is a separate named function selected by one predicate. The non-chatty sequential loop keeps its text, because a regex-executed contract test and the byte-identical guarantee depend on it; do not fold the loop into the chatty function.
+
+_Source dated 2026-10-23; only its names were checked against current code._

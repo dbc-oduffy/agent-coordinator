@@ -3,7 +3,7 @@
 Resolves `coordinator.general_work_root` (default `<workspace>/_general-work`, where workspace is
 the recorded `coordinator.repo_home`, else the folder holding most `repos.*` checkouts, else the
 user home), refuses a root inside a checkout or overlapping the group-em home,
-and creates it on demand; `ensure_root` adopts `coordinator.general_work_remote` (else the gh user's `general-work` repo): clones
+and creates it only when a person asks (`ensure_root(create=True)`; an install or update never does); creation adopts `coordinator.general_work_remote` (else the gh user's `general-work` repo): clones
 it into a root with no `.git`, merges it into a `.git` root with no `origin`, else git-inits; pins the key, converges the full coordinator-repo tree and commits only the paths it seeded. The root is
 the `general-work-em` memo identity and is registered as `repos.general_work`, which
 `resolve_root` exempts from the checkout refusal.
@@ -29,6 +29,7 @@ REPOS_KEY = "repos.general_work"
 REPO_HOME_KEY = "coordinator.repo_home"
 REMOTE_KEY = "coordinator.general_work_remote"
 CLONE_TIMEOUT = 20
+CREATE_CLONE_TIMEOUT = 600
 GH_TIMEOUT = 10
 GH_REPO_NAME = "general-work"
 DEFAULT_DIRNAME = "_general-work"
@@ -45,6 +46,13 @@ class RootRefused(Exception):
         self.root = root
         self.conflict = conflict
         super().__init__(f"general-work root {root} conflicts with {conflict}")
+
+
+class RootAbsent(RootRefused):
+    """No registered root is on disk, and nobody asked for a new one."""
+
+    def __init__(self, root: str) -> None:
+        super().__init__(root, "a missing folder: installs and updates never create it, `general-work-root ensure --create` does")
 
 
 def census_repo_home() -> Path | None:
@@ -201,12 +209,12 @@ def _git(
         return None
 
 
-def _clone(root: Path, remote: str) -> bool:
+def _clone(root: Path, remote: str, timeout: float = CLONE_TIMEOUT) -> bool:
     """Clone `remote` into the existing directory `root`, never prompting and bounded by
-    `CLONE_TIMEOUT`; True on success. A failed or timed-out clone's partial `.git` is removed so the
+    `timeout`; True on success. A failed or timed-out clone's partial `.git` is removed so the
     caller can init."""
     env = noninteractive_git_env()
-    res = _git(root, "clone", "-q", "--", remote, ".", timeout=CLONE_TIMEOUT, env=env)
+    res = _git(root, "clone", "-q", "--", remote, ".", timeout=timeout, env=env)
     if res is not None and res.returncode == 0:
         return True
     shutil.rmtree(root / ".git", ignore_errors=True)
@@ -321,7 +329,7 @@ def _git_init(root: Path) -> None:
         _adopt_remote(root)
         return
     remote, discovered = _resolve_remote()
-    if remote and _clone(root, remote):
+    if remote and _clone(root, remote, CREATE_CLONE_TIMEOUT):
         if discovered:
             _record_remote(remote)
         return
@@ -525,8 +533,18 @@ def _record_migration(root: Path) -> None:
     _commit_seed(root, [PROJECT_FILE, LEGACY_FILE], "general-work root: migrate CLAUDE.md to AGENTS.md")
 
 
-def ensure_root(template: Path | None = None) -> Path:
-    """Create the root, git-init it when it has no `.git`, pin `coordinator.general_work_root` and
+def _registered_on_disk(root: Path) -> bool:
+    """True when either root key names `root` and it holds a `.git`. An unreadable registry reads as unset."""
+    reg_dir = _engine_root._settings_home_registry_dir()
+    named = [v for v in (_engine_root._registry_value(reg_dir, k) for k in (KEY, REPOS_KEY)) if v]
+    return any(_gem_home._norm(v) == _gem_home._norm(root) for v in named) and (root / ".git").exists()
+
+
+def ensure_root(template: Path | None = None, *, create: bool = False) -> Path:
+    """Update the registered root. Without `create`, a root that is not registered or not a git folder on
+    disk raises `RootAbsent` and nothing is written; `create` is for a person's explicit request.
+
+    With it, create the root, git-init it when it has no `.git`, pin `coordinator.general_work_root` and
     `repos.general_work` when unset, fold a root `CLAUDE.md` into `AGENTS.md` (see
     `_migrate_legacy_file`), converge the full coordinator-repo tree (the canonical-structure
     eager `state/` dirs, `docs/plans`, `archive/`, `tasks/`, `coordinator.local.md`, the canonical
@@ -538,6 +556,8 @@ def ensure_root(template: Path | None = None) -> Path:
     AGENTS.md points at the machine-local registry. A repeat call with unchanged content adds no
     commit; best-effort, never raises on git or registry failure."""
     root = resolve_root()
+    if not create and not _registered_on_disk(root):
+        raise RootAbsent(str(root))
     root.mkdir(parents=True, exist_ok=True)
     _git_init(root)
     _pin_identity(root)

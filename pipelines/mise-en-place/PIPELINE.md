@@ -69,7 +69,7 @@ The EM routes an item out of a /mise run — not the whole run — if it exhibit
 
 ### Phase 0a–2: Intake and sequence
 
-Before creating the flight recorder: claim every baton on the invocation line (`pickup-assemble drop <path>` returns one judged un-mise-ready), gate each candidate on the readiness criteria, record every item's disposition in `state/mise-inventory/<run-id>.md` (frontmatter `run_id:` and `start_sha:`), then order eligible rows by dependency and file footprint into file-disjoint waves. Do this from the command text and the inventory scout's output; read no companion file for it.
+Before creating the flight recorder: claim every baton on the invocation line (`pickup-assemble drop <path>` returns one judged un-mise-ready), gate each candidate on the readiness criteria, record every item's disposition in `state/mise-inventory/<YYYY-MM>/<run-id>.md` (frontmatter `run_id:` and `start_sha:`), then order eligible rows by dependency and file footprint into file-disjoint waves. Do this from the command text and the inventory scout's output; read no companion file for it.
 
 ### Phase 3: Flight Recorder — Compaction-Proof State
 

@@ -583,3 +583,11 @@ Reporting "I routed X to the owning session" describes the act of calling a send
 
 Keep the PM's wording in the run record. If a term is unclear or conflicts with the intended
 outcome, propose an interpretation and get the PM's direction before changing scope.
+
+## A proven capability is not an exercised path
+
+Worked case, observed 2026-08-29: a waste-signal composer had passed a falsifier asserting that a waste-bearing key appeared in the keys it emitted, yet all six waste reports on disk were fixtures. It had never written one for a real composed slice. "The number can reach a reviewer" and "the number has reached a reviewer" were different facts, and only the first had been measured. The follow-up therefore had to report "the review did not happen" as an outcome distinct from "the reviewer did not cite it".
+
+The same case set how an index-backed signal was to be consumed: the index was treated as a candidate generator, every group it returned was to be re-verified against the working tree before reaching a reviewer, and "index unreachable" (a retry might fix it) was to be kept distinct from "index did not cover these paths" (no retry would).
+
+_Source dated 2026-08-29; not checked against current code._

@@ -571,7 +571,9 @@ def _reason(command: str, cwd: str, session: str, tool: str, depth: int = 0,
             while index < len(args) and args[index].startswith("-"):
                 index += 2 if args[index] in ("-c", "-C", "--git-dir", "--work-tree") else 1
             if index < len(args) and args[index] in ("gc", "repack") and not _git_cap(args[:index], env, cap):
-                return f"git pack thread cap missing or invalid; use git -c pack.threads={cap} " + " ".join(args)
+                # invariant: git keeps the last value, so the cap goes after every option already given.
+                capped = [*args[:index], "-c", f"pack.threads={cap}", *args[index:]]
+                return "git pack thread cap missing or invalid; use git " + " ".join(capped)
         # Only immediately preceding assignments establish launch evidence.
         persistent.clear()
     return None

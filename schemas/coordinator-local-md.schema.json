@@ -2,8 +2,8 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://coordinator.local/schemas/coordinator-local-md.schema.json",
   "x-schema-name": "coordinator-local-md",
-  "x-schema-version": "1.9.0",
-  "x-bump-class": "enum-value-additive",
+  "x-schema-version": "1.10.0",
+  "x-bump-class": "nested-field-additive",
   "x-bump-note": "1.0.0 -> 1.1.0 added the top-level `ceremony_test_cmds` array-of-objects property (commit 7ca365435, C8 of docs/plans/2026-08-16-unstrand-the-hook-test-suite.md), left unbumped at the time -- an EQUAL_VERSION_SHAPE_DRIFT instance caught by test_schema_version_pin.py's shape-hash gate. Purely additive: a new optional top-level property (required: [] at the schema root, per-item `required` is internal to the array's own object shape), never required at the document root -- no previously-valid coordinator.local.md becomes invalid. Prior bumps: coordinator/schemas/SCHEMA-BUMP-HISTORY.md § coordinator-local-md.schema.json.",
   "applies_to": "coordinator.local.md",
   "match_mode": "yaml-frontmatter",
@@ -84,6 +84,11 @@
     "terminal_test_cmd": {
       "type": "string",
       "description": "Repo-supplied test command for the terminal commit gate, run verbatim and unsanitized. Optional; absence means the gate falls back to its default. Reader-less: the shape is declared here before any reader consumes it."
+    },
+    "rollout_check_cmd": {
+      "type": "string",
+      "minLength": 1,
+      "description": "The command /merging-to-main runs after the merge lands to check what landed: it waits for the rollout of the commit in MERGE_COMMIT_SHA, or, in a repo with no deploy, is that repo's type check or build. Same single-command argv shape as fast_test_cmd. Exit 0 passed, 2 could not check, any other non-zero failed. Absent: the ceremony looks for a check itself and reports 'not checked' in words when it finds none. Contract: coordinator/docs/wiki/ceremony-calibration/merging-to-main-residue.md § Rollout check."
     },
     "pre_land_checks": {
       "type": "array",

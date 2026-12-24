@@ -514,3 +514,19 @@ The post-commit hook delegates to `coordinator-auto-push`; repo-setup installs i
 ## Field rules
 
 - **Reach a ported engine op by the cheapest existing seam:** in-process import, then an existing multi-verb CLI, then the general invoke router; a bespoke per-op trampoline is the last resort.
+
+## Spelling a plan row's `writes:` entries
+
+Name files, not directories. `writes:` takes plain strings with no globs. Read the row's title, body and the plan section it implements, then apply the matching case:
+
+- **Edits an existing file:** name it and confirm it exists.
+- **Creates a file:** pre-name it now, copying the naming shape of the files already in that directory, with a slug drawn from the row's subject.
+- **Writes only on a condition:** still pre-name it. A declared path the row never produces costs a commit warning, not a refusal. Only an all-paths-empty commit refuses, as `nothing_to_commit=True`, which a caller can tell apart from a failure.
+- **A tool names and commits the file itself** (for example a memo from `memo.send`): declare the directory under `writes_under:`, not `writes:`.
+- **Several files in one directory:** list each one.
+- **The file set is decided by an earlier row:** remove the `writes:` key entirely and add `depends_on: [{chunk: <that row>, gate_kind: epistemic-premise, note: ...}]`, which holds the row out of the emit until the predecessor's result lands. Never spell it `writes: []`, which is the hazardous spelling for this case. The row body must name the predecessor; if it does not, report instead.
+- **The file set is knowable by search:** run the search and enumerate what it returns.
+
+If none applies, do not guess. Leave the entry and report it by plan, row id and entry. An invented filename is worse than a known refusal, because it schedules a wave against a file nobody will write.
+
+_Source dated 2026-09-11; only its names were checked against current code._

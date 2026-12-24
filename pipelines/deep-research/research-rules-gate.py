@@ -61,7 +61,7 @@ _CAPTURE_STAGES = ("scout", "rescout", "stub")
 _BRIEF_CALL = re.compile(
     r"""research-rules-gate\.py["']?[ \t]+brief\b((?:[ \t]+(?:"[^"\n]*"|'[^'\n]*'|[^\s;&|<>()"']+)+)*)""")
 _ARGUMENT = re.compile(r"""(?:"[^"\n]*"|'[^'\n]*'|[^\s"']+)+""")
-_ASSIGNMENT_STAGE = re.compile(r"^## Your assignment\n\nstage: (\w+)$", re.M)
+_ASSIGNMENT = re.compile(r"^## Your assignment\n\nstage: (\w+)\nkey: (\S+)$", re.M)
 EOR_STAGES = ("specialist", "synthesizer")
 _PATH_FIELD = re.compile(r"^\*\*Path:\*\*[ \t]*(.+?)[ \t]*$", re.M)
 _HTML_COMMENT = re.compile(r"<!--.*?(?:-->|$)")
@@ -139,8 +139,12 @@ _WRITE_TOOLS = {"Write", "Edit", "MultiEdit"}
 _SHELL_TOOLS = {"Bash", "PowerShell"}
 _TOKEN = r"(\"[^\"]*\"|'[^']*'|[^\s;&|<>()]+)"
 _ASSIGN = re.compile(r"(?:^|[\s;&(])(\w+)=" + _TOKEN)
-_FOR = re.compile(r"\bfor\s+(\w+)\s+in\s+([^;\n]+?)\s*;\s*do\b")
+_FOR = re.compile(r"\bfor\s+(\w+)\s+in\s+([^;\n]+?)\s*[;\n]\s*do\b")
 _CD = re.compile(r"(?:^|[\s;&(])cd\s+" + _TOKEN)
+_PS_FOREACH = re.compile(r"\bforeach\s*\(\s*\$(\w+)\s+in\s+(?:@\()?([^()\n]+?)\s*\)", re.I)
+# `do` and `done` in command position, to tell whether a loop has closed.
+_DO = re.compile(r"(?:^|[;\n])[ \t]*do\b")
+_DONE = re.compile(r"(?:^|[;\n])[ \t]*done\b")
 _SHELL_TARGETS = [
     re.compile(r"(?<![\d&])>>?\s*" + _TOKEN),
     re.compile(r"\btee\s+(?:-a\s+)?" + _TOKEN),
@@ -268,7 +272,7 @@ def _shell_write_events(command: str) -> list[tuple[int, str, bool, "str | None"
 def _expander(command: str, env: "dict[str, str] | None" = None) -> Callable[[str], list[str]]:
     """A function giving every path a shell word of `command` may name."""
     env = {**(env or {}), **{name: _unquote(val) for name, val in _ASSIGN.findall(command)}}
-    loops = {var: items.split() for var, items in _FOR.findall(command)}
+    loops = {var: [_unquote(item) for item in items.split()] for var, items in _FOR.findall(command)}
     bases = [_unquote(d) for d in _CD.findall(command)]
 
     def expand(word: str) -> list[str]:
@@ -558,20 +562,35 @@ def _claude_events(path: Path) -> list[tuple]:
             if isinstance(output, str):
                 output = output.split("\n\n<system-reminder>")[0]
             events += [(t, kind, new, _TRIMMED) for t, kind, new, _ in _shown_file(args["command"], output)]
-            # A keyed brief counts only when its printed assignment block shows the stage it ran as.
-            block = _ASSIGNMENT_STAGE.search(output.replace("\r\n", "\n")) if isinstance(output, str) else None
-            events += [(t, kind, new, block.group(1)) if kind == "brief" else (t, kind, new, old)
-                       for t, kind, new, old in _command_events(args["command"]) if kind != "brief" or block]
+            # A keyed brief counts only when the output shows that key's own assignment block, with its stage.
+            stages: dict[str, str] = {}
+            if isinstance(output, str):
+                for stage, key in _ASSIGNMENT.findall(output.replace("\r\n", "\n")):
+                    stages.setdefault(key, stage)
+            events += [(t, kind, new, stages[new[0]]) if kind == "brief" else (t, kind, new, old)
+                       for t, kind, new, old in _command_events(args["command"]) if kind != "brief" or new[0] in stages]
     return events
 
 
 def _brief_events(command: str) -> list[tuple[int, tuple]]:
-    """`(position, ("", "brief", (key, scratch), None))` for each keyed brief command `command` runs."""
+    """`(position, ("", "brief", (key, scratch), None))` for each key each keyed brief command of `command` runs.
+
+    A `$var` key takes its latest binding before the call: the items of a `for var in` or `foreach ($var in ...)`
+    loop (only the last item once a `for` loop has closed), or the assigned value. A single-quoted key is literal.
+    A key that cannot be worked out yields nothing.
+    """
     code = command.replace("\\\n", "  ")
     for pattern in (_HEREDOC, _HERE_STRING):
         code = pattern.sub(lambda m: " " * len(m.group(0)) if pattern is _HERE_STRING
                            else m.group(1) + " " * (len(m.group(0)) - len(m.group(1))), code)
     expand = _expander(command, {name: _unquote(val) for name, val in _PS_ASSIGN.findall(command)})
+    # `(position, name, loop-body start or None, value)`; a loop's value is its space-separated items.
+    bindings = sorted(
+        [(m.start(1), m.group(1), None, m.group(2)) for p in (_ASSIGN, _PS_ASSIGN) for m in p.finditer(code)]
+        + [(m.start(1), m.group(1), m.end(), m.group(2)) for m in _FOR.finditer(code)]
+        + [(m.start(1), m.group(1), m.end(), " ".join(i.strip() for i in m.group(2).split(",")))
+           for m in _PS_FOREACH.finditer(code)],
+        key=lambda b: b[0])
     out = []
     for call in _BRIEF_CALL.finditer(code):
         words = _ARGUMENT.findall(call.group(1))
@@ -579,10 +598,26 @@ def _brief_events(command: str) -> list[tuple[int, tuple]]:
         for i, word in enumerate(words):
             name, eq, value = word.partition("=")
             if name in ("--key", "--scratch"):
-                options[name] = _unquote(value if eq else (words[i + 1] if i + 1 < len(words) else ""))
-        if options.get("--key") and options.get("--scratch"):
-            event = ("", "brief", (options["--key"], expand(options["--scratch"])[0]), None)
-            out.append((call.start(), event))
+                options[name] = value if eq else (words[i + 1] if i + 1 < len(words) else "")
+        raw_key, scratch_word = options.get("--key", ""), _unquote(options.get("--scratch", ""))
+        if _unquote(raw_key) and scratch_word:
+            keys = [_unquote(raw_key)]
+            if not raw_key.startswith("'") and (var := _VAR.fullmatch(keys[0])):
+                name = var.group(1) or var.group(2)
+                ran = [b for b in bindings if b[1] == name and b[0] < call.start()]
+                keys, closed = [], False
+                if ran:
+                    _, _, body, value = ran[-1]
+                    keys = [value] if body is None else value.split()
+                    if body is not None:
+                        inside = code[body:call.start()]
+                        closed = len(_DONE.findall(inside)) > len(_DO.findall(inside))
+                # One run-time item makes the whole list unknown: `$(cat f)` splits into words like `f)`.
+                keys = [] if any(map(_runtime_named, keys)) else [_unquote(key) for key in keys]
+                if closed:
+                    keys = keys[-1:]
+            scratch = expand(scratch_word)[0]
+            out += [(call.start(), ("", "brief", (key, scratch), None)) for key in keys]
     return out
 
 
@@ -2002,7 +2037,8 @@ def gate_evidence(brief: Path, scratch: Path, backend: str, plugin_roots=None, r
                   run_id: "str | None" = None) -> dict:
     layers, _, refused = _resolve(brief, plugin_roots, resolve_key)
     if refused:
-        return refused
+        return refused | {"overlay_applies": True}
+    overlay_applies = bool(layers)
     reason = None
     if backend != "codex" and any(layer["families"] for layer in layers):
         if backend not in ("claude", "unknown"):
@@ -2015,12 +2051,12 @@ def gate_evidence(brief: Path, scratch: Path, backend: str, plugin_roots=None, r
     if reason is None:
         failure = _evidence_capture(scratch)
         if failure is None:
-            return _verdict(True, layers, checks={"backend": backend})
+            return _verdict(True, layers, checks={"backend": backend}) | {"overlay_applies": overlay_applies}
         return _verdict(False, layers, [f"this fire's inventory backup could not be taken: {failure}"],
-                        {"backend": backend})
+                        {"backend": backend}) | {"overlay_applies": overlay_applies}
     return _verdict(False, layers, [
         f"this run's scouts could not be checked against the installed research rules: {reason}; "
-        "fire it on codex, or with the Workflow tool in a Claude session"], {"backend": backend})
+        "fire it on codex, or with the Workflow tool in a Claude session"], {"backend": backend}) | {"overlay_applies": overlay_applies}
 
 
 def gate_synthesis(brief: Path, synthesis: Path, plugin_roots=None, resolve_key=None) -> dict:

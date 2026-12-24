@@ -145,6 +145,15 @@ in stored order. When the sizing also carries a register, it emits live
 `register_claims: {sizing: <s>, rows: [<every row id>]}`, which the author narrows when splitting
 an ask.
 
+**Scout register shape.**
+
+- `register_rows` holds rows of the form `{id, source_text, surface, status: open}`, with an optional `anchor`.
+- `surface` is one of `ui`, `api`, `cli`, `internal` or `visual`. Use `internal` when none fits, for example a third-party system.
+- The sibling field `register_sources`, a list of `{doc, ref}`, carries the register's top-level sources.
+- `{sources: <register_sources>, rows: <register_rows>}` is therefore a valid `--register - amend` body as it stands.
+
+_Source dated 2026-10-13; only its names were checked against current code._
+
 ## Spine citation
 
 A plan-tasks row carries optional `register_rows: [<row id>]` (at least one, unique, the sizing row
@@ -152,6 +161,10 @@ id pattern). The plan-coverage-checker flags a non-deferred row of a claiming pl
 claimed row, and a claimed row that no spine row cites. The ledger carries
 `rollup.register: {sizing, turns_total, turns_uncovered, rows_unclaimed}` when the plan's
 `register_claims.sizing` or `sizing_object` carries `pm_verbatims` or a register.
+
+Worked case, observed 2026-10-27: the plan-author definition told authors to declare anchor premises and register rows, yet a run was pulled for undeclared anchor premises. The doctrine sentence did not bind, because the plan template had no anchor-premises key and its spine rows carried no register-rows slot. The remedy chosen was live template slots holding markers that the scaffold check refuses when left unfilled.
+
+_Source dated 2026-10-27; not checked against current code._
 
 ## Shipped rule (sizing schema)
 

@@ -3,7 +3,7 @@
  * Phase-1/2/3 orchestration.
  *
  * Purpose: replace the hand-fired parallel `Agent` dispatch that self-destructs at scale
- * (state/audits/2026-07-12-architecture-survey-dogfood-friction-log.md findings #6-#9, #13 — a
+ * (state/audits/2026-07/2026-07-12-architecture-survey-dogfood-friction-log.md findings #6-#9, #13 — a
  * 21-agent first wave tripped an ACCOUNT-LEVEL rate limit, killed all 21, ZERO outputs landed,
  * and the resulting cooldown poisoned every later vehicle for minutes). This script owns the
  * WHOLE pipeline — chunking, Phase-1 inventory, Phase-2 analysis, Phase-3 synthesis — inside one
@@ -58,7 +58,7 @@
  * Spec backlink: docs/plans/2026-07-12-survey-rebuild-agent-klabauter-reliant.md chunk C3.
  * Doctrine: coordinator/docs/wiki/em-operating-model/workflow-orchestration.md (vehicle-choice, chunking,
  * commit-discipline, model-selection rules — this script follows all of them).
- * Templates: coordinator/pipelines/deep-architecture-survey/agent-prompts/ (per-phase files; Phase 1/2/3
+ * Templates: ${CLAUDE_PLUGIN_ROOT}/pipelines/deep-architecture-survey/agent-prompts/ (per-phase files; Phase 1/2/3
  * prompt bodies — this script inlines adapted copies scoped to schema-forced structured return;
  * C4's condense-analyst-pages helper and H2-anchor enforcement are invoked BY THE PHASE-3 OPUS
  * AGENT ITSELF, not by this Workflow script — see the CONDENSE_HOOK comment at the Phase-3
@@ -81,6 +81,7 @@ export const meta = {
     { title: 'census', detail: 'LOW-cap sequential sub-batches: Haiku per directory-bucket returns structured file list (schema-forced, journaled) — costed fallback, run only when the consume-gate is absent, malformed or declined (a tree or cartography census skips it)' },
     { title: 'inventory', detail: 'consumes INPUT.symbolsReceipt written by the EM-side symbols step (preflight, cartography.symbols, whole-artifact coverage read) — zero agent dispatch, no agentic fallback on partial coverage' },
     { title: 'analysis', detail: 'LOW-cap sequential sub-batches: Sonnet per system, narrative analysis + boundary catalog (schema-forced)' },
+    { title: 'refresh', detail: 'refresh only, LOW-cap: one agent per selected system that has a page, editing it in place from its reason file and writing an outcome file' },
     { title: 'synthesis', detail: 'LOW-cap Sonnet shard per system (systems/{name}.md), then one cross-system agent for the atlas-wide files' },
   ],
 }
@@ -96,9 +97,9 @@ const INPUT = typeof args === 'string' ? JSON.parse(args) : args
 // Top-level resumeFromRunId retries only the same leg with identical script and expanded args.
 //   runId: 'YYYY-MM-DD-HHhMM',
 //   repoRoot, mode, scaleTier, since, systemDirs, censusBuckets
-//   existingAtlas: { <systemName>: { content } }   // refresh only; carried in file-expanded args
 //   selection: <survey_select_step.py stdout>       // refresh only; absent -> halt selection-required
-//                                                   //   (changed_systems[].plans[].preview_path, stable_systems)
+//                                                   //   (changed_systems[].paged, reason/page/outcome paths,
+//                                                   //    plans[].preview_path, stable_systems)
 //   consumeGate: <survey-consume-gate.py stdout> | absent  // incl. structure_path | null (+ structure_unavailable_reason)
 //   chunkTable: [...] | absent                     // leg 2 of the census-fallback flow
 //   symbolsReceipt: <symbols-receipt.schema.json> | absent  // absent -> halt symbols-step-required
@@ -114,7 +115,6 @@ const PLUGIN_ROOT = INPUT.pluginRoot || '\${CLAUDE_PLUGIN_ROOT}'
 const MODE = INPUT.mode || 'first-run'
 const SCALE_TIER = INPUT.scaleTier || 'full'
 const CENSUS_BUCKETS = INPUT.censusBuckets || []
-const EXISTING_ATLAS = INPUT.existingAtlas || {}
 const SYMBOLS_RECEIPT = INPUT.symbolsReceipt || null
 const ANALYST_INVENTORY = INPUT.analystInventory?.systems || {}
 const GENERATED_FILE_INDEX = INPUT.fileIndexMode === 'generated'
@@ -606,27 +606,25 @@ const ANALYSIS_SCHEMA = {
   },
 }
 
-function analysisBriefFor(system) {
-  const suggestedPath = `${SCRATCH_DIR}/${system.systemName}-phase2-sonnet.md`
-  const existingPage = EXISTING_ATLAS[system.systemName]
-  const inventory = ANALYST_INVENTORY[system.systemName]
-  const refreshNote = existingPage
-    ? `\n\nThis is a REFRESH — existing atlas page below. Preserve unchanged sections verbatim; update only what the inventory shows changed.\n\n### Existing Atlas Page\n${existingPage.content}`
-    : ''
-
+function previewBlockFor(system) {
   const previews = (system.plans || []).map((p) => `- preview_path: ${p.preview_path} (plan ${p.path})`).join('\n')
-  const previewBlock = `
+  return `
 ### Plan previews (script first, bounded previews)
 ${previews || '(no plan previews supplied for this system)'}
 Read at most 10000 characters of any plan, from the preview_path entries above; do not browse docs/plans, archive or docs/decisions beyond these previews.
 `
+}
+
+function analysisBriefFor(system) {
+  const suggestedPath = `${SCRATCH_DIR}/${system.systemName}-phase2-sonnet.md`
+  const inventory = ANALYST_INVENTORY[system.systemName]
 
   return COMMON + `
 
 You are a Sonnet system-analysis agent (Phase-2 of the /architecture-survey Workflow).
 
 System: ${system.systemName}
-${previewBlock}
+${previewBlockFor(system)}
 Scale tier: ${SCALE_TIER} (narrative tier: describe boundaries/roles in prose rather than
 enumerate every symbol; full/hybrid tier: standard per-function analysis).
 
@@ -637,7 +635,7 @@ Use ${inventory.rows_path}, which has one JSONL row per file, with symbol counts
 Read at most 40 rows at a time or filter the JSONL by path or symbol name before reading it.
 Use source files and Project RAG symbol and relationship queries to confirm boundaries, callers and callees.
 Cover the whole system. Use the inventory to account for paths outside the capabilities of the symbol extractor.
-${refreshNote}
+
 
 Produce the full system analysis per the Phase-2 Discovery template in
 ${PLUGIN_ROOT}/pipelines/deep-architecture-survey/agent-prompts/phase-2-discovery.md: System Narrative, Information
@@ -657,7 +655,7 @@ is RESEARCH ONLY — do not modify any source file.`
 async function phaseTwoAnalysis(systems) {
   phase('analysis')
   if (systems.length === 0) {
-    log('analysis: no systems to dispatch — halting')
+    log('analysis: no systems to dispatch')
     return []
   }
   return drainLowCap(
@@ -670,6 +668,104 @@ async function phaseTwoAnalysis(systems) {
       model: 'sonnet',
     }).then((r) => (r ? { ...r, system_name: system.systemName } : r)),
     'analysis'
+  )
+}
+
+// ---------------------------------------------------------------------------------------------
+// Phase "refresh" — one agent per selected system that has a page. Reasons, answers and page text
+// travel by path only; the reply carries counts and section names.
+// ---------------------------------------------------------------------------------------------
+
+const EMPTY_TREE_SHA = '4b825dc642cb6eb9a060e54bf8d69288fbee4904'
+
+const PAGE_SCHEMA = {
+  type: 'object',
+  required: ['outcome_path', 'outcome', 'reasons_answered', 'sections_edited'],
+  properties: {
+    outcome_path: { type: 'string' },
+    outcome: { type: 'string', enum: ['edited', 'still-true'] },
+    reasons_answered: { type: 'number' },
+    sections_edited: { type: 'array', items: { type: 'string' } },
+  },
+}
+
+const laneFor = (entry) => (entry.all_unsure ? 'check-first' : 'page-edit')
+// A page whose reasons name no file at all is read from the system's inventory instead.
+const namesNoFile = (entry) => entry.offered_files === 0 && entry.removed_files === 0
+
+function systemSlugs() {
+  return [...new Set([...Object.keys(ANALYST_INVENTORY), ...STABLE_SYSTEMS])]
+}
+
+function pageRefreshBriefFor(system) {
+  const entry = CHANGED_BY_NAME.get(system.systemName)
+  const inventory = ANALYST_INVENTORY[system.systemName]
+  const lane = laneFor(entry)
+  const laneRule = lane === 'check-first'
+    ? 'Check every reason against the page before any edit. If the page is still true, do not write to it.'
+    : 'Answer each reason, then edit. A page that proves still true is also left alone.'
+  const firstRead = SELECTION.base_sha === EMPTY_TREE_SHA
+    ? 'base_sha is the empty tree: read each of these files itself.'
+    : `The first read of each is \`git diff ${SELECTION.base_sha} ${SELECTION.head_sha} -- <file>\`.`
+  const reading = namesNoFile(entry)
+    ? `The reasons name no file and no changed file is known. Use the system inventory ${inventory.rows_path}
+(one JSONL row per file, ${inventory.files} paths); read at most 40 rows at a time.`
+    : `Your reading list is \`offered_files\` in the reason file (${entry.offered_files} file(s)).
+${firstRead}
+Read each path in \`removed_files\` (${entry.removed_files} file(s)) with \`git show ${SELECTION.base_sha}:<file>\`.`
+
+  return COMMON + `
+
+You are the page agent (refresh lane of the /architecture-survey Workflow) for one existing atlas
+page. You are a LEAF agent — do NOT spawn further agents. The page is an atlas document, not source.
+
+System: ${system.systemName}
+Lane: ${lane}. ${laneRule}
+Page: ${entry.page_path}
+Reason file (${entry.reasons_total} reason(s)): ${entry.reasons_path}
+Outcome file (you write it): ${entry.outcome_path}
+
+Follow the edit rules in ${PLUGIN_ROOT}/pipelines/deep-architecture-survey/agent-prompts/phase-2r-refresh.md.
+Read the page and the reason file from those paths.
+
+### Reading
+${reading}
+Open another file only when it calls, or is called by, a changed name and you need it to confirm a
+claim. List each in callers_read.
+${previewBlockFor(system)}
+### Editing
+Change only passages a reason makes false or incomplete, with the Edit tool. Never rewrite the page
+with Write, reword or reorder other text, rename a heading, or touch last_attested,
+connected_systems or cross_system_connections. If you edit the page, set last_mapped.
+
+For any passage or dependencies entry you change:
+${PATH_RULE}
+Use exact system slugs from the system inventory, including unchanged systems.
+System inventory slugs: ${JSON.stringify(systemSlugs())}
+List every outgoing dependency on another system under dependencies, using those slugs, and put
+anything else under external_dependencies.
+Label declaration-only and untraced edges so they are distinguishable from verified calls.
+
+### Outcome file
+JSON: {system, outcome, answers: [{index, verdict, evidence}], sections_edited, callers_read}.
+outcome is "edited" or "still-true". One answer per reason, index being its 0-based position in
+\`reasons\`; verdict is "still-true" or "page-changed"; evidence is a file and line and what it shows.
+
+Return only {outcome_path, outcome, reasons_answered, sections_edited}; the answers stay in the file.`
+}
+
+async function phasePageRefresh(systems) {
+  if (systems.length === 0) return []
+  phase('refresh')
+  return drainLowCap(
+    systems,
+    (system) => agent(pageRefreshBriefFor(system), {
+      schema: PAGE_SCHEMA,
+      agentType: 'coordinator:executor',
+      phase: 'refresh',
+      label: `refresh-${system.systemName}`,
+    }).then((r) => (r ? { ...r, system_name: system.systemName } : r)),
+    'page refresh'
   )
 }
 
@@ -747,7 +843,7 @@ grade or status fields — this is discovery, not weekly-architecture-audit.
 
 ${PATH_RULE}
 Use exact system slugs from the system inventory, including unchanged systems during refresh.
-System inventory slugs: ${JSON.stringify([...new Set([...Object.keys(ANALYST_INVENTORY), ...STABLE_SYSTEMS])])}
+System inventory slugs: ${JSON.stringify(systemSlugs())}
 List every outgoing dependency on another system under dependencies, using those slugs, and put
 anything else under external_dependencies. Do not write connected_systems or
 cross_system_connections; atlas_anchor_write.py writes both. If the existing page has a
@@ -760,9 +856,18 @@ listing the path you wrote, and systems_count 1.`
 
 // Cross-system agent: the four atlas-wide files plus analysis-results.json, after the shards.
 function synthesisCrossSystemBriefFor(systems) {
-  const list = systems
-    .map((s) => `- ${s.system_name}: analysis ${s.analysis_path}, page docs/architecture/systems/${s.system_name}.md`)
-    .join('\n')
+  const newLine = (s) => `- ${s.system_name}: analysis ${s.analysis_path}, page docs/architecture/systems/${s.system_name}.md`
+  const pageLine = (r) => `- ${r.system_name}: page ${CHANGED_BY_NAME.get(r.system_name).page_path}, outcome ${r.outcome_path}`
+  const section = (title, lines) => `${title} (${lines.length}):\n${lines.join('\n') || '(none)'}`
+  const editedPages = pageResults.filter((r) => r.outcome === 'edited')
+  const stillTruePages = pageResults.filter((r) => r.outcome === 'still-true')
+  const list = MODE === 'refresh'
+    ? [
+      section('Edited pages', editedPages.map(pageLine)),
+      section('New pages', systems.map(newLine)),
+      section('Checked and still true, pages unchanged', stillTruePages.map(pageLine)),
+    ].join('\n') + '\nSet last_mapped in systems-index.md even when every page is still true: the next refresh starts from it.'
+    : systems.map(newLine).join('\n')
   const stableBlock = (MODE === 'refresh' && SELECTION)
     ? `\nThis is a REFRESH scoped to the changed systems above. Stable systems (${STABLE_SYSTEMS.length}) were not re-analysed and their pages are not rewritten: ${JSON.stringify(STABLE_SYSTEMS)}.\nRead the existing pages this brief assigns and update the rows and connections the changed systems touch. Read a stable system's page under docs/architecture/systems/ to validate connections without rewriting it.\n`
     : ''
@@ -771,15 +876,21 @@ function synthesisCrossSystemBriefFor(systems) {
     : 'Write docs/architecture/file-index.md from the census, covering each tracked file in scope.'
   const censusCounts = Object.entries(ANALYST_INVENTORY).map(([name, row]) =>
     `- ${name}: ${row.files} paths, ${row.inventoried} inventoried, ${row.unsupported} unsupported`).join('\n')
-  const changedFlag = (MODE === 'refresh' && SELECTION)
-    ? ` --changed ${systems.map((s) => s.system_name).join(',')}`
+  const changedNames = [...editedPages, ...systems].map((s) => s.system_name)
+  const changedFlag = (MODE === 'refresh' && SELECTION && changedNames.length > 0)
+    ? ` --changed ${changedNames.join(',')}`
     : ''
+  const resultsShape = MODE === 'refresh'
+    ? `[{system_name, analysis_path, outcome_path}], null where one does not apply, for the systems
+above`
+    : `[{system_name, analysis_path}] for the systems
+above`
   return COMMON + `
 
 You are the cross-system synthesis agent (Phase-3 of the /architecture-survey Workflow). You are a
-LEAF agent — do NOT spawn further agents. The per-system pages already exist, one shard each.
+LEAF agent — do NOT spawn further agents. The per-system pages already exist${MODE === 'refresh' ? '' : ', one shard each'}.
 
-Changed/synthesised systems: ${systems.length}
+Changed/synthesised systems: ${systems.length + pageResults.length}
 ${list}
 ${stableBlock}
 First, before reading any page or writing any file, run
@@ -806,8 +917,7 @@ for this agent. A directional dependency can have a backlink without a reverse d
 
 ${PATH_RULE}
 
-Finally write ${ANALYSIS_RESULTS_PATH} as JSON: [{system_name, analysis_path}] for the systems
-above (the Workflow returns its path, never its content). Do NOT write code or modify source
+Finally write ${ANALYSIS_RESULTS_PATH} as JSON: ${resultsShape} (the Workflow returns its path, never its content). Do NOT write code or modify source
 files. Return artifacts_written listing every path you wrote, including that JSON file.`
 }
 
@@ -818,10 +928,11 @@ const EMPTY_ARTIFACTS = (r) => !r || !Array.isArray(r.artifacts_written) || r.ar
 // cross-system agent runs after every shard finished.
 async function phaseThreeSynthesis(analysisResults) {
   phase('synthesis')
-  if (analysisResults.length === 0) {
+  if (analysisResults.length === 0 && pageResults.length === 0) {
     log('synthesis: no analysis results to synthesize — halting')
     return null
   }
+  // A refresh of paged systems only has no shard; the cross-system agent still runs.
   const shardResults = await drainLowCap(
     analysisResults,
     (system) => agent(synthesisShardBriefFor(system), {
@@ -858,10 +969,6 @@ async function phaseThreeSynthesis(analysisResults) {
 // drainLowCap/runBatchWithBackoff.
 // ---------------------------------------------------------------------------------------------
 
-// existingAtlas coverage check — surfaced before any phase spends anything, per the INPUT
-// contract note above. `--refresh` preserves unchanged sections only for systems present in
-// existingAtlas (see analysisBriefFor's existingPage lookup); an absent, empty, or partial
-// supply degrades those systems to full regeneration silently unless logged here.
 if (MODE === 'refresh' && !SELECTION) {
   // A refresh with no deterministic selection would regenerate every page: a corpus fan-out.
   return {
@@ -872,23 +979,72 @@ if (MODE === 'refresh' && !SELECTION) {
   }
 }
 if (MODE === 'refresh') {
-  const suppliedSystemCount = Object.keys(EXISTING_ATLAS).length
-  const expectedSystemCount = SELECTION.changed_systems.length
-  if (suppliedSystemCount === 0 || suppliedSystemCount < expectedSystemCount) {
-    log(`consume-gate: existingAtlas supplied ${suppliedSystemCount} system(s), this refresh dispatches ${expectedSystemCount} changed system(s) — preserve-unchanged-sections is OFF for any changed system without a supplied page, its page will be regenerated from scratch`)
+  // An entry from an older selector would silently take the whole-system route.
+  const PAGE_PATHS = ['page_path', 'reasons_path', 'page_before_path', 'outcome_path']
+  const lacking = SELECTION.changed_systems
+    .filter((c) => typeof c.paged !== 'boolean' || (c.paged && PAGE_PATHS.some((key) => typeof c[key] !== 'string' || !c[key])))
+    .map((c) => c.name)
+  if (lacking.length > 0) {
+    return {
+      phase_reached: 'selection',
+      halted: 'selection-reasons-missing',
+      run_id: RUN_ID,
+      systems_missing_reasons: lacking,
+      resume_hint: 'Re-run survey_select_step.py under a new run id and carry its JSON unedited as `selection` in a new leg input file.',
+    }
   }
 }
 
 // Per-phase agent-call counts, reported in every manifest so the run's spend is checkable.
 let censusAgentCalls = 0
 let analysisAgentCalls = 0
+let refreshAgentCalls = 0
+let pageResults = []
+let newPagesWritten = []
 const selectionChurnDivergence = []
+
+// Refresh only, and only once the chunk table exists: what each system was offered and what came of it.
+function refreshFields() {
+  if (MODE !== 'refresh') return {}
+  const census = new Map(groupChunksBySystem(chunkTable)
+    .map((s) => [s.systemName, new Set(s.chunks.flatMap((c) => c.files)).size]))
+  const outcomes = new Map(pageResults.map((r) => [r.system_name, r]))
+  const row = (name) => {
+    const entry = CHANGED_BY_NAME.get(name)
+    const systemFiles = census.has(name) ? census.get(name) : null
+    if (!entry) {
+      return { system: name, lane: 'not-selected', offered_files: 0, system_files: systemFiles, reasons_total: 0, outcome: null }
+    }
+    return {
+      system: name,
+      lane: entry.paged ? laneFor(entry) : 'new-page',
+      offered_files: entry.paged && !namesNoFile(entry) ? entry.offered_files : systemFiles,
+      system_files: systemFiles,
+      reasons_total: entry.reasons_total,
+      outcome: outcomes.get(name)?.outcome || null,
+    }
+  }
+  const withOutcome = (outcome) => pageResults.filter((r) => r.outcome === outcome).map((r) => r.system_name)
+  return {
+    refresh_files: [...new Set([...CHANGED_BY_NAME.keys(), ...STABLE_SYSTEMS])].map(row),
+    checked_stable_systems: withOutcome('still-true'),
+    pages_written: [...withOutcome('edited'), ...newPagesWritten],
+    unanswered_reasons: pageResults
+      .filter((r) => r.reasons_answered < CHANGED_BY_NAME.get(r.system_name).reasons_total)
+      .map((r) => r.system_name),
+  }
+}
+
 function selectionManifest(synthesisCalls) {
   return {
-    agent_calls: { census: censusAgentCalls, analysis: analysisAgentCalls, synthesis: synthesisCalls },
+    agent_calls: {
+      census: censusAgentCalls, analysis: analysisAgentCalls, synthesis: synthesisCalls,
+      ...(MODE === 'refresh' ? { refresh: refreshAgentCalls } : {}),
+    },
     changed_systems: SELECTION ? SELECTION.changed_systems.map((c) => c.name) : null,
     stable_systems: STABLE_SYSTEMS,
     selection_churn_divergence: selectionChurnDivergence,
+    ...refreshFields(),
   }
 }
 
@@ -1017,6 +1173,7 @@ if (symbolsExtraction.halted) {
     run_id: RUN_ID,
     ...consumeGateStatus,
     ...payloadPointers,
+    ...refreshFields(),
     failed_census_buckets: failedCensusBuckets,
     symbols_receipt: SYMBOLS_RECEIPT
       ? { halt: SYMBOLS_RECEIPT.halt || null, artifact_path: SYMBOLS_RECEIPT.artifact_path || null, total_files: SYMBOLS_RECEIPT.total_files, requested_files: SYMBOLS_RECEIPT.requested_files, unavailable_count: SYMBOLS_RECEIPT.unavailable_count, unsupported_count: SYMBOLS_RECEIPT.unsupported_count }
@@ -1066,8 +1223,14 @@ if (MODE === 'refresh' && SELECTION) {
   }
 }
 
+// A refreshed system with a page goes to one page agent; every other system is analysed and synthesised.
+const pagedSystems = MODE === 'refresh'
+  ? systemsWithFiles.filter((s) => CHANGED_BY_NAME.get(s.systemName).paged)
+  : []
+const unpagedSystems = systemsWithFiles.filter((s) => !pagedSystems.includes(s))
+
 // Divergence between the selector and the consume-gate's file churn is logged, never a halt.
-analysisAgentCalls = systemsWithFiles.length
+analysisAgentCalls = unpagedSystems.length
 if (MODE === 'refresh' && SELECTION && churnResult && typeof churnResult === 'object') {
   const churned = new Set()
   for (const [key, value] of Object.entries(churnResult)) {
@@ -1084,12 +1247,12 @@ if (MODE === 'refresh' && SELECTION && churnResult && typeof churnResult === 'ob
   }
 }
 
-const analysisResults = await phaseTwoAnalysis(systemsWithFiles)
-const failedAnalysisSystems = systemsWithFiles
+const analysisResults = await phaseTwoAnalysis(unpagedSystems)
+const failedAnalysisSystems = unpagedSystems
   .map((s) => s.systemName)
   .filter((name) => !analysisResults.some((r) => r.system_name === name))
 
-if (analysisResults.length === 0) {
+if (analysisResults.length === 0 && unpagedSystems.length > 0) {
   return {
     phase_reached: 'analysis',
     halted: 'all-analysis-agents-failed',
@@ -1126,7 +1289,28 @@ if (failedAnalysisSystems.length > 0) {
   }
 }
 
+refreshAgentCalls = pagedSystems.length
+pageResults = await phasePageRefresh(pagedSystems)
+const failedRefreshSystems = pagedSystems
+  .map((s) => s.systemName)
+  .filter((name) => !pageResults.some((r) => r.system_name === name))
+if (failedRefreshSystems.length > 0) {
+  return {
+    phase_reached: 'refresh',
+    halted: 'page-refresh-failed',
+    run_id: RUN_ID,
+    ...consumeGateStatus,
+    ...selectionManifest(0),
+    ...payloadPointers,
+    symbols_artifact_path: symbolsExtraction.symbolsArtifactPath,
+    completed_analysis_systems: analysisResults.map((r) => r.system_name),
+    failed_refresh_systems: failedRefreshSystems,
+    resume_hint: 'Re-invoke this Workflow with resumeFromRunId set to run_id above; only the failed page agent()s re-run.',
+  }
+}
+
 const synthesisResult = await phaseThreeSynthesis(analysisResults)
+newPagesWritten = (synthesisResult?.shardResults || []).filter((r) => !EMPTY_ARTIFACTS(r)).map((r) => r.system_name)
 const synthesisAgentCalls = analysisResults.length +
   (synthesisResult && synthesisResult.failedShards.length === 0 && synthesisResult.emptyShards.length === 0 ? 1 : 0)
 const synthesisPointers = {
@@ -1188,7 +1372,7 @@ return {
   run_id: RUN_ID,
   mode: MODE,
   scale_tier: SCALE_TIER,
-  systems_count: analysisResults.length,
+  systems_count: analysisResults.length + pageResults.length,
   ...synthesisPointers,
   failed_census_buckets: failedCensusBuckets,
   analysis_results_path: ANALYSIS_RESULTS_PATH,

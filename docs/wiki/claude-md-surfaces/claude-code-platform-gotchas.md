@@ -66,6 +66,18 @@ on 2.1.150 (env var present in EM + subagent, identical value).
 
 *project-rag.* On Python 3.13+, an `atexit`-registered handler that calls `sys.exit(N)` does **not** propagate `N` as the process exit code — the `SystemExit` raised inside an atexit callback is caught/ignored by the interpreter's shutdown machinery, and the process exits 0 regardless. A launcher or test-harness that relies on `atexit.register(sys.exit, code)` to signal failure silently reports success. **Fix:** call `os._exit(N)` from the atexit handler (bypasses the normal shutdown path and sets the code directly), or set the exit code before shutdown begins rather than from within an atexit callback. Verify the actual `$?` / `%ERRORLEVEL%`, not just the handler's apparent intent.
 
+### A Bash-only guard matcher is not a PowerShell coverage gap
+
+The engine's bash-guard dispatcher normalizes both `Bash` and `PowerShell` tool names to `Bash` before the master gate and each per-guard matcher gate, with no opt-out. A `("Bash",)` matcher tuple therefore fires on a PowerShell payload. A `tool_names` tuple is a matcher declaration, not a reachability statement. Dialect risk can still sit in predicate spelling, such as a pattern that matches only the Bash name of a command.
+
+Rules for revalidating observed guard blocks:
+
+- Registration is not coverage: only a real observed fire counts, and observations taken against a replaced transport are retaken.
+- Read the live guard roster, not a committed delivery-manifest snapshot. Where they diverge, the live seam wins and the divergence is its own finding.
+- A PowerShell-dialect observation needs a PowerShell-capable host. A Bash-dialect probe discharges nothing about PowerShell.
+
+_Source dated 2026-09-06; the dispatcher was checked 2026-12-23._
+
 ## Git — Windows-Specific
 
 ### Mixed-case branch ref on Windows case-insensitive filesystem

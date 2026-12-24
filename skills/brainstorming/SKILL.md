@@ -2,7 +2,7 @@
 name: brainstorming
 description: Vague or multi-subsystem asks into requirements.
 description-budget: 135
-engine-role: none
+engine-role: engine-ask
 allowed-tools: ["Read","Write","Edit","Bash","Grep","Glob","Agent","Skill","AskUserQuestion","TaskCreate","TaskUpdate","TaskGet","TaskList"]
 ---
 
@@ -17,7 +17,7 @@ that feeds `coordinator:plan`.
 Submit fresh work via [engine ask](../../docs/wiki/planning/sizing-lobby.md#one-front-door-for-sizing-research-build-and-mixed-asks).
 Use brainstorming on routed work or at the PM's request when the design needs exploration.
 
-**vs. `coordinator:shape`:** siblings, not twins. Brainstorming is for *not knowing what to
+**vs. `coordinator:shape`:** siblings. Brainstorming is for *not knowing what to
 build* (produces a solution artifact). `shape` is for *converging on a problem the PM already
 holds*. PM wants confirmation you understood a problem → `shape`; PM doesn't know what to build →
 `brainstorming`. Both terminate in `coordinator:plan`.

@@ -33,7 +33,7 @@ PM's own hands -- the one leg here that declares a protected act (`false-pm-park
 see its own module docstring for the full contract, and the REGISTRY comment
 beside it for why the order is load-bearing.
 
-MEASURED (state/audits/2026-08-16-doe-hook-consolidation-feasibility.md):
+MEASURED (state/audits/2026-08/2026-08-16-doe-hook-consolidation-feasibility.md):
 5 processes/477.9ms -> 1 process/110.7ms on the all-miss path (4.3x), min-of-15
 round-robin interleaved. Prototype verified guard-by-guard against a real Stop
 payload and a real 674KB transcript before this file was authored -- this is a
@@ -95,7 +95,7 @@ was always its prerequisite. That script's remaining advisories (push-failure /
 hooks.json-staleness / zero-tool-use / session-baton-mint) are unrelated and
 stay live regardless.
 
-Spec: state/audits/2026-08-16-doe-hook-consolidation-feasibility.md
+Spec: state/audits/2026-08/2026-08-16-doe-hook-consolidation-feasibility.md
 Prototype this file productionises: (session scratchpad) stop-dispatch.py
 """
 from __future__ import annotations
@@ -332,6 +332,7 @@ def _pre_freshness_due(ctx: Ctx) -> bool:
                                        ctx.session_id, "em-role-asserted")):
         return False
     if not (os.path.isfile(os.path.join(root, "state", "distillation-log.md"))
+            or os.path.isdir(os.path.join(root, "state", "distillation-log"))
             or os.path.isfile(os.path.join(root, ".coordinator-dev-repo"))):
         return False
     stamp = os.path.join(root, ".coordinator-local", "freshness-autofire", "last-check.json")

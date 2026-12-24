@@ -65,7 +65,7 @@ hard-fail path — exit 1 (`--preflight`/`--check`) or consent-gate codes 90/91/
 Seed the Group EM's home: `"$_py" "<PLUGIN_ROOT>/bin/group-em-home.py" ensure`
 (idempotent); exit 3 (home in a checkout) = `[WARN]` row, never move it. Remote
 (`A-GROUP-EM-HOME-IS-A-GIT-REPO-WITH-A-PRIVATE-REMOTE`): `remote_opt_out` = an `[INFO]` row, local git only; detail: wiki.
-Re-check the general-work root (`coordinator/bin/general-work-root.py`): `"$_py" "<PLUGIN_ROOT>/bin/general-work-root.py" ensure`; exit 3: a `[WARN]` row.
+Update the registered general-work root (`coordinator/bin/general-work-root.py`): `"$_py" "<PLUGIN_ROOT>/bin/general-work-root.py" ensure`; exit 3 (none usable): an `[INFO]` row with its stderr line; exit 4 (several copies, none registered): a `[WARN]` row listing its stdout paths and the register command from stderr; never pick one. Setup never creates or clones it.
 
 ## Step 5 — Terminal report
 

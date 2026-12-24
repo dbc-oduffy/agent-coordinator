@@ -17,6 +17,8 @@ The output is a sidecar at the plan-derivable `.coordinator-local/plan-sidecars/
 
 The result: Opus reviewers receive a plan that has already been cross-referenced against captured wisdom and can focus their attention on architecture and approach instead of re-deriving lessons we have already learned.
 
+In a single-plan engine run it goes earlier: after sizing and before planning, over the sizing intent, and the planner waits for it (`planning/plan-blitz.md` § Prior-art runs after sizing and before planning).
+
 ## Why this exists — the capture-recall loop
 
 The coordinator system captures lessons via `state/lessons/` (per-entry YAML) → `learn-lessons` → `docs/wiki/` and the central improvement queue. **Capture is mature; recall was broken.**

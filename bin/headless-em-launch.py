@@ -6,6 +6,7 @@ Usage: headless-em-launch.py <codex|agy|grok|claude|mistral|muse> [--session-id 
        headless-em-launch.py codex --cwd DIR --issued-submit HOST_PARAMS -- exec --json ...
        headless-em-launch.py --exit-check --session-id ID [--cwd DIR]
        headless-em-launch.py --resume-mint SUBMIT_REPLY --expected SHA256 [--receipt-sha256 SHA256] [--expected-session ID] --cwd DIR
+       headless-em-launch.py claude --name NAME [--cwd DIR] -- "first prompt"
        (--help prints this text)
 
 Without --native-executable the CLI is resolved from PATH (on Windows a .exe as-is, or codex's npm shim
@@ -41,6 +42,8 @@ options, and a notice on stderr says when those do not give the session its id o
 --prepare-only prints {argv, session_id, environment, exit_check[, seed_argv]} as JSON (the environment holds the token, and for
 codex on Windows a shaped PATH: real pwsh dir first, Store alias dirs dropped) and execs nothing;
 Windows non-prepare launches are refused because exec must not sit under python.exe.
+The Muse startup card defaults to off. Use --muse-startup-card for one controlled,
+supervised Muse launch. The card requires the native child's process generation.
 """
 from __future__ import annotations
 
@@ -67,6 +70,7 @@ REFUSED = 2
 EXIT_OPEN_RUNS = 3
 SESSION_ENV = "COORDINATOR_SESSION_ID"
 PROVIDER_ENV = "COORDINATOR_AGENT_PROVIDER"
+_MUSE_CARD_SESSION_ENV = "COORDINATOR_MUSE_STARTUP_CARD_SESSION"
 FAMILIES = ("codex", "agy", "grok", "claude", "mistral", "muse")
 BG_TIMEOUT_S = 60
 SEED_TIMEOUT_S = 150
@@ -341,7 +345,7 @@ GROK_ENGINE_OPS = ("engine_ask.submit", "workflow.fire", "workflow.fire_status",
 GROK_WORKER_EXES = ("sizing-assemble", "coordinator-doc-new")
 
 
-def _settings_bin_dir(environ) -> str:
+def _installed_settings_home(environ) -> str:
     new, legacy = Path.home() / ".agent-coordinator-settings", Path.home() / ".coordinator-claude-settings"
     home = environ.get("COORDINATOR_SETTINGS_HOME")
     if not home or (
@@ -349,7 +353,76 @@ def _settings_bin_dir(environ) -> str:
         and os.path.normcase(os.path.normpath(home)) == os.path.normcase(os.path.normpath(str(legacy)))
     ):
         home = str(legacy if legacy.exists() and not new.exists() else new)
-    return str(Path(home) / "bin")
+    return home
+
+
+def _settings_bin_dir(environ) -> str:
+    return str(Path(_installed_settings_home(environ)) / "bin")
+
+
+_DAEMON_PID = re.compile(r"^\s*pid:\s*(\d+)", re.M)
+_HOME_KEY = "COORDINATOR_SETTINGS_HOME"
+
+
+def _proc_environ(pid: str, platform: str, runner) -> Optional[dict]:
+    try:
+        if platform.startswith("linux"):
+            raw = Path(f"/proc/{pid}/environ").read_bytes()
+            pairs = (e.decode("utf-8", "replace").partition("=") for e in raw.split(b"\0") if e)
+            return {k: v for k, sep, v in pairs if sep}
+        if platform == "darwin":
+            done = runner(["ps", "eww", "-p", pid, "-o", "command="], capture_output=True, text=True, timeout=10,
+                          creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            if done.returncode != 0:
+                return None
+            match = re.search(rf"(?:^|\s){_HOME_KEY}=(.*?)(?=\s[A-Za-z_][A-Za-z0-9_]*=|$)", done.stdout or "")
+            if match:
+                return {_HOME_KEY: match.group(1)}
+            # ps omits the environment it may not read; only a visible one proves the key unset
+            return {} if re.search(r"(?:^|\s)(?:HOME|PATH)=", done.stdout or "") else None
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return None
+
+
+def _daemon_settings_home(runner, platform: str, cli: str = "claude",
+                          read_environ=None) -> tuple[str, Optional[str], str]:
+    try:
+        done = runner([cli, "daemon", "status"], capture_output=True, text=True, timeout=15,
+                      creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    except (OSError, subprocess.SubprocessError) as exc:
+        return "unreadable", None, f"claude daemon status failed: {exc}"
+    match = _DAEMON_PID.search(done.stdout or "")
+    if not match:
+        return "none", None, ""
+    pid = match.group(1)
+    if platform.startswith("win"):
+        return "unreadable", None, f"daemon pid {pid} environment is not readable on {platform}"
+    env = (read_environ or (lambda p: _proc_environ(p, platform, runner)))(pid)
+    if env is None:
+        return "unreadable", None, f"daemon pid {pid} environment could not be read"
+    theirs = env.get(_HOME_KEY) or None
+    bin_dir = _settings_bin_dir({_HOME_KEY: theirs} if theirs else {})
+    if "PATH" in env and bin_dir not in env["PATH"].split(os.pathsep):
+        return "read", theirs, f"daemon pid {pid} has no {bin_dir} on PATH, so its sessions need coordinator-invoke by full path"
+    return "read", theirs, ""
+
+
+def _daemon_home_refusal(state: str, theirs, ours: str) -> Optional[str]:
+    """The refusal when the daemon's sessions would resolve another settings home than `ours`; an unset one is the default."""
+    if state != "read":
+        return None
+    used = _installed_settings_home({_HOME_KEY: theirs} if theirs else {})
+
+    def norm(p: str) -> str:
+        return os.path.normcase(os.path.realpath(p))
+
+    if norm(used) == norm(ours):
+        return None
+    shown = theirs or f"unset (default {used})"
+    return (f"headless-em-launch: claude daemon is running with COORDINATOR_SETTINGS_HOME={shown}, not {ours}; "
+            f"relaunch with COORDINATOR_SETTINGS_HOME={used}, or once every background session of this user is done "
+            "(claude daemon status lists them; the stop ends them all): claude daemon stop --any")
 
 
 def _grok_launch_args(extra, environ, platform) -> list[str]:
@@ -726,11 +799,17 @@ def _run_admitted(admission, cmd, env, *, capture=False, cwd=None):
 
 def _spawn_muse_events(cmd, env) -> int:
     """Run muse streaming: forward its JSONL and retain the first failed submit or fire."""
+    from coordinator_core.ops.workflow_fire.headless_em_grant import start_muse_granted_child
+
     admission, held = _admit_launch("headless-em-launch-muse")
     if held:
         return 1
-    with subprocess.Popen(cmd, env=env, stdout=subprocess.PIPE,
-                          creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)) as child:
+
+    def start():
+        return subprocess.Popen(cmd, env=env, stdout=subprocess.PIPE,
+                                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+
+    with (start_muse_granted_child(env, start) if _MUSE_CARD_SESSION_ENV in env else start()) as child:
         _register_launch(admission, child)
         failure = 0
         try:
@@ -959,7 +1038,8 @@ def _codex_workdir(extra: list[str], cwd: str | None) -> str:
 def launch(family, extra, *, session_id=None, which=shutil.which, spawn=_spawn, environ=None,
            prepare_only=False, platform=None, native_executable=None, mint=uuid.uuid4,
            name=None, resume=None, cwd=None, runner=subprocess.run, open_runs=None,
-           spawn_captured=_spawn_captured, issued_submit=None, issued_deadline_fd=None) -> int:
+           spawn_captured=_spawn_captured, issued_submit=None, issued_deadline_fd=None,
+           muse_startup_card=False) -> int:
     """Write the grant and run the CLI with the token env; returns an exit code.
 
     claude is not supervised: `claude --bg --resume <session id>` runs captured in `cwd` on both OSes, a new
@@ -967,7 +1047,7 @@ def launch(family, extra, *, session_id=None, which=shutil.which, spawn=_spawn, 
     returned, except 0 becomes EXIT_OPEN_RUNS while a run the session fired is non-terminal.
     """
     from coordinator_core.ops.workflow_fire.headless_em_grant import (
-        HEADLESS_EM_TOKEN_ENV, HeadlessEmGrantError, headless_em_grant_matches, write_headless_em_grant)
+        HEADLESS_EM_TOKEN_ENV, HeadlessEmGrantError, headless_em_grant_matches, muse_native_session_id, write_headless_em_grant)
 
     environ = os.environ if environ is None else environ
     platform = sys.platform if platform is None else platform
@@ -977,6 +1057,9 @@ def launch(family, extra, *, session_id=None, which=shutil.which, spawn=_spawn, 
     marker = _worker_marker(environ)
     if marker:
         print(f"headless-em-launch: refused: a worker env cannot mint an EM grant ({marker})", file=sys.stderr)
+        return REFUSED
+    if muse_startup_card and (family != "muse" or prepare_only or spawn is not _spawn):
+        print("headless-em-launch: --muse-startup-card requires a supervised Muse launch", file=sys.stderr)
         return REFUSED
     if (name or resume) and family != "claude":
         print("headless-em-launch: --name and --resume apply to claude only", file=sys.stderr)
@@ -1082,9 +1165,13 @@ def launch(family, extra, *, session_id=None, which=shutil.which, spawn=_spawn, 
                   f"not carry {missing}; `claude rm {_saved_job(sid, environ)[0]}` (the conversation is kept), "
                   "then resume, to set it",
                   file=sys.stderr)
+    muse_args = _muse_launch_args(extra, environ, cwd=cwd, session_id=sid) if family == "muse" else []
     if token is None:
         try:
-            token = write_headless_em_grant(sid, family)
+            if family == "muse" and muse_startup_card:
+                token = write_headless_em_grant(sid, family, muse_session_id=muse_native_session_id(muse_args))
+            else:
+                token = write_headless_em_grant(sid, family)
         except HeadlessEmGrantError as exc:
             print(f"headless-em-launch: refused: {exc}", file=sys.stderr)
             return REFUSED
@@ -1105,6 +1192,8 @@ def launch(family, extra, *, session_id=None, which=shutil.which, spawn=_spawn, 
             flags.extend(["-c", f"shell_environment_policy.set.{key}={json.dumps(value)}"])
         extra = [extra[0], *flags, *extra[1:]]
     child = {SESSION_ENV: sid, HEADLESS_EM_TOKEN_ENV: token, PROVIDER_ENV: family}
+    if family == "claude":
+        child[_HOME_KEY] = _installed_settings_home(environ)
     if family == "codex":
         spec = importlib.util.spec_from_file_location(
             "unimatrix_codex_launch", HERE / "unimatrix-codex-launch.py")
@@ -1125,7 +1214,7 @@ def launch(family, extra, *, session_id=None, which=shutil.which, spawn=_spawn, 
     elif family == "mistral":
         cmd = [cli, *_mistral_launch_args(extra, child), *extra]
     elif family == "muse":
-        cmd = [cli, *_muse_launch_args(extra, environ, cwd=cwd, session_id=sid)]
+        cmd = [cli, *muse_args]
     else:
         cmd = [cli, *extra]
     if family == "codex":
@@ -1145,7 +1234,7 @@ def launch(family, extra, *, session_id=None, which=shutil.which, spawn=_spawn, 
             shaped = place_installed_pwsh({"PATH": inherited}, environ, windows=True)["PATH"]
             if shaped != inherited:
                 child["PATH"] = shaped
-    if family in ("agy", "muse"):
+    if family in ("agy", "muse", "claude"):
         base = {k: v for k, v in environ.items() if k.upper() != "PATH"}
         if "PATH" in child:
             base["PATH"] = child["PATH"]
@@ -1158,21 +1247,35 @@ def launch(family, extra, *, session_id=None, which=shutil.which, spawn=_spawn, 
                           **({"seed_argv": seed} if seed else {})}))
         return 0
     if family == "claude":
-        base = {k: v for k, v in environ.items() if k.upper() not in _CLAUDE_INHERITED}
-        return _run_bg(cmd, cwd=cwd, env={**base, **child}, runner=runner, name=name, seed=seed)
+        state, theirs, note = _daemon_settings_home(runner, platform, cli)
+        if note:
+            print(f"headless-em-launch: {note}; proceeding", file=sys.stderr)
+        refusal = _daemon_home_refusal(state, theirs, child[_HOME_KEY])
+        if refusal:
+            print(refusal, file=sys.stderr)
+            return REFUSED
+        bg_env = {k: v for k, v in environ.items() if k.upper() not in (*_CLAUDE_INHERITED, "PATH")}
+        return _run_bg(cmd, cwd=cwd, env={**bg_env, **child}, runner=runner, name=name, seed=seed)
     if family == "agy" and any(a == "-p" or a.startswith("--print") for a in cmd):
-        from coordinator_core.codex_runner.agy_spawn_env import cleanup_agy_child, shape_agy_child
+        from coordinator_core.codex_runner.agy_spawn_env import cleanup_agy_child, safe_shape_reason, shape_agy_child
 
         agy_env = {**environ, **child}
-        agy_ctx = shape_agy_child(
-            agy_env,
-            repo_root=Path(cwd or os.getcwd()),
-            profile="code",
-            keep_em_doctrine=True,
-            environ=environ,
-            platform=platform,
-        )
         try:
+            agy_ctx = shape_agy_child(
+                agy_env,
+                repo_root=Path(cwd or os.getcwd()),
+                profile="code",
+                keep_em_doctrine=True,
+                environ=environ,
+                platform=platform,
+            )
+        except OSError:
+            print(json.dumps({"refused": "agy_home_shape", "reason": safe_shape_reason(None)}), file=sys.stderr)
+            return REFUSED
+        try:
+            if agy_ctx.status == "skipped":
+                print(json.dumps({"refused": "agy_home_shape", "reason": safe_shape_reason(agy_ctx.reason)}), file=sys.stderr)
+                return REFUSED
             code, tampered = _run_agy_guarded(cmd, agy_env, spawn_captured, cwd=cwd, spawn=spawn)
         finally:
             cleanup_agy_child(agy_ctx)
@@ -1185,8 +1288,15 @@ def launch(family, extra, *, session_id=None, which=shutil.which, spawn=_spawn, 
         except DeadlineRefused as exc:
             print(f"headless-em-launch: refused: {exc}", file=sys.stderr)
             return REFUSED
-    elif family == "muse" and "--json" in cmd and spawn is _spawn:
-        code = _spawn_muse_events(cmd, {**environ, **child})
+    elif family == "muse":
+        muse_env = {key: value for key, value in environ.items() if key.upper() != _MUSE_CARD_SESSION_ENV}
+        muse_env.update(child)
+        if spawn is _spawn:
+            if muse_startup_card:
+                muse_env[_MUSE_CARD_SESSION_ENV] = sid
+            code = _spawn_muse_events(cmd, muse_env)
+        else:
+            code = spawn(cmd, muse_env)
     elif family == "codex" and extra and extra[0] in _CODEX_SUBCOMMANDS and "--json" in extra and spawn is _spawn:
         code = _spawn(cmd, {**environ, **child}, codex_events=True)
     elif family == "agy" and cwd and spawn is _spawn:
@@ -1373,13 +1483,17 @@ def main(argv=None, **kw):
     ap.add_argument("--issued-submit", type=Path, help="host-owned canonical params for one default-fire submit")
     ap.add_argument("--issued-deadline-fd", type=int)
     ap.add_argument("--native-executable")
+    ap.add_argument("--muse-startup-card", action="store_true")
     ap.add_argument("--name")
     ap.add_argument("--resume")
     ap.add_argument("--cwd")
     ns = ap.parse_args(args)
+    if ns.muse_startup_card and "--muse-startup-card" not in args:
+        ap.error("spell --muse-startup-card in full")
     return launch(ns.family, extra, session_id=ns.session_id, prepare_only=ns.prepare_only,
                   native_executable=ns.native_executable, name=ns.name, resume=ns.resume,
-                  cwd=ns.cwd, issued_submit=ns.issued_submit, issued_deadline_fd=ns.issued_deadline_fd, **kw)
+                  cwd=ns.cwd, issued_submit=ns.issued_submit, issued_deadline_fd=ns.issued_deadline_fd,
+                  muse_startup_card=ns.muse_startup_card, **kw)
 
 
 if __name__ == "__main__":

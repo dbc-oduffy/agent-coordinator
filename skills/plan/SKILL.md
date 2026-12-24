@@ -25,7 +25,7 @@ The engine resolves the route first; Branches B-C and the Exit terminals come fr
 
 **Arrival split.** Resume a live fire or existing plan through its recorded route.
 
-- _New work, including confident XS, sizing-only or research-only?_ → Follow the warp-ask entry and receipt instructions in the loaded peer block under [When the PM addresses you as EM](../../templates/unimatrix/peer-doctrine.md#when-the-pm-addresses-you-as-em).
+- _New work, including confident XS, sizing-only or research-only?_ → Do it yourself only if it is quick and you are sure of it, otherwise submit it through engine-ask ([When the PM addresses you as EM](../../templates/unimatrix/peer-doctrine.md#when-the-pm-addresses-you-as-em)).
 - _An incoming sizing-object is present?_ → Conform to its `route`. The D5 shape-entry gate still wins.
   → Continue an unstarted `dispatch`, `spec-dispatch` or `plan` via its existing sizing. In Claude Code use `Workflow({name: "coordinator:engine-ask", args: {sizing: "<path>"}})`. **Engine refusal** → reconcile the same run and follow its remedy. If recovery authorizes local drafting after confirming no live fire, cite `intent`, `estimate`, `appetite` in B.0, then **Branch B**. **Via the return edge** → **Branch C**.
   → **`route: spec-dispatch` is the S lane** (`scope_mode: spec-dispatch`; light terminal). **OWES** full Branch B, the concurrent-session pre-flight, the cross-plan conflict scan, the pre-dispatch `plan-reviewer` pass, both `scaffold-plan` points. **SKIPS** Branch C and the Opus plan review. **NEVER skips** scoped-commit discipline or ask-before-external-action.

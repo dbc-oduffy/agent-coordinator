@@ -11,16 +11,17 @@ export const meta = {
 // any hook runs, which is why this file must exist, and only `.js` files load as named workflows.
 // Reaching this body means the hook did not rewrite the call. That is not proof the hook is down:
 // a refusal arrives as the hook's named deny reason, so read that first.
-// trap: a hook that overran its deadline can leave no output yet have spooled the ask.
+// trap: a hook that overran its deadline can leave no output yet have spooled the ask or emitted a run.
 phase("submit")
 return {
   halted: true,
   reason:
     "The engine did not take this submission: the coordinator PreToolUse(Workflow) hook did not " +
-    "rewrite it, so nothing was emitted or run. Read the hook's reason in this call's hook output: a named " +
+    "rewrite it. If the engine was cut off, a run may already exist. Read the hook's reason in this call's hook output: a named " +
     "refusal is the engine declining these args, so fix the args and resubmit. With no hook output at all, " +
-    "first check .coordinator-local/ask-spool/ for this ask: if it is spooled, it will fire from there, so " +
-    "do not resubmit. If it is not spooled, retry once, then do the work by hand (dispatch the agents " +
+    "first list the recent runs under state/warp/ and check .coordinator-local/ask-spool/ for this ask. If a " +
+    "run exists, continue that run; if the ask is spooled, it will fire from there. Re-submit only if there " +
+    "is neither. If it halts here again with still no run, do the work by hand (dispatch the agents " +
     "yourself, scoped commits) and file this failure to the engine EM.",
   args,
 }

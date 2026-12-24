@@ -20,7 +20,7 @@ names the waiting run, its requester, the Group EM holder and the idle box. A st
    missing evidence or mismatch. Ignore END for a booking with a recorded release or no active reservation.
 2. On verified release, review ready work immediately, including requests waiting on that reservation.
    Run `coordinator-invoke groupem.fleet_capacity '{}'`. Immediately before GO, read back target-box
-   CPU, RAM, commit and VRAM headroom, live reservations and editor/UBT state.
+   RAM, commit and VRAM headroom, live reservations and editor/UBT state.
    Grant compatible overlap when budgets fit and live checks clear.
    Keep HOLD on any unresolved safety check.
 3. Record the release and queue decision in a durable cross-repo memo before the old cap on early release.

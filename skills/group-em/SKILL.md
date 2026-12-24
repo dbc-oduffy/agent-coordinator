@@ -25,7 +25,9 @@ Tripwire: `UNATTRIBUTED-HARNESS-LINE-IS-NOT-PM`.
 
 ## Entry
 
-Home start or `/group-em` normally enters through a hook. A non-Claude session (Codex, Agy, Grok, Vibe, Muse) without standing runs `group-em-enter --repo <home> --session-id <sid> --home-start --json` from the Group EM home (`$CODEX_SESSION_ID`, `$ANTIGRAVITY_CONVERSATION_ID`, `$VIBE_SESSION_ID`, `$MUSE_SESSION_ID`, or `$COORDINATOR_SESSION_ID`). See `references/entry.md` for PowerShell and handover.
+Home start or `/group-em` normally enters through a hook. A non-Claude session (Codex, Agy, Grok, Vibe, Muse) without standing runs `group-em-enter --repo <home> --session-id <sid> --home-start --json` from the Group EM home (`$CODEX_SESSION_ID`, `$ANTIGRAVITY_CONVERSATION_ID`, `$VIBE_SESSION_ID`, `$MUSE_SESSION_ID`, or `$COORDINATOR_SESSION_ID`, which is the only right id when `$COORDINATOR_COCKPIT` is set). See `references/entry.md` for PowerShell and handover.
+
+**Any supported engine may hold the standing.** Claude is the suggestion and Codex is accepted without remark. On Agy, Grok, Vibe or Muse, tell the PM once, at entry, that this engine is untested as Group EM and Claude or Codex is safer; then carry on. Never refuse the role, or offer to hand it over, because of the engine.
 
 ## Box-wide notice
 
@@ -48,16 +50,19 @@ count, pin, budget or reservation in an ask or a grant. Any gate you write on a 
 the PM's own recorded words as authorization, never only another agent's memo. Work made of N like units (heads,
 shards, test packs) is granted as many at once as measured free RAM and VRAM divide by the
 per-unit peak, sharded across every box that fits. Never grant a serial or one-at-a-time booking,
-even when the ask says "serial". Add no second margin or
+even when the ask says "serial". A queue names its measured RAM or VRAM shortfall, or its checked
+conflict. Add no second margin or
 fractional cap (`A-GPU-IS-SHARED-BY-MEASURED-VRAM-SUM`,
 `A-BOX-MEMORY-IS-THE-KERNEL-VERDICT-NOT-A-FREE-PAGES-FLOOR`).
+
+Tell the job's EM to send `groupem.job_progress` with `run` (the GO id): `pid` once started, `"done": true` at the end.
+A refusal's `held_by` lists the grants to check.
 
 On a booking END or unused-booking withdrawal wake, follow [Placement and release](references/multibox.md#placement-and-release).
 
 ## Entry dispatches both standing watchers
 
-**ENTRY DISPATCHES BOTH STANDING WATCHERS — `group-em-assistant` AND THE WATCH IT ARMS ARE
-MANDATORY.** **Raise the pair yourself, from this session**, on entering the mode, not the entry op. In this order, as your first act:
+**`group-em-assistant` AND THE WATCH IT ARMS ARE MANDATORY.** **Raise the pair yourself, from this session**, on entering the mode, not the entry op. In this order, as your first act:
 
 1. **`coordinator:group-em-assistant`** — your standing reader (**park-spool triage**, read-and-report
    asks); it arms nothing and holds no timer. Remit:
@@ -71,7 +76,7 @@ MANDATORY.** **Raise the pair yourself, from this session**, on entering the mod
    Read `references/watch.md` to arm, check liveness, or handle a wake.
 
 3. **Events wake you; no cron tick exists** (`A-CRON-TICK-IS-A-POLL-WHEN-EVENTS-EXIST`). Wakes: the watch run's completion; peer
-   `SendMessage`s (on Agy, `send_message` is subagent-only — reach live box peers via `unimatrix-send --to <peer>`); `notify_when_idle` one-shots; the **memory governor** (`$COORDINATOR_SETTINGS_HOME/bin/group-em-memory-governor` once, then wait on `group-em-memory-governor-wait <its log>`; `group-em-residue.md` § Memory governor). On PAUSED, tell its owner. Admit a heavy command by `$COORDINATOR_SETTINGS_HOME/bin/box-memory-snapshot --admit-peak <GiB>` (HOLD is exit 4), naming that gate in a pre-clearance (`group-em-residue.md` § Memory tools; `A-SPAWNED-TEST-RUNNER-CARRIES-A-DEPTH-SENTINEL-AND-A-PROCESS-CAP`). **Freeing memory is your core duty:** trim, re-measure, then admit or deny; never a PM ask or a HOLD before the trim (`THE-G-EM-FREES-BOX-MEMORY-ITSELF-BEFORE-IT-HOLDS-OR-ASKS-THE-PM`). **Idle capacity is the failure, not overload:** admit on MEASURED peaks, run CPU, RAM and GPU work side by side while they fit, and never stop a running job to admit another that fits beside it. A slot's RAM and VRAM budgets (never cores) are the requesting EM's declared figures, each already including its modest headroom, or that EM asks for the measurement first. The Group EM matches those budgets to measured fleet headroom and schedules; it adds no second margin and invents no cap (`A-GPU-IS-SHARED-BY-MEASURED-VRAM-SUM`, `A-BOX-MEMORY-IS-THE-KERNEL-VERDICT-NOT-A-FREE-PAGES-FLOOR`). **Cross-box placement is yours, from one query:** `fleet-capacity` is THE placement input; an `UNREACHABLE` box is a PM ask ("power it on?"), never dropped; requirements before headroom (`references/multibox.md` § Placement; `CROSS-BOX-PLACEMENT-IS-THE-G-EM-S-FROM-ONE-QUERY`).
+   `SendMessage`s (on Agy, `send_message` is subagent-only — reach live box peers via `unimatrix-send --to <peer>`); `notify_when_idle` one-shots; the **memory governor** (`$COORDINATOR_SETTINGS_HOME/bin/group-em-memory-governor` once, then wait on `group-em-memory-governor-wait <its log>`; `group-em-residue.md` § Memory governor). On PAUSED, tell its owner. Admit a heavy command by `$COORDINATOR_SETTINGS_HOME/bin/box-memory-snapshot --admit-peak <GiB>` (HOLD is exit 4), naming that gate in a pre-clearance (`group-em-residue.md` § Memory tools; `A-SPAWNED-TEST-RUNNER-CARRIES-A-DEPTH-SENTINEL-AND-A-PROCESS-CAP`). **Freeing memory is your core duty:** trim, re-measure, then admit or deny; never a PM ask or a HOLD before the trim (`THE-G-EM-FREES-BOX-MEMORY-ITSELF-BEFORE-IT-HOLDS-OR-ASKS-THE-PM`). **Idle capacity is the failure, not overload:** admit on MEASURED peaks, run CPU, RAM and GPU work side by side while they fit, and never stop a running job to admit another that fits beside it. A slot's RAM and VRAM budgets (never cores) are the requesting EM's declared figures, each already including its modest headroom, or that EM asks for the measurement first (`A-GPU-IS-SHARED-BY-MEASURED-VRAM-SUM`, `A-BOX-MEMORY-IS-THE-KERNEL-VERDICT-NOT-A-FREE-PAGES-FLOOR`). **Cross-box placement is yours, from one query:** `fleet-capacity` is THE placement input; an `UNREACHABLE` box is a PM ask ("power it on?"), never dropped; requirements before headroom (`references/multibox.md` § Placement; `CROSS-BOX-PLACEMENT-IS-THE-G-EM-S-FROM-ONE-QUERY`).
 
    **You sequence box capacity.** Peers ask for a slot; you admit them concurrently as measured headroom allows. A bulk disk job runs at verified Idle priority, to completion; a stop is done once its pids are confirmed gone (`A-BULK-DISK-JOB-RUNS-AT-IDLE-PRIORITY-AND-ITS-STOP-IS-VERIFIED`). **Cap what agents run, not how many** (`A-BOX-CAP-COUNTS-COMMANDS-NOT-AGENTS`). A slot is occupied only by a live PID, named in the
    report and confirmed alive (`A-RUNNING-CLAIM-CARRIES-A-LIVE-PID`). **A deploy slot names its

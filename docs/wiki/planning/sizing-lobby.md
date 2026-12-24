@@ -7,6 +7,7 @@ provenance:
 
 Sizing is the engine's routing step. The `sizing-object` records the decision. Humans can
 explicitly invoke the `sizing` skill for on-demand discovery of an ask's size and route.
+The EM does only quick work by hand; this page describes the route a submitted ask takes.
 
 
 Purpose: this is the doctrine home for the `sizing` skill and the `sizing-object` artifact —
@@ -123,9 +124,8 @@ plan-body's committed figure is the mistake this reconciliation exists to preven
 
 ## Sizing routes; shape is a conditional room, not a rival lobby
 
-For every eligible new Codex or Agy EM ask, including confident XS, sizing-only and
-research-only requests, submit the verbatim PM ask once through **warp-ask** using the
-host's [registered submit command](../coordinator-tripwires/tripwire-registry/non-claude-em-diy-nag-through-shim.md#non-claude-submission-and-reminder)
+For a submitted Codex or Agy EM ask, submit the verbatim PM ask once through **warp-ask** using the
+host's [registered submit command](../coordinator-tripwires/tripwire-registry/non-claude-em-engine-ask-submission.md#non-claude-submission)
 and [managed peer instructions](../../templates/unimatrix/peer-doctrine.md#when-the-pm-addresses-you-as-em)
 (positional JSON with `CODEX_SESSION_ID` on ordinary Codex; `.coordinator-local/em-submit.json`
 with `session_id: <agy-conversation-id>` omitting `caller` and `backend` on ordinary Agy).
@@ -231,7 +231,7 @@ the same expiry.
 
 **Appetite is post-hoc.** The schema field is optional, not deleted, because the PM still answers, only later. Appetite never fed the route: the t-shirt size plus the shape-entry gate decide it.
 
-**Why (historical, 2026-08-07).** Requiring appetite before sizing made the EM ask for a budget before there was anything to show, or invent one. The PM cannot judge a budget against work not yet seen. The underlying concern, that scope must not silently exceed what the PM wants, is met better by judging the size against visible scope.
+**Why.** Requiring appetite before sizing makes the EM ask for a budget before there is anything to show, or invent one. The PM cannot judge a budget against work not yet seen. The underlying concern, that scope must not silently exceed what the PM wants, is met better by judging the size against visible scope.
 
 _Source dated 2026-08-07; not checked against current code._
 
@@ -704,11 +704,7 @@ conform intake to add.
   briefs adopt a convention of citing a sizing-object directly (giving the hand-authored brief a
   structured intake point it currently lacks).
 
-## The Claude turn-one arrival advisory
-
-The Claude turn-one arrival advisory is retired. The
-[engine DIY advisory through the host shim](../coordinator-tripwires/tripwire-registry/non-claude-em-diy-nag-through-shim.md)
-gives Codex and Agy EMs the warp-ask command at eligible DIY boundaries until dispatch.
+## The no-wall constraint
 
 **The no-wall constraint.** No room may refuse to run absent a sizing-object. This is a ratified
 anti-scope carried forward from two predecessor sizing plans, not a fresh decision made for this
@@ -730,7 +726,7 @@ predecessor plans ruled out, just moved one layer earlier.
 
 ## One front door for sizing, research, build and mixed asks
 
-Codex uses warp-ask and Claude Code uses the `coordinator:engine-ask` Workflow. On a build
+A submitted Codex ask uses warp-ask; on Claude Code it uses the `coordinator:engine-ask` Workflow. On a build
 with adaptive intake, the original ask supplies the intent. A sizing-only ask ends with a
 sizing result. A research-only ask reaches its result through the engine's research lane.
 A mixed ask splits into a research run and a build run held `after` it until `research.close`.
@@ -738,7 +734,7 @@ When the engine writes a sizing, its requirement registertravels with the routed
 
 ## Who sizes — a fresh scout, never the EM
 
-`coordinator:sizing-scout` forms the t-shirt read. In the default path, a `coordinator:engine-ask`
+`coordinator:sizing-scout` forms the t-shirt read. On the engine route, a `coordinator:engine-ask`
 run's sizing stage dispatches the scout, which runs `sizing-assemble --write` and
 `dispatch.ask_gate` as its closing acts. In the in-chat
 fallback, the EM triggers the scout, cross-examines it, and runs `sizing-assemble --write` itself.

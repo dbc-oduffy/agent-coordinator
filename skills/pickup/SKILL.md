@@ -14,7 +14,7 @@ Run commands in the receiving repo with the artifact path and your registered se
 
 **Pending decisions:** fill the supplied decision file and run `pickup-assemble apply <artifact-path> --session-id <id>` via the [resolved executable](../../snippets/resolve-coordinator-bin.md); without one, pass `decisions` to `ceremony.pickup` with `phase: "apply"`. Keep work gated on any unresolved decision.
 
-**Only when the prompt supplied no brief**, run `coordinator-invoke ceremony.pickup --params-file <file>` with `artifact_path`, `session_id` and `phase: "brief"`, then `ceremony.result` on its `result.run_id`; resolve `result.pending_actions` and rerun with `phase: "apply"`.
+**Only when the prompt supplied no brief**, run `coordinator-invoke ceremony.pickup '{"artifact_path":"<path>","session_id":"<sid>","phase":"brief"}'`, then `ceremony.result` on its `result.run_id`; resolve `result.pending_actions` and rerun with `phase: "apply"`.
 
 After reconciliation, apply [Notes](#notes) before dispatching or executing a directive. Action each memo before moving it from the inbox.
 
@@ -33,6 +33,7 @@ After reconciliation, apply [Notes](#notes) before dispatching or executing a di
 <!-- engine-gap: field=park.resume_on_blocker_clear producer=unknown memo=park-resume-on-blocker-clear-engine-gap.md -->
 
 **Reconcile before executing anything.** Per-item evidence is a candidate, never a verdict; a changed target/scope/AC on a stamped-authorization mismatch surfaces to the PM.
+- **An inherited scratch citation** [moves to its kept home](../../snippets/kept-file-homes.md) before you show it to the PM or pass it on; commit and cite the copy, never edit the claimed body.
 - **Stealth-skip**: an item marked shipped on prose, not a commit SHA, is pending — re-verify the AC against `HEAD`.
 - **A claimed failure count is hypothesis**: classify CLASS (collection vs runtime) and dep-TIER first.
 - **An aged baton can be superseded under another slug**: topic-search every branch and the archive first.
@@ -64,7 +65,7 @@ Before committing, reconcile intervening changes to your files.
 
 **A claim held by THIS session is not contention** — read `gates.claim_grant.held_by_self` and `directives[].already_satisfied`, not a raw `claimed_by`; a dead session in frontmatter: `archive-stamp-cli claim-handoff`.
 
-On an XS submit nudge, follow the claimed run's recorded next action. Leave foreign staged params untouched. Size an unsized baton after claim.
+Follow a claimed run's recorded next action. Leave foreign staged params untouched. Size an unsized baton after claim.
 
 **A baton lives at `state/handoffs/YYYY-MM/<file>.md`**; pickup never moves, copies or re-creates one elsewhere.
 
@@ -88,7 +89,7 @@ Read `preflight.completeness_batches[]` for restart-gated items; do not re-walk 
 
 **A baton carrying a plan is an execution baton — invoke `/execute-plan` on it, now,** before any other routing; never a hand-dispatched executor, chunk-at-a-time, or an offer.
 
-**A baton carrying `aggregate_execution:` names N plans** — never N `/execute-plan` invocations. Run the roll-up (`aggregate-rollup.py` beside this file) and report its verdict verbatim: it fires at **≥1** certified plan; any remainder is a **PARTIAL-FIRE naming what was excluded**, never a completion, and rides the successor (`AN-AGGREGATE-BATON-THAT-STORES-ITS-VERDICT-CERTIFIES-A-STALE-SET`). The [roll-up](aggregate-rollup.py) implements `aggregate-execution-baton.md`.
+**A baton carrying `aggregate_execution:` names N plans** — never N `/execute-plan` invocations. Run the [roll-up](aggregate-rollup.py) (contract: `aggregate-execution-baton.md`) and report its verdict verbatim: it fires at **≥1** certified plan; any remainder is a **PARTIAL-FIRE naming what was excluded**, never a completion, and rides the successor (`AN-AGGREGATE-BATON-THAT-STORES-ITS-VERDICT-CERTIFIES-A-STALE-SET`).
 
 **Route the rest**: in-progress work first; spike-worthy gates before plan-worthy.
 
@@ -102,7 +103,7 @@ Decide from the `kind`-disposition judgment point. Read the full memo before act
 
 **`ratification`: promote before you stamp** — `in_repo_capture` must name an existing in-repo home, or `memo-transition.js` fails hard. Then one atomic `coordinator-invoke memo.transition` (verb `action`) carrying `distill_fate`, `in_repo_capture`, `decision`/`decision_note`/`realized_by`; `claim`/`resolve` also take `session_id` and `at` ([Memo lifecycle](../../docs/wiki/cross-repo-communication/cross-repo-memo-lifecycle.md) § Memo op parameter reference).
 
-**Verify your response as hard as their premise.** Easy item fixed and hard ones surfaced is *partial* — say so and land each open item in a surface you can write, never "an owner". Claim no mechanism you didn't read this session; name the ref of a peer-repo premise.
+**Verify your response as hard as their premise.** Easy items fixed, hard ones only surfaced, is *partial* — say so and land each open item in a surface you can write, never "an owner". Claim no mechanism you didn't read this session; name the ref of a peer-repo premise.
 
 **Branch-guard:** `gates.branch.current_branch` off `main` before mutating.
 - **Tracker-residual on a non-existent plan pointer** is a closure signal: resolve the row.
@@ -114,7 +115,7 @@ Decide from the `kind`-disposition judgment point. Read the full memo before act
 
 ## Notes
 
-**Read `sizing_disposition.value` after reconciliation.** Resume a live fire, plan or resolved sizing through the brief. For new `unsized` work, including confident XS, sizing-only or research-only, follow the warp-ask entry and receipt instructions in the loaded peer block under [When the PM addresses you as EM](../../templates/unimatrix/peer-doctrine.md#when-the-pm-addresses-you-as-em). Keep the claim and provenance. A relayed ask stays relayed.
+**Read `sizing_disposition.value` after reconciliation.** Resume a live fire, plan or resolved sizing through the brief. For new `unsized` work, including confident XS, sizing-only or research-only, do it yourself only if it is quick and you are sure of it, otherwise submit it through engine-ask ([When the PM addresses you as EM](../../templates/unimatrix/peer-doctrine.md#when-the-pm-addresses-you-as-em)). Keep the claim and provenance. A relayed ask stays relayed.
 
 **Execute routed directives** without asking whether to dispatch. For an authorized executor leg, apply the dispatch-economics checklist to EM-inline work.
 

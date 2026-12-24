@@ -119,7 +119,7 @@ For any findings not fixed inline, record each as its own entry in `state/debt-b
 
 ### Step 7: Write Health Summary
 
-Write results to `state/health/${DATE}-health-summary.md` — this is what workstream-start reads the next morning:
+Write results to `state/health/${DATE%-*}/${DATE}-health-summary.md` — this is what workstream-start reads the next morning:
 
 ```markdown
 # Health Summary
@@ -152,7 +152,7 @@ Write results to `state/health/${DATE}-health-summary.md` — this is what works
 Stage only the files this run wrote — the ledger, today's health summary, and the specific new `state/debt-backlog/<date>-<slug>.yaml` entry file(s) if findings were deferred (never a `state/debt-backlog/*.yaml` glob — that would sweep in entries other sessions wrote):
 
 ```bash
-git add state/health-ledger.md state/health/${DATE}-health-summary.md state/debt-backlog/<date>-<slug>.yaml
+git add state/health-ledger.md state/health/${DATE%-*}/${DATE}-health-summary.md state/debt-backlog/<date>-<slug>.yaml
 ```
 
 Then commit — no pathspec needed here since the staged set is already scoped to exactly those files:

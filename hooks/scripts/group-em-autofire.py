@@ -155,6 +155,29 @@ class _EnterResult:
         self.stderr = stderr
 
 
+def _invoke_enter(script: Path) -> int:
+    """Exit code of the entry CLI, run in-process; the caller has set `sys.argv` and both streams.
+
+    Trap: the published mirrors ship the entry CLI itself and no `_engine_forward`. Requiring the
+    forwarder there makes every typed and home-start entry fail silently.
+    """
+    try:
+        from _engine_forward import forward
+    except ModuleNotFoundError as exc:
+        if exc.name != "_engine_forward":
+            raise
+    else:
+        return forward(str(script))
+    import runpy
+
+    sys.path.insert(0, str(script.parent))
+    try:
+        runpy.run_path(str(script), run_name="__main__")
+    except SystemExit as exc:
+        return exc.code if isinstance(exc.code, int) else int(exc.code is not None)
+    return 0
+
+
 def _run_enter(
     script: Path,
     repo_root: str,
@@ -162,9 +185,9 @@ def _run_enter(
     prompt_id: str | None = None,
     home_start: bool = False,
 ) -> "_EnterResult | None":
-    """Run the entry CLI in-process through the engine forwarder with stdout/stderr captured.
+    """Run the entry CLI in-process (`_invoke_enter`) with stdout/stderr captured.
     Rewrites `sys.path`, `sys.argv` and both std streams for the duration; all four are
-    restored in `finally`. Returns None when the forward raises.
+    restored in `finally`. Returns None when the run raises.
 
     `prompt_id` is the payload's own, never synthesised: the engine refuses entry without it
     (exit 8) and verifies it against the transcript's human `/group-em` row at read time.
@@ -181,11 +204,9 @@ def _run_enter(
     out, err = io.StringIO(), io.StringIO()
     try:
         sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "bin" / "lib"))
-        from _engine_forward import forward
-
         sys.argv = argv
         sys.stdout, sys.stderr = out, err
-        code = forward(str(script))
+        code = _invoke_enter(script)
         return _EnterResult(code, out.getvalue(), err.getvalue())
     except Exception:  # noqa: BLE001
         return None

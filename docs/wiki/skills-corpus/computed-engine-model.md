@@ -61,6 +61,10 @@ was *discovered, not designed* (the G-series lands on the same layers without be
 which is a stronger existence proof than the skill side alone. The "B0 doesn't reach the agent
 corpus" wall is incidental (bash preambles don't exist in agent `.md`), not load-bearing.
 
+**The plan spine check reuses the engine's agent resolution.** Its agent check calls `coordinator_core.ops.dispatch_emit.emit.resolve_agent_model` and relies on that function's `MalformedAgentOverrideError`, so the check and dispatch emission share one resolver.
+
+_Source dated 2026-10-27; only its names were checked against current code._
+
 ## The subagent-sidecar convention (layer 2, agent-side)
 
 The concrete manifestation of the agent-side envelope, and a **generalization of an already-proven

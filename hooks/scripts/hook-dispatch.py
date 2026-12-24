@@ -31,7 +31,8 @@ def _timeout_exit(result) -> None:
 def main(argv, stdin_bytes, manifest=None, scripts_dir=None, production=False) -> int:
     """Run the chain for ``argv[0]`` (the event name) and write its response; returns the exit code.
 
-    ``production`` arms the per-handler watchdog and detaches async handlers; the script entry sets it."""
+    ``--python-hooks`` marks a start from ``hooks.python.json``, for ``hook-launch-select.py``.
+    ``--only a,b`` after the event runs just those handlers; ``--no-rewrite`` drops their ``updatedInput``. ``production`` arms the per-handler watchdog and detaches async handlers; the script entry sets it."""
     here = os.path.dirname(os.path.abspath(__file__))
     if here not in sys.path:
         sys.path.insert(0, here)
@@ -42,8 +43,14 @@ def main(argv, stdin_bytes, manifest=None, scripts_dir=None, production=False) -
         if not argv:
             sys.stderr.write("COORDINATOR HOOK DISPATCH: no event argument -- failing OPEN\n")
             return 0
+        os.environ["COORDINATOR_PYTHON_HOOKS"] = "1" if "--python-hooks" in argv[1:] else ""
+        only = None
+        if "--only" in argv[1:]:
+            at = argv.index("--only") + 1
+            only = [n for n in (argv[at] if at < len(argv) else "").split(",") if n]
         result = _inproc_dispatch.run_chain(argv[0], stdin_bytes, manifest=manifest, scripts_dir=scripts_dir,
-                                            on_timeout=_timeout_exit if production else None, detach_async=production)
+                                            on_timeout=_timeout_exit if production else None, detach_async=production,
+                                            only=only, no_rewrite="--no-rewrite" in argv[1:])
     except Exception as exc:
         if (_inproc_dispatch is not None and argv and argv[0] == "PreToolUse"
                 and _inproc_dispatch.is_workflow_submission(stdin_bytes)):

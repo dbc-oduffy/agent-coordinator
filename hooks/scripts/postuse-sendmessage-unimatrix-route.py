@@ -1,10 +1,10 @@
 """PostToolUse / PostToolUseFailure hook for SendMessage: resolve a bare name over Unimatrix and forward once.
 
 A SendMessage receipt that is a failure with no local leg resolves the target against live Unimatrix
-sessions. One off-box match plus the definitive `No agent named .* is reachable` receipt forwards the
+sessions. One match SendMessage cannot reach (off-box, or another vendor's session here) plus the definitive `No agent named .* is reachable` receipt forwards the
 message through unimatrix-send once and reports the transport verdict apart from acknowledgement. Any
-other case names the address(es) or near matches and sends nothing: off-box ones with a unimatrix-send
-command, sessions on this machine with "call SendMessage again". grok/agy keep `[delivery_reason]`.
+other case names the address(es) or near matches and sends nothing: those with a unimatrix-send command,
+Claude sessions on this machine with "call SendMessage again". grok/agy keep `[delivery_reason]`.
 
 Contract: stdin hook JSON; stdout empty or one `hookSpecificOutput` object; exit 0 on every path.
 """

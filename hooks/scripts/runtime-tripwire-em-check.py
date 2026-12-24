@@ -2097,6 +2097,12 @@ def main() -> int:
 
     hook_event = _hook_event_name(payload)
 
+    # invariant: an alarm's cursor advances only where its text is delivered. stop-dispatch.py
+    # records this leg's output to a log and shows it to nobody, so a Stop leaves every alarm
+    # for the next UserPromptSubmit.
+    if hook_event == "Stop":
+        return 0
+
     session_id = payload.get("session_id") or ""
     if not isinstance(session_id, str):
         session_id = ""

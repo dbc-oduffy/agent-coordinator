@@ -187,6 +187,18 @@ section:
   without active monitoring; this is the PM's ruling from thousands of hours of observation, and a
   watcher must not read idle-fleet-wide as "the fleet is done."
 
+**Limits on an assistant subagent working for a Group EM:**
+
+- No assistant-to-foreign-EM dialogue. A subagent's cross-session send goes out under the parent's address, and any reply lands in the parent's conversation.
+- The assistant addresses its parent as the literal `"main"`. The resolver refuses a session name.
+- The inbox directory is the queue. Do not add a polling file or scratch-directory mailbox, and do not author a second watch loop, poller or bucketing rule beside the engine-owned assembler, because it would drift from the schema-declared bucketing keys.
+- Pass the engine-emitted brief verbatim, sharded or not. Retyping it is how a clause is lost.
+- The assistant holds no authority: an agent message never counts as approval, a permission grant or a config change.
+- Do not overclaim context savings. Only outbound routing, triage and verification are shed; inbound replies from foreign sessions still land in the Group EM's window.
+- The Agent Teams teammate-to-teammate `SendMessage` topology is not prior art for subagent-to-spawning-EM messaging.
+
+_Source dated 2026-08-30; only its names were checked against current code._
+
 ## Pin the Exact Spec-Backlink String in Executor Briefs
 
 Executors reliably mis-attribute a spec backlink to a salient nearby plan rather than the one they

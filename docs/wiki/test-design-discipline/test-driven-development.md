@@ -149,6 +149,10 @@ Next failing test for the next feature.
 | Clear | Name describes behavior | `test('test1')` |
 | Shows intent | Demonstrates desired API | Obscures what code should do |
 
+When testing behaviour around a doctrine snippet, do not regex or pin the snippet's prose; take parameters from the contract file. A fixture built from a real excerpt is committed as synthetic data, with no real path, id, username, run id or commit hash from the source.
+
+_Source dated 2026-10-27; not checked against current code._
+
 ## Why Order Matters
 
 **Tests-after pass immediately**, which proves nothing — might test the wrong thing, the implementation rather than behavior, or miss edge cases. Test-first forces you to see the test fail, proving it tests something.

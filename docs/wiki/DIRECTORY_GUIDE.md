@@ -11,6 +11,7 @@ Per-family `<family>/_index.md` files, where present, supersede this table's row
 
 | Guide | System | One-line |
 |-------|--------|----------|
+| [detecting-a-native-image-fed-to-an-interpreter](./portability/detecting-a-native-image-fed-to-an-interpreter.md) | detecting-a-native-image-fed-to-an-interpreter | Test by magic bytes, not by shebang; one detector, in the engine |
 | [install-seeding-of-skilloverrides](./install-seeding-of-skilloverrides.md) | install-seeding-of-skilloverrides | [Directory guide](./DIRECTORY_GUIDE.md) |
 | [invisible-doctrine](./claude-md-surfaces/invisible-doctrine.md) | north-star | **Read before scoping any rebuild baton.** The organizing ambition behind the computed-skills rollout, the extirpation, and the dispatch-seam work — one idea at three altitudes. The discharge test ("for every rule, what artifact discharges it? 'the operator remembers' is not an answer"), ergonomics-over-enforcement, invisibility as the success metric, and the doctrine-vs-artifact audience split |
 | [adapting-your-doctrine](./claude-md-surfaces/adapting-your-doctrine.md) | adapting-doctrine | Self-modification of your own doctrine layer (`~/.claude/CLAUDE.md`, posture, skill/prompt prose) framed as normal and encouraged — the onboarding-chosen posture as an evolving seed, with an explicit Mirror-Universe boundary excluding hook/enforcement-substrate rebuilding |

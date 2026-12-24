@@ -53,7 +53,7 @@ _FAMILY_TOKENS = (
     ("gemini-4-carbon", "mistral-large-4"), ("gpt-6.2-sol", "mistral-large-4"),
     ("grok-4.7-build-fast", "zai-glm-5-3"), ("grok-4.7", "mistral-large-4"),
     ("zai-glm-5-3", "zai-glm-5-3"), ("sonnet", "zai-glm-5-3"), ("haiku", "zai-glm-5-3"),
-    ("gemini-4-neon", "zai-glm-5-3"), ("gemini-4-hydrogen", "zai-glm-5-3"),
+    ("gemini-4-neon", "zai-glm-5-3"), ("gemini-4-hydrogen", "zai-glm-5-3"), ("gemini-helium", "zai-glm-5-3"),
     ("grok-4.5", "zai-glm-5-3"), ("flash_lite", "zai-glm-5-3"), ("flash", "zai-glm-5-3"),
 )
 

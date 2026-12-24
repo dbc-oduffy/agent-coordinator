@@ -157,7 +157,7 @@ python3 "<engine-root>/coordinator/lib/install-substrate.py"
 
 PowerShell host (rung 0): `& python "<engine-root>\coordinator\lib\install-substrate.py"`
 
-Writes the settings-home forwarders and puts the `claude` CLI's dir on shell PATH. Re-run to repair a forwarder.
+Writes the settings-home forwarders and puts the `claude` CLI's dir on shell PATH. Re-run to repair one.
 
 ```bash
 "$S/bin/install-health-run" ${ARGUMENTS}
@@ -168,7 +168,7 @@ PowerShell host (rung 0): `& "$env:COORDINATOR_SETTINGS_HOME\bin\install-health-
 Runs `bin/install-health/*.sh`, each self-gating; aggregates failures.
 
 
-Optional interactive seed prompt (declinable, skipped if a registry file exists): seeds the `repos.*` keys and machine/contributor slugs via `machine-local set`.
+Optional seed prompt (skipped if a registry exists): seeds `repos.*`, `paths.{scratch,build,durable}_root` (one parent), machine/contributor slugs via `machine-local set`.
 
 
 ```bash

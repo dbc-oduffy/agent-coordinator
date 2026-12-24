@@ -57,11 +57,7 @@ residue: commit messages, branch names, ceremony logs.
 
 ## Procedure
 
-1. Read evidence in this order. First the human's verbatims: register source text for each
-   register row, then the PM's words (`pm_brief.py`'s chain, sizing `pm_verbatims` and `intent`,
-   the accepted `pm_quote` or ruling). Second the exit criteria, prime first, then gated. Third the
-   plan body, read but never outranking the first two. Record each source in `pm_words_read` (at
-   least one; `register-source` for register text).
+1. Read evidence in this order: first the human's unedited verbatims (register source text, `pm_brief.py`'s chain, sizing `pm_verbatims`/`intent`, accepted `pm_quote`/ruling); second exit criteria (prime, then gated); third the plan body—never outranking the PM's words, and treating EM-supplied premises as hypotheses to check against the tree. Record each source in `pm_words_read` (≥1; `register-source` for register text).
 2. Split `prime_exit_criterion.statement` into clauses. Judge each against the tree and record it
    in `clauses`, with an `observed_ref` into `observed`.
 3. If the criterion carries a `falsifier`, run its `how` verbatim and compare the output with

@@ -1,0 +1,45 @@
+{
+  "contract": "start-count-row",
+  "purpose": "The row every counter of process starts and engine calls writes, and the weekly table reads. Owner: docs/plans/2026-12/2026-12-24-nospawn-03.md, section 'The row every counter writes'.",
+  "encoding": "One JSON object per line, UTF-8.",
+  "told_apart_by": "A start row has the field event; an engine-call row has the field starts_process.",
+  "rules": {
+    "counts": "Every count is the sum over the row's sessions, never an average. Whoever reads the row divides by sessions.",
+    "null": "What a method cannot tell is null, with the reason in gap_note. Never 0.",
+    "never_in_a_row": ["session id", "path", "user name", "command line"]
+  },
+  "common_fields": [
+    {"name": "week", "type": "str", "allowed": "YYYY-MM-DD, a Monday", "meaning": "the week that starts that Monday at 00:00 UTC"},
+    {"name": "box", "type": "str", "allowed": "any name of a box", "meaning": "the box the sessions ran on"},
+    {"name": "system", "type": "str", "allowed": ["Windows", "Linux", "macOS"], "meaning": "the box's operating system"},
+    {"name": "host", "type": "str", "allowed": ["claude", "codex", "agy", "grok", "vibe", "muse"], "meaning": "the host program that ran the sessions"},
+    {"name": "method", "type": "str", "allowed": ["system record", "strace", "agent-klabauter trace", "engine records", "session files"], "meaning": "how it was counted; engine records are agent-klabauter's kept calls and are never called the system's record"},
+    {"name": "session_kind", "type": "str", "allowed": ["ordinary", "fixed"], "meaning": "real work, or the one scripted session of a week"},
+    {"name": "session_set", "type": "str", "allowed": ["20 calls or more", "all"], "meaning": "which sessions the row covers, by their tool calls"},
+    {"name": "sessions", "type": "int|null", "allowed": "0 or more", "meaning": "sessions in the row"},
+    {"name": "tool_calls", "type": "int|null", "allowed": "0 or more", "meaning": "tool calls in those sessions, their subagents' included"},
+    {"name": "module_loaded", "type": "object|null", "allowed": {"with": "0 or more", "without": "0 or more", "unknown": "0 or more"}, "meaning": "sessions that had the hooks module, had it not, or did not say; the three add up to sessions"},
+    {"name": "gap_note", "type": "str|null", "allowed": "words; required when any other field is null", "meaning": "what the method could not tell, and why"}
+  ],
+  "start_row_fields": [
+    {"name": "event", "type": "str", "allowed": "all, before or after a tool call, another event, or the host's own name of an event", "meaning": "all is the sum; the two phrases stand where the method cannot name the event"},
+    {"name": "hook_calls", "type": "int|null", "allowed": "0 or more", "meaning": "hook calls for that event, those that started no process included"},
+    {"name": "helper", "type": "int|null", "allowed": "0 or more", "meaning": "starts of the module's helper, which lives as long as its session"},
+    {"name": "load_check", "type": "int|null", "allowed": "0 or more", "meaning": "starts of the check that the module loaded"},
+    {"name": "hook", "type": "int|null", "allowed": "0 or more", "meaning": "starts of our hook programs and of their children"},
+    {"name": "status_line", "type": "int|null", "allowed": "0 or more", "meaning": "starts of our status line's program"},
+    {"name": "engine_silent", "type": "int|null", "allowed": "0 or more", "meaning": "starts of ours because the engine did not answer; shown apart, per 100 hook calls"},
+    {"name": "host_shell", "type": "int|null", "allowed": "0 or more", "meaning": "the host's own shell and console host around our command; never in our total"},
+    {"name": "unnamed", "type": "int|null", "allowed": "0 or more", "meaning": "starts that fit none of the columns before; never dropped"},
+    {"name": "sessions_over_ten", "type": "int|null", "allowed": "0 or more; present only where event is all", "meaning": "sessions with more than ten starts of ours"},
+    {"name": "gap", "type": "float|null", "allowed": "0 to 1; null where nobody measured it", "meaning": "the share of starts the method misses"}
+  ],
+  "engine_call_row_fields": [
+    {"name": "starts_process", "type": "int|null", "allowed": "0 or more", "meaning": "engine calls that start a process, those not on the list included"},
+    {"name": "starts_none", "type": "int|null", "allowed": "0 or more", "meaning": "engine calls that start none, those not on the list included"},
+    {"name": "not_on_list", "type": "int|null", "allowed": "0 or more", "meaning": "the part of both that engine-commands.json does not name"},
+    {"name": "unreadable", "type": "int|null", "allowed": "0 or more", "meaning": "shell commands whose calls could not be read; in no other count"},
+    {"name": "by_kind", "type": "object|null", "allowed": {"<a kind of engine-commands.json>": {"starts_process": "0 or more", "starts_none": "0 or more"}}, "meaning": "the calls on the list, by kind; a kind with no call may be left out"},
+    {"name": "hours_lost", "type": "list|null", "allowed": "UTC hours as YYYY-MM-DDTHH; empty when none was lost", "meaning": "the hours of the week with no data"}
+  ]
+}

@@ -105,7 +105,7 @@ example: wiki.
 
 Commit per `snippets/scoped-commit-route.md`, subject `daily-code-health: review of surfaces from
 completion entries [date]`, pathspec exactly `state/health-ledger.md` and
-`state/health/<YYYY-MM-DD>-health-summary.md`. Nothing else this run touched. Post-commit hook pushes automatically.
+`state/health/<YYYY-MM>/<YYYY-MM-DD>-health-summary.md`. Nothing else this run touched. Post-commit hook pushes automatically.
 
 ## Failure Modes
 
@@ -126,5 +126,5 @@ Contract: a finding is the row. **script-first triage**: Step 1's completion que
 ## Relationship to Other Commands
 
 Cost: 1 Sonnet `code-reviewer` dispatch, no persona. `/workday-complete` is the primary trigger.
-`/workstream-start`'s cockpit snapshot surfaces `state/health/*.md` next session.
+`/workstream-start`'s cockpit snapshot surfaces `state/health/*/*.md` next session.
 `pipelines/daily-code-health/PIPELINE.md` is the pipeline definition this executes.

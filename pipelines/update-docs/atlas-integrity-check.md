@@ -51,25 +51,23 @@ Exit 3: a survey or another run holds the atlas; skip the atlas writes and repor
    detail carries the row count. A rewritten `file-index.md` folds into the Phase 9 commit.
 4. **`connectivity-matrix`.** Producer: the MCP tool `project_structure_map` (no CLI
    subcommand), called by the EM with `repo` = the repo's key, `mapping` = system name to
-   `[root]` from the system table in `systems-index.md`, and `limit: 500`. Read only
-   `data.edges[]` (`{from_system, to_system, weight}`), `data.index_commit` and
-   `data.truncation.lists.edges`. The reply also carries `boundary_citations`, which can
-   run to megabytes: when the harness saves the reply to a file, take those fields by
-   script and never read the file whole. The leg never rewrites `connectivity-matrix.md`, and no
+   its root paths (a list; expand a `{a,b}` root) from the system table in `systems-index.md`,
+   and `sections: ["edges"]`, which keeps the reply to a few KB. Read `data.edges[]`
+   (`{from_system, to_system, weight}`), `data.import_resolution` and `data.index_commit`.
+   The leg never rewrites `connectivity-matrix.md`, and no
    agent rebuilds it. Outcomes:
    - `ran` (verdict `ok`): a finding is an import edge between two mapped systems, `from` as row
      and `to` as column, whose matrix cell is 0. `changed` is false, `cells_changed` counts the
      findings, `systems_touched` names both ends of each. A 1 cell with no import edge is not a
      finding: the matrix also records runtime links, which stay in prose.
-   - `declined`, reason `import-targets-unresolved`: no edge joins two mapped systems while a
-     mapped system has edges to `(root)` (imports not resolved to a file). Never report that as
-     zero findings.
+   - `declined`, reason `import-targets-unresolved`: no edge joins two mapped systems.
+     Never report that as zero findings.
    - `declined`, carrying the reason: `partial_coverage` with `data.pending` after one retry past
-     `retry_after_s`; an edge list whose `returned` is not `total`; an unusable reply. Never loop.
+     `retry_after_s` (15 s when absent; the first call after a server restart answers this way); an
+     edge list that `data.truncation` reports as cut; an unusable reply. Never loop.
    - `no-producer`: the tool is not served in this session.
 
-   A `ran` or `declined` detail carries the index commit and, when nonzero, the summed weight of
-   mapped systems' edges to `(root)`.
+   A `ran` or `declined` detail carries the index commit and `data.import_resolution`.
 5. **`pages-changed`.** The union of: every atlas page carrying a dead path while the dead-path
    count is at or under the interim cap (above it, dead paths add no page and the report carries
    the backlog count), and `systems/<system>.md` for each system in `file_index.systems_touched`

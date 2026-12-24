@@ -25,7 +25,7 @@ loses the wave map.
   census for RAG-present repos. The Workflow skips agentic census when the launcher supplies a census.
 - **census** — LOW-cap (~4) sequential sub-batches, Haiku per directory bucket, schema-forced
   structured return, journaled. On the cartography path this is the deterministic
-  `cartography.tree`/`cartography.churn`/`cartography.symbols` substrate instead of an agentic
+  `cartography.tree`/`cartography.symbols` substrate (`cartography.churn` is not in the published engine) instead of an agentic
   read.
 - **preflight** — `architecture-survey.md` step 0 runs `survey_symbols_step.py --preflight-only`
   to check the `symbol_extract` import and a TypeScript extraction before dispatch.
@@ -40,16 +40,22 @@ loses the wave map.
   exactly the census paths. It writes one JSONL row per path under each system and supplies
   the Workflow with paths and counts. Analysts page or filter these files and confirm named
   boundaries from source or Project RAG.
-- **analysis** — LOW-cap sub-batches, Sonnet per system, narrative analysis + boundary catalog.
-- **synthesis** — a LOW-cap Sonnet shard per system (each writes `systems/{name}.md`), then one
-  cross-system agent (Sonnet) for the atlas-wide files.
+- **refresh** (refresh only) — LOW-cap sub-batches, one agent per selected system that has a page.
+  It reads the reason file, edits affected passages in place and writes an outcome file; an
+  all-unsure system is checked before any edit. Edit rules:
+  `agent-prompts/phase-2r-refresh.md`. `survey_refresh_check.py` then compares each page with the copy
+  taken at selection.
+- **analysis** — LOW-cap sub-batches, Sonnet per system, narrative analysis + boundary catalog. On
+  refresh, only for selected systems with no page.
+- **synthesis** — a LOW-cap Sonnet shard per analysed system (each writes `systems/{name}.md`), then
+  one cross-system agent (Sonnet) for the atlas-wide files.
   Agent returns are a path plus a summary. An empty-artifacts result halts
   `synthesis-wrote-no-artifacts`; a failed shard halts `synthesis-agent-failed`.
 - **anchors** — `connected_systems` is a backlink: the two systems are linked in at least one
   direction, and `dependencies` alone says which way. Shards declare `dependencies`;
   `atlas_anchor_write.py` writes `connected_systems` on both pages of each pair and the
   `cross_system_connections` count, and moves a target with no page to `unpaged_dependencies` or
-  `unpaged_connections`. `atlas_anchor_reciprocity.py` checks that every `connected_systems` edge
+  `unpaged_connections`, and back once its page exists. `atlas_anchor_reciprocity.py` checks that every `connected_systems` edge
   is reciprocal (or recorded under `one_sided_connections`), that no dependency names a system
   without a page, and that every path in the atlas is repo-root-relative.
 - **hold** — `atlas_hold.py` claims every atlas path for the survey's session, so a peer's commit of
@@ -112,7 +118,21 @@ dependencies flagged in `connectivity-matrix.md`, skip it otherwise. Wall-clock 
 After the Sonnet analyst returns, update only the named system's page and its `systems-index.md`
 row — atlas-wide artifacts (`cross-system-map.md`, `connectivity-matrix.md`, `file-index.md`) are
 not regenerated, and `Last full audit` is never written on this path (it would falsely mark the
-whole atlas fresh).
+whole atlas fresh). This path never records `mapped_commit`, for the same reason.
+
+## Refresh base and mapped commit
+
+`last_mapped` names a day, so by date alone a refresh compares from the last commit before that day
+and selects the same systems again. `mapped_commit` in `systems-index.md` names the commit the last
+passing survey mapped. The selector uses it when it is an ancestor of HEAD and the date base is not
+later; otherwise it uses the date base and says why in `base_reason`.
+
+The commit is taken at selection (bootstrap: at scope time), not at commit: changes made while the
+survey ran are not on the pages, and recording a later HEAD would hide them.
+
+`atlas_mapped_commit.py` runs the atlas checks itself and writes only when all pass. A refusal
+writes nothing; an older value that survives stays true of the older survey, and a dropped one falls
+back to the date. A selection narrowed by `--system-dirs` or a later `--since` is never recorded.
 
 ## Current (non-retired) failure modes
 
@@ -171,9 +191,10 @@ Classification of which files map to which system is **producer-side**
 Bootstrap: one Sonnet analyst per system, one Sonnet synthesis shard per system, one cross-system
 agent, and no agent in the symbols step. Haiku appears only in the census fallback.
 
-Refresh: one analyst and one shard per CHANGED system only, plus the cross-system agent and one
-clarity review per changed page. `survey_select_step.py` picks the changed set by
-reading one `git diff` since `last_mapped` against what each atlas page describes (cited paths,
+Refresh: one page agent per changed system that has a page, one analyst and one shard per changed
+system without one, plus the cross-system agent and one clarity review per edited or new page.
+`survey_select_step.py` picks the changed set by
+reading one `git diff` from the base (§ Refresh base and mapped commit) against what each atlas page describes (cited paths,
 lines and names); an unsure match is selected with its reason. It attaches at most 5 plans
 per system (ranked by sizing, then recency) as 10,000-character previews. Models read those
 previews, never the plan corpus. Citation and drift checks (`project-rag-cli verify-citations`,

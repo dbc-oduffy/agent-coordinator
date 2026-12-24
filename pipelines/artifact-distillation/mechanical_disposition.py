@@ -41,6 +41,10 @@ from collections import Counter
 from pathlib import Path
 from typing import Callable, Dict, Iterable, List, NamedTuple, Optional, Set, Tuple
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))  # sibling modules, however this file is loaded
+
+import path_bounds  # noqa: E402
+
 FATES = ("captured", "superseded", "archive", "drop", "agent")
 AGENT = "agent"
 
@@ -499,9 +503,8 @@ def widen_rows(rows: List[dict], repo_root: Path) -> List[dict]:
     and the pointer page excluded) that the scope manifest does not already carry: the deep backlog
     distill.scope never admits still gets pointers, and a fact already homed in a DR or wiki page is
     reachable from the same page."""
-    import subprocess
-    listed = subprocess.run(["git", "-C", str(repo_root), "ls-files", "-z", "--", *_WIDEN_ROOTS],
-                            capture_output=True, text=True, check=True).stdout.split("\0")
+    listed = path_bounds.run_program(["git", "-C", str(repo_root), "ls-files", "-z", "--", *_WIDEN_ROOTS],
+                                     repo_root, check=True).stdout.split("\0")
     seen = {_norm(r["path"]) for r in rows}
     return [{"path": f, "cohort": "/".join(f.split("/")[:2]), "reason": "pointer-only"}
             for f in sorted(listed)
@@ -780,16 +783,14 @@ _CODE_NAMES = {code: name for name, code in _TAG_CODES.items()}
 
 def _git_paths(repo_root: Path, *args: str) -> Optional[Set[str]]:
     """NUL-separated path output of a git query, or None when git refuses it."""
-    import subprocess
-    done = subprocess.run(["git", "-C", str(repo_root), *args], capture_output=True, text=True, encoding="utf-8",
-                          creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    done = path_bounds.run_program(["git", "-C", str(repo_root), *args], repo_root)
     return None if done.returncode else {p for p in done.stdout.split("\0") if p}
 
 
 def _changed_since(repo_root: Path, sha: str, untracked: Set[str]) -> Optional[Set[str]]:
     """Paths whose working-tree content may differ from `sha` (committed, staged, unstaged, untracked); None
-    when `sha` is not a commit in this repository."""
-    if not re.fullmatch(r"[0-9a-f]{4,64}", sha):
+    when `sha` is not a commit in this repository, or its old commits may not be searched."""
+    if not path_bounds.may_search_old_commits(repo_root) or not re.fullmatch(r"[0-9a-f]{4,64}", sha):
         return None
     changed = _git_paths(repo_root, "diff", "--name-only", "-z", "--no-renames", sha, "--")
     return None if changed is None else changed | untracked
@@ -876,13 +877,16 @@ def render_pointer_page(entries: List[dict]) -> str:
     return "".join(lines)
 
 
-def merge_pointer_page(existing: str, entries: List[dict], sha: str) -> str:
+def merge_pointer_page(existing: str, entries: List[dict], sha: str,
+                       left_out: Callable[[str], bool] = lambda path: False) -> str:
     """Render the tracked pointer page: this run's entries replace every prior entry for the same paths;
     entries for other paths persist, so a pointer outlives its source file's deletion. A reused entry keeps
-    the sha it was read at, so an unchanged file does not change the page; the rest are stamped `sha`."""
+    the sha it was read at, so an unchanged file does not change the page; the rest are stamped `sha`. A
+    prior entry whose path is `left_out` is removed."""
     fresh = [{"sha": sha, **e} for e in entries]
     paths = {e["path"] for e in fresh}
-    kept = [e for e in read_pointer_page(existing) if e["path"] not in paths]
+    gone = {p for p in {e["path"] for e in read_pointer_page(existing)} - paths if left_out(p)}
+    kept = [e for e in read_pointer_page(existing) if e["path"] not in paths | gone]
     return render_pointer_page(kept + fresh)
 
 
@@ -908,7 +912,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     rereads only files that may differ from a non-empty page's shas. --pointer-index writes the run's index one JSON entry per line (scratch, for
     prepare); --pointer-page merges it into the tracked page that makes the pointers findable, each entry
     stamped with SHA (the commit the sections were read at). --widen adds pointer-only rows for every tracked
-    archive/ and state/ doc the manifest lacks (widen_rows). repo_root defaults to this file's repository."""
+    archive/ and state/ doc the manifest lacks (widen_rows). repo_root defaults to this file's repository.
+    A CLI path or row resolving outside repo_root prints one path_bounds refusal as JSON and returns 1."""
     args = list(sys.argv[1:] if argv is None else argv)
     usage = ("usage: mechanical_disposition.py input.json [repo_root] [--pointer-index OUT.jsonl] "
              "[--pointer-page PAGE.md --sha SHA] [--widen]")
@@ -925,29 +930,49 @@ def main(argv: Optional[List[str]] = None) -> int:
         print(usage, file=sys.stderr)
         return 2
     root = Path(args[1]) if len(args) > 1 else Path(__file__).resolve().parents[3]
-    manifest = json.loads(Path(args[0]).read_text(encoding="utf-8"))
-    if out_path is None and page_path is None:
+    try:
+        path_bounds.refuse_local_programs((Path.cwd(), root))
+        path_bounds.read_refusals()
+        bounds = path_bounds.Bounds(root)
+        source = bounds.check(Path(args[0]).absolute(), "input.json")
+        out = bounds.check(Path(out_path).absolute(), "--pointer-index") if out_path is not None else None
+        page = bounds.check(Path(page_path).absolute(), "--pointer-page") if page_path is not None else None
+        manifest = json.loads(source.read_text(encoding="utf-8"))
+        rows = _manifest_rows(manifest)
+        for row in rows:
+            bounds.check(_norm(row["path"]), "input.json row")
+        extra = widen_rows(rows, root) if widen and (out, page) != (None, None) else []
+        for row in extra:
+            bounds.check(_norm(row["path"]), "widened row")
+
+        def left_out(path: str) -> bool:
+            return path_bounds.from_refused_sender(root, path)
+
+        if (out, page) != (None, None):
+            rows, extra = ([r for r in part if not left_out(_norm(r["path"]))] for part in (rows, extra))
+    except path_bounds.PathRefusal as refusal:
+        print(json.dumps({"status": "error", "halted": refusal.code, "detail": refusal.detail}))
+        return 1
+    if out is None and page is None:
         # measure() reads every manifest row, so only the plain measuring call pays for it.
         print(json.dumps(measure(manifest, root), indent=2))
         return 0
-    rows = _manifest_rows(manifest)
-    extra = widen_rows(rows, root) if widen else []
-    page = Path(page_path) if page_path is not None else None
     existing = page.read_text(encoding="utf-8") if page is not None and page.exists() else ""
     reread = None
     if existing:
         entries, reread = incremental_pointer_index(rows + extra, root, existing)
     else:
         entries = pointer_index(rows + extra, root)
+    entries = [e for e in entries if not path_bounds.names_refused_sender(root, e["heading"])]
     print(json.dumps({"pointer_pass": {"manifest_rows": len(rows), "widened_rows": len(extra),
                                        "entries": len(entries), "files": len({e["path"] for e in entries}),
                                        **({"reread_files": reread} if reread is not None else {})}}))
-    if out_path is not None:
-        Path(out_path).parent.mkdir(parents=True, exist_ok=True)
-        Path(out_path).write_text("".join(json.dumps(prepare_entry(e)) + "\n" for e in entries), encoding="utf-8")
+    if out is not None:
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text("".join(json.dumps(prepare_entry(e)) + "\n" for e in entries), encoding="utf-8")
     if page is not None:
         page.parent.mkdir(parents=True, exist_ok=True)
-        page.write_text(merge_pointer_page(existing, entries, str(sha)), encoding="utf-8")
+        page.write_text(merge_pointer_page(existing, entries, str(sha), left_out), encoding="utf-8")
     return 0
 
 

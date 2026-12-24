@@ -2,13 +2,18 @@
 
 Picks the systems whose atlas-page-described content changed, from one git diff, and the plans
 behind them; writes a bounded preview of each plan under
-``state/scratch/deep-architecture-survey/<run-id>/`` and prints one ``survey-selection/1`` JSON
-object on stdout. Exit 0 with JSON, 2 on a usage error, a non-git root, a failed git read or an
-atlas that names no system. No model call.
+``state/scratch/deep-architecture-survey/<run-id>/`` and, per changed system with a page, its full
+reason list (``reasons/<n>.json``) and a byte copy of the page (``pages/<n>.md``); prints one
+``survey-selection/1`` JSON object on stdout. The base is the later of the --since date base and the
+index's ``mapped_commit``. The commit mapped goes to ``capture.json`` (``survey-capture/1``);
+``--capture-only`` writes only that, for a bootstrap. Exit 0 with JSON, 2 on a usage error, a non-git
+root, a failed git read, an atlas that names no system or a run dir that already holds outcomes. No
+model call.
 """
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import posixpath
 import re
@@ -33,6 +38,10 @@ PLAN_BATCH_SIZE = 512
 PATHSPEC_CAP_CHARS = 20000
 EMPTY_TREE_SHA = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
 SCHEMA = "survey-selection/1"
+CAPTURE_SCHEMA = "survey-capture/1"
+CAPTURE_NAME = "capture.json"
+# A full SHA-1 or SHA-256 commit id.
+COMMIT_ID_RE = re.compile(r"(?:[0-9a-fA-F]{40}|[0-9a-fA-F]{64})")
 PLAN_ROOTS = ("docs/plans", "archive")
 # Paths the survey does not map; equals the excluded_dirs list in commands/architecture-survey.md.
 EXCLUDED_DIRS = ("state/", "cross-repo/")
@@ -112,12 +121,16 @@ def _frontmatter(text: str) -> dict:
     return data if isinstance(data, dict) else {}
 
 
-def default_since(atlas_dir: Path) -> str | None:
+def _index_value(atlas_dir: Path, key: str) -> str | None:
     index = atlas_dir / "systems-index.md"
     if not index.is_file():
         return None
-    value = _frontmatter(index.read_text(encoding="utf-8-sig")).get("last_mapped")
+    value = _frontmatter(index.read_text(encoding="utf-8-sig")).get(key)
     return str(value) if value else None
+
+
+def default_since(atlas_dir: Path) -> str | None:
+    return _index_value(atlas_dir, "last_mapped")
 
 
 def default_system_dirs(repo_root: Path) -> dict:
@@ -132,9 +145,75 @@ def default_system_dirs(repo_root: Path) -> dict:
     return dirs
 
 
+def _day_start(since: str) -> str:
+    """`since` at 00:00: git reads a bare date as that date at the current time of day."""
+    return f"{since}T00:00:00"
+
+
 def base_sha(git: GitReader, since: str) -> str:
-    sha = (_try(git, "rev-list", "-1", f"--before={since} 23:59:59", "HEAD") or "").strip()
+    """The date base: the last commit before `since` began, or the empty tree.
+
+    `since` names a day, not an hour, so that whole day is compared again. It is the base only when
+    resolve_base finds no mapped commit that comes at or after it.
+    """
+    sha = (_try(git, "rev-list", "-1", f"--before={_day_start(since)}", "HEAD") or "").strip()
     return sha or EMPTY_TREE_SHA
+
+
+def _is_ancestor(git: GitReader, older: str, newer: str) -> bool:
+    """False also when either commit is unknown here."""
+    return _try(git, "merge-base", "--is-ancestor", older, newer) is not None
+
+
+def _usable_mapped(git: GitReader, mapped: str | None) -> str | None:
+    """`mapped` lowercased when it is a full commit id that is an ancestor of HEAD, else None."""
+    if not mapped or not COMMIT_ID_RE.fullmatch(mapped):
+        return None
+    mapped = mapped.lower()
+    return mapped if _is_ancestor(git, mapped, "HEAD") else None
+
+
+def resolve_base(git: GitReader, since: str, mapped: str | None,
+                 ignore_mapped: bool = False) -> tuple[str, str, str, str]:
+    """(base, base_source, base_reason, date base): which commit a refresh compares from.
+
+    `mapped` is used only when ancestry shows the date base is not later; when unsure, the date wins.
+    """
+    dated = base_sha(git, since)
+
+    def by_date(why: str) -> tuple[str, str, str, str]:
+        return dated, "since", f"The base is the date base for {since} ({dated}) because {why}.", dated
+
+    if ignore_mapped:
+        return by_date("--ignore-mapped-commit was given")
+    if not mapped:
+        return by_date("the index records no mapped_commit")
+    if not COMMIT_ID_RE.fullmatch(mapped):
+        return by_date(f"the recorded mapped_commit {mapped!r} is not a full commit id")
+    usable = _usable_mapped(git, mapped)
+    if usable is None:
+        return by_date(f"the recorded mapped_commit {mapped} is not an ancestor of HEAD or is unknown here")
+    if dated in (EMPTY_TREE_SHA, usable) or _is_ancestor(git, dated, usable):
+        reason = f"The base is the recorded mapped_commit {usable}, which the date base for {since} is not later than."
+        return usable, "mapped_commit", reason, dated
+    return by_date(f"the recorded mapped_commit {usable} does not come after it; "
+                   "rerun with an earlier --since to compare from mapped_commit")
+
+
+def _narrowed(git: GitReader, atlas_dir: Path, base: str, mapped: str | None,
+              since_explicit: bool, system_dirs_explicit: bool) -> list[str]:
+    """Why this selection may have skipped changes; empty when it covers the whole atlas."""
+    reasons = ["--system-dirs was given"] if system_dirs_explicit else []
+    if not since_explicit or base == EMPTY_TREE_SHA:
+        return reasons
+    since = default_since(atlas_dir)
+    if since:
+        limit = resolve_base(git, since, mapped)[0]
+    else:
+        limit = _usable_mapped(git, mapped)
+    if limit is None or (base != limit and not _is_ancestor(git, base, limit)):
+        reasons.append("--since gave a base later than the default one")
+    return reasons
 
 
 def tree_files(git: GitReader, rev: str) -> set[str]:
@@ -155,8 +234,10 @@ def resolution_candidates(files: set[str], pages: dict) -> set[str]:
     Keeps every file whose name a page cites, plus one file per directory so directories stay known.
     """
     cited = {posixpath.basename(t) for page in pages.values() for t in (*page.paths, *page.directories)}
+    modules = {name for page in pages.values() for name in page.modules}
     one_per_dir = {posixpath.dirname(p): p for p in files}
-    return {p for p in files if posixpath.basename(p) in cited} | set(one_per_dir.values())
+    named = {p for p in files if posixpath.basename(p) in cited or atlas_page_facts.module_stem(p) in modules}
+    return named | set(one_per_dir.values())
 
 
 @dataclass
@@ -381,7 +462,7 @@ def system_reasons(
 
 def plan_events(git: GitReader, since: str) -> list:
     """Latest event per plan path since `since`, newest first: (path, status, commit, recency)."""
-    out = _try(git, "log", f"--since={since}", "--no-renames", "--name-status",
+    out = _try(git, "log", f"--since={_day_start(since)}", "--no-renames", "--name-status",
                "--format=%x00%H", "--", *PLAN_ROOTS) or ""
     seen, events = set(), []
     for block in out.split("\x00"):
@@ -574,9 +655,94 @@ def attach_plans(git: GitReader, repo_root: Path, run_id: str, since: str,
     return without_spine + unreadable
 
 
+def all_unsure(reasons: list[dict]) -> bool:
+    """Whether no reason ties a change to described content; pass the uncapped list."""
+    return all(r["certainty"] == _UNSURE for r in reasons)
+
+
+def named_files(reasons: list[dict], under: list[str], head_files: set[str]) -> tuple[list[str], list[str]]:
+    """(files the reasons name that exist at HEAD, named files that do not), each sorted and unique.
+
+    `page-describes-no-path` and `no-base` name no file, so either one adds every changed file in `under`.
+    """
+    named = {r["path"] for r in reasons if r["path"]}
+    if any(r["kind"] in ("page-describes-no-path", "no-base") for r in reasons):
+        named.update(under)
+    return sorted(named & head_files), sorted(named - head_files)
+
+
+def _page_path(page: Path, repo_root: Path) -> str:
+    resolved = page.resolve()
+    try:
+        return resolved.relative_to(repo_root.resolve()).as_posix()
+    except ValueError:
+        return resolved.as_posix()
+
+
+def write_page_files(repo_root: Path, run_id: str, pending: list, base: str, head: str) -> None:
+    """Write each paged entry's reason file and page copy and fill its path and count fields.
+
+    `pending` holds (n, entry, page file, all reasons, offered files, removed files).
+    """
+    sdir = run_dir(repo_root, run_id)
+    # A rerun may select fewer systems; a leftover reason file would be checked as one of this run's.
+    for sub in ("reasons", "pages"):
+        shutil.rmtree(sdir / sub, ignore_errors=True)
+    for n, entry, page, reasons, offered, removed in pending:
+        targets = {
+            "reasons_path": sdir / "reasons" / f"{n}.json",
+            "page_before_path": sdir / "pages" / f"{n}.md",
+            "outcome_path": sdir / "outcomes" / f"{n}.json",
+        }
+        for target in targets.values():
+            target.parent.mkdir(parents=True, exist_ok=True)
+        paths = {key: target.relative_to(repo_root).as_posix() for key, target in targets.items()}
+        page_path = _page_path(page, repo_root)
+        targets["page_before_path"].write_bytes(page.read_bytes())
+        record = {
+            "system": entry["name"], "page_path": page_path,
+            "page_before_path": paths["page_before_path"], "outcome_path": paths["outcome_path"],
+            "base_sha": base, "head_sha": head,
+            "reasons": reasons, "offered_files": offered, "removed_files": removed,
+        }
+        targets["reasons_path"].write_bytes(json.dumps(record, indent=2).encode("utf-8"))
+        entry.update(paths, page_path=page_path, offered_files=len(offered), removed_files=len(removed))
+
+
+def write_capture(repo_root: Path, run_id: str, atlas_dir: Path, *, mode: str, head: str,
+                  systems: list[str], changed: list | None, narrowed: list[str]) -> dict:
+    """Write and return the run's capture, which atlas_mapped_commit.py records from.
+
+    A rerun under one run id keeps the first head_sha: an earlier commit only causes extra checking.
+    """
+    target = run_dir(repo_root, run_id) / CAPTURE_NAME
+    try:
+        first = json.loads(target.read_text(encoding="utf-8")).get("head_sha")
+    except (OSError, ValueError, AttributeError):
+        first = None
+    if isinstance(first, str) and COMMIT_ID_RE.fullmatch(first):
+        head = first
+    index = atlas_dir / "systems-index.md"
+    capture = {
+        "schema": CAPTURE_SCHEMA, "mode": mode, "head_sha": head,
+        "index_path": _page_path(index, repo_root),
+        "index_sha256": hashlib.sha256(index.read_bytes()).hexdigest() if index.is_file() else None,
+        "systems": systems, "changed": changed, "narrowed": narrowed,
+    }
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_bytes(json.dumps(capture, indent=2).encode("utf-8"))
+    return capture
+
+
 def select(git: GitReader, repo_root: Path, run_id: str, since: str,
-           system_dirs: dict | None = None, atlas_dir: Path | None = None) -> dict:
-    """The survey-selection/1 object. Raises GitError on a failed read, ValueError on no system."""
+           system_dirs: dict | None = None, atlas_dir: Path | None = None, *,
+           ignore_mapped: bool = False, since_explicit: bool = False,
+           system_dirs_explicit: bool = False) -> dict:
+    """The survey-selection/1 object. Raises GitError on a failed read, ValueError on no system or
+    on a run dir whose outcomes/ already holds a file (nothing is written then)."""
+    outcomes = run_dir(repo_root, run_id) / "outcomes"
+    if outcomes.is_dir() and any(outcomes.iterdir()):
+        raise ValueError(f"run {run_id!r} already holds outcomes; use a new run id")
     atlas_dir = atlas_dir or repo_root / ATLAS_DIR
     if system_dirs is None:
         system_dirs = atlas_page_facts.load_system_dirs(atlas_dir)
@@ -585,9 +751,13 @@ def select(git: GitReader, repo_root: Path, run_id: str, since: str,
     if not names:
         raise ValueError(f"no system resolves: no page under {atlas_dir} and no system directories")
 
-    base = base_sha(git, since)
+    mapped = _index_value(atlas_dir, "mapped_commit")
+    base, base_source, base_reason, since_base = resolve_base(git, since, mapped, ignore_mapped)
+    narrowed = _narrowed(git, atlas_dir, base, mapped, since_explicit, system_dirs_explicit)
     base_files = tree_files(git, base)
-    candidates = resolution_candidates(base_files | tree_files(git, "HEAD"), pages)
+    head_files = tree_files(git, "HEAD")
+    head = git(("rev-parse", "HEAD")).decode("utf-8", "replace").strip()
+    candidates = resolution_candidates(base_files | head_files, pages)
     known = atlas_page_facts.index_known_paths(candidates)
     dirs_at_base = {a for p in base_files for a in _ancestors(p)}
 
@@ -616,7 +786,7 @@ def select(git: GitReader, repo_root: Path, run_id: str, since: str,
         prefixes.update(_literal_prefix(d) for d in facts.directories)
 
     diffs = read_diff(git, base, prefixes)
-    changed, stable = [], []
+    changed, stable, pending = [], [], []
     undescribed, passed_over = {}, {}
     for name in live:
         dirs, facts = dirs_by_name[name], facts_by_name.get(name)
@@ -636,14 +806,32 @@ def select(git: GitReader, repo_root: Path, run_id: str, since: str,
             continue
         reasons.sort(key=lambda r: (r["certainty"] != _DESCRIBED, r["path"], r["kind"]))
         counted = set(under) | {r["path"] for r in reasons if r["path"] in diffs}
-        changed.append({
+        entry = {
             "name": name, "changed_files": len(counted),
             "reasons": reasons[:MAX_REASONS_PER_SYSTEM], "reasons_total": len(reasons),
-        })
+            "paged": facts is not None, "all_unsure": all_unsure(reasons),
+            "system_files": sum(
+                1 for p in head_files if not _excluded(p) and any(_within(p, d) for d in dirs)
+            ),
+            "offered_files": None, "removed_files": None, "page_path": None,
+            "reasons_path": None, "page_before_path": None, "outcome_path": None,
+        }
+        changed.append(entry)
+        if facts is not None:
+            offered, removed = named_files(reasons, under, head_files)
+            pending.append((len(changed), entry, pages[name].page_path, reasons, offered, removed))
 
     without_spine = attach_plans(git, repo_root, run_id, since, changed, dirs_by_name)
+    write_page_files(repo_root, run_id, pending, base, head)
+    write_capture(
+        repo_root, run_id, atlas_dir, mode="refresh", head=head, systems=live,
+        changed=[{"name": e["name"], "paged": e["paged"]} for e in changed], narrowed=narrowed,
+    )
+    # since_base_sha and mapped_commit: for a person checking base_reason; no program reads them.
     return {
-        "schema": SCHEMA, "since": since, "base_sha": base,
+        "schema": SCHEMA, "since": since, "base_sha": base, "head_sha": head,
+        "base_source": base_source, "base_reason": base_reason,
+        "since_base_sha": since_base, "mapped_commit": mapped,
         "preview_cap_chars": PREVIEW_CAP_CHARS,
         "changed_systems": changed, "stable_systems": stable, "excluded_systems": excluded,
         "retired_systems": retired,
@@ -674,7 +862,17 @@ def main(argv: list | None = None, git: GitReader | None = None) -> int:
     ap.add_argument("--system-dirs")
     ap.add_argument("--atlas-dir", help=f"atlas pages to select from (default {ATLAS_DIR} under --repo-root)")
     ap.add_argument("--clean", action="store_true", help="delete this run's dir and exit")
+    ap.add_argument("--ignore-mapped-commit", action="store_true", help="compare from the date base alone")
+    ap.add_argument("--capture-only", action="store_true", help="bootstrap: write only capture.json")
+    ap.add_argument("--system", action="append", default=[], help="with --capture-only: a system to map")
+    ap.add_argument("--census-commit", help="with --capture-only: the commit the census is pinned to")
     args = ap.parse_args(argv)
+    if not args.capture_only and (args.system or args.census_commit):
+        sys.stderr.write("--system and --census-commit need --capture-only\n")
+        return 2
+    if args.capture_only and not args.system:
+        sys.stderr.write("--capture-only needs at least one --system\n")
+        return 2
     if not RUN_ID_RE.fullmatch(args.run_id):
         sys.stderr.write(f"--run-id must match {RUN_ID_RE.pattern}: {args.run_id!r}\n")
         return 2
@@ -687,6 +885,19 @@ def main(argv: list | None = None, git: GitReader | None = None) -> int:
         sys.stderr.write(f"not a git repository: {repo_root}\n")
         return 2
     atlas_dir = Path(args.atlas_dir) if args.atlas_dir else repo_root / ATLAS_DIR
+    if args.capture_only:
+        rev = f"{args.census_commit}^{{commit}}" if args.census_commit else "HEAD"
+        try:
+            head = git(("rev-parse", "--verify", rev)).decode("utf-8", "replace").strip()
+            capture = write_capture(
+                repo_root, args.run_id, atlas_dir, mode="first-run", head=head,
+                systems=sorted(set(args.system)), changed=None, narrowed=[],
+            )
+        except (GitError, OSError) as exc:
+            sys.stderr.write(f"survey capture failed: {exc}\n")
+            return 2
+        print(json.dumps(capture, indent=2))
+        return 0
     since = args.since or default_since(atlas_dir)
     if not since:
         sys.stderr.write("--since not given and systems-index.md carries no last_mapped\n")
@@ -697,7 +908,11 @@ def main(argv: list | None = None, git: GitReader | None = None) -> int:
         sys.stderr.write(f"system dirs input error: {exc}\n")
         return 2
     try:
-        result = select(git, repo_root, args.run_id, since, system_dirs, atlas_dir)
+        result = select(
+            git, repo_root, args.run_id, since, system_dirs, atlas_dir,
+            ignore_mapped=args.ignore_mapped_commit, since_explicit=bool(args.since),
+            system_dirs_explicit=bool(args.system_dirs),
+        )
     except (GitError, OSError, ValueError) as exc:
         sys.stderr.write(f"survey selection failed: {exc}\n")
         return 2

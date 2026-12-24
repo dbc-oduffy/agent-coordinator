@@ -146,6 +146,7 @@ For each file in your assigned chunks:
 - Include actual constant VALUES, not just names
 - Document data flow directions — who calls whom, what data passes
 - Flag cross-subsystem connections (anything reaching outside your chunks)
+- You see only your chunks: write "not found in my chunk", never that something is absent from the repo
 - If a file is too large (>500 lines), do NOT just read the first 200 lines and stop — the head of a large file is its imports, which is the least informative slice of it. **Map it, then read the map.** Grep the file for its structural markers (`^(export )?(async )?function |^class |^def |^type |^interface |^const \w+ = |^[a-z_]+\(\) \{` — pick the pattern matching the language), which gives you a line-numbered table of contents. Record that table of contents in full, then Read with `offset`/`limit` around the 2-3 sections that matter most for the chunk's focus question. Note "SECTION-MAPPED — <total> lines; ToC captured, N sections deep-read". Fall back to the first-200-lines truncation only if the grep yields no structure.
 - Completeness matters more than analysis — inventory every file
 - Do NOT modify any repo or project files — only write to your output files

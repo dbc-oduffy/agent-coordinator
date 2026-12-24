@@ -47,7 +47,7 @@ because a raised exception here still costs a bad exit code recorded by
 whatever observes async hook completion, however little that is acted on
 today.
 
-Spec: state/audits/2026-08-16-doe-spawn-totality-kill-list.md,
+Spec: state/audits/2026-08/2026-08-16-doe-spawn-totality-kill-list.md,
 state/handoffs/2026-08-16-untitled-6c1eb4ae.md § Next Steps 1
 Precedent this file follows: coordinator/hooks/scripts/stop-dispatch.py
 """

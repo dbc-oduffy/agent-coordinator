@@ -159,6 +159,10 @@ The two surfaces divide labour: this procedure catches structural categories **o
 
 ---
 
+**Changelog placement in DoE.** Never create a CHANGELOG.md directly inside `coordinator/`: it would become the first candidate of the version anchor check and would percolate to the OSS mirror. The repo's release-tag changelog lives at the repo root. `coordinator/dist/publish-repo-toplevel/CHANGELOG.md` is the published product's changelog, keyed by plugin version.
+
+_Source dated 2026-10-13; changed since, so check it: `coordinator/dist/publish-repo-toplevel/CHANGELOG.md`._
+
 ## Codename Genericization at Publish Time
 
 Internal sibling-repo codenames (`example-game-repo`, `example-sim-repo`, `example-cockpit-repo`, etc.) appear in coordinator wikis and skills as provenance or incident case-citations. Without remediation they leak private repo names to any OSS user who reads the publish tree. The content-transform sweep runs via the engine repo's `coordinator_core.percolate.engine` `depersonalize` hook — no operator action required.
@@ -588,3 +592,16 @@ If any step was skipped due to an existing artifact, note it explicitly so the P
 
 - **Never hand-author in the mirror.** It is entirely generated output. Every fix belongs in the source repo or the percolate config, including removal of a retired surface: mirror and flat-mirror modes run a Phase-2 delete sweep that removes destination files absent from source. Verify that sweep; do not delete by hand.
 - **A firing guard is the system working.** If the registry-codename guard aborts a publish, fix the content, never the guard.
+
+## Publishing a single mirror row
+
+As of the 2026-09-07 publish plan:
+
+- **Name the row as the positional target:** `coordinator-publish "<row-name>" --dry-run`, then the same command without `--dry-run`. It has no installed launcher: run it as [Plugin-local](../../../snippets/resolve-coordinator-bin.md) describes. Read which rows the dry run selected before the real run. Run it from the authoring tree on the box in use.
+- **A clean dry run is a preview, not a pass.** It skips the engine-phase legs and the end-of-run unscanned-published check. On a real scoped run that check hard-fails each newly published file with no exception entry, so read the exceptions list before the real run.
+- **A subset run does not clear other rows.** Their orphan sweep does not run, and they still need a normal full-mirror publish. A full-mirror publish is the only direction that cannot leave the mirror silently partial.
+- **Record which copy resolved.** The percolate-root resolver can fall back to the authoring repo's own root. Record the resolved root and the rung that produced it, and hand back on a degrade warning.
+- **Publishing commits locally; pushing is a separate act** (`percolate-push <row-name>`). The push refuses unless the destination tree is clean, has an upstream, and no round-failure marker names the target. Do not read "nothing to push" as proof that a push happened.
+- **The push depends on the destination's branch.** On the remote default or a release channel it ends at the push. On any other branch it also opens and merges a PR, which needs `gh auth status` to show `repo` scope for that host beforehand; a missing scope leaves the branch pushed with no PR. Settle the topology first, and confirm that approval covers the push and any PR merge, not only the sync.
+
+_Source dated 2026-09-07; the push rules were checked 2026-12-23, the rest was not._

@@ -43,7 +43,7 @@ Resolve the launcher per `${CLAUDE_PLUGIN_ROOT}/snippets/resolve-coordinator-bin
 
 ### 2. Scaffold the trail and freeze the gate
 
-`state/plan-blitz/<run-id>/wave-<N>.gate-report.json` (scaffold the directory first; `<run-id>` = UTC start `YYYYMMDDTHHMMSSZ`). **One report PER WAVE**, frozen after the prior wave landed, **with `--bare`**, **by redirection** (`1> gate-report.json 2> gate.stderr`).
+`state/plan-blitz/<YYYY-MM>/<run-id>/wave-<N>.gate-report.json` (scaffold the directory first; `<run-id>` = UTC start `YYYYMMDDTHHMMSSZ`). **One report PER WAVE**, frozen after the prior wave landed, **with `--bare`**, **by redirection** (`1> gate-report.json 2> gate.stderr`).
 
 ### 2a. Recycle check (script-first)
 

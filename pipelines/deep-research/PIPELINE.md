@@ -1,6 +1,6 @@
 # Deep Research
 
-> Referenced by `/deep-research`. This is a pipeline definition, not an invocable skill.
+> Referenced by `/research`. This is a pipeline definition, not an invocable skill.
 
 ## Overview
 

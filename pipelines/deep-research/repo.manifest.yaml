@@ -34,9 +34,11 @@ stages:
     depends_on: [scope]
     schema:
       type: object
-      required: [ok]
+      required: [ok, overlay_applies]
       properties:
         ok:
+          type: boolean
+        overlay_applies:
           type: boolean
         remedy:
           type: array

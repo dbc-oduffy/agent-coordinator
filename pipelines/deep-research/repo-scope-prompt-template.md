@@ -65,8 +65,13 @@ Read the repo's structural skeleton so the chunks reflect its real architecture:
 
 1. Read the README; record the repo's purpose and architecture.
 2. Pin the version: git tag, release, or commit hash.
-3. Survey the structure with two or three directory listings and a source-file count by
-   extension, plus the size in megabytes of each candidate chunk's directories.
+3. Survey the structure with directory listings and a source-file count by extension, plus the
+   size in megabytes of each candidate chunk's directories. List every place bearing on the
+   question:
+   - source directories at any depth, not only the top level;
+   - the most recent state and review folders bearing on the question;
+   - under each out-of-repo root the question names, the newest folders by date, not only names
+     matching a familiar pattern.
 4. Answer the four orientation questions: the entry points; the five most important directories;
    the architecture pattern (monolith, microservices, layered, plugin, other); the external
    dependencies material to the research question.
@@ -81,6 +86,8 @@ Read the repo's structural skeleton so the chunks reflect its real architecture:
    under the secondary's path, so later stages read them as written. A secondary that needs more
    than one chunk is too large to fold: write `secondary too large to fold: <name>` in
    `## Scope Notes` and leave it out of the chunks.
+   Put every place listed in step 3 in a chunk's Directories/Files cell (a full path when
+   outside the repo), or in `## Scope Notes` with the reason it is left out.
 7. Estimate file counts per chunk. These are tripwires for detecting thin scout output.
 8. Write one focus question per chunk in execution-trace framing: "trace the request from entry
    to exit" or "how does data flow from input to output", not "describe the architecture of X".

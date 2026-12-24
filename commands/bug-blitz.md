@@ -80,7 +80,7 @@ misattributes.
 `suite: not-run (cloud)`, and prove each fix with the tests covering its surface.
 
 **Existing evidence is the baseline.** A captured suite log or red-set audit record the PM or a
-prior run named (a `state/test-runs/` record, `state/audits/*red-set*`) replaces a fresh run and
+prior run named (a `state/test-runs/` record, `state/audits/*/*red-set*`) replaces a fresh run and
 becomes `targets`. When the machine-wide suite mutex is held, proceed on that record and take the
 confirm-green suite when the lock frees.
 
@@ -101,7 +101,7 @@ Submit — one call, the whole run:
 
 The engine's PreToolUse hook parses the targets, mints one `TF-*` row per failing test file, emits
 the grind and fires it. Never parse, mint or emit by hand; a stub return of `halted: true` means the
-hook didn't run — report it. The run's committer lands the minted rows with the fixes; commit nothing before the fire. Submitting is the PM's standing approval for every safe fix,
+hook didn't rewrite the call, and rows or a run may already exist: re-submit the identical call from the same session, and report a second halt. The run's committer lands the minted rows with the fixes; commit nothing before the fire. Submitting is the PM's standing approval for every safe fix,
 refute-confirmed close and plan-weight baton the run produces — no per-item ask.
 
 No `Workflow` tool (Codex, Grok, Agy): run `coordinator-invoke bug_blitz.submit '{"targets": "<targets>"}'`, adding the same optional args. On `fire_error`, reconcile the returned `run_id`; never resubmit. Claude sessions keep the `Workflow` call.

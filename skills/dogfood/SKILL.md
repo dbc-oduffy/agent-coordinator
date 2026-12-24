@@ -66,7 +66,7 @@ Multiple passes are the normal shape; single-pass "find all bugs" is forbidden. 
 contradiction (success exit + warning stderr) is a structural bug — fix the inconsistent signal,
 not the channel that told the truth.
 
-### Classify Every Observation — Mandatory, Logged to the Flight Recorder
+### Classify Every Observation — Mandatory, Logged
 
 - **In-cone, fix-now (default).** Mechanical fixes — validator gaps, missing fallbacks,
   false-success exits, off-by-ones, idempotency gaps, the skill/script/pipeline body itself,

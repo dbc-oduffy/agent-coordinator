@@ -341,6 +341,11 @@ entries:
     schema: null
     readme: null
 
+  - path: state/distillation-log/
+    creation: lazy
+    schema: null
+    readme: null
+
   - path: state/fast-full-known-red.json
     creation: lazy
     schema: null

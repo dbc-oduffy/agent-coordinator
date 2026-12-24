@@ -213,7 +213,10 @@ def main() -> int:
     uhura_record = None
     if uhura_module is not None:
         try:
-            uhura_record = uhura_module.read_record(repo_root)
+            # `_group_em_identity` above has already put the engine on sys.path.
+            from coordinator_core.group_em import atomic_record
+
+            uhura_record = uhura_module.read_record(atomic_record, repo_root)
         except Exception:  # noqa: BLE001
             uhura_record = None
     uhura_line = render_uhura_line(uhura_record)

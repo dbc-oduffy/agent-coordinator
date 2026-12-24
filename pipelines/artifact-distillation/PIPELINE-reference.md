@@ -13,7 +13,7 @@ The EM runs `distill_mechanical.py prepare` before the Workflow and `finalize` a
 An agent runs only at these sites; each is prose or classification that needs a model.
 
 - Logs-first plan triage (Haiku), when the prepared batches cite plans
-- Nugget scan (distill-writer, Haiku) only on the `args.batches` route with no `args.prepared`; on the prepared path no scan runs, because prepare gives every file it reads one fate (`prepared.classifiedFiles`): lifted nuggets or a recorded file fate
+- Nugget scan (distill-writer, Haiku) only over a file prepare left unclassified; normally no scan runs, because prepare gives every file it reads one fate (`prepared.classifiedFiles`): lifted nuggets or a recorded file fate
 - Synth: at most 3 single-turn, no-tool schema calls on `coordinator:distill-synth`, one prepared synth batch each (the model classifies nothing and reads nothing)
 - Judgment corpus and per-cluster judgment mining
 - Contradiction detection and escalation (Opus)
@@ -28,7 +28,38 @@ Curated clusters (`distill.write_curated_clusters`) stay an accepted input to th
 - **One classifier.** `artifactClassOf(path, logRoots)` in `distill-harvest.workflow.js` returns `intake | triage-only | completion | plan | live-plan | cross-repo memo | handoff | unrecognised`. Plan triage (`planPathsOf`) and the Phase 3d class check (`enforceIntakeAndClass`) both call it, so a path has one class in every phase. Top-level `archive/plans/` and `archive/specs/` are `plan` (delete-eligible); `docs/plans/**` and nested archive plans/specs are `live-plan` (triage input, PRESERVE with its own `live-plan` reason, never a delete cohort). `cross-repo/archive/`, `archive/cross-repo/` and `state/cross-repo/archive/` are `cross-repo memo`. The `triage-only` directories equal `_TRIAGE_ONLY_DIRS` in `distill_mechanical.py`.
 - **Plan triage status.** When plans exist and every one was prepared, `plan_triage.status` is `skipped-all-prepared` with the admitted plan count; `skipped-no-plans` means no plan was admitted.
 - **Tasks skip.** The lifter never lifts an H2 titled `Tasks` or `Task spine`, nor any fenced `yaml plan-tasks` block; a plan whose only content is the spine records an EPHEMERAL file fate. Design, decision and what-I-learned sections lift per sub-bullet.
-- **Historical stamp.** In a plan whose frontmatter `status` is `implemented`, a nugget from an H2 titled Problem or Background carries `historical: true`; `synth_inputs` copies it into the synth entry, and synth lands it only as a dated historical note, never as a present-tense claim.
+- **Historical stamp.** In a plan whose frontmatter `status` is `implemented`, a nugget from an H2 titled Problem or Background carries `historical: true`; `synth_inputs` copies it into the synth entry, and synth lands it only as a dated worked case (`Worked case, observed <date>: ...`), never as a present-tense claim.
+
+---
+
+## Path bounds
+
+`prepare`, `collect` and `finalize` judge a path after links are resolved. Allowed roots:
+
+- the `--repo-root` repo;
+- the run folder: `--out-dir`, else `state/scratch/artifact-distillation/<run-id>` (an `--out-dir` containing the repo is refused);
+- for `--transcript-dir` only, `<Claude config>/projects/<slug of the repo path>/` (config: `CLAUDE_CONFIG_DIR`, else `~/.claude`).
+
+A path outside them halts the run with `path-escapes-repo`; `detail` names the path and why. `rebase-prepared` may read a prepared file from outside the repo, but not from a listed repo.
+
+/distill may run on any repo that is not on `distill.refused_repos`. `check-allowed` is the first step of a run: it halts on a listed repo and prints how many repos, senders and words are left out, and in `linked_run_folders` any of `state`, `state/warp` and its run folders that is a link or a Windows junction (then nothing is deleted, unless the engine's clean-up checks for links itself: `commands/distill.md` § Limits in force).
+
+`distill.refused_repos` (machine-local, optional array) refuses those repos, even from inside another one. Absent means none, and so does a misspelled key: check `refused_repos_listed` in the `prepare` and `finalize` reports. Set but empty halts. Every entry must name a folder that exists on this machine; otherwise, or if the list cannot be read, every run halts with `refusal-list-unreadable`. Add each repo with `machine-local array-append distill.refused_repos '${repos.<key>}'`; the writer refuses the absolute path of a repo that has a `repos.*` key, and takes one for a repo that has none. Then check the list with `machine-local get distill.refused_repos`.
+
+`distill.refused_senders` (machine-local, optional array of repo names) leaves out every document those repos sent here; repos on `distill.refused_repos` are included without listing them twice. The harvest and the pointer index skip such a document and the pointer page loses its entries; it is never proposed for deletion. The sender is read from `from:`, `from_repo:`, `sender:` or `source_repo:` in the header; a document with a listed name anywhere in its path is left out as well; a cross-repo memo with no readable sender is left out too. `prepare` reports `refused_senders_listed` and `left_out_by_sender`. `memos` filters the cross-repo specialist's list the same way, and `rebase-prepared` halts with `refused-sender` when a file prepared elsewhere names such a document. Inside a listed repo its own folder name does not count, so its own documents stay in; those of the other listed repos are still left out. A document of this repo that quotes a listed repo is not recognised.
+
+`distill.refused_words` (machine-local, optional array) leaves out every document whose path contains one of these words, in any case and inside longer words, the same way as a refused sender's document. A word has at least three letters, digits, dots, underscores or hyphens. `<repo folder>:<word>` applies the word in the repo with that folder name only. Only the path inside the repo is matched: a document that mentions a word under another name is not recognised, and wiki pages already written stay readable to the run. No finding lands on a page with a listed word in its path (`listed-word-in-page-path`). `check-allowed`, `prepare` and `memos` report `refused_words_listed`; `prepare` names the documents in `left_out_by_sender`, `memos` in `left_out`.
+
+`distill.no_history_repos` (machine-local, optional array of repo folder names) keeps the scripts from searching or comparing the files of an old commit of that repo. A note whose source names something missing from today's tree then lands marked as not checked, and none is held as stale; a note that itself cites a missing file is rejected as before. The pointer pass rereads every file. Commit ids, trailers and the file names a commit changed are still read. This list, and `<repo folder>:<word>`, go by the checkout's folder name: list a second clone or worktree under its own name. `check-allowed` reports `searches_old_commits`.
+
+`prepare` deletes the digest `distill.scope` wrote for a document it leaves out; run `distill.scope` again if the lists are relaxed. `check-run` ignores names in the git status the harness puts in every agent's transcript.
+
+After a run on a machine with listed repos or words, run `distill_mechanical.py check-run --repo-root <repo> --run-id <id> --input-file <the scope prepare read> --transcript-dir <dir>` (repeat the flag per launch). It halts with `run-check-failed` when an agent opened a file the run did not give it (searching a whole folder counts), or a transcript, run file or committed page names a listed repo; it prints places, never text. The run gives an agent the batch files, the sidecars and citing files `prepare` listed, the wiki, the run folder and the plan-triage log folders. A document cited by a left-out one keeps its citations and is not deleted. A hit stops the rollout until it is explained. Text pasted without its repo's name or path is not seen, nor is a file a program opened without naming it on its command line.
+
+- Covered: a listed folder, everything under it, and any worktree or redirected `.git` that shares a listed repo's git data. A separate clone is a different repo and is not covered.
+- A listed subfolder halts the run when an input names it, when it lies in a folder the run walks (run, wiki, decision, handoff or register folders), or when the pointer pass with `--widen` finds a tracked document in it. Otherwise name searches skip it and `finalize` names it in `refused_folders`.
+- On Windows, a program the run needs, sitting in the current folder or the repo root, halts it with `program-in-current-folder`, unless that folder is itself an absolute PATH entry. This has not been run on Windows.
+- Not covered: agents opening files themselves; engine programs, which run from the engine checkout even if it is listed; git data borrowed through `objects/info/alternates`; `core.worktree` in a repo's git config; a link swapped in between check and read.
 
 ---
 

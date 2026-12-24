@@ -27,11 +27,15 @@ _LINK_RE = re.compile(r"\]\(\s*<?([^)\s>]+)>?[^)]*\)")
 _BULLET_RE = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s+")
 _LINES_RE = re.compile(r":(\d+(?:-\d+)?(?:,\d+(?:-\d+)?)*)$")
 _IDENT_RE = re.compile(r"[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*")
+_MODULE_RE = re.compile(r"[A-Za-z_][\w-]*(?:\.[A-Za-z_][\w-]*)*")
 _PATHISH_RE = re.compile(r"[\w.@+*?\[\]/-]+")
 _FILE_EXT_RE = re.compile(
     r"\.(py|pyi|js|mjs|cjs|jsx|ts|tsx|md|mdc|json|jsonl|yaml|yml|toml|ini|cfg|sh|bash|ps1|cmd|bat|"
     r"txt|html|css|sql|rs|go|c|cc|cpp|h|hpp|cs|lock|uproject|uplugin)$"
 )
+_CODE_EXTS = frozenset({
+    ".py", ".js", ".mjs", ".cjs", ".jsx", ".ts", ".tsx", ".sh", ".bash", ".ps1", ".rs", ".go", ".c", ".cc", ".cpp", ".cs",
+})
 _PLAIN_FILES = frozenset({
     "Makefile", "Dockerfile", "LICENSE", "SHA256SUMS", ".gitignore", ".gitattributes",
 })
@@ -45,6 +49,8 @@ class PageFacts:
     `paths` maps a cited file to its cited line numbers (ranges expanded). Before
     resolve_bare_names it may hold bare or partial file names. `directories` holds directories and
     globs. `names_by_path` holds the code identifiers written in the same block as a path.
+    `modules` holds every backticked name that may be a code file written without its extension.
+    `page_path` is the page's file, under the atlas directory as given; its name can differ from `name`.
     """
 
     name: str
@@ -52,6 +58,8 @@ class PageFacts:
     paths: dict[str, list[int]] = field(default_factory=dict)
     directories: set[str] = field(default_factory=set)
     names_by_path: dict[str, set[str]] = field(default_factory=dict)
+    modules: set[str] = field(default_factory=set)
+    page_path: Path | None = None
 
 
 def _expand_braces(text: str) -> list[str]:
@@ -148,6 +156,8 @@ def _read_block(facts: PageFacts, block: str) -> None:
         span = re.sub(r"\{[^{}]*\}", lambda m: re.sub(r"\s+", "", m.group(0)), span.strip())
         span = re.sub(r"(?<=\d),\s+(?=\d)", ",", span)
         bare = span[:-2] if span.endswith("()") else span
+        if _MODULE_RE.fullmatch(bare) and not _is_file_name(bare):
+            facts.modules.update(part for part in bare.split(".") if not part.startswith("__"))
         if _IDENT_RE.fullmatch(bare) and not _is_file_name(bare):
             name = bare.rsplit(".", 1)[-1]
             if len(name) >= 4:
@@ -195,7 +205,8 @@ def load_pages(atlas_dir: Path | str) -> dict[str, PageFacts]:
     for page in sorted((Path(atlas_dir) / "systems").glob("*.md")):
         frontmatter, body = _split_frontmatter(page.read_text(encoding="utf-8-sig", errors="replace"))
         name = str(frontmatter.get("system") or page.stem)
-        facts = PageFacts(name=name, retired=str(frontmatter.get("status")).lower() == "retired")
+        retired = str(frontmatter.get("status")).lower() == "retired"
+        facts = PageFacts(name=name, retired=retired, page_path=page)
         for key, value in frontmatter.items():
             if not _PATH_KEY.match(str(key)):
                 continue
@@ -280,6 +291,7 @@ class KnownPaths:
     dirs: set[str]
     files_by_base: dict[str, list[str]]
     dirs_by_base: dict[str, list[str]]
+    files_by_stem: dict[str, list[str]]
 
 
 def _by_base(paths: set[str]) -> dict[str, list[str]]:
@@ -287,6 +299,12 @@ def _by_base(paths: set[str]) -> dict[str, list[str]]:
     for path in paths:
         out.setdefault(posixpath.basename(path), []).append(path)
     return out
+
+
+def module_stem(path: str) -> str | None:
+    """The name a page may use for a code file without its extension; None for any other file."""
+    stem, ext = posixpath.splitext(posixpath.basename(path))
+    return stem if ext in _CODE_EXTS else None
 
 
 def index_known_paths(paths: Iterable[str]) -> KnownPaths:
@@ -298,7 +316,12 @@ def index_known_paths(paths: Iterable[str]) -> KnownPaths:
         while parent and parent not in dirs:
             dirs.add(parent)
             parent = posixpath.dirname(parent)
-    return KnownPaths(files, dirs, _by_base(files), _by_base(dirs))
+    by_stem: dict[str, list[str]] = {}
+    for path in files:
+        stem = module_stem(path)
+        if stem:
+            by_stem.setdefault(stem, []).append(path)
+    return KnownPaths(files, dirs, _by_base(files), _by_base(dirs), by_stem)
 
 
 def resolve_bare_names(
@@ -308,7 +331,8 @@ def resolve_bare_names(
 
     A bare file name matches only inside the system's directories and is dropped when nothing
     matches. A partial path prefers matches inside them, and is kept as written when nothing
-    matches, since it may name a removed file.
+    matches, since it may name a removed file. A name in `modules` cites each code file of that name
+    inside the system's directories, and nothing elsewhere.
     """
     index = known_paths if isinstance(known_paths, KnownPaths) else index_known_paths(known_paths)
     known, known_dirs = index.files, index.dirs
@@ -326,7 +350,7 @@ def resolve_bare_names(
             return [token]
         return suffix(token, index.files_by_base) or [token]
 
-    out = PageFacts(name=facts.name, retired=facts.retired)
+    out = PageFacts(name=facts.name, retired=facts.retired, page_path=facts.page_path)
 
     def carry(source: str, target: str) -> None:
         _add_path(out, target, facts.paths.get(source, []))
@@ -336,6 +360,10 @@ def resolve_bare_names(
     for token in facts.paths:
         for target in matches(token):
             carry(token, target)
+    for name in facts.modules:
+        for target in index.files_by_stem.get(name, []):
+            if _under(target, own):
+                _add_path(out, target, [])
     for token in facts.directories:
         if token in known:
             carry(token, token)

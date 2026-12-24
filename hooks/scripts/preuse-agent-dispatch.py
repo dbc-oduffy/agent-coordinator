@@ -8,7 +8,7 @@ and `enforce-agent-dispatch-mode.py` into ONE `python3` process on the
 Agent-matcher leg of PreToolUse, following the same registry + dynamic-import
 pattern `stop-dispatch.py` already ships for the Stop event
 (docs/plans/2026-08-06-hook-spawn-fan-in-finish-and-extend.md's own fold,
-state/audits/2026-08-16-doe-hook-consolidation-feasibility.md).
+state/audits/2026-08/2026-08-16-doe-hook-consolidation-feasibility.md).
 
 THIS IS HOSTING ONLY, NEVER A POLICY CHANGE to the five guards: same deny/allow
 text, override hatches, ordering, and fail-open/fail-closed contracts each
@@ -108,7 +108,7 @@ the first-deny-wins short-circuit into concatenate-all; do not drop a non-deny
 upstream envelope -- a rewrite that never reaches the harness is a silent
 policy bypass.
 
-Spec: state/audits/2026-08-16-doe-hook-consolidation-feasibility.md
+Spec: state/audits/2026-08/2026-08-16-doe-hook-consolidation-feasibility.md
 Precedent this file follows: coordinator/hooks/scripts/stop-dispatch.py
 """
 from __future__ import annotations

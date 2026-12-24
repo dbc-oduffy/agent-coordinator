@@ -154,8 +154,13 @@ with `plan.tasks.mutate` `evidence-append` and the sidecar committed), re-judge:
    `terminal_sha` onto its `head_sha`. Only if mint refuses: `record_superseding_review` over
    `<terminal>..HEAD`, then `review-stamp mint --superseding-record <that record>`.
 
-A run that left no stamp at all closes through `review_mint.record_superseding_review` instead.
-It needs plan-scoped delivery, test-runner and reviewer sidecars. On a shared branch each covers the
+A run that left no stamp at all closes through `review_mint.record_superseding_review` instead (a plan
+with no run behind it: the judge-only stamp, next section). The tell is `review-stamp mint` refusing with
+`delivery not run`. It needs plan-scoped test-runner and reviewer sidecars, each with `target_plan:` set by
+the agent that wrote it, and either a delivery sidecar or the judge's JSON:
+`record-superseding-review --plan <plan> --session-id <id> --base <sha> --head <judged sha> --from-share
+--judge-result <judge.json>`. Pass full commit ids: a literal `HEAD` is stored as written, and the stamp turns
+invalid at the next commit. Then `review-stamp mint --plan <plan> --superseding-record <record>`. On a shared branch each covers the
 plan's owned-commit freeze (each commit diffed `<sha>~1..<sha>`), never the `commit_range`, which
 sweeps in peers' commits.
 
@@ -172,6 +177,13 @@ stamp:
    carrying `run_base_sha`.
 3. `review-stamp mint --plan <plan>` (optionally `--build-test <tests.sidecar>`) falls back to that
    record and writes the stamp, then `plan-status-transition stamp-implemented`.
+
+Before step 1: resolve each landed row with `plan.tasks.mutate` verb `resolve`, disposition `coded` (an
+em-discharged row still reads `open`; the last one moves the plan to `landed`), and on an M+ plan declare
+`falsifier.requirement_scope`. Without it the record turns a judge's `met` into `not_met`
+(`REQUIREMENT_SCOPE_UNDECLARED`). `sites_command` lists what the requirement covers, found by what runs, never by
+which files already carry the fix; `roots` lists what the check reaches. A falsifier that is a command and not one
+Python file reads `UNCHECKABLE`, which does not turn a `met` down: the judge rules on coverage.
 
 The stamp carries `criterion.status: met` with its observation, `slices: 0`, `build_test` `pass`
 or `not_run`, and **no `delivery` block and no `register` block**. Mint refuses a judge that is

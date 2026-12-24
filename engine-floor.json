@@ -3,12 +3,12 @@
     {
       "repo": "agent-klabauter",
       "version": "0.1.0",
-      "min_engine_sha": "4e66a77603fdf46202395198fcbb9aa3b91ae353"
+      "min_engine_sha": "4ebd9c7f47fe79c2148b811a3d565401427b130f"
     }
   ],
   "source": "agent-klabauter",
   "bumped_by": "DoE EM",
   "bumped_when": {
-    "agent-klabauter": "The repo research manifest uses the fire_check stage key, which engines before this one refuse."
+    "agent-klabauter": "Every tool call goes to the engine's hook dispatcher, which runs the full set of checks from this engine on."
   }
 }

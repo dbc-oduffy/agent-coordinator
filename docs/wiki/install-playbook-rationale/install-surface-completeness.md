@@ -650,7 +650,7 @@ For `copy_install` mirror metadata specifically, the **source repo's `git ls-fil
 
 ## Worked example: brew bash on macOS
 
-**Failure mode.** `coordinator:install` Phase 1a.0 originally **detected** stock bash 3.2 on macOS and **printed** a remediation block (`brew install bash` + a PATH-prepend line). The user reading the printed text could ignore it, or follow it incorrectly (writing to `~/.zshrc` — interactive-only — instead of `~/.zprofile` — login-shell). Empirical: on Machine-c, brew bash 5.3 was installed via the printed hint but no rc edit followed; `/workday-complete`'s orphan-branch-sweep then hit `coordinator-safe-commit`'s `BASH_VERSINFO<4` fail-loud guard because login PATH still resolved `/bin/bash` (3.2).
+**Failure mode.** `coordinator:install` Phase 1a.0 originally **detected** stock bash 3.2 on macOS and **printed** a remediation block (`brew install bash` + a PATH-prepend line). A reader of printed text can ignore it, or edit the wrong file (`~/.zshrc` is interactive-only; `~/.zprofile` is login-shell). Measured: brew bash was installed from the printed hint with no rc edit, so login PATH still resolved `/bin/bash` (3.2) and a later ceremony failed on the `BASH_VERSINFO<4` guard.
 
 **Fix shape.** Detect → **offer** (three nested `default-with-warning` prompts: brew presence, `brew install bash`, append shellenv block to `~/.zprofile`) → **act** (execute on accept) → **marker-guard for idempotency** (a sentinel comment marks the appended block so re-runs are silent no-ops) → **tell user to restart shell** (running Claude Code session inherits the stale PATH; new shell or `source <rc>` is mandatory).
 
@@ -658,15 +658,13 @@ For `copy_install` mirror metadata specifically, the **source repo's `git ls-fil
 
 See the require-bash4-on-macos decision under `docs/decisions/` for the underlying policy.
 
-**Extension — the login-shell-orphan dimension.** A related incident revealed a new failure mode: an operator `chsh`'d to brew bash believing that policy required it. It does not — that decision's requirement is on the **PATH-resolved interpreter** (`bash <script>` resolution), not on login-shell identity. Switching the login shell to brew bash via `chsh` caused `~/.local/bin` to disappear from PATH in fresh terminals: macOS bash reads `~/.bash_profile` on login, not the zsh rc files (`~/.zshrc`, `~/.zprofile`) where the operator's PATH additions lived. An absent or minimal `~/.bash_profile` silently strands those entries.
+**The login-shell-orphan dimension.** The bash requirement is on the **PATH-resolved interpreter** (`bash <script>` resolution), never on login-shell identity. An operator who switches the login shell to brew bash with `chsh` loses their PATH additions in fresh terminals: macOS bash reads `~/.bash_profile` on login, not `~/.zshrc` or `~/.zprofile`, so an absent or minimal `~/.bash_profile` silently strands those entries (`~/.local/bin`, for example).
 
-**Coordinator's posture:** coordinator never requires or suggests `chsh`. When it detects a bash login shell with an absent or minimal `~/.bash_profile`, it offers to reconstruct `~/.bash_profile` — consent-gated, backed up before write, and reverted via `--restore` if needed (the same discipline all `normalize-env` mutations follow). The installer also SUPPORTS operators who are already on a bash login shell and whose environment is intact. What it never does is proactively offer to change login shell identity.
+**Coordinator's posture:** it never requires or suggests `chsh`, and it supports operators already on an intact bash login shell. On a bash login shell with an absent or minimal `~/.bash_profile` it offers to reconstruct the file: consent-gated, backed up before the write, reverted via `--restore`, like every `normalize-env` mutation.
 
-**Worked example: PATH-snapshot reconstruction (snapshot-not-enumerate).** The reconstruction must be portable across operators whose PATH additions vary — language managers, local bin directories, and project-specific entries differ per machine. The correct approach snapshots the prior shell's authoritative PATH rather than enumerating a fixed list of expected entries:
+**Snapshot, never enumerate.** The reconstruction takes the prior shell's own `$PATH` as ground truth. A fixed list of expected directories diverges per machine, misses operator-specific entries and names paths absent elsewhere. The same holds for any PATH reconstruction whose target is operator-specific.
 
 Shape: `PRIOR_PATH=$(zsh -l -c 'echo "$PATH"')`; emit `eval "$(brew shellenv)"`; PREPEND each `PRIOR_PATH` entry not already in PATH as `export PATH="$entry:$PATH"`; end with the guarded `[ -f ~/.bashrc ] && [ -r ~/.bashrc ] && . ~/.bashrc` (POSIX `.`). The shipped `normalize_env.py` (`_ne_build_managed_block`) adds sentinel guards and an atomic write (mktemp + mv).
-
-**The snapshot-not-enumerate principle.** The anti-pattern is enumerating a fixed list of expected PATH directories. Enumerations diverge per machine, miss operator-specific entries, and may include paths absent on other operators' machines. Snapshotting the prior shell's own PATH resolution is the portable form: the prior shell's `$PATH` is the ground truth, not a guess. The same principle generalises to any PATH reconstruction task where the target state is operator-specific.
 
 Cross-reference: `docs/wiki/portability/cross-platform-shell-portability.md § PATH vs login shell` for the policy and the interpreter-identity summary.
 

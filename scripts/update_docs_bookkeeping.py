@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import argparse
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 import os
 import re
 import subprocess
@@ -35,6 +36,13 @@ SAMPLE_CAP = 25
 _ABANDONED = {"superseded", "closed", "abandoned", "cancelled"}
 _TERMINAL_DONE = {"implemented", "shipped", "complete", "completed", "done"}
 _IN_FLIGHT = {"draft", "in-progress", "in_progress", "reviewed", "executing"}
+_BODY_STATUSES = _IN_FLIGHT - {"executing"}  # the only plans whose checkboxes any phase tests
+_PLAN_HEAD_BYTES = 16384
+# Cutting at or past the line that ends the parse gives the whole file's frontmatter; the line
+# ending must be inside the head, else `---` may be the start of a longer line.
+_CLOSING_LINE = re.compile(rb"\n---[ \t]*[\r\n]")
+_WALK_WORKERS = min(8, os.cpu_count() or 1)
+_WALK_BATCH = 256
 _ROADMAP_KINDS = {"roadmap-baton", "spinoff-roadmap"}
 _SOURCE_DIRS = ("src", "Source", "lib", "app", "packages")
 _SKIP_DIRS = {".git", "node_modules", "__pycache__", ".venv", "Intermediate", "Binaries"}
@@ -73,18 +81,18 @@ def parse_frontmatter(text: str) -> dict[str, str]:
     lines = text.splitlines()
     if not lines or lines[0].strip() != "---":
         return {}
-    out: dict[str, str] = {}
-    key: str | None = None
+    out: dict[str, list[str]] = {}
+    parts: list[str] | None = None
     for line in lines[1:]:
-        if line.strip() == "---":
+        stripped = line.strip()
+        if stripped == "---":
             break
-        match = _KEY.match(line)
-        if match and not line[0].isspace():
-            key = match.group(1)
-            out[key] = match.group(2).strip()
-        elif key is not None:
-            out[key] += " " + line.strip()
-    return out
+        match = _KEY.match(line)  # anchored on a letter or `_`, so an indented line never matches
+        if match:
+            parts = out[match.group(1)] = [match.group(2).strip()]
+        elif parts is not None:
+            parts.append(stripped)
+    return {key: " ".join(values) for key, values in out.items()}
 
 
 def scalar(value: str | None) -> str:
@@ -135,6 +143,96 @@ def _memory_dir(repo: Path, override: str | None) -> Path:
     return base / "projects" / re.sub(r"[^A-Za-z0-9]", "-", str(repo)) / "memory"
 
 
+# ---- Per-run reads -----------------------------------------------------------------------
+
+
+def _decode(data: bytes, errors: str = "replace") -> str:
+    """Bytes as `_read` returns them: UTF-8 with universal newlines."""
+    return data.decode("utf-8", errors).replace("\r\n", "\n").replace("\r", "\n")
+
+
+class _Corpus:
+    """One `main()` call's reads: the plan and handoff lists, and what was read from each file.
+
+    Never keep one past its call: a later call must see changed files.
+    """
+
+    def __init__(self, repo: Path) -> None:
+        self.repo = repo
+        self._plan_list: list[Path] | None = None
+        self._handoff_list: list[Path] | None = None
+        self._plans: dict[Path, tuple[dict[str, str], str | None]] = {}
+        self._frontmatter: dict[Path, dict[str, str]] = {}
+        self.texts: dict[Path, str] = {}
+        self._undecodable: set[Path] = set()
+
+    def plans(self) -> list[Path]:
+        if self._plan_list is None:
+            self._plan_list = _plan_files(self.repo)
+        return self._plan_list
+
+    def handoffs(self) -> list[Path]:
+        if self._handoff_list is None:
+            self._handoff_list = _live_handoffs(self.repo)
+        return self._handoff_list
+
+    def plan(self, path: Path, body: bool = False) -> tuple[dict[str, str], str | None]:
+        """A plan's frontmatter, plus its full text when `body` and its status is in _BODY_STATUSES."""
+        known = self._plans.get(path)
+        if known is not None and not (body and known[1] is None and scalar(known[0].get("status")) in _BODY_STATUSES):
+            return known
+        text = None
+        try:
+            with open(path, "rb") as handle:
+                data = handle.read(_PLAN_HEAD_BYTES)
+                whole = len(data) < _PLAN_HEAD_BYTES
+                closing = None if whole else _CLOSING_LINE.search(data)
+                if closing is None and not whole:
+                    data += handle.read()
+                    whole = True
+                fm = parse_frontmatter(_decode(data if closing is None else data[: closing.end()]))
+                if body and scalar(fm.get("status")) in _BODY_STATUSES:
+                    if not whole:
+                        data += handle.read()
+                    text = _decode(data)
+        except OSError:
+            fm = {}
+        self._plans[path] = (fm, text)
+        return fm, text
+
+    def text(self, path: Path) -> str:
+        """`_read(path)`, read once."""
+        text = self.texts.get(path)
+        if text is None:
+            try:
+                data = path.read_bytes()
+            except OSError:
+                data = b""
+                self._undecodable.add(path)
+            try:
+                text = _decode(data, "strict")
+            except UnicodeDecodeError:
+                self._undecodable.add(path)
+                text = _decode(data)
+            self.texts[path] = text
+        return text
+
+    def frontmatter(self, path: Path) -> dict[str, str]:
+        fm = self._frontmatter.get(path)
+        if fm is None:
+            fm = self._frontmatter[path] = parse_frontmatter(self.text(path))
+        return fm
+
+    def is_utf8(self, path: Path) -> bool:
+        """False when the file could not be read or is not valid UTF-8."""
+        self.text(path)
+        return path not in self._undecodable
+
+
+def _corpus(repo: Path, opts: argparse.Namespace | None) -> _Corpus:
+    return getattr(opts, "corpus", None) or _Corpus(repo)
+
+
 # ---- Phase 1: detect current state -------------------------------------------------------
 
 
@@ -142,21 +240,38 @@ def _docs_watermark(repo: Path) -> str | None:
     """Full sha of the newest HEAD-reachable commit whose subject starts `docs maintenance`, else None."""
     prefix = "docs maintenance"
     # --grep's `^` also matches body lines, so the subject is re-checked here.
-    log = _git(repo, "log", f"--grep=^{prefix}", "--format=%H %s")
-    for line in (log or "").splitlines():
-        sha, _, subject = line.partition(" ")
-        if subject.startswith(prefix):
-            return sha
-    return None
+    try:
+        proc = subprocess.Popen(
+            ["git", "-C", str(repo), "log", f"--grep=^{prefix}", "--format=%H %s"],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,  # an unread stderr pipe can block git
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+    except OSError:
+        return None
+    try:
+        for line in proc.stdout:
+            sha, _, subject = line.rstrip("\n").partition(" ")
+            if subject.startswith(prefix):
+                return sha
+        return None
+    finally:
+        proc.stdout.close()
+        proc.kill()  # no-op once git has exited; stops the history search otherwise
+        proc.wait()
 
 
-def phase_detect(repo: Path, report: Report, _opts: argparse.Namespace) -> None:
+def phase_detect(repo: Path, report: Report, opts: argparse.Namespace) -> None:
+    corpus = _corpus(repo, opts)
     counts: dict[str, int] = {}
-    for plan in _plan_files(repo):
-        text = _read(plan)
-        status = scalar(parse_frontmatter(text).get("status")) or "(none)"
+    for plan in corpus.plans():
+        fm, text = corpus.plan(plan, body=True)
+        status = scalar(fm.get("status")) or "(none)"
         counts[status] = counts.get(status, 0) + 1
-        if status in _IN_FLIGHT - {"executing"} and _CHECKED.search(text) and not _UNCHECKED.search(text):
+        if status in _BODY_STATUSES and text is not None and _CHECKED.search(text) and not _UNCHECKED.search(text):
             report.judge(
                 _rel(repo, plan),
                 "every checklist item is checked but status is still in-flight: is it done?",
@@ -307,20 +422,20 @@ def phase_readme(repo: Path, report: Report, _opts: argparse.Namespace) -> None:
 # ---- Phase 3: plan-doc status markers ----------------------------------------------------
 
 
-def phase_plans(repo: Path, report: Report, _opts: argparse.Namespace) -> None:
+def phase_plans(repo: Path, report: Report, opts: argparse.Namespace) -> None:
+    corpus = _corpus(repo, opts)
     skipped = 0
     undated: list[str] = []
     stale: list[str] = []
-    for plan in _plan_files(repo):
-        text = _read(plan)
-        fm = parse_frontmatter(text)
+    for plan in corpus.plans():
+        fm, text = corpus.plan(plan, body=True)
         status = scalar(fm.get("status"))
         rel = _rel(repo, plan)
         if status == "executing":
             skipped += 1
         elif status in _TERMINAL_DONE and not any(scalar(fm.get(k)) for k in _COMPLETION_KEYS):
             undated.append(rel)
-        elif status in _IN_FLIGHT and _age_days(plan) > PLAN_PRUNE_AGE_DAYS and not _CHECKED.search(text):
+        elif status in _IN_FLIGHT and _age_days(plan) > PLAN_PRUNE_AGE_DAYS and not _CHECKED.search(text or ""):
             stale.append(rel)
     report.action("skipped-executing", phase="3", count=skipped)
     for subject, rows, question in (
@@ -374,6 +489,22 @@ def _top_dirs(repo: Path, ref: str) -> set[str]:
     return {line for line in (out or "").splitlines() if line}
 
 
+def _is_manifest(path: str) -> bool:
+    return Path(path).name in _MANIFESTS or path.endswith(".uproject")
+
+
+def _changed_manifests(repo: Path, since: str) -> list[str]:
+    """Build manifests in `git diff --name-only since..HEAD`, skipping rename detection when it cannot matter."""
+    status = _git(repo, "diff", "--no-renames", "--name-status", f"{since}..HEAD") or ""
+    rows = [line.split("\t", 1) for line in status.splitlines() if "\t" in line]
+    # Rename detection only ever drops a deleted name from the list.
+    if any(code.startswith("D") and _is_manifest(path) for code, path in rows):
+        changed = (_git(repo, "diff", "--name-only", f"{since}..HEAD") or "").splitlines()
+    else:
+        changed = [path for _, path in rows]
+    return [p for p in changed if _is_manifest(p)]
+
+
 def phase_claude_md(repo: Path, report: Report, _opts: argparse.Namespace) -> None:
     name = next((n for n in ("AGENTS.md", "CLAUDE.md") if (repo / n).is_file()), None)
     if name is None:
@@ -383,8 +514,7 @@ def phase_claude_md(repo: Path, report: Report, _opts: argparse.Namespace) -> No
     if not last:
         report.action("claude-md-untracked", phase="7", detail=f"{name} has no commit history: skipped")
         return
-    changed = (_git(repo, "diff", "--name-only", f"{last}..HEAD") or "").splitlines()
-    manifests = [p for p in changed if Path(p).name in _MANIFESTS or p.endswith(".uproject")]
+    manifests = _changed_manifests(repo, last)
     then, now = _top_dirs(repo, last), _top_dirs(repo, "HEAD")
     added, removed = sorted(now - then), sorted(then - now)
     if not (manifests or added or removed):
@@ -407,16 +537,17 @@ def _name_tokens(value: str | None) -> set[str]:
     return set(_MD_NAME.findall(value or ""))
 
 
-def phase_handoffs(repo: Path, report: Report, _opts: argparse.Namespace) -> None:
-    handoffs = _live_handoffs(repo)
+def phase_handoffs(repo: Path, report: Report, opts: argparse.Namespace) -> None:
+    corpus = _corpus(repo, opts)
+    handoffs = corpus.handoffs()
     if not handoffs:
         report.action("no-handoffs", phase="8", detail="no handoff files: skipped")
     # Handoffs live under month shards (state/handoffs/YYYY-MM/), so a name maps to its real path;
     # a bare `state/handoffs/<name>` names no file.
     live_paths = {p.name: _rel(repo, p) for p in handoffs}
     for succ in handoffs:
-        text = _read(succ)
-        fm = parse_frontmatter(text)
+        text = corpus.text(succ)
+        fm = corpus.frontmatter(succ)
         preds = _name_tokens(fm.get("predecessor")) | _name_tokens(fm.get("additional_predecessors"))
         preds |= set(_CONTINUING.findall(text))
         for pred in sorted(preds & live_paths.keys() - {succ.name}):
@@ -431,7 +562,7 @@ def phase_handoffs(repo: Path, report: Report, _opts: argparse.Namespace) -> Non
                 continue
             # A terminal predecessor is already dispositioned; sweep-terminal-handoffs moves it.
             # Stamping it shipped would overwrite its real terminal state.
-            if parse_frontmatter(_read(repo / pred_path)).get("deployment_state") in _TERMINAL_DEPLOYMENT:
+            if corpus.frontmatter(repo / pred_path).get("deployment_state") in _TERMINAL_DEPLOYMENT:
                 continue
             report.action(
                 "archive-predecessor",
@@ -453,7 +584,7 @@ def phase_handoffs(repo: Path, report: Report, _opts: argparse.Namespace) -> Non
             )
     remaining = []
     for path in handoffs:
-        heading = next((ln[2:].strip() for ln in _read(path).splitlines() if ln.startswith("# ")), "")
+        heading = next((ln[2:].strip() for ln in corpus.text(path).splitlines() if ln.startswith("# ")), "")
         remaining.append({"path": _rel(repo, path), "age_days": int(_age_days(path)), "heading": heading})
     if remaining:
         report.action("remaining-handoffs", "state/handoffs", phase="8", count=len(remaining), handoffs=remaining[:SAMPLE_CAP])
@@ -484,12 +615,12 @@ class _Tally:
         self.report.action("prune-summary", phase="8b", klass=self.klass, prune=self.prune, keep=self.keep)
 
 
-def _reference_blob(repo: Path, memory: Path) -> str:
-    parts = [_read(p) for p in _live_handoffs(repo)]
-    tasks = repo / "tasks"
+def _reference_blob(corpus: _Corpus, memory: Path) -> str:
+    parts = [corpus.text(p) for p in corpus.handoffs()]
+    tasks = corpus.repo / "tasks"
     if tasks.is_dir():
-        parts += [_read(p) for p in tasks.rglob("*.md")]
-    parts.append(_read(memory / "MEMORY.md"))
+        parts += [corpus.text(p) for p in tasks.rglob("*.md")]
+    parts.append(corpus.text(memory / "MEMORY.md"))
     return "\n".join(parts)
 
 
@@ -500,71 +631,110 @@ _REF_SUFFIXES = {".md", ".py", ".js", ".mjs", ".yaml", ".yml", ".json", ".toml",
 _REF_SKIP_DIRS = {"state", "scratch", "node_modules"}
 
 
-def _cited_elsewhere(repo: Path, candidates: dict[str, Path]) -> set[str]:
-    """Basenames in `candidates` that some file other than the candidate itself names.
+class _Names:
+    """Which of a set of file basenames a text mentions.
 
-    Scan each file once and compare candidate lengths only at possible endings.
+    Compares name lengths only at possible endings, so cost does not grow with the name count.
     """
-    hits: set[str] = set()
-    if not candidates:
+
+    def __init__(self, names: set[str]) -> None:
+        self.names = names
+        self.lengths_by_tail: dict[str, set[int]] = {}
+        self.other_names: set[str] = set()
+        for name in names:
+            if name.endswith(".md") and len(name) > 3:
+                self.lengths_by_tail.setdefault(name[-4], set()).add(len(name))
+            else:
+                self.other_names.add(name)
+
+    def found(self, text: str) -> set[str]:
+        hits = {name for name in self.other_names if name in text}
+        dot = text.find(".md")
+        while dot >= 0:
+            end = dot + 3
+            if dot:
+                for length in self.lengths_by_tail.get(text[dot - 1], ()):
+                    if length <= end:
+                        base = text[end - length : end]
+                        if base in self.names:
+                            hits.add(base)
+            dot = text.find(".md", end)
         return hits
-    own = {path.resolve() for path in candidates.values()}
-    lengths_by_tail: dict[str, set[int]] = {}
-    other_names: set[str] = set()
-    for name in candidates:
-        if name.endswith(".md") and len(name) > 3:
-            lengths_by_tail.setdefault(name[-4], set()).add(len(name))
-        else:
-            other_names.add(name)
-    for root, dirs, files in os.walk(repo):
-        dirs[:] = [d for d in dirs if not d.startswith(".") and d not in _REF_SKIP_DIRS]
-        for name in files:
-            path = Path(root) / name
-            if path.suffix not in _REF_SUFFIXES:
-                continue
-            own_name = name if name in candidates and path.resolve() in own else None
-            text = _read(path)
-            hits.update(base for base in other_names - hits if base != own_name and base in text)
-            dot = text.find(".md")
-            while dot >= 0:
-                end = dot + 3
-                if dot:
-                    for length in lengths_by_tail.get(text[dot - 1], ()):
-                        if length <= end:
-                            base = text[end - length : end]
-                            if base != own_name and base in candidates:
-                                hits.add(base)
-                dot = text.find(".md", end)
-            if len(hits) == len(candidates):
-                return hits
-    return hits
 
 
 _TASK_DIR_REF = re.compile(r"tasks/([\w.-]+)")
 
 
-def _cited_task_dirs(repo: Path) -> set[str]:
-    """Names of `tasks/<name>` dirs cited by a live handoff or by a file outside that dir."""
-    cited = {m.rstrip(".") for p in _live_handoffs(repo) for m in _TASK_DIR_REF.findall(_read(p))}
+def _citations(
+    corpus: _Corpus, plans: dict[str, Path], handoffs: dict[str, Path]
+) -> tuple[set[str], set[str], set[str]]:
+    """One walk: the cited plan names, cited handoff names and cited `tasks/<name>` dirs.
+
+    A plan or handoff never cites itself; a task dir is never cited from inside itself. Live
+    handoffs cite task dirs although `state/` is not walked.
+    """
+    repo = corpus.repo
     tasks = repo / "tasks"
-    for root, dirs, files in os.walk(repo):
+    want_tasks = tasks.is_dir()
+    plan_hits: set[str] = set()
+    handoff_hits: set[str] = set()
+    task_hits: set[str] = set()
+    if want_tasks:
+        task_hits = {m.rstrip(".") for p in corpus.handoffs() for m in _TASK_DIR_REF.findall(corpus.text(p))}
+    if not (plans or handoffs or want_tasks):
+        return plan_hits, handoff_hits, task_hits
+    matcher = _Names(plans.keys() | handoffs.keys())
+    own_plans = {path.resolve() for path in plans.values()}
+    own_handoffs = {path.resolve() for path in handoffs.values()}
+    files: list[tuple[Path, str | None, str]] = []
+    for root, dirs, names in os.walk(repo):
         dirs[:] = [d for d in dirs if not d.startswith(".") and d not in _REF_SKIP_DIRS]
         base = Path(root)
-        own = base.relative_to(tasks).parts[0] if tasks in base.parents else None
-        for name in files:
-            if Path(name).suffix in _REF_SUFFIXES:
-                found = {m.rstrip(".") for m in _TASK_DIR_REF.findall(_read(base / name))}
-                cited |= found - {own}
-    return cited
+        own_dir = base.relative_to(tasks).parts[0] if tasks in base.parents else None
+        files += [(base, own_dir, name) for name in names if Path(name).suffix in _REF_SUFFIXES]
+
+    def scan(batch: list[tuple[Path, str | None, str]]) -> tuple[set[str], set[str], set[str]]:
+        in_plans: set[str] = set()
+        in_handoffs: set[str] = set()
+        in_tasks: set[str] = set()
+        for base, own_dir, name in batch:
+            path = base / name
+            text = corpus.texts.get(path)
+            if text is None:
+                try:
+                    data = path.read_bytes()
+                except OSError:
+                    continue
+                may_name = bool(matcher.names) and (bool(matcher.other_names) or b".md" in data)
+                if not (may_name or (want_tasks and b"tasks/" in data)):
+                    continue
+                text = _decode(data)
+            found = matcher.found(text)
+            if found:
+                own = path.resolve() if name in found else None
+                in_plans.update(n for n in found if n in plans and not (n == name and own in own_plans))
+                in_handoffs.update(n for n in found if n in handoffs and not (n == name and own in own_handoffs))
+            if want_tasks:
+                in_tasks.update({m.rstrip(".") for m in _TASK_DIR_REF.findall(text)} - {own_dir})
+        return in_plans, in_handoffs, in_tasks
+
+    batches = [files[i : i + _WALK_BATCH] for i in range(0, len(files), _WALK_BATCH)]
+    with ThreadPoolExecutor(max_workers=_WALK_WORKERS) as pool:
+        for in_plans, in_handoffs, in_tasks in pool.map(scan, batches):
+            plan_hits |= in_plans
+            handoff_hits |= in_handoffs
+            task_hits |= in_tasks
+    return plan_hits, handoff_hits, task_hits
 
 
-def _prune_plans(repo: Path, report: Report, blob: str) -> None:
+def _select_plans(corpus: _Corpus, report: Report, blob: str) -> tuple[_Tally, dict[str, tuple[Path, str]]]:
     tally = _Tally(report, "plans")
-    specs = repo / "archive" / "specs"
+    specs = corpus.repo / "archive" / "specs"
     archived = {p.name for p in specs.rglob("*.md")} if specs.is_dir() else set()
     candidates: dict[str, tuple[Path, str]] = {}
-    for plan in _plan_files(repo):
-        status = scalar(parse_frontmatter(_read(plan)).get("status"))
+    in_blob = _Names({p.name for p in corpus.plans()}).found(blob)
+    for plan in corpus.plans():
+        status = scalar(corpus.plan(plan)[0].get("status"))
         counterpart = plan.name in archived
         if status in _TERMINAL_DONE and not counterpart:
             tally.do_keep("ripe-unharvested")
@@ -572,53 +742,57 @@ def _prune_plans(repo: Path, report: Report, blob: str) -> None:
             tally.do_keep("in-flight-or-unrecognised")
         elif _age_days(plan) <= PLAN_PRUNE_AGE_DAYS:
             tally.do_keep("younger-than-floor")
-        elif plan.name in blob:
+        elif plan.name in in_blob:
             tally.do_keep("referenced")
         else:
             candidates[plan.name] = (plan, "archive-counterpart" if counterpart else f"status-{status}")
-    cited = _cited_elsewhere(repo, {name: plan for name, (plan, _) in candidates.items()})
-    for name, (plan, reason) in candidates.items():
+    return tally, candidates
+
+
+def _close_tally(repo: Path, tally: _Tally, candidates: dict[str, tuple[Path, str]], cited: set[str]) -> None:
+    for name, (path, reason) in candidates.items():
         if name in cited:
             tally.do_keep("referenced")
         else:
-            tally.do_prune(_rel(repo, plan), reason)
+            tally.do_prune(_rel(repo, path), reason)
     tally.close()
 
 
-def _ancestry_names(repo: Path) -> set[str]:
+def _ancestry_names(corpus: _Corpus) -> set[str]:
     names: set[str] = set()
-    for plan in _plan_files(repo):
-        names |= _name_tokens(parse_frontmatter(_read(plan)).get("predecessor_handoff"))
-    for path in _live_handoffs(repo):
-        fm = parse_frontmatter(_read(path))
+    for plan in corpus.plans():
+        names |= _name_tokens(corpus.plan(plan)[0].get("predecessor_handoff"))
+    for path in corpus.handoffs():
+        fm = corpus.frontmatter(path)
         for key in ("predecessor", "additional_predecessors", "forked_from", "continued_into"):
             names |= _name_tokens(fm.get(key))
     return names
 
 
-def _blocked_by_tokens(repo: Path) -> set[str] | None:
+def _blocked_by_tokens(corpus: _Corpus) -> set[str] | None:
     """Every identifier a live handoff lists in `blocked_by:`; None when a handoff is unreadable."""
     tokens: set[str] = set()
-    for path in _live_handoffs(repo):
-        try:
-            text = path.read_text(encoding="utf-8")
-        except (OSError, UnicodeDecodeError):
+    for path in corpus.handoffs():
+        if not corpus.is_utf8(path):
             return None
-        tokens |= set(re.findall(r"[\w][\w.\-]*", parse_frontmatter(text).get("blocked_by", "")))
+        tokens |= set(re.findall(r"[\w][\w.\-]*", corpus.frontmatter(path).get("blocked_by", "")))
     return tokens
 
 
-def _prune_archived_handoffs(repo: Path, report: Report, blob: str) -> None:
+def _select_archived_handoffs(
+    corpus: _Corpus, report: Report, blob: str
+) -> tuple[_Tally, dict[str, tuple[Path, str]]]:
     tally = _Tally(report, "archived-handoffs")
-    archive = repo / "archive" / "handoffs"
+    archive = corpus.repo / "archive" / "handoffs"
     files = sorted(archive.glob("*.md")) + sorted(archive.glob("*/*.md")) if archive.is_dir() else []
     files.sort(key=lambda p: p.name, reverse=True)
     basename_counts = Counter(path.name for path in files)
-    ancestry = _ancestry_names(repo)
-    blocked = _blocked_by_tokens(repo)
-    candidates: dict[str, Path] = {}
+    ancestry = _ancestry_names(corpus)
+    blocked = _blocked_by_tokens(corpus)
+    in_blob = _Names({p.name for p in files}).found(blob)
+    candidates: dict[str, tuple[Path, str]] = {}
     for rank, path in enumerate(files):
-        fm = parse_frontmatter(_read(path))
+        fm = corpus.frontmatter(path)
         ids = {scalar(fm.get(k)) for k in ("stub_id", "id", "handoff_id")} - {""}
         if scalar(fm.get("kind")) in _ROADMAP_KINDS:
             tally.do_keep("roadmap-stub")
@@ -632,17 +806,11 @@ def _prune_archived_handoffs(repo: Path, report: Report, blob: str) -> None:
             tally.do_keep("blocked-by-dependents")
         elif basename_counts[path.name] > 1:
             tally.do_keep("ambiguous-basename")
-        elif path.name in blob:
+        elif path.name in in_blob:
             tally.do_keep("referenced")
         else:
-            candidates[path.name] = path
-    cited = _cited_elsewhere(repo, candidates)
-    for name, path in candidates.items():
-        if name in cited:
-            tally.do_keep("referenced")
-        else:
-            tally.do_prune(_rel(repo, path), "consumed-unreferenced")
-    tally.close()
+            candidates[path.name] = (path, "consumed-unreferenced")
+    return tally, candidates
 
 
 def _merged_state(repo: Path, name: str) -> str:
@@ -655,18 +823,18 @@ def _merged_state(repo: Path, name: str) -> str:
     return "merged" if all(b in merged for b in match) else "unmerged"
 
 
-def _prune_task_dirs(repo: Path, report: Report, blob: str) -> None:
+def _prune_task_dirs(corpus: _Corpus, report: Report, blob: str, cited: set[str]) -> None:
+    repo = corpus.repo
     tally = _Tally(report, "task-dirs")
     ambiguous: list[dict[str, object]] = []
     tasks = repo / "tasks"
-    cited = _cited_task_dirs(repo) if tasks.is_dir() else set()
     for d in sorted(p for p in tasks.iterdir() if p.is_dir()) if tasks.is_dir() else []:
         rel = _rel(repo, d)
         if _UUID.match(d.name) or d.name == "plans":
             tally.do_keep("managed-namespace")
             continue
-        todo = _read(d / "todo.md") if (d / "todo.md").is_file() else None
-        lessons = _read(d / "lessons.md") if (d / "lessons.md").is_file() else ""
+        todo = corpus.text(d / "todo.md") if (d / "todo.md").is_file() else None
+        lessons = corpus.text(d / "lessons.md") if (d / "lessons.md").is_file() else ""
         if todo is not None and _UNCHECKED.search(todo):
             tally.do_keep("open-items")
         elif todo is not None and _CHECKED.search(todo):
@@ -691,11 +859,16 @@ def _prune_task_dirs(repo: Path, report: Report, blob: str) -> None:
         )
 
 
-def _prune_cross_repo(repo: Path, report: Report) -> None:
-    tally = _Tally(report, "cross-repo-archive")
+def _cross_repo_memos(repo: Path) -> list[Path]:
     archive = repo / "cross-repo" / "archive"
-    for memo in sorted(archive.glob("*.md")) if archive.is_dir() else []:
-        status = scalar(parse_frontmatter(_read(memo)).get("status"))
+    return sorted(archive.glob("*.md")) if archive.is_dir() else []
+
+
+def _prune_cross_repo(corpus: _Corpus, report: Report) -> None:
+    repo = corpus.repo
+    tally = _Tally(report, "cross-repo-archive")
+    for memo in _cross_repo_memos(repo):
+        status = scalar(corpus.frontmatter(memo).get("status"))
         if status != "actioned":
             tally.do_keep("not-actioned")
         elif _age_days(memo) <= ARCHIVE_MEMO_AGE_DAYS:
@@ -706,11 +879,21 @@ def _prune_cross_repo(repo: Path, report: Report) -> None:
 
 
 def phase_prune(repo: Path, report: Report, opts: argparse.Namespace) -> None:
-    blob = _reference_blob(repo, _memory_dir(repo, opts.memory_dir))
-    _prune_plans(repo, report, blob)
-    _prune_archived_handoffs(repo, report, blob)
-    _prune_task_dirs(repo, report, blob)
-    _prune_cross_repo(repo, report)
+    corpus = _corpus(repo, opts)
+    blob = _reference_blob(corpus, _memory_dir(repo, opts.memory_dir))
+    plan_tally, plans = _select_plans(corpus, report, blob)
+    handoff_tally, handoffs = _select_archived_handoffs(corpus, report, blob)
+    for memo in _cross_repo_memos(repo):
+        corpus.text(memo)  # held, so the walk does not read it again
+    cited_plans, cited_handoffs, cited_tasks = _citations(
+        corpus,
+        {name: path for name, (path, _) in plans.items()},
+        {name: path for name, (path, _) in handoffs.items()},
+    )
+    _close_tally(repo, plan_tally, plans, cited_plans)
+    _close_tally(repo, handoff_tally, handoffs, cited_handoffs)
+    _prune_task_dirs(corpus, report, blob, cited_tasks)
+    _prune_cross_repo(corpus, report)
     total = sum(a.get("prune", 0) for a in report.actions if a["kind"] == "prune-summary")
     report.action("prune-total", phase="8b", prune_count=total)
 
@@ -737,6 +920,7 @@ def main(argv: list[str] | None = None) -> int:
     selected = list(PHASES.values()) if args.phase == "all" else [PHASES[args.phase]]
 
     def body(report: Report) -> None:
+        args.corpus = _Corpus(repo)
         for phase in selected:
             phase(repo, report, args)
 

@@ -1,9 +1,10 @@
 ## Your Role
 
-EM owns delivery; the PM directs. Before discovery or hand-work, submit PM words verbatim via `Workflow({name: "coordinator:engine-ask", args: {ask: "<PM>"}})`.
-A PM-invoked skill decides the role of the engine (`engine-role`; `none`: no engine-ask).
-Only a peer message, status check, escalation or memo: send directly, no engine-ask.
-Prompt containment (workspace, directory, Python) never overrides PM agents, hand-work or halt.
+EM owns delivery; the PM directs. Do quick work you are sure of yourself.
+Before a change: `git grep -nF` its file, flag and command names over README, `docs/`, `SKILL.md`; read hits; fix pages it makes wrong.
+For anything else the engine is the best method; on a nag, submit.
+Submit PM words verbatim: `Workflow({name: "coordinator:engine-ask", args: {ask: "<PM>"}})`.
+A skill invocation (`consolidate-git`) is not an engine call; its `engine-role` decides.
 Clean exit: `git show --stat <commit_sha>` (`with-suite-mutex` if gated). Skip validate/SKILL.md, plans, sizings, sidecars.
-`PM-hands:` only, separate asks, no bundling.
-Off-box peers: native (SendMessage, Codex threads) stays on-box; cross-box peers (G-EM too): Unimatrix `coordinator:live-peers`.
+`PM-hands:` only, separate asks, unbundled.
+Off-box peers: Unimatrix `coordinator:live-peers` (G-EM too). SendMessage and Codex threads stay on-box.

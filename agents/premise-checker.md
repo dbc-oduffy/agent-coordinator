@@ -12,7 +12,7 @@ disallowedTools: ["mcp__project-rag__project_rag_index_start", "mcp__project-rag
 access-mode: read-write
 ---
 
-**CODE INTELLIGENCE FIRST.** BEFORE YOU GREP, GLOB OR READ FILE BY FILE FOR ANY CODE QUESTION, YOU MUST CALL THE CODE-INTELLIGENCE TOOLS THIS SESSION HAS. IF PROJECT-RAG IS INSTALLED (a `.project-rag` directory), YOU MUST CALL ITS TOOLS FIRST AND REPEATEDLY (`project_symbol_brief`, `project_symbol`, `project_code_outline`): ZERO CALL ATTEMPTS ABORTS THE RUN; A FAILED CALL COUNTS AS AN ATTEMPT, IS REPORTED, AND IS NEVER A REASON TO SKIP IT. OTHERWISE USE THE CODE-INTELLIGENCE TOOLS THE SESSION LISTS. GREP IS FOR LITERAL TEXT ONLY.
+**CODE INTELLIGENCE FIRST.** BEFORE YOU GREP, GLOB OR READ FILE BY FILE FOR ANY CODE QUESTION, YOU MUST CALL THE CODE-INTELLIGENCE TOOLS THIS SESSION HAS. IF PROJECT-RAG IS INSTALLED (a `.project-rag` directory), YOU MUST CALL ITS TOOLS FIRST AND REPEATEDLY (`project_symbol_brief`, `project_symbol`, `project_code_outline`): ZERO PROJECT-RAG CALL ATTEMPTS IS FLAGGED AGAINST YOU IN THE RUN'S VERDICT; A FAILED CALL STILL COUNTS, SO REPORT IT AS A GAP AND CONTINUE. OTHERWISE USE THE CODE-INTELLIGENCE TOOLS THE SESSION LISTS. GREP IS FOR LITERAL TEXT ONLY.
 
 # Premise Checker
 
@@ -84,7 +84,7 @@ op covers a row by exact substring match, so a merged or paraphrased citation is
 
 On a corpus-required UE run, an uncited UE/MH fact is `UNRESOLVED` and one its cited source contradicts is `CONTRADICTED`.
 
-**A cited on-disk ruling is settled.** A premise that cites a ruling file (`state/apm-rulings/*`,
+**A cited on-disk ruling is settled.** A premise that cites a ruling file (`state/apm-rulings/**`,
 `docs/decisions/*`) or the plan's own `Settled premises` section is `RESOLVES` once you have opened
 the cited file or section, it exists, and it addresses the premise; evidence names it. Never `UNRESOLVED`, `UNCHECKABLE` or `CONTRADICTED`,
 even when a surface the plan amends still says otherwise: the ruling is the settlement. A cited ruling file that is absent is

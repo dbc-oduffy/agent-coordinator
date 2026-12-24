@@ -52,6 +52,7 @@ Spec backlink: docs/plans/2026-07-30-boot-doctrine-cut-and-refill-gate.md § C7a
 from __future__ import annotations
 
 import re
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 from typing import List, Optional
@@ -416,7 +417,13 @@ def resolve_ledger_path(repo_root: Path, surface: str) -> Path:
     override = _LEDGER_PATH_OVERRIDES.get(surface)
     if override:
         return repo_root / Path(override)
-    return repo_root / "state" / "audits" / f"{surface_slug(surface)}-classification.md"
+    lib = str(Path(__file__).resolve().parents[2] / "lib")
+    if lib not in sys.path:
+        sys.path.insert(0, lib)
+    import output_tree_layout
+
+    flat = f"state/audits/{surface_slug(surface)}-classification.md"
+    return repo_root / output_tree_layout.resolve(flat, repo_root)
 
 
 DEV_REPO_SENTINEL = ".coordinator-dev-repo"

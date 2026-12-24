@@ -204,6 +204,7 @@ _RETIRED = (
 
 
 import _fanin_registries  # noqa: E402 -- sibling module, resolved off this script's own directory
+from fail_open_launcher import direct_shape  # noqa: E402 -- hooks/, on sys.path above
 
 
 #: Tails delivered by more than one path ON PURPOSE, with the count each must
@@ -234,16 +235,11 @@ _DUAL_DELIVERY_REASONS["scripts/guard-corpus-first.py"] = (
     "The Agent leg runs through preuse-agent-dispatch.py. The direct registration "
     "covers WebSearch, WebFetch, Workflow and project-rag tools. The matchers are disjoint."
 )
-_DUAL_DELIVERY_REASONS["scripts/em-presubmit-advisory.py"] = (
-    "The Write|Edit|MultiEdit|NotebookEdit leg runs through preuse-write-dispatch.py; "
-    "the direct PreToolUse registration covers Read|Grep|Glob|Bash|PowerShell|Workflow. Matchers are disjoint."
-)
 _DECLARED_DUAL_DELIVERY = {
     "scripts/runtime-tripwire-em-check.py": 2,
     "scripts/watchdog-undischarged-next-move.py": 2,
     "scripts/block-dispatch-suite-invocation.py": 2,
     "scripts/guard-corpus-first.py": 2,
-    "scripts/em-presubmit-advisory.py": 2,
 }
 
 
@@ -340,8 +336,9 @@ def _load_dispatch_manifest() -> Dict[str, Any]:
 
 def _check_hooks_json_delegates(doc: Dict[str, Any]) -> None:
     """Fails closed unless every hooks.json registration is the in-process
-    dispatcher followed by its own event name. Any other non-trampoline `.py`
-    registration is a per-script carrier the manifest walk cannot see."""
+    dispatcher followed by its own event name, a direct `hook-run` op, or a
+    filtered `hook-run` launch of that dispatcher. Any other non-trampoline
+    `.py` registration is a per-script carrier the manifest walk cannot see."""
     hooks = doc.get("hooks")
     if not isinstance(hooks, dict):
         raise EmitterError("hooks.json has no top-level 'hooks' object")
@@ -360,6 +357,12 @@ def _check_hooks_json_delegates(doc: Dict[str, Any]) -> None:
                 args = hook.get("args", [])
                 if not isinstance(args, list):
                     continue
+                shape = direct_shape(hook)
+                if shape and shape[0] == "op":
+                    continue
+                if shape:
+                    # the --only value is a name list, not a registered script
+                    args = [a for i, a in enumerate(shape[2]) if i == 0 or shape[2][i - 1] != "--only"]
                 main = [
                     (i, a)
                     for i, a in enumerate(args)

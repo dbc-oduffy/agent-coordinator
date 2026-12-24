@@ -709,9 +709,7 @@ This holds on every verdict, APPROVED included. Never write attribution ("Review
 finding number, your name) into the artifact: your sidecar's findings ledger is that record.`,
 
   'prior-art-checker': `You are the prior-art-checker pre-flight for single-plan mode. Follow the supplied
-role definition and its verification protocol. You are a recall agent, not a reviewer: cross-reference the
-sizing intent's claims against wikis, decisions and lessons, and report Conflict /
-Compatible-but-relevant / Silent per its § Verification Protocol. You never edit the plan, never
+role definition and its § Verification Protocol. You never edit the plan, never
 refuse it, and never judge architecture.`,
 
   'plan-coverage-checker': `Inside this dispatch, after the premise rows are recorded, you also run the
@@ -958,8 +956,8 @@ VALIDATE THE SPINE BEFORE YOU RETURN; exit 0 is required:
 ${SPINE_CHECK_RULE('<your plan path>')}`
 
   const priorArtNote = singleContext && singleContext.priorArtSidecarPath ? `
-A prior-art pre-flight writes its sidecar at ${singleContext.priorArtSidecarPath}; read it if it exists. Its
-CONFLICT bucket is prior art the plan must reconcile with.` : ''
+Read ${singleContext.priorArtSidecarPath} FIRST: reconcile each CONFLICT, build on what
+it cites, put each page under its \`## Stale pages\` in a row's \`writes:\`. If absent, say so.` : ''
 
   const singleContextBlock = singleContext ? `
 SINGLE-PLAN MODE. \`prime_exit_criterion.statement\` is the
@@ -1017,6 +1015,9 @@ const PREVET_SCHEMA = {
   },
 }
 
+const STALE_PAGES_RULE = `\`git grep -nF\` each file, flag or command name in the ask over live docs (README, docs/, SKILL.md; not
+plans). List pages stating the behaviour it changes under \`## Stale pages\`: path:line, old wording.`
+
 const PREVET_PHASES = { premise: 'Premise check', 'prior-art': 'Plan' }
 
 const defaultRagRepo = REPO_ROOT ? REPO_ROOT.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || null : null
@@ -1042,8 +1043,8 @@ function ragPrevet(kind, baton, sidecarPath, task) {
     `phase: ${kind}-prevet
 
 For this pre-vet invocation only, this brief overrides the checker persona's full-review duties and output contract.
-Perform only the bounded lookups below to decide whether to escalate; leave the full review and verdict to Sonnet.
-Write only the pre-vet sidecar at the supplied path.
+Do only the bounded lookups below to decide whether to escalate; Sonnet owns the full review.
+Write only the pre-vet sidecar.
 
 ${task}
 
@@ -1053,7 +1054,7 @@ that repository as unknown, stop the lookups and return \`ragOk: false\`, \`esca
 
 Return the pre-vet schema:
 - \`ragOk\`: true only if every rag call returned ok (\`missing_index\`, \`source_unspecified\`, error or timeout is false).
-- \`hits\`: the total hits your lookups returned; zero is legitimate, do not pad it.
+- \`hits\`: total hits returned; zero is legitimate.
 - \`hint\`: true if ANY hit or citation suggests a conflict, an unresolved or contradicted citation, a rejected or superseded approach, or you are unsure.
 - \`escalate\`: false only if \`ragOk\` is true, \`hits\` is above zero, \`hint\` is false and nothing needs the full check.
 - \`reason\`: one sentence on what the sampled evidence showed.
@@ -1283,6 +1284,7 @@ async function priorArtPreflight(baton, waveIndex, trailDir) {
     const vet = await ragPrevet('prior-art', baton, sidecar,
       `Cross-reference this baton's sizing intent and exit criterion against prior art: one
 \`project_semantic_search\` per distinct claim, at most 3, over wikis, decisions and lessons.
+${STALE_PAGES_RULE}
 
 Baton: ${baton.id} — "${baton.title}"
 Record: ${baton.path}
@@ -1307,7 +1309,8 @@ ${PLUGIN_ROOT ? `If the Sidecar-Emission Contract is missing from this brief, re
   : 'Resolve a missing contract text under the installed coordinator plugin root. Report any unavailable source as degraded coverage.'}
 
 Single-plan mode, wave ${waveIndex}. Cross-reference this baton's sizing intent and exit criterion
-against prior art BEFORE the planner writes anything, so a conflict reaches the planner's brief.
+against prior art BEFORE the planner writes anything.
+${STALE_PAGES_RULE}
 
 Baton: ${baton.id} — "${baton.title}"
 Record: ${baton.path}
@@ -1492,7 +1495,7 @@ function selfApplyViolation(result) {
 
 function reviewerAgent(baton, decision, planResult, reviewer, trailDir, premise, priorReviewers, hostReadiness, priorArt, chattyBrief, entry) {
   const priorArtBlock = priorArt
-    ? `\nPrior-art pre-flight over this baton's sizing intent: ${priorArt.verdict}, ${priorArt.conflicts || 0} conflict(s), sidecar ${priorArt.sidecarPath}. Open it; a CONFLICT bucket is a finding against the plan.\n`
+    ? `\nPrior-art pre-flight over this baton's sizing intent: ${priorArt.verdict}, ${priorArt.conflicts || 0} conflict(s), sidecar ${priorArt.sidecarPath}. Open it; a CONFLICT, or a stale page no row writes, is a finding against the plan.\n`
       + (priorArt.prevet && priorArt.reason ? `Prior-art pre-vet reason: ${priorArt.reason}\n` : '')
     : ''
   const parallelMember = Boolean(entry)
@@ -2332,9 +2335,7 @@ if (plannable.length && scaffoldDenials.length === plannable.length && identityD
     completed: false,
     incompleteReason:
       `HALTED AFTER SIZING: all ${plannable.length} plannable baton(s) had their sizing-object `
-      + 'scaffold DENIED BY A GUARD, not merely left unwritten. A denial is a fact about the '
-      + 'dispatch identity, so the planner, premise-check and reviewer below would be refused '
-      + 'identically — the wave was stopped rather than spending them to prove it. The '
+      + 'scaffold DENIED BY A GUARD, so every later agent would be refused identically. The '
       + 'usual cause is an agentType the roster does not carry: check `pluginAgentsAvailable` in '
       + 'this fire\'s bound args and re-emit with it resolved (`emit-wave-fire` detects it). '
       + 'Tripwire: A-WORKFLOW-DISPATCH-WITHOUT-WITHROLE-IS-CONFINED.',
@@ -2377,19 +2378,20 @@ function stageErrorsToBlocked(stage) {
 // Phases 3-5, per baton, pipelined.
 const chains = await pipeline(
   plannable,
-  (decision) => {
+  async (decision) => {
     const baton = batons.find((b) => b.id === decision.batonId)
     if (!baton) {
-      return Promise.resolve({
+      return {
         decision,
         baton: { id: String(decision.batonId || '(no baton id)'), title: '(baton not in the args)', path: null },
         plan: {
           status: 'blocked',
           blockedReason: `the em decided baton "${decision.batonId}", which is not among this wave's args batons; nothing was planned`,
         },
-      })
+      }
     }
     const singleContext = singleContextFor(baton, trailDir)
+    if (priorArtPromise) await priorArtPromise.catch(() => {})
     return planner(baton, decision, waveIndex, trailDir, singleContext).then((plan) => ({ decision, baton, plan }))
   },
   stageErrorsToBlocked(async ({ decision, baton, plan }) => {
@@ -2652,7 +2654,7 @@ ${covNote}
    \`instruction\` at its \`target\` and nothing else. List what you changed in \`repaired\`.${repairReadinessParams ? ' Do not run `plan.prep_gate` yourself.' : ''}${censusRewriteOwed(reply) ? censusRewriteItem(reply) : ''}
 ` : ''
   if (!repairReadinessParams) return reply ? repair + `
-After the named repairs, run \`coordinator-invoke plan.prep_gate '{"repo_root":"<repo root>","plan":"${plan.planPath}"}'\` once.
+After the named repairs, run \`coordinator-invoke --repo <repo root> plan.prep_gate '{"plan":"${plan.planPath}"}'\` once.
 Record its verdict as \`after\` and any remaining findings in \`gateReport\`. Leave those findings untouched.
 ` : ''
   const condition = reply ? 'After applying the repairs, ' : 'If the gate returned PREPPED or NOT-PREPPED after applying a repair, '
@@ -2745,7 +2747,7 @@ async function planPrepGateHost(baton, plan, trailDir) {
     `You review nothing and edit nothing: you only run the plan.prep_gate op for baton ${baton.id} ("${baton.title}") and relay its reply${PLUGIN_ATTACH_OWED ? ', then relay one plugin-signal CLI call' : ''}.
 
 ${CLI_RESOLUTION_RULE}
-1. Run \`coordinator-invoke --repo ${root} plan.prep_gate '{"repo_root":"${root}","plan":"${plan.planPath}"}'\`.
+1. Run \`coordinator-invoke --repo ${root} plan.prep_gate '{"plan":"${plan.planPath}"}'\`.
 2. Return its \`verdict\` (PREPPED | NOT-PREPPED | REFUSED) and its \`message\` verbatim. Return in
    \`findings\` one string per finding across every class, as \`<CLASS>/<kind>: <detail>\`, quoting the
    gate's words; \`findings\` is empty when PREPPED.
@@ -2801,7 +2803,7 @@ ${JSON.stringify(residue, null, 2)}
   const files = paramsFilesFor(trailDir, baton.id)
   files.readiness = paramsFileFor(trailDir, baton.id, 'post-repair-readiness-params')
   const steps = residueScope + (reply ? '' : `${coverageRepairStep(coverage)}
-1. Run \`coordinator-invoke plan.prep_gate '{"repo_root":"<repo root>","plan":"${plan.planPath}"}'\`.
+1. Run \`coordinator-invoke --repo <repo root> plan.prep_gate '{"plan":"${plan.planPath}"}'\`.
    Its reply carries \`verdict\` (PREPPED | NOT-PREPPED | REFUSED) and \`classes\`, each class
    holding findings with \`mechanical\` and \`repair\`. Record the verdict as \`before\`.
 2. PREPPED: change nothing; \`after\` is the same verdict.
@@ -3239,7 +3241,6 @@ function standingReadiness(chain) {
   return { ...unset, ...standingSet, judgmentResolve: { state: 'failed', cause, unresolved } }
 }
 
-// The ready-op outcome from whichever leg made the ready call; never read as a clean "no ready op".
 function readyOpFields(src) {
   if (!READY_OP) return {}
   if (src && src.readyOpReply !== undefined) return { readyOpReply: src.readyOpReply }

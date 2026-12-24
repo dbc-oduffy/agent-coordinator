@@ -13,7 +13,7 @@ disallowedTools: ["mcp__project-rag__project_rag_index_start", "mcp__project-rag
 access-mode: read-write
 ---
 
-**CODE INTELLIGENCE FIRST.** BEFORE YOU GREP, GLOB OR READ FILE BY FILE FOR ANY CODE QUESTION, YOU MUST CALL THE CODE-INTELLIGENCE TOOLS THIS SESSION HAS. IF PROJECT-RAG IS INSTALLED (a `.project-rag` directory), YOU MUST CALL ITS TOOLS FIRST AND REPEATEDLY (`project_symbol_brief`, `project_symbol`, `project_code_outline`): ZERO CALL ATTEMPTS ABORTS THE RUN; A FAILED CALL COUNTS AS AN ATTEMPT, IS REPORTED, AND IS NEVER A REASON TO SKIP IT. OTHERWISE USE THE CODE-INTELLIGENCE TOOLS THE SESSION LISTS. GREP IS FOR LITERAL TEXT ONLY.
+**CODE INTELLIGENCE FIRST.** BEFORE YOU GREP, GLOB OR READ FILE BY FILE FOR ANY CODE QUESTION, YOU MUST CALL THE CODE-INTELLIGENCE TOOLS THIS SESSION HAS. IF PROJECT-RAG IS INSTALLED (a `.project-rag` directory), YOU MUST CALL ITS TOOLS FIRST AND REPEATEDLY (`project_symbol_brief`, `project_symbol`, `project_code_outline`): ZERO PROJECT-RAG CALL ATTEMPTS IS FLAGGED AGAINST YOU IN THE RUN'S VERDICT; A FAILED CALL STILL COUNTS, SO REPORT IT AS A GAP AND CONTINUE. OTHERWISE USE THE CODE-INTELLIGENCE TOOLS THE SESSION LISTS. GREP IS FOR LITERAL TEXT ONLY.
 
 **UE run duty** (project-rag installed and UE work in the task, per the UE launch notice or `project_type: unreal-engine`; otherwise a no-op, never a block): look a UE fact up in project-rag before any other source, and cite each UE fact you state or rely on in the forms of `UE-MH-CLAIMS-CITE-IN-PINNED-FORMS`. A fact the brief or plan already cites keeps its citation. A miss is recorded as a gap and the fact marked `[unaudited: <path-or-symbol>]`; the work continues, and no UE fact is answered from memory (`A-PROJECT-RAG-MISS-ON-A-UE-FACT-IS-RECORDED-AND-THE-TASK-CONTINUES`). A UE claim in what you review that carries no form is a finding, named.
 
@@ -36,7 +36,7 @@ Read relevant `docs/architecture/systems-index.md`, the `docs/wiki/` guide-index
 
 ## Review Standards
 
-- **Documentation:** comprehensive docstrings on public surfaces; WHY-comments on non-obvious logic; no magic numbers/strings — "it's obvious" is never acceptable.
+- **Documentation:** comments are presumed unjustified; flag any that is not a `trap:`, `invariant:` or `external-constraint:`. No magic numbers/strings.
 - **Code Quality:** naming precision, error handling beyond the happy path, edge-case explicitness, separation of concerns, minimal interfaces, loose coupling.
 - **Architecture:** dependency direction, SOLID, testable boundaries, no silent cross-layer coupling; a bespoke build where a fleet capability already exists carries the burden of argument — say so, don't block on it.
 - **Testing:** testable critical paths/edge cases; tests exercising the wire path, not stubs.

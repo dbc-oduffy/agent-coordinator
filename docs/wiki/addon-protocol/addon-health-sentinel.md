@@ -71,10 +71,10 @@ Discovery via glob (`~/.claude/plugins/*/data/doctor-last-run.json`) is opt-in b
 A non-plugin consumer instead writes its sentinel to its own presence-based lane:
 
 ```
-~/.claude/<consumer>/data/doctor-last-run.json
+~/.agent-coordinator-settings/<consumer>/data/doctor-last-run.json
 ```
 
-(created on first write; same JSON schema as a plugin sentinel — `ran_at`, `verdict`, `red_probes`, `hint`, `plugin`). `example-cockpit-repo` is the first consumer under this convention, writing to `~/.claude/example-cockpit-repo/data/doctor-last-run.json`.
+(created on first write; same JSON schema as a plugin sentinel — `ran_at`, `verdict`, `red_probes`, `hint`, `plugin`). `~/.claude/<consumer>/data/` is the legacy lane: the scanner still reads it, and `example-cockpit-repo`, the first consumer, writes there until it moves.
 
 The scanner's **main verdict loop only** globs both roots by presence — `$PLUGINS_ROOT/*/data/doctor-last-run.json` and `$CONSUMER_ROOT/*/data/doctor-last-run.json` (`CONSUMER_ROOT` defaults to `$HOME/.claude`, overridable via `COORDINATOR_CONSUMER_HEALTH_ROOT`). The two roots are disjoint by construction — `$PLUGINS_ROOT` sits one level deeper than `$CONSUMER_ROOT` — so a real plugin is never double-counted; the exact `data/doctor-last-run.json` filename anchor is what keeps the ~30 unrelated first-level dirs under `~/.claude` (`state/`, `sessions/`, `tasks/`, `cache/`, …) from generating noise.
 

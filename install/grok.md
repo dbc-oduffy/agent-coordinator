@@ -658,8 +658,9 @@ step consent from `answers_shape` in the same message. Never answer an optional 
 human, and never drop one because a non-interactive default would skip it.
 
 If `decisions` includes `launch_handbrake`, explain **Take off the handbrake**. `no` leaves
-the launchers at auto-approve with medium reasoning effort and `yes` selects bypass mode.
-Show the `default` emitted for that decision.
+the launchers at auto-approve with medium reasoning effort (Vibe: high), fine for most users. `yes`
+selects bypass mode (YOLO): the host stops asking before it runs a command. Say that we
+recommend `yes`. Show the `default` emitted for that decision.
 
 Build the single `--answers` JSON object from `answers_shape`. Use the emitted decision IDs
 and the selected values, with consent in the `consent` object keyed by the applicable step IDs.

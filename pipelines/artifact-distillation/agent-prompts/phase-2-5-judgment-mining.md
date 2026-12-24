@@ -11,7 +11,7 @@
 Per plan in the run's scope, the corpus is:
 
 - **Live sidecars** — reviewer sidecars carrying a `findings_ledger:` frontmatter key, located by that key (never by filename) under `.coordinator-local/subagent-share/<session>/`, `.coordinator-local/plan-sidecars/`, `docs/plans/` and `archive/specs/`. The key is a one-line summary (`{rows, applied, em_rejected, suspended, verified_at}`); per-finding status is the `status` key on a row of the JSON array under the body's `## Findings Ledger` heading — absent means applied, `em-rejected` (with a `reason`) and `suspended` are ineligible. A sidecar joins a plan by `target_plan:` or `plan:` compared on the plan's filename stem; one naming no plan joins no cluster. The Workflow's `judgment-corpus` scout and the mining briefs fold this procedure in.
-- **Historical sidecars via `git show`** — when an existing `docs/wiki/codebase-judgment/<topic>.md` entry lists `source_findings[*].sha`, those SHAs resolve via `git show <sha>:<sidecar-path>`. Used ONLY during initial topic-cluster creation, not during the update path (D8).
+- **Historical sidecars via `git show`** — when an existing `docs/wiki/codebase-judgment/<topic>.md` entry lists `source_findings[*].sha`, those SHAs resolve via `git show <sha>:<sidecar-path>`. Used ONLY during initial topic-cluster creation, not during the update path (D8), and never in a repo where `check-allowed` reports `searches_old_commits: false`.
 
 **SHA-resolution + Phase 5 timing:** sidecars are deleted by Phase 5; the `source_findings[*].sha` field captures the sidecar's git SHA so `git show` resolves after deletion. The strict-sequencing gate above ensures Phase 2.5 runs before the same run's Phase 5.
 

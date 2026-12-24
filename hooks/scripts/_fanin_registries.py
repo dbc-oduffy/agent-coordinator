@@ -2,7 +2,7 @@
 
 Eight dispatchers carry other hooks' handlers in a `REGISTRY`-shaped tuple
 rather than each handler holding its own `hooks.json` entry
-(`state/audits/2026-08-16-doe-spawn-totality-kill-list.md` -- one interpreter for
+(`state/audits/2026-08/2026-08-16-doe-spawn-totality-kill-list.md` -- one interpreter for
 N guards, the whole point of the fan-in): `sessionstart-dispatch.py`,
 `sessionstart-async-dispatch.py`, `stop-dispatch.py`, `preuse-write-dispatch.py`,
 `postuse-stop-family-dispatch.py`, `preuse-agent-dispatch.py`,

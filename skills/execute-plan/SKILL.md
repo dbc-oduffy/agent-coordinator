@@ -51,7 +51,7 @@ Claim the plan (`session-claim-cli claim-plan <slug> --for-execution`, flag mand
 
 **No hand-dispatch fallback.** A refused dispatch stops, never the Agent tool; a cap refusal waits (`execute-plan-residue.md` § Refused dispatch). `DirtyWriteSetError` → reconcile with its owner and re-emit; never edit `writes:` to dodge it (`A-DIRTY-PATH-IN-THE-WAVE-WRITE-SET-REFUSES-THE-EMIT`). Fired-then-died and `incomplete` returns: `execute-plan-residue.md` § Fired-run states.
 
-**A brief never asks an executor to commit** and never dictates code (`dispatch-briefing.md` § Field rules).
+**A brief never asks an executor to commit** and never dictates code (`dispatch-briefing.md` § Field rules). Every brief passes the PM's words unedited (EM premises are hypotheses to verify against the tree) and carries the conventions `omitClaudeMd` strips: deliver the ask in full, adjacent-case and precedence tests, and user-visible doc updates.
 
 **One emit per plan; a partial re-run resumes:** `emit-dispatch-workflow --restamp <script>`, then `Workflow({scriptPath, resumeFromRunId: <run>})`; re-emit only when the spine changed (`A-SECOND-EMIT-AFTER-A-PARTIAL-RUN-NARROWS-SILENTLY`).
 
@@ -96,7 +96,7 @@ join was deleted, not narrowed; do not restore it as an oversight. It reads the 
 2. Resolve each landed row's `disposition_ref`, the only thing close-out counts: `plan-tasks-resolve --plan "$ARGUMENTS" --id <row> --coded <sha> --disposition-detail "<why>"`. `missing_chunk_ids` at exit 0 means unresolved rows: resolve and re-run.
 2.5. `plan-completeness status "$ARGUMENTS"`; paste its raw rollup line into `exit_criterion_met.prose`. A `CONTRADICTION: ` line carries verbatim into the close-out report.
 3. Re-run `prime_exit_criterion.falsifier.how` against `HEAD`; paste the raw output into `exit_criterion_met.falsifier_output`, judge it against `falsifier.expected_when_true` (never `baseline_output`), record `falsifier_verdict` (`pass`/`fail`); the gate refuses the stamp unless `pass`. `fail` → `asserted: false`, Phase-5-halted, no stamp.
-3.4-3.6 (`execute-plan-residue.md` § Phase 4 steps 3.4 to 3.7): per-chunk check is the report; the run-end check is one live-path run (`AN-EM-RE-VERIFIES-WHAT-AN-EXECUTOR-ALREADY-VALIDATED`); on M plans with no BLOCK dispatch `coordinator:exit-criterion-judge` with **THE DENIAL LIST EXPLICIT** (no run reports, sidecars or executor output).
+3.4-3.6 (`execute-plan-residue.md` § Phase 4 steps 3.4 to 3.7): on M plans with no BLOCK dispatch `coordinator:exit-criterion-judge` with **THE DENIAL LIST EXPLICIT** (no run reports, sidecars or executor output).
 3.7. **Reachability re-check, before the stamp:** the judge's `reachability` block (`review.reachability`, `judge-reachability-check`), else caller-grep at `HEAD`. Unconfirmed (an unsettled `undecidable`, or a hand-landed row with no LIVE-PATH RUN record) → no stamp. `DELIVERY-MEANS-IT-RAN-END-TO-END` (`wiki/planning/wiring-table.md`): a `wiring:` part (wired|not_built|blocked|off_route) stamps only if wired, with `built_path`, `runs_evidence` at delivery, every `consumes` a `produces`.
 3.8. **`review-stamp mint`, by hand only when `dispatch.land_run` did not report `review_stamp: minted`:** `review-stamp mint --plan "$ARGUMENTS" --build-test <wake digest's tests.sidecar>`. A refusal is Phase-5-halted: skip step 4 (`A-PLAN-REACHES-IMPLEMENTED-ONLY-THROUGH-A-REVIEW-STAMP`). A gate halts only on caused reds (C0).
 Then step 4: `close-out-and-stamp "$ARGUMENTS"` stamps `status: implemented` and commits the plan path, or reports uncommitted chunks and skips the stamp (Phase-5-halted).
@@ -107,6 +107,6 @@ Then step 4: `close-out-and-stamp "$ARGUMENTS"` stamps `status: implemented` and
 
 ## Phase 5: When to Stop — PM-Only Emergencies
 
-Stop only for: **external trust surface change**; **plan-invalidating substrate change** (`/plan`); **scope explosion** (≥3× anticipated size — `/plan`); **unauthorized irreversible action required** (destructive op, force-push, cross-repo code write, credential write); **discovery the plan would ship something unauthorized**. Everything else is an EM decision: record `Tried:/Failed:` in the plan; surface a recommendation, not a question (`execute-plan-residue.md` § Phase 5 stop-condition detail).
+Stop only for: **external trust surface change**; **plan-invalidating substrate change** (`/plan`); **scope explosion** (≥3× size — `/plan`); **unauthorized irreversible action** (destructive op, force-push, cross-repo code write, credential write); **shipping something unauthorized**. All else is an EM call: record `Tried:/Failed:` in the plan and surface a recommendation, not a question (`execute-plan-residue.md` § Phase 5 stop-condition detail).
 
 **Usage-limit advisory** (95% of the 5-hour window or 98% of the 7-day window; `usage_pause`): dispatch nothing new, let in-flight agents land, commit scoped, hand off, stop (`A-DRIVER-PAST-ITS-USAGE-THRESHOLD-FIRES-NOTHING-NEW`).

@@ -110,8 +110,10 @@ def workflow_deny(why: str) -> str:
     return json.dumps({"hookSpecificOutput": {
         "hookEventName": "PreToolUse", "permissionDecision": "deny",
         "permissionDecisionReason": (
-            "The engine did not take this submission (%s). Retry once, then do the work by hand "
-            "(dispatch the agents yourself, scoped commits) and file this failure to the engine EM." % why)}}) + "\n"
+            "The engine did not take this submission (%s), but bug rows or a run may already exist. "
+            "bug-blitz: re-submit the identical call from the same session. engine-ask: look at recent runs in "
+            "state/warp and the ask spool first; if neither has it, retry once, then do the work by hand. "
+            "If it fails again, file this failure to the engine EM." % why)}}) + "\n"
 
 
 def select_handlers(manifest: dict, event: str, stdin_bytes: bytes) -> list[dict]:
@@ -391,8 +393,13 @@ def _arm_watchdog(event: str, entry: dict, merge: _Merge, on_timeout,
 
 
 def run_chain(event: str, stdin_bytes: bytes, manifest: dict | None = None,
-              scripts_dir: Path | str | None = None, on_timeout=None, detach_async: bool = False) -> ChainResult:
+              scripts_dir: Path | str | None = None, on_timeout=None, detach_async: bool = False,
+              only: list[str] | None = None, no_rewrite: bool = False) -> ChainResult:
     """Run every handler registered for ``event`` that matches the payload and return the merged response.
+
+    ``only`` keeps the handlers named by their ``script`` or ``door_op``, in manifest order; a name the
+    event does not register writes a stderr line and is skipped. ``no_rewrite`` drops every handler's
+    ``updatedInput``: beside another registration that rewrites the same tool, the harness picks no fixed winner.
 
     A handler ends the chain by exiting 2, by ``permissionDecision: deny`` or by ``continue: false``; on
     PostToolUse/PostToolUseFailure/Stop/SubagentStop the work already happened, so the first exit 2,
@@ -406,13 +413,20 @@ def run_chain(event: str, stdin_bytes: bytes, manifest: dict | None = None,
     manifest = load_manifest() if manifest is None else manifest
     scripts = Path(scripts_dir) if scripts_dir else SCRIPTS_DIR
     handlers = select_handlers(manifest, event, stdin_bytes)
-    if event == "PreToolUse" and is_workflow_submission(stdin_bytes):
+    skipped: list[str] = []
+    if only is not None:
+        known = {e.get(k) for e in manifest.get(event, []) for k in ("script", "door_op", "then_script")}
+        skipped = ["COORDINATOR HOOK DISPATCH: --only names no %s handler: %s -- skipped\n" % (event, name)
+                   for name in only if name not in known]
+        handlers = [e for e in handlers if (e.get("script") or e.get("door_op")) in only]
+    if (event == "PreToolUse" and (only is None or _WORKFLOW_SCRIPT in only)
+            and is_workflow_submission(stdin_bytes)):
         try:
             json.loads(stdin_bytes.decode("utf-8", "replace"))
         except ValueError:
             return ChainResult(0, workflow_deny("hook payload unparseable"), "")
     ordered = [e for e in handlers if not e.get("async")] + [e for e in handlers if e.get("async")]
-    merge = _Merge()
+    merge = _Merge(stderr=skipped)
     held_exit: str | None = None
     for entry in ordered:
         if detach_async and entry.get("async") and "script" in entry and (scripts / entry["script"]).is_file():
@@ -442,6 +456,8 @@ def run_chain(event: str, stdin_bytes: bytes, manifest: dict | None = None,
             if verdict.out.strip():
                 merge.plain.append(verdict.out if verdict.out.endswith("\n") else verdict.out + "\n")
             continue
+        if no_rewrite and isinstance(data.get("hookSpecificOutput"), dict):
+            data["hookSpecificOutput"].pop("updatedInput", None)
         if not late and _ends_chain(event, data):
             _absorb(merge, data)
             return ChainResult(0, _compose(event, merge), "".join(merge.stderr))

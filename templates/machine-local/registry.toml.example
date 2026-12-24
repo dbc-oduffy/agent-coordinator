@@ -193,6 +193,26 @@ schema = 1
 concerns = ["project_rag", "unreal"]
 # ---------------------------------------------------------------------------
 
+# Repos /distill must never read, write or propose deleting, even from inside
+# another repo. Optional: absent means none. Set them in registry.local.toml, one
+# `machine-local array-append distill.refused_repos '${repos.<key>}'` per repo, or an
+# absolute path for a repo with no repos.* key (`set` would store one string).
+# Every entry must be a folder that exists on this machine, or every run halts.
+# [distill]
+# refused_repos = ["${repos.<key>}"]
+#
+# Repos whose documents, such as memos they sent here, /distill leaves out. Repo
+# names, not paths, so a repo with no folder on this machine can be listed. Repos on
+# refused_repos are left out already.
+# refused_senders = ["<repo name>"]
+#
+# Words that leave a document out of /distill when its path contains one, in any case.
+# Three or more letters, digits, dots, underscores or hyphens; anything else halts every run.
+# refused_words = ["<word>", "<repo folder>:<word for that repo only>"]
+#
+# Repos whose old commits /distill must not search, by folder name.
+# no_history_repos = ["<repo folder>"]
+
 # ---------------------------------------------------------------------------
 # Regeneratability classification — machine-readable via tomllib.
 #

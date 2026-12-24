@@ -9,19 +9,9 @@ disable-model-invocation: true
 
 # Box Onboarding (macOS)
 
-A one-time act, run on the box being admitted, top to bottom. It is not a G-EM turn: the one
-network-wide G-EM (any box may hold it; `coordinator/skills/group-em/references/multibox.md`, "One
-G-EM") reaches the box over Unimatrix. Onboarding gives it a box to place work on ("Placement") and see
-on the roster ("Federated roster"); admitting any one job stays the target box's verdict ("Local
-admission per box").
+One-time setup run on the box being admitted. The network-wide G-EM (`coordinator/skills/group-em/references/multibox.md`, "One G-EM") reaches the box over Unimatrix for placement and federated roster; local admission stays the target box's verdict.
 
-Rules: no hostname, IP, drive letter or user path; identity comes from `machine-local` and the box registry. No key body, fingerprint or vault content is ever written to a tracked file
-(`coordinator/docs/wiki/multibox-key-custody.md`). A step waiting on a row not yet landed ends
-`GUARDED-STOP` naming that row; a stop is not a failure, record it and continue.
-
-Transport is the home Wi-Fi LAN, or the WireGuard tunnel off-network
-(`coordinator/docs/wiki/unimatrix-mechanism.md`, "Transport"). `<klabauter-clone>` is the engine clone
-from `machine-local get repos.agent_klabauter`; `<home-repo>` is the owner's private home repo.
+Rules: no hostname, IP, drive letter, user path, key body, fingerprint, or vault content in tracked files (`coordinator/docs/wiki/multibox-key-custody.md`); identity comes from `machine-local` and the box registry. A step blocked on an unlanded row records `GUARDED-STOP` naming the row and continues. Transport is home Wi-Fi LAN or WireGuard (`coordinator/docs/wiki/unimatrix-mechanism.md`, "Transport"); `<klabauter-clone>` = `machine-local get repos.agent_klabauter`; `<home-repo>` = private home repo.
 
 ## Steps
 

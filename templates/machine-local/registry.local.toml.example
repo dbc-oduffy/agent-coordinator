@@ -54,6 +54,17 @@ schema = 1
 # p4_client = "sample-client" # optional; feeds the p4 no-submit identifiers
 
 # ---------------------------------------------------------------------------
+# Per-machine output folders: throwaway, rebuilt and kept. All three share one
+# parent folder per box or drive; make no other output folder in the home
+# folder or a drive root. Create each folder, then prefer
+# `machine-local set paths.<name>_root <dir>`.
+# ---------------------------------------------------------------------------
+# [paths]
+# scratch_root = "X:/work/scratch" # can vanish at any moment <!-- foreign-path-ok: illustrative sample value for this per-machine example file, not a real machine path -->
+# build_root   = "X:/work/builds"  # a rebuild replaces it <!-- foreign-path-ok: illustrative sample value for this per-machine example file, not a real machine path -->
+# durable_root = "X:/work/durable" # large kept files <!-- foreign-path-ok: illustrative sample value for this per-machine example file, not a real machine path -->
+
+# ---------------------------------------------------------------------------
 # Per-machine data stores. A store is data that matters but lives outside any
 # repo (render roots, vendor checkouts, scraped data, build intermediates).
 # Declared per machine so it resolves by name, never by a drive scan. Exactly

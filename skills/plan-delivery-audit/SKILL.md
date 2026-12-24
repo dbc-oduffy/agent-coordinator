@@ -98,7 +98,7 @@ count per bucket, the DELIVERED-UNREVIEWED catch-up queue (with delivery commits
 frontmatter-flip recommendations, and a method-notes line for any plan with unverifiable
 Oracle 2 or unresolved delivery commits.
 
-Save to `state/audits/YYYY-MM-DD-<SID_SHORT>-plan-delivery-audit.md` (`SID_SHORT` = first 8
+Save to `state/audits/<YYYY-MM>/YYYY-MM-DD-<SID_SHORT>-plan-delivery-audit.md` (`SID_SHORT` = first 8
 characters of `cs_resolve_session_id`, else an 8-char nonce; create `state/audits/` if absent).
 
 ## Dispatch sequencing

@@ -22,9 +22,9 @@ nugget, page outline and gotcha you may use.
    a `no_ops_reason` (`nothing-new-vs-page`, `all-nuggets-duplicate`, `insufficient-substance` or
    `stale-code-state`), not a guess. Every cite id no op or record of the entry cites gets a
    `nugget_reasons` entry `{nugget_id, reason}` with the same codes. A nugget with `stale_code_state` true cites code that changed
-   after its date: land it only as a dated historical note naming that date, never as a
-   present-tense claim about code, or skip it with `stale-code-state`. A nugget with `historical`
-   true (Problem/Background of shipped work) lands only as a dated historical note, never present
+   after its date: land it only as a dated worked case, past tense, opening
+   `Worked case, observed <its date>: ...` (no parentheses round the date), never as a present-tense claim about code, or skip it with `stale-code-state`. A nugget with `historical`
+   true (Problem/Background of shipped work) lands only in that same form, never present
    tense. A pinned interface, a closed vocabulary (an enum such as `UNRESOLVED_INCLUDE_REASONS`) or
    a contract with file:line evidence is substance: write its rule, never `insufficient-substance`.
    A nugget whose `plan.shipped` is true is never written as a planned fix or as broken or missing.

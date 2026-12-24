@@ -35,11 +35,36 @@
       DIRECTORY_GUIDE index regen. Each newly minted page also gets its entry in the covering _index.md (where the
       wiki dir has one) and, under coordinator/docs/wiki/ in a repo with the doctrine rule-class register, an
       unclassified register row, as does each index file it creates there (report.needs_classification, for the
-      EM to classify); a failure in either step halts as page-registration-failed (report.failures). commit_paths lists every file so changed. Writes <out-dir>/finalize-report.json.
+      EM to classify); a failure in either step halts as page-registration-failed (report.failures), a refused
+      file as its refusal code. commit_paths lists every file so changed. Writes <out-dir>/finalize-report.json.
 
 Promote and verify-citations run the engine-authored coordinator/bin scripts by subprocess.
-Exit 0 ok, 1 a phase halted (report names it), 2 unusable input. Every report carries
-agent_spawns: 0 and per-phase wall seconds.
+prepare, collect and finalize check every data path they are given or read before the first write (path_bounds;
+--invoke-bin names a program and is run as given);
+a path outside the repo and the run folder halts as path-escapes-repo, except that --transcript-dir may name this
+repo's own project folder under the Claude config folder. Three refusals are known only later: the
+guard op's manifest and an _index.md part link, both read after pages are promoted, and a cut beside an outside
+--out-dir.
+
+  rebase-prepared --repo-root R --input-file F --sha256 H
+      Copies a prepared file from another machine's run into this repo's run folder, its paths rewritten.
+      --input-file may lie outside the repo, but never in a repo on the refusal list. Halts as refused-sender
+      when it or a sidecar names a document from a repo this machine leaves out.
+
+  check-allowed --repo-root R
+      Run before anything reads the repo: halts when the repo is on distill.refused_repos, and prints how
+      many repos, senders and words are left out, and which run folders are links.
+
+  memos --repo-root R --list-file F
+      Reads memo paths, one per line (F "-" is stdin), and prints {memos, left_out}: the ones a cross-repo
+      specialist may be given, and the ones from a repo this machine leaves out.
+
+  check-run --repo-root R --run-id ID --input-file F --transcript-dir D [--transcript-dir D2] [--out-dir O]
+      After a run: halts as run-check-failed when an agent opened a file the run did not give it, or a transcript,
+      run file or committed page names a repo this machine leaves out. Prints places, never text (run_check).
+
+Exit 0 ok, 1 a phase halted (report names it), 2 unusable input. The prepare and finalize reports carry
+agent_spawns: 0 and per-phase wall seconds; an error line carries only status, halted and detail.
 """
 from __future__ import annotations
 
@@ -64,6 +89,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))  # sibling modules, how
 
 import claim_check  # noqa: E402
 import disposal_rows  # noqa: E402
+import mechanical_disposition  # noqa: E402
+import path_bounds  # noqa: E402
+import run_check  # noqa: E402
 import workflow_collect  # noqa: E402
 
 BIN_DIR = Path(__file__).resolve().parents[2] / "bin"
@@ -108,11 +136,15 @@ def check_run_id(run_id: str) -> str:
 
 
 def inside(repo: Path, rel: str) -> Path:
-    """Resolve a repo-relative path, refusing absolute paths and parent escapes."""
+    """`repo / rel`, refusing absolute paths, parent escapes and links that leave `repo`."""
     norm = str(rel).replace("\\", "/")
     parts = norm.split("/")
     if not norm or norm.startswith("/") or re.match(r"^[A-Za-z]:", norm) or ".." in parts:
-        raise DriverError("path-escapes-repo", f"{rel!r} is not a repo-relative path")
+        raise DriverError(path_bounds.ESCAPES, f"{rel!r} is not a repo-relative path")
+    if not path_bounds.contained(repo, repo / norm):
+        raise DriverError(path_bounds.ESCAPES, f"{rel!r} resolves outside {str(repo)!r}")
+    if path_bounds.refusals().holding((repo / norm).resolve()) is not None:
+        raise DriverError(path_bounds.ESCAPES, f"{rel!r} is in a repo on {path_bounds.REFUSAL_KEY}")
     return repo / norm
 
 
@@ -129,15 +161,7 @@ def write_json(path: Path, payload: object) -> None:
 
 
 def run_cmd(argv: List[str], cwd: Path, timeout: int = 600) -> subprocess.CompletedProcess:
-    return subprocess.run(
-        argv,
-        cwd=str(cwd),
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        timeout=timeout,
-        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-    )
+    return path_bounds.run_program(argv, cwd, timeout=timeout)
 
 
 # --------------------------------------------------------------------------- load
@@ -475,6 +499,7 @@ def source_hashes(clusters: List[dict], repo: Path, out_dir: Path, store: str) -
 
 # Per-nugget records share the source-hash store. ':' never occurs in a topic slug, so no entry reads as a page.
 NUGGET_KEY_PREFIX = "nugget:"
+LISTED_WORD_PAGE = "listed-word-in-page-path"  # an op for a page named after a word on distill.refused_words
 OUTCOMES = ("held", "landed", "judged", "uncited")  # precedence order; uncited is sent but not settled
 SETTLED_FIELD = "settled_nuggets"  # cluster key: ids of the nuggets an earlier run held, landed or judged
 
@@ -484,7 +509,7 @@ def _source_state(repo: Path, sources: List[str]) -> Optional[str]:
     h = hashlib.sha256()
     for src in sorted(set(sources)):
         try:
-            data = (repo / src).read_bytes()
+            data = (repo / src.replace("\\", "/")).read_bytes()  # the spelling Bounds checked
         except OSError:
             return None
         h.update(src.replace("\\", "/").encode("utf-8") + b"\0")
@@ -865,6 +890,42 @@ def is_triage_only(rel: str) -> bool:
     return bool(_TRIAGE_ONLY_DIRS & set(rel.replace("\\", "/").split("/")[:-1]))
 
 
+_RUN_RECORD = re.compile(r"^state/warp/[^/]+/(?:run-outcome|halted|run)\.json$")
+#: Keys whose text the engine writes: next steps and commands, the same in every record.
+_RUN_RECORD_ENGINE_KEYS = frozenset({"next_action", "resume_command", "em_rule", "call"})
+_RUN_RECORD_ENGINE_TEXT = ("never dispatched:", "owner exited with no terminal record")
+_RUN_RECORD_MIN_WORDS = 8
+
+
+def run_record_prose(text: str) -> Optional[List[str]]:
+    """The sentences of an engine run record that state a durable fact, each once, in file order.
+
+    Names, paths, statuses and engine-written text are left out. None when `text` is not a JSON object.
+    """
+    try:
+        record = json.loads(text)
+    except ValueError:
+        return None
+    if not isinstance(record, dict):
+        return None
+    found: Dict[str, None] = {}
+
+    def walk(value: object) -> None:
+        if isinstance(value, dict):
+            for key, inner in value.items():
+                if key not in _RUN_RECORD_ENGINE_KEYS:
+                    walk(inner)
+        elif isinstance(value, list):
+            for inner in value:
+                walk(inner)
+        elif (isinstance(value, str) and len(value.split()) >= _RUN_RECORD_MIN_WORDS
+              and not value.startswith(_RUN_RECORD_ENGINE_TEXT) and mechanical_disposition.is_durable(value)):
+            found.setdefault(" ".join(value.split()))
+
+    walk(record)
+    return list(found)
+
+
 def lift_file(rel: str, text: str, wiki_slugs: Dict[str, str], batch_id: str, index: int,
               fates: Optional[List[dict]] = None, dropped: Optional[List[dict]] = None,
               landed: Optional[set] = None) -> List[dict]:
@@ -881,7 +942,8 @@ def lift_file(rel: str, text: str, wiki_slugs: Dict[str, str], batch_id: str, in
     by content or per nugget. A whole-file nugget from a Problem or Background H2 of a shipped file
     (its deliverable_id is in `landed`, else its status says so) carries historical true. A Tasks section lifts nothing; a file whose only
     content is one records an EPHEMERAL fate. A plan source's BOILERPLATE_TITLES sections lift nothing
-    and are appended to `dropped` as {source, title, text}.
+    and are appended to `dropped` as {source, title, text}. An engine run record lifts only its
+    run_record_prose.
     """
     def fate(kind: str, why: str) -> List[dict]:
         if fates is not None:
@@ -897,6 +959,12 @@ def lift_file(rel: str, text: str, wiki_slugs: Dict[str, str], batch_id: str, in
     core = slugify(_DATE_PREFIX.sub("", stem))
     if not body.strip():
         return fate("EPHEMERAL", "the file has no body")
+    if _RUN_RECORD.match(rel):
+        prose = run_record_prose(text)
+        if prose == []:
+            return fate("EPHEMERAL", "the run record holds engine status only")
+        if prose:
+            body = "\n\n".join(prose)
     if fm.get("superseded_by") or fm.get("status", "").lower() in _RETIRED_STATUS:
         return fate("EPHEMERAL", "the file is retired or superseded")
     if _EPHEMERAL_DIRS & set(parts[:-1]):
@@ -1242,8 +1310,11 @@ def _cited_code_paths(nugget: dict) -> List[str]:
 def last_commit_dates(repo: Path, wanted: set, since: str) -> Dict[str, str]:
     """Path -> last commit date (YYYY-MM-DD) for the wanted paths, from ONE `git log` over commits since `since`.
 
-    A wanted path last committed before `since` is absent; a git failure yields an empty map.
+    A wanted path last committed before `since` is absent, as is one in a listed folder; a git failure yields
+    an empty map.
     """
+    listed = tuple(f"{folder.casefold()}/" for folder in path_bounds.listed_under(repo))
+    wanted = {p for p in wanted if not p.casefold().startswith(listed)}
     if not wanted:
         return {}
     try:
@@ -1263,6 +1334,14 @@ def last_commit_dates(repo: Path, wanted: set, since: str) -> Dict[str, str]:
     return dates
 
 
+def _is_repo_file(repo: Path, rel: str) -> bool:
+    """is_file for a path quoted in prose: one that leaves the repo is never probed."""
+    try:
+        return inside(repo, rel).is_file()
+    except DriverError:
+        return False
+
+
 def stale_code_stamps(clusters: List[dict], repo: Path) -> Dict[str, bool]:
     """Nugget id -> whether any code path its text cites was committed after the nugget's date.
 
@@ -1274,7 +1353,7 @@ def stale_code_stamps(clusters: List[dict], repo: Path) -> Dict[str, bool]:
     dates = last_commit_dates(repo, wanted, min(n["date"] for n in dated)) if wanted else {}
     stamps: Dict[str, bool] = {}
     for n in dated:
-        paths = [p for p in _cited_code_paths(n) if p in dates or (repo / p).is_file()]
+        paths = [p for p in _cited_code_paths(n) if p in dates or _is_repo_file(repo, p)]
         if paths:
             stamps[n["id"]] = any(dates.get(p, "") > n["date"] for p in paths)
     return stamps
@@ -2222,7 +2301,7 @@ def _defect_reason(item: dict, cites: List[str], nuggets: Dict[str, dict], entri
     """Why an op or home_suggestion's defect claim is refused, or None.
 
     Over a nugget from a shipped plan, wording that calls something planned or broken is refused
-    outright. Otherwise exempt: a dated historical note, where every cited nugget is historical or stale_code_state in the
+    outright. Otherwise exempt: a dated worked case, where every cited nugget is historical or stale_code_state in the
     payload (`entries`) and the markdown carries one of their dates.
     """
     markdown = item["markdown"]
@@ -2299,12 +2378,17 @@ def _suggested_page(hs: dict, wiki_slugs: Dict[str, str], wiki_dirs: List[str], 
     title, never by the path; `minted` maps a title slug and a suggested path to the page already
     minted for it, so suggestions sharing either share one page.
     """
-    norm = _disk_spelling(repo, posixpath.normpath(hs["wiki_path"].strip().replace("\\", "/")))
+    given = posixpath.normpath(hs["wiki_path"].strip().replace("\\", "/"))
+    if not path_bounds.contained(repo, repo / given):  # before any folder is listed
+        return None, "outside-wiki-dirs"
+    norm = _disk_spelling(repo, given)
     if decision_targets([{"target": norm}]):
         return None, "decision-directory"
     if posixpath.basename(norm).casefold() == "directory_guide.md":
         return None, "directory-guide"
     under = any(norm.startswith(d.rstrip("/") + "/") for d in wiki_dirs)
+    if not path_bounds.contained(repo, repo / norm):  # a case-respelled part may be a link out
+        return None, "outside-wiki-dirs"
     try:
         exists = inside(repo, norm).is_file()
     except DriverError:
@@ -2461,6 +2545,10 @@ def apply_synth(results: List[object], prepared: dict, repo: Path, out_dir: Path
         slug = slugify(posixpath.basename(target)[:-3])
         queued.append(({"target": target, "slug": slug, "homed": True, "title": slug.replace("-", " ").title()},
                        owner[op["cites"][0]], op))
+    for page, key, _ in queued:
+        if path_bounds.has_listed_word(repo, page["target"]):
+            rejected.append({"topic_key": key, "reason": LISTED_WORD_PAGE})
+    queued = [q for q in queued if not path_bounds.has_listed_word(repo, q[0]["target"])]
     queued_cites = {c for _, _, op in queued for c in op["cites"]}
     ordered_homes = [nid for k in sorted(topics) for nid in (n.get("id") for n in topics[k]["nuggets"])
                      if nid in homes]
@@ -2471,7 +2559,9 @@ def apply_synth(results: List[object], prepared: dict, repo: Path, out_dir: Path
         hs = homes[nid]
         page, verdict = _suggested_page(hs, wiki_slugs, prepared.get("wikiDirs") or ["docs/wiki"], minted, repo)
         op, why = None, verdict if page is None else None
-        if page is not None:
+        if page is not None and path_bounds.has_listed_word(repo, page["target"]):
+            why = LISTED_WORD_PAGE
+        elif page is not None:
             op = {"section_heading": hs.get("section_heading"), "action": "append",
                   "markdown": hs.get("markdown"), "cites": [nid]}
             why = _reject_reason(op, {nid}, repo)
@@ -2627,7 +2717,8 @@ def judgment_precheck(repo: Path, batches: List[dict], min_convergence: object =
     sidecar joins (via `target_plan:`/`plan:` filename stem) with at least one non-rejected,
     non-suspended ledger row, and lists the existing judgment entries. `dispatch` is True when that
     count reaches the threshold, or when an existing entry has at least one eligible plan to
-    increment it. The result is an upper bound: claim-topic grouping and mechanical-finding
+    increment it. `eligible_sidecars` is the whole list the scout may open, without documents from a
+    refused sender. The result is an upper bound: claim-topic grouping and mechanical-finding
     exclusion stay with the agents it admits."""
     threshold = min_convergence if isinstance(min_convergence, int) and not isinstance(min_convergence, bool) \
         and min_convergence > 0 else DEFAULT_MIN_CONVERGENCE
@@ -2635,6 +2726,7 @@ def judgment_precheck(repo: Path, batches: List[dict], min_convergence: object =
                    for f in b.get("files") or [] if isinstance(f, str)}
     sidecars_seen = 0
     eligible: set = set()
+    joined: List[str] = []
     for root in SIDECAR_ROOTS:
         base = repo / root
         if not base.is_dir():
@@ -2654,17 +2746,153 @@ def judgment_precheck(repo: Path, batches: List[dict], min_convergence: object =
                     ref = fm.get("target_plan") or fm.get("plan")
                     if not ref or _plan_stem(ref) not in batch_stems:
                         continue
-                    if _ledger_has_eligible_row(path.read_text(encoding="utf-8", errors="replace")):
+                    rel = path.relative_to(repo).as_posix()
+                    if _ledger_has_eligible_row(path.read_text(encoding="utf-8", errors="replace")) \
+                            and not path_bounds.from_refused_sender(repo, rel):
                         eligible.add(_plan_stem(ref))
+                        joined.append(rel)
                 except OSError:
                     continue
     jdir = repo / JUDGMENT_DIR
     entries = sorted(p.relative_to(repo).as_posix() for p in jdir.glob("*.md")) if jdir.is_dir() else []
     distinct = len(eligible)
     return {"sidecars_seen": sidecars_seen, "distinct_eligible_plans": distinct,
-            "eligible_plans": sorted(eligible), "existing_judgment_entries": entries,
+            "eligible_plans": sorted(eligible), "eligible_sidecars": sorted(joined), "existing_judgment_entries": entries,
             "min_convergence": threshold,
             "dispatch": distinct >= threshold or (bool(entries) and distinct >= 1)}
+
+
+CITING_ROOTS = ("docs", "tasks", "archive", "state/handoffs")
+
+
+def citing_files(repo: Path, artifacts: Iterable[str]) -> Dict[str, List[str]]:
+    """Which files under CITING_ROOTS hold each artifact's path: the only ones the citation-repoint agents may open.
+
+    An artifact also cited from a refused sender's document is left out, so it stays blocked and is kept. A listed
+    subfolder is not searched. Empty when git cannot answer."""
+    wanted = sorted(set(artifacts))
+    roots = [r for r in CITING_ROOTS if (repo / r).is_dir()]
+    if not wanted or not roots:
+        return {}
+    try:
+        done = path_bounds.run_program(["git", "-C", str(repo), "grep", "--untracked", "-I", "-o", "-F", "-z", "-f", "-", "--",
+                                        *roots, *(f":(exclude,icase,literal){f}" for f in path_bounds.listed_under(repo))],
+                                       repo, input="\n".join(wanted) + "\n", errors="replace")
+    except (OSError, subprocess.SubprocessError):
+        return {}
+    found: Dict[str, set] = {}
+    for line in done.stdout.split("\n") if done.returncode == 0 else []:
+        file, _, artifact = line.partition("\0")
+        if artifact and file != artifact:
+            found.setdefault(artifact, set()).add(file)
+    judged = {f: path_bounds.from_refused_sender(repo, f) for f in set().union(*found.values())}
+    return {a: sorted(files) for a, files in sorted(found.items()) if not any(judged[f] for f in files)}
+
+
+# --------------------------------------------------------------------------- path preflight
+
+def _list_of(obj: object, key: str) -> list:
+    value = obj.get(key) if isinstance(obj, dict) else None
+    return value if isinstance(value, list) else []
+
+
+def _check_each(bounds: path_bounds.Bounds, values: object, what: str) -> None:
+    """bounds.check every non-empty path among `values`; other shapes are left to the reader of them."""
+    for value in values:
+        if isinstance(value, (str, Path)) and str(value):
+            bounds.check(value, what)
+
+
+def _preflight_input_shards(bounds: path_bounds.Bounds, input_file: Path) -> None:
+    """The scope's batch and slug shard files and its input.json, before load_input opens them."""
+    manifest = read_json(input_file)
+    for key in ("batchFiles", "slugShardFiles"):
+        for rel in _list_of(manifest, key):
+            if isinstance(rel, str):
+                bounds.check(input_file.parent / rel, key)
+    bounds.check(input_file.parent / "input.json", "input.json")
+
+
+def _preflight_scope(bounds: path_bounds.Bounds, repo: Path, out_dir: Path, run_id: str, loaded: dict,
+                     nuggets: list) -> None:
+    bounds.repo_root(loaded.get("repoRoot"))
+    _check_each(bounds, (str(f) for b in loaded["batches"] for f in b["files"]), "batch file")
+    _check_each(bounds, loaded["wikiSlugs"].values(), "wikiSlugs page")
+    for folder in loaded.get("wikiDirs") or ["docs/wiki"]:  # a cluster can name a page wikiSlugs does not list
+        bounds.tree(folder, "wikiDirs")
+    _check_each(bounds, (n.get("source") for n in nuggets if isinstance(n, dict)), "nugget source")
+    bounds.tree(out_dir, "run folder")
+    for root in (*SIDECAR_ROOTS, JUDGMENT_DIR):
+        bounds.tree(root, root)
+    if path_bounds.contained(repo, out_dir) and out_dir.parent.is_dir():
+        for sibling in out_dir.parent.iterdir():
+            if sibling.name.startswith(f"{run_id}-b"):
+                bounds.tree(sibling, "batch run folder")
+
+
+def _preflight_prepared(bounds: path_bounds.Bounds, prepared: dict) -> None:
+    bounds.repo_root(prepared.get("repoRoot"))
+    for batch in _list_of(prepared, "batches"):
+        _check_each(bounds, _list_of(batch, "files"), "prepared batch file")
+    for cluster in _list_of(prepared, "clusters"):
+        _check_each(bounds, [cluster.get("wikiPath")], "prepared wikiPath")
+        _check_each(bounds, (n.get("source") for n in _list_of(cluster, "nuggets")), "prepared nugget source")
+    _check_each(bounds, (r.get("artifact_path") for r in _list_of(prepared, "crossRepoDispositions")),
+                "prepared cross-repo memo_path")
+    _check_each(bounds, (prepared.get("wikiSlugs") or {}).values(), "prepared wikiSlugs page")
+    for wiki_dir in _list_of(prepared, "wikiDirs"):
+        if isinstance(wiki_dir, str) and wiki_dir:
+            bounds.tree(wiki_dir, "prepared wikiDirs")
+
+
+def _preflight_finalize(bounds: path_bounds.Bounds, manifests: List[dict], repo: Path, out_dir: Path, run_id: str,
+                        sharded: bool) -> None:
+    """Every path the manifests and the prepared files they lead to name, before finalize writes anything."""
+    wiki_dirs: List[str] = []
+    for m in manifests:
+        for row in _list_of(m, "files"):
+            if isinstance(row, dict):
+                _check_each(bounds, [row.get("staged")], "files[].staged")
+                if not decision_targets([row]):  # that row halts the run before its target is opened
+                    _check_each(bounds, [row.get("target")], "files[].target")
+        _check_each(bounds, _list_of(m, "synth_results"), "synth_results")
+        _check_each(bounds, [m.get("prepared")], "prepared")
+        for key, fields in (("deletions", ("artifact_path", "citation_target")), ("archive", ("src", "dst"))):
+            for row in _list_of(m, key):
+                if isinstance(row, dict):
+                    for field in fields:
+                        _check_each(bounds, [row.get(field)], f"{key}[].{field}")
+        wiki_dirs += [d for d in _list_of(m, "wikiDirs") if isinstance(d, str) and d]
+    _check_each(bounds, wiki_dirs, "wikiDirs")
+    register = _register_module().REGISTER_REL
+    for folder in (out_dir, repo / SCRATCH_ROOT / run_id, "docs/wiki", "docs/decisions", "state/handoffs", register,
+                   *wiki_dirs):
+        bounds.tree(folder, str(folder))
+    if path_bounds.contained(repo, out_dir) and out_dir.parent.is_dir():
+        for sibling in out_dir.parent.iterdir():
+            if sibling.name != run_id and run_id.startswith(sibling.name):
+                bounds.check(sibling / BATCHES_INDEX, "parent batches index")
+
+    leg2 = manifests[0].get("leg") == 2
+    synth = any(m.get("synth_results") for m in manifests)
+    index_file = out_dir / SHARDS_INDEX
+    prepared_files: List[Path] = []
+    if (sharded or leg2) and index_file.is_file():
+        for entry in _list_of(read_json(index_file), "shards"):
+            path = entry.get("path") if isinstance(entry, dict) else None
+            if isinstance(path, str):
+                prepared_files.append(bounds.check(out_dir / path, "shard index path"))
+    elif leg2:
+        prepared_files.append(out_dir / "prepared.json")
+    if synth and not sharded:
+        given = manifests[0].get("prepared")
+        prepared_files.append(repo / given if given else out_dir / "prepared.json")
+    for path in prepared_files:
+        if path.is_file():  # a missing one keeps its own error where it is read
+            _preflight_prepared(bounds, read_prepared(path))
+    splice = out_dir / "splice-report.json"
+    if leg2 and splice.is_file():
+        read_json(splice)
 
 
 # --------------------------------------------------------------------------- prepare
@@ -2677,22 +2905,64 @@ def _any_topic_can_write(payloads: List[dict], repo: Path, loaded: dict) -> bool
     return bool(loaded["wikiSlugs"]) or any((repo / d).is_dir() for d in loaded.get("wikiDirs") or ["docs/wiki"])
 
 
+def _drop_left_out_digests(repo: Path, bounds: path_bounds.Bounds, folder: Path, batches: List[dict]) -> None:
+    """Delete distill.scope's own copies of the documents left out here: agents may look in the run folder."""
+    if path_bounds._is_link(str(folder)):
+        return
+    digests = [d for b in batches for f, d in (b.get("digests") or {}).items()
+               if path_bounds.from_refused_sender(repo, str(f))]
+    for digest in [bounds.check(d, "digest") for d in digests]:
+        if digest.is_file() and path_bounds.contained(folder, digest):
+            digest.unlink()
+
+
+def _without_refused_senders(repo: Path, loaded: dict, nuggets: list) -> Tuple[dict, list, List[str]]:
+    """The scope and nuggets without the documents left out by sender or listed word, and their paths."""
+    out = {str(f) for b in loaded["batches"] for f in b["files"]}
+    out |= {str(n["source"]) for n in nuggets if isinstance(n, dict) and n.get("source")}
+    out = {f for f in out if path_bounds.from_refused_sender(repo, f)}
+    if not out:
+        return loaded, nuggets, []
+    batches = []
+    for batch in loaded["batches"]:
+        kept = {**batch, "files": [f for f in batch["files"] if str(f) not in out]}
+        if isinstance(batch.get("digests"), dict):
+            kept["digests"] = {f: d for f, d in batch["digests"].items() if f not in out}
+        if kept["files"]:
+            batches.append(kept)
+    if not batches:
+        raise DriverError("empty-input-batches", f"every file in this scope is left out by {path_bounds.SENDERS_KEY}, "
+                                                 f"{path_bounds.WORDS_KEY} or {path_bounds.REFUSAL_KEY}")
+    return ({**loaded, "batches": batches, "batch_count": len(batches),
+             "total_file_count": sum(len(b["files"]) for b in batches)},
+            [n for n in nuggets if not (isinstance(n, dict) and str(n.get("source")) in out)], sorted(out))
+
+
 def prepare(repo: Path, input_file: Path, nuggets_file: Optional[Path], verdicts_file: Optional[Path],
             run_id: Optional[str], out_dir: Optional[Path], store: str,
             pointer_index: Optional[Path] = None, cross_repo: Optional[List[Path]] = None) -> dict:
     timings: Dict[str, float] = {}
+    refused = path_bounds.read_refusals()
+    bounds = path_bounds.Bounds(repo, out_dir, refused)
+    for path, what in ((input_file, "--input-file"), (nuggets_file, "--nuggets"), (verdicts_file, "--verdicts"),
+                       (pointer_index, "--pointer-index"), (store, "--store")):
+        if path is not None:
+            bounds.check(path, what)
     try:
-        cross_rows = disposal_rows.cross_repo_rows_from(cross_repo or [])
+        cross_rows = disposal_rows.cross_repo_rows_from(cross_repo or [], bounds)
     except (OSError, ValueError) as exc:
         raise DriverError("unusable-input", str(exc)) from exc
     pointer_entries = load_pointer_index(pointer_index) if pointer_index else None
+    _check_each(bounds, (e["path"] for e in pointer_entries or []), "pointer index path")
     t = time.perf_counter()
+    _preflight_input_shards(bounds, input_file)
     loaded = load_input(input_file)
     timings["load"] = time.perf_counter() - t
     run_id = check_run_id(run_id or loaded.get("runId") or new_run_id())
+    if out_dir is None:  # the default run folder is no --out-dir: a link may not take it out of the repo
+        bounds.check(repo / SCRATCH_ROOT / run_id, "run folder")
     out_dir = out_dir or repo / SCRATCH_ROOT / run_id
-    out_dir.mkdir(parents=True, exist_ok=True)
-    _clear_batches(out_dir, run_id)
+    bounds = path_bounds.Bounds(repo, out_dir, refused)
 
     nuggets: List[dict] = []
     if nuggets_file:
@@ -2701,16 +2971,27 @@ def prepare(repo: Path, input_file: Path, nuggets_file: Optional[Path], verdicts
         if not isinstance(nuggets, list):
             raise DriverError("unusable-input", "nuggets file must hold a list or {nuggets: [...]}")
     verdicts = read_json(verdicts_file) if verdicts_file else None
+    _preflight_scope(bounds, repo, out_dir, run_id, loaded, nuggets)
+    _drop_left_out_digests(repo, bounds, Path(input_file).parent / "digest", loaded["batches"])
+    loaded, nuggets, left_out = _without_refused_senders(repo, loaded, nuggets)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    _clear_batches(out_dir, run_id, repo)
     if cross_rows:
         loaded = {**loaded, "crossRepoDispositions": cross_rows}
     run = functools.partial(_prepare_run, repo, verdicts=verdicts, store=store, pointer_entries=pointer_entries,
                             pointer_index=pointer_index)
+    listed = {"refused_repos_listed": len(refused), "refused_senders_listed": len(path_bounds.senders()),
+              "refused_words_listed": len(path_bounds.path_words()), "left_out_by_sender": left_out}
     try:
-        return run(loaded, nuggets=nuggets, run_id=run_id, out_dir=out_dir, timings=timings)
+        return {**run(loaded, nuggets=nuggets, run_id=run_id, out_dir=out_dir, timings=timings), **listed}
     except DriverError as exc:
         if exc.code != "launch-over-cap":
             raise
-        return _prepare_batches(run, input_file, loaded, nuggets, run_id, out_dir, exc)
+        if not path_bounds.contained(repo, out_dir.parent):
+            child = out_dir.parent / f"{run_id}-b1"
+            raise path_bounds.PathRefusal(path_bounds.ESCAPES, f"this scope needs cutting into batch folders beside "
+                                          f"--out-dir, such as {str(child)!r}, outside the repo and the run folder")
+        return {**_prepare_batches(run, input_file, loaded, nuggets, run_id, out_dir, exc), **listed}
 
 
 def _prepare_run(repo: Path, loaded: dict, *, nuggets: List[dict], verdicts: object, run_id: str, out_dir: Path,
@@ -2794,9 +3075,10 @@ def _prepare_run(repo: Path, loaded: dict, *, nuggets: List[dict], verdicts: obj
     prepared = {
         **loaded,
         "judgmentPrecheck": precheck,
+        "citing": citing_files(repo, (str(f) for b in loaded["batches"] for f in b["files"])),
         "synth": synth,
         "runId": run_id,
-        "repoRoot": loaded.get("repoRoot") or str(repo),
+        "repoRoot": str(repo),
         "clusters": clusters,
         "dropped_nuggets": [n.get("id") for n in dropped],
         "lifted_nuggets": len(lifted),
@@ -2862,13 +3144,14 @@ def _drop_prepared(run_dir: Path) -> None:
         stale.unlink(missing_ok=True)
 
 
-def _clear_batches(out_dir: Path, run_id: str) -> None:
+def _clear_batches(out_dir: Path, run_id: str, repo: Path) -> None:
     """Remove the prepared files of the batches an earlier prepare of this run named, and its index."""
     index = out_dir / BATCHES_INDEX
     if not index.is_file():
         return
     old = read_json(index)
-    for entry in (old.get("batches") or []) if isinstance(old, dict) else []:
+    siblings = path_bounds.contained(repo, out_dir)  # beside an outside run folder nothing is looked at
+    for entry in (old.get("batches") or []) if siblings and isinstance(old, dict) else []:
         name = str(entry.get("run_id", "")) if isinstance(entry, dict) else ""
         if name.startswith(f"{run_id}-b") and _RUN_ID_RE.match(name):
             _drop_prepared(out_dir.parent / name)
@@ -2998,8 +3281,12 @@ def _h1(text: str) -> str:
     return m.group(1).strip().lower() if m else ""
 
 
-def _batch_parent(run_id: str, out_dir: Path) -> Optional[Tuple[Path, dict, int]]:
-    """(index path, index, position) when `run_id` is a batch a prefix-named sibling run dir's index lists."""
+def _batch_parent(run_id: str, out_dir: Path, repo: Path) -> Optional[Tuple[Path, dict, int]]:
+    """(index path, index, position) when `run_id` is a batch a prefix-named sibling run dir's index lists.
+
+    A run folder outside the repo has no siblings to look at."""
+    if not path_bounds.contained(repo, out_dir):
+        return None
     for sibling in sorted(out_dir.parent.iterdir()):
         path = sibling / BATCHES_INDEX
         if sibling.name == run_id or not run_id.startswith(sibling.name) or not path.is_file():
@@ -3067,7 +3354,7 @@ def _resolve_bin(bin_name: str, override: Optional[str]) -> Optional[List[str]]:
     """argv for a settings-home CLI: the override, else PATH, else <settings-home>/bin; None when absent."""
     if override:
         return [sys.executable, override] if override.endswith(".py") else [override]
-    found = shutil.which(bin_name)
+    found = path_bounds.find_program(bin_name)
     if found:
         return [found]
     home = os.environ.get("COORDINATOR_SETTINGS_HOME") or str(Path.home() / ".agent-coordinator-settings")
@@ -3140,9 +3427,21 @@ def _tracked_among(repo: Path, paths: List[str]) -> List[str]:
     return sorted(set(tracked))
 
 
+def _holds_no_listed_repo(bounds: path_bounds.Bounds, repo: Path, planned: List[str]) -> None:
+    """PathRefusal when a planned folder holds a listed repo or a worktree of one; a link is deleted, not followed."""
+    if not len(path_bounds.refusals()):
+        return
+    for rel in planned:
+        for folder, names, _ in os.walk(repo / rel):
+            names[:] = [n for n in names if not os.path.islink(os.path.join(folder, n))]
+            for name in names:
+                bounds.not_listed(Path(folder, name), f"planned scratch deletion {rel!r}")
+
+
 def scratch_drop(repo: Path, invoke: Optional[List[str]], dry_run: bool) -> dict:
     """fleet.scratch_hygiene cadence distill: dry run first, apply only with hold_pending_marker and only when
-    no planned deletion is git-tracked; an unanswerable tracked check refuses the apply too."""
+    every planned deletion is inside the repo, neither in nor around a listed repo, and not git-tracked; an
+    unanswerable check refuses the apply too."""
     if invoke is None:
         return {"status": "unavailable", "detail": "coordinator-invoke not found"}
 
@@ -3168,6 +3467,13 @@ def scratch_drop(repo: Path, invoke: Optional[List[str]], dry_run: bool) -> dict
     planned = _planned_deletions(rows)
     if planned:
         try:
+            bounds = path_bounds.Bounds(repo)
+            _check_each(bounds, planned, "planned scratch deletion")
+            _holds_no_listed_repo(bounds, repo, planned)
+        except path_bounds.PathRefusal as exc:
+            return {"status": "refused", "applied": False, "summary": summary, "reason": exc.code,
+                    "detail": exc.detail}
+        try:
             tracked = _tracked_among(repo, planned)
         except (subprocess.SubprocessError, OSError) as exc:
             return {"status": "refused", "applied": False, "summary": summary, "reason": "tracked-check-failed",
@@ -3183,6 +3489,15 @@ def scratch_drop(repo: Path, invoke: Optional[List[str]], dry_run: bool) -> dict
     return {"status": "applied", "applied": True, "exit": rc, "summary": summary}
 
 
+_LIST_ITEM = re.compile(r"(?:[-*+]|\d+[.)])\s")
+
+
+def _covers(text: str) -> str:
+    """What to say of a page that is all lists: its first section headings, or nothing."""
+    heads = [_nav_plain(h.strip()) for h in re.findall(r"^## +(.+)$", text, flags=re.M)][:3]
+    return f"Covers: {'; '.join(heads)}." if heads else ""
+
+
 def _summary_line(staged_text: str) -> str:
     # Provenance frontmatter precedes the body on every harvested page; its keys are not a summary.
     lines = staged_text.splitlines()
@@ -3191,9 +3506,9 @@ def _summary_line(staged_text: str) -> str:
         lines = lines[end + 1:] if end is not None else lines
     for line in lines:
         s = line.strip()
-        if s and not s.startswith(("#", "---", "<!--", "|", "```", _MARKER_PREFIX)):
+        if s and not s.startswith(("#", "---", "<!--", "|", "```", _MARKER_PREFIX)) and not _LIST_ITEM.match(s):
             return s[:160].replace("|", "/")
-    return "(no summary)"
+    return _covers(staged_text)[:160].replace("|", "/") or "(no summary)"
 
 
 def index_regen(new_targets: List[Tuple[str, str]], repo: Path, wiki_dirs: List[str], dry_run: bool) -> List[dict]:
@@ -3262,10 +3577,13 @@ def _register_module() -> types.ModuleType:
     return mod
 
 
-def register_rows(targets: List[str], repo: Path, dry_run: bool) -> List[dict]:
-    """One unclassified register row per newly created wiki file; each entry reports its action."""
+def register_rows(targets: List[str], repo: Path, dry_run: bool,
+                  bounds: Optional[path_bounds.Bounds] = None) -> List[dict]:
+    """One unclassified register row per newly created wiki file; each entry reports its action. A file
+    `bounds` refuses gives a `failed` entry carrying `refused: <code>`."""
     if not targets:
         return []
+    bounds = bounds or path_bounds.Bounds(repo)
     rcr = _register_module()
     root = repo / rcr.REGISTER_REL
     header = root / rcr.HEADER_NAME
@@ -3280,6 +3598,8 @@ def register_rows(targets: List[str], repo: Path, dry_run: bool) -> List[dict]:
             continue
         try:
             shard = root / rcr.shard_name(target)
+            bounds.check(header, "register header")
+            bounds.check(shard, "register shard")
             if shard in pending:
                 text = pending[shard]
             elif shard.is_file():
@@ -3303,6 +3623,8 @@ def register_rows(targets: List[str], repo: Path, dry_run: bool) -> List[dict]:
                         "action": "would-add" if dry_run else "added"})
         except (OSError, ValueError) as exc:
             out.append({"target": target, "action": "failed", "error": f"{type(exc).__name__}: {exc}"[:300]})
+        except path_bounds.PathRefusal as exc:
+            out.append({"target": target, "action": "failed", "error": exc.detail[:300], "refused": exc.code})
     return out
 
 
@@ -3312,7 +3634,7 @@ def _nav_plain(text: str) -> str:
 
 
 def _nav_title_summary(text: str, stem: str) -> Tuple[str, str]:
-    """(title, first sentence) of a page, as the index generator reads them."""
+    """(title, first sentence) of a page; one with no prose is described by its section headings."""
     lines = text.replace("\r\n", "\n").split("\n")
     idx = 0
     if lines[0].strip() == "---":
@@ -3331,9 +3653,11 @@ def _nav_title_summary(text: str, stem: str) -> Tuple[str, str]:
     para = ""
     for block in "\n".join(lines[start:]).split("\n\n"):
         block = block.strip()
-        if block and not block.startswith(("#", "<!--", "```", "|", _MARKER_PREFIX)):
+        if block and not block.startswith(("#", "<!--", "```", "|", _MARKER_PREFIX)) and not _LIST_ITEM.match(block):
             para = block
             break
+    if not para:
+        return title or stem, _covers(text)
     para = _nav_plain(re.sub(r"^\s*>\s?", "", para, flags=re.MULTILINE))
     para = re.sub(r"(\*\*|__|\*|`)(?=\S)(.+?)(?<=\S)\1", lambda m: m.group(2), " ".join(para.split()))
     found = re.match(r"^(.*?[.!?])(\s|$)", para)
@@ -3394,25 +3718,32 @@ class _WikiNav:
     `changes` holds uncommitted file texts (None deletes); `commit` writes them.
     """
 
-    def __init__(self, repo: Path, wiki_dir: str, texts: Dict[str, str], dry_run: bool) -> None:
+    def __init__(self, repo: Path, wiki_dir: str, texts: Dict[str, str], dry_run: bool,
+                 bounds: path_bounds.Bounds) -> None:
         self.repo, self.root, self.texts, self.dry_run = repo, wiki_dir, texts, dry_run
+        self.bounds = bounds
         self.pending: Dict[str, Optional[str]] = {}
         self.changes: Dict[str, Optional[str]] = {}
         self.written: List[str] = []
-        raw = (repo / wiki_dir / "_index.md").read_bytes()
+        raw = self._file(f"{wiki_dir}/_index.md").read_bytes()
         self.nl = "\r\n" if b"\r\n" in raw else "\n"
+
+    def _file(self, rel: str) -> Path:
+        """`repo / rel`, checked; every open and write goes through here."""
+        self.bounds.check(self.repo / rel, "wiki index file")
+        return self.repo / rel
 
     def _read(self, rel: str) -> Optional[str]:
         for store in (self.changes, self.pending):
             if rel in store:
                 return store[rel]
-        path = self.repo / rel
+        path = self._file(rel)
         return path.read_bytes().decode("utf-8") if path.is_file() else None
 
     def _page(self, rel: str) -> Optional[Tuple[str, str]]:
         text = self.texts.get(rel)
         if text is None:
-            path = self.repo / self.root / rel
+            path = self._file(f"{self.root}/{rel}")
             if not path.is_file():
                 return None
             text = path.read_bytes().decode("utf-8")
@@ -3448,8 +3779,9 @@ class _WikiNav:
                 found = _NAV_LINK.search(line)
                 if not line.startswith("- ") or not found:
                     continue
-                part = self._read(f"{base}/{found.group(1)}")
-                if part is None or not _NAV_PART.match(found.group(1)):
+                self._file(f"{base}/{found.group(1)}")  # an escaping link halts, part name or not
+                part = self._read(f"{base}/{found.group(1)}") if _NAV_PART.match(found.group(1)) else None
+                if part is None:
                     raise ValueError(f"{base}/_index.md links an unreadable part {found.group(1)}")
                 rows = part.replace("\r\n", "\n").split("\n")
                 first = next((i for i, l in enumerate(rows) if l.startswith("- ")), len(rows))
@@ -3537,6 +3869,8 @@ class _WikiNav:
     def commit(self) -> Tuple[List[str], List[str]]:
         """Write (or, on a dry run, keep) the staged changes; returns (changed paths, those newly created)."""
         paths = sorted(self.changes)
+        for rel in paths:  # all before the first write
+            self._file(rel)
         created = [rel for rel in paths if self.changes[rel] is not None and rel not in self.pending
                    and not (self.repo / rel).is_file()]
         if not self.dry_run:
@@ -3553,12 +3887,14 @@ class _WikiNav:
         return paths, created
 
 
-def wiki_index_entries(new_targets: List[Tuple[str, str]], repo: Path, wiki_dirs: List[str],
-                       dry_run: bool) -> Tuple[List[dict], List[str]]:
+def wiki_index_entries(new_targets: List[Tuple[str, str]], repo: Path, wiki_dirs: List[str], dry_run: bool,
+                       bounds: Optional[path_bounds.Bounds] = None) -> Tuple[List[dict], List[str]]:
     """Add each newly minted page to the `_index.md` files covering it; returns (entries, files written).
 
-    A wiki dir without a root `_index.md` gets none.
+    A wiki dir without a root `_index.md` gets none. A file `bounds` refuses gives a `failed` entry carrying
+    `refused: <code>`.
     """
+    bounds = bounds or path_bounds.Bounds(repo)
     out: List[dict] = []
     navs: Dict[str, _WikiNav] = {}
     for target, _ in new_targets:
@@ -3575,7 +3911,7 @@ def wiki_index_entries(new_targets: List[Tuple[str, str]], repo: Path, wiki_dirs
             if nav is None:
                 texts = {t[len(wiki_dir) + 1:]: text for t, text in new_targets
                          if dry_run and t.startswith(wiki_dir + "/")}
-                nav = navs[wiki_dir] = _WikiNav(repo, wiki_dir, texts, dry_run)
+                nav = navs[wiki_dir] = _WikiNav(repo, wiki_dir, texts, dry_run, bounds)
             nav.changes = {}
             nav.add(target[len(wiki_dir) + 1:])
             paths, created = nav.commit()
@@ -3583,6 +3919,8 @@ def wiki_index_entries(new_targets: List[Tuple[str, str]], repo: Path, wiki_dirs
             out.append({"target": target, "action": action, "indexes": paths, "created": created})
         except (OSError, ValueError) as exc:
             out.append({"target": target, "action": "failed", "error": f"{type(exc).__name__}: {exc}"[:300]})
+        except path_bounds.PathRefusal as exc:
+            out.append({"target": target, "action": "failed", "error": exc.detail[:300], "refused": exc.code})
     return out, sorted({p for nav in navs.values() for p in nav.written})
 
 
@@ -3615,12 +3953,15 @@ def _engine_seam() -> types.ModuleType:
 
 
 def _engine_roots() -> List[Path]:
-    """The published engine checkout, where much of the code a finding names lives; empty when none answers."""
+    """The published engine checkout, where much of the code a finding names lives; empty when none answers or
+    the machine-local refusal list holds it."""
     try:
         root = _engine_seam().resolve_agent_klabauter_root()
     except Exception:  # noqa: BLE001 -- an unresolvable engine only narrows the name check
         return []
-    return [Path(root)] if root else []
+    if not root or path_bounds.refusals().holding(Path(root).resolve()) is not None:
+        return []
+    return [Path(root)]
 
 
 def _load_run_watermark() -> types.ModuleType:
@@ -3744,7 +4085,7 @@ def _assemble_disposal(repo: Path, run_id: str, out_dir: Path, prepared: dict, s
         repo, run_id, files, _disposal_dispositions(prepared, synth_report, repo, repo / store),
         prepared.get("classifiedFiles") or [], prepared.get("logRoots"),
         prepared.get("crossRepoDispositions") or [], unresolved,
-        disposal_rows.engine_op(resolve_invoke(invoke_bin), repo))
+        disposal_rows.engine_op(resolve_invoke(invoke_bin), repo), path_bounds.Bounds(repo, out_dir))
     path = out_dir / "disposal-rows.json"
     write_json(path, {"run_id": run_id, **result})
     return result, path
@@ -3793,6 +4134,10 @@ def finalize(repo: Path, manifest_file: Union[Path, List[Path]], run_id: Optiona
     A batch of a cut run (listed in its parent's BATCHES_INDEX) is marked finalized there once its
     pages promote; the parent's watermark is promoted only when every batch is."""
     paths = manifest_file if isinstance(manifest_file, list) else [manifest_file]
+    refused_list = path_bounds.read_refusals()
+    bounds = path_bounds.Bounds(repo, out_dir, refused_list)
+    _check_each(bounds, paths, "--manifest")
+    bounds.check(store, "--store")
     loaded = [read_json(p) for p in paths]
     if not all(isinstance(m, dict) for m in loaded):
         raise DriverError("unusable-input", "manifest must be an object")
@@ -3812,7 +4157,10 @@ def finalize(repo: Path, manifest_file: Union[Path, List[Path]], run_id: Optiona
     leg2 = manifest.get("leg") == 2
     sharded = len(loaded) > 1 or (stamp_count > 1 and not leg2)  # leg 2 resumes shard 0 alone
     run_id = check_run_id(run_id or manifest.get("run_id") or new_run_id())
+    if out_dir is None:
+        bounds.check(repo / SCRATCH_ROOT / run_id, "run folder")
     out_dir = out_dir or repo / SCRATCH_ROOT / run_id
+    _preflight_finalize(path_bounds.Bounds(repo, out_dir, refused_list), loaded, repo, out_dir, run_id, sharded)
     out_dir.mkdir(parents=True, exist_ok=True)
     shards_index: Optional[dict] = None
     if sharded:
@@ -3823,7 +4171,14 @@ def finalize(repo: Path, manifest_file: Union[Path, List[Path]], run_id: Optiona
         write_json(out_dir / "merged-manifest.json", manifest)
     rows = list(manifest.get("files") or [])
     timings: Dict[str, float] = {}
-    report: dict = {"run_id": run_id, "agent_spawns": 0, "dry_run": dry_run, "halted": None, "phases": {}}
+    report: dict = {"run_id": run_id, "agent_spawns": 0, "dry_run": dry_run, "halted": None,
+                    "refused_repos_listed": len(refused_list), "phases": {}}
+    listed = path_bounds.listed_under(repo)
+    if listed:
+        report["refused_folders"] = [
+            {"path": folder, "code": path_bounds.ESCAPES,
+             "detail": f"{folder!r} is on {path_bounds.REFUSAL_KEY}; name checks and quoted paths skip it"}
+            for folder in listed]
 
     def finish() -> dict:
         report["timings"] = {k: round(v, 4) for k, v in timings.items()}
@@ -3838,7 +4193,7 @@ def finalize(repo: Path, manifest_file: Union[Path, List[Path]], run_id: Optiona
                    for p in manifest["synth_results"]]
         prepared_path = manifest.get("prepared")
         prepared = (read_sharded_prepared(shards_index, out_dir) if shards_index is not None
-                    else read_prepared(Path(prepared_path) if prepared_path else out_dir / "prepared.json"))
+                    else read_prepared(repo / prepared_path if prepared_path else out_dir / "prepared.json"))
         spliced_rows, synth_report = apply_synth(results, prepared, repo, out_dir)
         have = {r["target"] for r in rows}
         rows += [r for r in spliced_rows if r["target"] not in have]
@@ -3856,7 +4211,7 @@ def finalize(repo: Path, manifest_file: Union[Path, List[Path]], run_id: Optiona
         return finish()
 
     t = time.perf_counter()
-    batch = _batch_parent(run_id, out_dir)
+    batch = _batch_parent(run_id, out_dir, repo)
     own = frozenset(t for e in batch[1]["batches"][:batch[2]] for t in e.get("promoted") or []) if batch else frozenset()
     collisions = collision_check(rows, repo, repo / store, own)
     timings["collision-check"] = time.perf_counter() - t
@@ -3894,10 +4249,15 @@ def finalize(repo: Path, manifest_file: Union[Path, List[Path]], run_id: Optiona
                 {"phase": "nugget-outcomes", "warning": report["phases"]["nugget-outcomes"]["status"]})
     if synth_report is not None:
         t = time.perf_counter()
-        disposal, rows_path = _assemble_disposal(repo, run_id, out_dir, prepared, synth_report, store, invoke_bin,
-                                                 set())
-        synth_report["disposal"] = {"status": disposal["status"], "rows": disposal["rows"]}
-        report["disposal_rows"] = rows_path.as_posix()
+        try:
+            disposal, rows_path = _assemble_disposal(repo, run_id, out_dir, prepared, synth_report, store, invoke_bin,
+                                                     set())
+        except path_bounds.PathRefusal as exc:  # pages are promoted: the later phases still index them
+            synth_report["disposal"] = {"error": exc.detail}
+            report["halted"], report["detail"] = exc.code, exc.detail
+        else:
+            synth_report["disposal"] = {"status": disposal["status"], "rows": disposal["rows"]}
+            report["disposal_rows"] = rows_path.as_posix()
         timings["disposal"] = time.perf_counter() - t
     if not dry_run:
         if not leg2:  # leg 2 reads leg 1's splice report; it must survive this call
@@ -3933,12 +4293,18 @@ def finalize(repo: Path, manifest_file: Union[Path, List[Path]], run_id: Optiona
         else:
             leg_prepared = read_prepared(out_dir / "prepared.json")
         splice = read_json(out_dir / "splice-report.json")
-        disposal, rows_path = _assemble_disposal(repo, run_id, out_dir, leg_prepared, splice, store, invoke_bin,
-                                                 _unresolved_sources(out_dir, leg_prepared))
-        report["disposal"] = {"status": disposal["status"], "rows": len(disposal["rows"])}
-        report["disposal_rows"] = rows_path.as_posix()
-        dels = [{"artifact_path": r["artifact_path"], "citation_target": r["citation_target"]}
-                for r in disposal["rows"] if r["disposition"] == "DELETE"]
+        try:
+            disposal, rows_path = _assemble_disposal(repo, run_id, out_dir, leg_prepared, splice, store, invoke_bin,
+                                                     _unresolved_sources(out_dir, leg_prepared))
+        except path_bounds.PathRefusal as exc:
+            report["disposal"] = {"error": exc.detail}
+            report["halted"], report["detail"] = exc.code, exc.detail
+            dels = []
+        else:
+            report["disposal"] = {"status": disposal["status"], "rows": len(disposal["rows"])}
+            report["disposal_rows"] = rows_path.as_posix()
+            dels = [{"artifact_path": r["artifact_path"], "citation_target": r["citation_target"]}
+                    for r in disposal["rows"] if r["disposition"] == "DELETE"]
     confirmed: Dict[str, bool] = {}
     if dels:
         cite_file = out_dir / "citation-spec.json"
@@ -3980,10 +4346,11 @@ def finalize(repo: Path, manifest_file: Union[Path, List[Path]], run_id: Optiona
     wiki_dirs = list(manifest.get("wikiDirs") or ["docs/wiki"])
     new_targets = [(r["target"], texts[r["target"]]) for r in rows if r["target"] not in pre_existing]
     report["phases"]["index"] = index_regen(new_targets, repo, wiki_dirs, dry_run)
-    report["phases"]["wiki-index"], index_files = wiki_index_entries(new_targets, repo, wiki_dirs, dry_run)
+    checked = path_bounds.Bounds(repo, out_dir, refused_list)
+    report["phases"]["wiki-index"], index_files = wiki_index_entries(new_targets, repo, wiki_dirs, dry_run, checked)
     # A created index file is a wiki file too and needs its own row, so the register phase runs second.
     created = [p for e in report["phases"]["wiki-index"] for p in e.get("created", [])]
-    report["phases"]["register"] = register_rows([t for t, _ in new_targets] + created, repo, dry_run)
+    report["phases"]["register"] = register_rows([t for t, _ in new_targets] + created, repo, dry_run, checked)
     timings["index"] = time.perf_counter() - t
     unclassified = [e["target"] for e in report["phases"]["register"] if e["action"] in ("added", "would-add")]
     if unclassified:
@@ -3993,11 +4360,15 @@ def finalize(repo: Path, manifest_file: Union[Path, List[Path]], run_id: Optiona
                   + "/DIRECTORY_GUIDE.md" for e in report["phases"]["index"] if e["action"] == "added"]
         shards = [e["shard"] for e in report["phases"]["register"] if e["action"] == "added"]
         report["commit_paths"] = sorted({*report["commit_paths"], *guides, *shards, *index_files})
-    failures = [{"phase": phase, "target": e["target"], "error": e["error"]}
+    failures = [{"phase": phase, "target": e["target"], "error": e["error"],
+                 **({"refused": e["refused"]} if "refused" in e else {})}
                 for phase in ("register", "wiki-index")
                 for e in report["phases"][phase] if e["action"] == "failed"]
     if failures:
         report["failures"] = failures
+    refusal = next((f for f in failures if "refused" in f), None)
+    if refusal and not report["halted"]:
+        report["halted"], report["detail"] = refusal["refused"], refusal["error"]
     if unconfirmed and not report["halted"]:
         report["halted"] = "unconfirmed-citation"
     if failures and not report["halted"]:
@@ -4007,8 +4378,67 @@ def finalize(repo: Path, manifest_file: Union[Path, List[Path]], run_id: Optiona
 
 # --------------------------------------------------------------------------- cli
 
+def sort_memos(repo: Path, list_file: str) -> dict:
+    """The listed memos split by path_bounds.from_refused_sender."""
+    bounds = path_bounds.Bounds(repo)
+    try:
+        raw = sys.stdin.read() if list_file == "-" else bounds.check(list_file, "--list-file").read_text(encoding="utf-8-sig")
+    except (OSError, UnicodeDecodeError) as exc:
+        raise DriverError("unusable-input", f"--list-file: {exc}") from exc
+    memos = [line.strip() for line in raw.splitlines() if line.strip()]
+    if not memos:
+        raise DriverError("unusable-input", "--list-file names no memo")
+    for memo in memos:
+        if not bounds.check(memo, "memo").is_file():
+            raise DriverError("unusable-input", f"no such memo: {memo}")
+    left_out = [m for m in memos if path_bounds.from_refused_sender(repo, m)]
+    return {"status": "ok", "refused_senders_listed": len(path_bounds.senders()),
+            "refused_words_listed": len(path_bounds.path_words()),
+            "memos": [m for m in memos if m not in left_out], "left_out": left_out}
+
+
+def check_run(repo: Path, run_id: str, input_file: Path, transcripts: List[Path], out_dir: Optional[Path]) -> dict:
+    run_dir = out_dir or repo / SCRATCH_ROOT / check_run_id(run_id)
+    bounds = path_bounds.Bounds(repo, run_dir)
+    bounds.check(input_file, "--input-file")
+    for folder in transcripts:
+        bounds.transcript(folder)
+    bounds.tree(run_dir, "run folder")
+    if not path_bounds.senders() and not path_bounds.path_words():
+        raise DriverError("no-repos-listed", f"{path_bounds.SENDERS_KEY}, {path_bounds.WORDS_KEY} and "
+                                             f"{path_bounds.REFUSAL_KEY} are all unset here, so there is nothing to look for")
+    prepared = [read_prepared(p) for p in sorted(run_dir.glob("prepared*.json"))]
+    if not prepared:
+        raise DriverError("unusable-input", f"no prepared.json in {run_dir}")
+    files = [str(f) for b in load_input(input_file)["batches"] for f in b["files"]]
+    scope = read_json(input_file)
+    unfiltered = [input_file] + [input_file.parent / f for f in scope.get("batchFiles") or []]
+    log_roots = [r for r in scope.get("logRoots") or run_check.LOG_ROOTS if path_bounds.contained(repo, repo / r)]
+    found = run_check.check(repo, run_id, run_dir, transcripts, files, prepared, log_roots, unfiltered)
+    if not found["transcripts"]:
+        raise DriverError("unusable-input", "no transcript in the --transcript-dir folders")
+    failed = [k for k in ("still_given", "opened_outside_list", "name_hits") if found[k]]
+    return {"status": "error" if failed else "ok", "run_id": run_id, **found,
+            **({"halted": "run-check-failed", "detail": ", ".join(failed)} if failed else {})}
+
+
+_WIKI_INDEX_KEYS = ("wikiSlugs", "wikiSlugsPacked")  # the names of existing wiki pages, without their folder
+
+
+def _halt_on_refused_sender(repo: Path, texts: List[str], wiki_dirs: List[str]) -> None:
+    """Wiki pages are not judged: prepare on this machine names the same ones as candidates."""
+    named = {m for text in texts for m in re.findall(r"[^\s\"'`()\[\]<>,;|]+\.(?:md|ya?ml)\b", text)}
+    hits = sorted(m for m in named if not m.startswith(tuple(d.rstrip("/") + "/" for d in wiki_dirs))
+                  and path_bounds.from_refused_sender(repo, m))
+    if hits:
+        raise DriverError("refused-sender", f"prepared on a machine that does not leave out {hits[0]!r}"
+                          f"{f' and {len(hits) - 1} more' if hits[1:] else ''}: run prepare on this machine instead")
+
+
 def rebase_prepared(repo: Path, input_file: Path, expected_sha256: str) -> dict:
     try:
+        bounds = path_bounds.Bounds(repo, refused=path_bounds.refusals())
+        bounds.not_listed(input_file.absolute(), "--input-file")  # may lie outside the repo, never in a listed one
         original = input_file.read_bytes()
         source_sha = hashlib.sha256(original).hexdigest()
         if source_sha != expected_sha256.lower():
@@ -4020,10 +4450,10 @@ def rebase_prepared(repo: Path, input_file: Path, expected_sha256: str) -> dict:
         source_root = prepared["repoRoot"]
         pure_path = PureWindowsPath if PureWindowsPath(source_root).drive else PurePosixPath
         old_run = pure_path(source_root) / SCRATCH_ROOT / run_id
-        new_run = (repo / SCRATCH_ROOT / run_id).resolve()
+        new_run = bounds.not_listed(repo / SCRATCH_ROOT / run_id, "run folder")
         if not pure_path(source_root).is_absolute() or not new_run.is_relative_to(repo):
             raise ValueError("source or destination run root is invalid")
-        if not (new_run / "input.json").is_file():
+        if not bounds.check(new_run / "input.json", "input.json").is_file():
             raise ValueError("destination is missing the transferred scope input.json")
 
         def rebase(path: str) -> str:
@@ -4031,7 +4461,7 @@ def rebase_prepared(repo: Path, input_file: Path, expected_sha256: str) -> dict:
             relative = path_from_source.relative_to(old_run) if path_from_source.is_absolute() else path_from_source
             if not relative.parts or ".." in relative.parts or relative.anchor:
                 raise ValueError(f"invalid path in prepared synth input: {path}")
-            target = new_run.joinpath(*relative.parts).resolve()
+            target = bounds.not_listed(new_run.joinpath(*relative.parts), "prepared synth input")
             if not target.is_relative_to(new_run) or not target.is_file():
                 raise ValueError(f"destination synth input missing or outside the run: {relative}")
             return target.as_posix()
@@ -4039,12 +4469,18 @@ def rebase_prepared(repo: Path, input_file: Path, expected_sha256: str) -> dict:
         synth = prepared["synth"]
         batches = [rebase(path) for path in synth["batches"]]
         topics = {topic: rebase(path) for topic, path in synth["topic_files"].items()}
+        if path_bounds.senders() or path_bounds.path_words():
+            _halt_on_refused_sender(repo, [json.dumps({k: v for k, v in prepared.items() if k not in _WIKI_INDEX_KEYS},
+                                                      ensure_ascii=False)] + [
+                Path(p).read_text(encoding="utf-8") for p in [*batches, *topics.values()]],
+                                    prepared.get("wikiDirs") or ["docs/wiki"])
         updated = {**prepared, "repoRoot": repo.as_posix(),
                    "synth": {**synth, "batches": batches, "topic_files": topics}}
         serialized = (json.dumps(updated, indent=2, sort_keys=True) + "\n").encode("utf-8")
         output = new_run / input_file.name
         if output.is_symlink():
             raise ValueError(f"destination prepared file is a symlink: {output}")
+        bounds.check(output, "destination prepared file")
         try:
             with output.open("xb") as stream:
                 stream.write(serialized)
@@ -4065,6 +4501,17 @@ def main(argv: List[str]) -> int:
     rebase.add_argument("--repo-root", required=True)
     rebase.add_argument("--input-file", required=True)
     rebase.add_argument("--sha256", required=True)
+    ask = sub.add_parser("check-allowed")
+    ask.add_argument("--repo-root", required=True)
+    sort = sub.add_parser("memos")
+    sort.add_argument("--repo-root", required=True)
+    sort.add_argument("--list-file", required=True)
+    after = sub.add_parser("check-run")
+    after.add_argument("--repo-root", required=True)
+    after.add_argument("--run-id", required=True)
+    after.add_argument("--input-file", required=True)
+    after.add_argument("--transcript-dir", required=True, action="append")
+    after.add_argument("--out-dir")
     gather = sub.add_parser("collect")
     gather.add_argument("--repo-root", required=True)
     gather.add_argument("--run-id", required=True)
@@ -4095,15 +4542,39 @@ def main(argv: List[str]) -> int:
     out_dir_arg = getattr(ns, "out_dir", None)
     out_dir = Path(out_dir_arg).resolve() if out_dir_arg else None
     try:
+        path_bounds.refuse_local_programs((Path.cwd(), repo))  # first: reading the list runs a program
+        path_bounds.read_refusals()
         if ns.cmd == "rebase-prepared":
             result = rebase_prepared(repo, Path(ns.input_file), ns.sha256)
+        elif ns.cmd == "check-allowed":
+            path_bounds.Bounds(repo)
+            result = {"status": "ok", "refused_repos_listed": len(path_bounds.refusals()),
+                      "refused_senders_listed": len(path_bounds.senders()),
+                      "refused_words_listed": len(path_bounds.path_words()),
+                      "searches_old_commits": path_bounds.may_search_old_commits(repo),
+                      "linked_run_folders": path_bounds.linked_run_folders(repo)}
+        elif ns.cmd == "memos":
+            result = sort_memos(repo, ns.list_file)
+        elif ns.cmd == "check-run":
+            result = check_run(repo, ns.run_id, Path(ns.input_file).resolve(),
+                               [Path(d).absolute() for d in ns.transcript_dir], out_dir)
         elif ns.cmd == "collect":
             run_id = check_run_id(ns.run_id)
             run_dir = out_dir or repo / SCRATCH_ROOT / run_id
             prepared_path = repo / ns.prepared if ns.prepared else run_dir / "prepared.json"
+            transcripts = [Path(d).absolute() for d in ns.transcript_dir]
+            refused = path_bounds.refusals()
+            if out_dir is None:  # the default run folder is no --out-dir: a link may not take it out of the repo
+                path_bounds.Bounds(repo, refused=refused).check(run_dir, "run folder")
+            bounds = path_bounds.Bounds(repo, run_dir, refused)
+            for folder in transcripts:
+                bounds.transcript(folder)
+            bounds.check(prepared_path, "--prepared")
+            bounds.tree(run_dir, "run folder")
+            prepared = read_prepared(prepared_path)
+            bounds.repo_root(prepared.get("repoRoot"))
             try:
-                result = workflow_collect.collect(repo, run_id, ns.transcript_dir, read_prepared(prepared_path),
-                                                  run_dir, ns.leg)
+                result = workflow_collect.collect(repo, run_id, transcripts, prepared, run_dir, ns.leg)
             except workflow_collect.CollectRefusal as exc:
                 raise DriverError(exc.code, exc.detail) from exc
         elif ns.cmd == "prepare":
@@ -4121,6 +4592,9 @@ def main(argv: List[str]) -> int:
         print(json.dumps({"status": "error", "halted": exc.code, "detail": exc.detail}))
         return 2 if exc.code in ("unusable-input", "not-a-manifest", "bad-run-id",
                               "workflow-return-not-manifest") else 1
+    except path_bounds.PathRefusal as exc:
+        print(json.dumps({"status": "error", "halted": exc.code, "detail": exc.detail}))
+        return 1
     for w in result.get("warnings") or []:
         print(f"warning: {w['phase']}: {w['warning']}: {w.get('detail')}", file=sys.stderr)
     print(json.dumps(result))

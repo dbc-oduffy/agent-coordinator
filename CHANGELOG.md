@@ -2,6 +2,27 @@
 
 All notable changes to agent-coordinator are documented here.
 
+## [0.2.0] — 2026-12-24
+
+- Needs agent-klabauter at 4ebd9c7f47fe or later; an older engine is below this plugin's floor.
+- An EM does quick work it is sure of by hand and uses the engine for anything else. On Agy the engine is the default for small work too. The "use the engine" reminder comes at every tenth code edit in a row; prose edits and reads never count.
+- An EM working alone searches the docs for a file, flag or command name before changing it, and the planner waits for the prior-art check and reads it first.
+- Most ordinary tool calls go to the engine's hook dispatcher and start no Python.
+- A Group EM may run on any supported engine. Agy, Grok, Vibe and Muse show one warning at entry.
+- Setup asks for one parent folder and sets the scratch, build and durable folders under it. Sessions are told which folder a new file belongs in, and that scratch folders can vanish at any time.
+- The general-work folder is created only on request; installs and updates never clone it.
+- State folders are filed by month, and prompts write and read there.
+- `/distill` runs on any repo not on your refused list, leaves out documents by sender, word or path, opens only files inside the repo, and deletes distilled documents by default on every system.
+- The advisory hooks for agent routing, brief method and Group EM cap grants no longer have plugin rows; the engine still answers them.
+- `/uhura` phone mode routes a phone conversation to and from the sessions on a box.
+- `/merging-to-main` checks that the merged commit rolled out, where the repo declares a check.
+- Atlas refresh updates pages from the commit the atlas was last mapped at.
+- Session start says when `hook-run` is missing, off PATH, or hangs. Before, sessions started over ssh, cron or a service skipped their guards without a word.
+- A push that fails during a turn is announced at the next prompt; Stop used to use up the alarm unseen.
+- `/group-em`, and a session started in the Group EM home, take the role on a published install.
+- A message that cannot reach another vendor's session on the same machine goes over Unimatrix instead of back to SendMessage.
+- The cloud environment page fetches the setup script from agent-klabauter. Existing cloud environments that still fetch it from the engine's old repo name need their setup script edited by hand.
+
 ## [0.1.21] — 2026-12-23
 
 - The repo research brief command takes the chunk inventory backups and prints the worker's assigned chunks and exact paths; if a backup fails it prints no brief. The scout gate checks each chunk a worker wrote against the backup taken by the brief that owns it. The scout and stub prompts forbid apply_patch `*** Add File` over an existing inventory.

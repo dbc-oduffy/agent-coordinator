@@ -1151,6 +1151,7 @@ The four top-level atlas files (`systems-index.md`, `cross-system-map.md`, `conn
 | Field | Present? | Semantics |
 |-------|----------|-----------|
 | `last_mapped:` | **required** | ISO date of the most recent full survey or refresh that produced or last updated this file. Written by `/architecture-survey` (full and refresh runs). |
+| `mapped_commit:` | optional; `systems-index.md` only | Full commit id the last passing survey mapped. Written only by `atlas_mapped_commit.py`. |
 | `mode:` | required for index/map/matrix; omitted for file-index | The survey mode string (e.g. `"full"`, `"refresh"`). `file-index.md` omits it because the original header had no Mode field. |
 | `last_attested:` | **intentionally omitted** | Top-level atlas files do NOT carry `last_attested:`. See below. |
 

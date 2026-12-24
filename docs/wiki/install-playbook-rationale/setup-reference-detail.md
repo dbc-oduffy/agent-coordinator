@@ -37,6 +37,17 @@ machine-local set repos.claude_unreal_holodeck "${PATH_VALUE}"
 
 **Do NOT write paths to `registry.local.toml` by hand-editing or heredoc.** `machine-local set` is atomic, idempotent, and sets the example for every future script that needs to populate the registry.
 
+   Then ask for one parent folder for this box's output (blank = skip). Create `scratch`, `builds` and `durable` inside
+   it and set each key that has no value yet:
+
+```bash
+machine-local set paths.scratch_root "${PARENT}/scratch"
+machine-local set paths.build_root   "${PARENT}/builds"
+machine-local set paths.durable_root "${PARENT}/durable"
+```
+
+   What each holds: [the homes](../scratch-and-temp-hygiene.md#the-homes).
+
 3. After the `repos.*` seeds, seed the machine slug (absent-only — never overwrites an existing value):
 
 ```bash

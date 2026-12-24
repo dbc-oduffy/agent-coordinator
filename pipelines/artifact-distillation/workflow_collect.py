@@ -5,9 +5,14 @@ import importlib.util
 import json
 import os
 import re
+import sys
 import tempfile
 from pathlib import Path
 from typing import Dict, List, Optional, Sequence, Union
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))  # sibling modules, however this file is loaded
+
+import path_bounds  # noqa: E402
 
 _SYNTH_LABEL = re.compile(r"synth-(\d+)")
 _REENTRY_LABEL = re.compile(r"reentry-r(\d+)-synth-(\d+)")
@@ -177,8 +182,17 @@ def collect(repo: Union[str, Path], run_id: str, transcript_dirs: Sequence[Union
     if not transcript_dirs:
         raise CollectRefusal("unusable-input", "no transcript directory given")
     repo = Path(repo)
-    prepared = _load_prepared(repo, prepared)
-    agents = _agent_results(transcript_dirs)
+    try:
+        bounds = path_bounds.Bounds(repo, out_dir)
+        # A relative transcript folder is read against the current folder, not the repo.
+        transcripts = [bounds.transcript(Path(d).absolute()) for d in transcript_dirs]
+        if not isinstance(prepared, dict):
+            prepared = bounds.check(prepared, "--prepared")
+        prepared = _load_prepared(repo, prepared)
+        bounds.repo_root(prepared.get("repoRoot"))
+    except path_bounds.PathRefusal as refusal:
+        raise CollectRefusal(refusal.code, refusal.detail) from refusal
+    agents = _agent_results(transcripts)
     shard = prepared.get("launchShard")
     wiki_dirs = prepared.get("wikiDirs") or ["docs/wiki"]
     manifest: dict = {"run_id": run_id, "files": [], "hashes": {}, "wikiDirs": wiki_dirs}

@@ -7,9 +7,11 @@ unknowable owner, an unmarked leaf and a leaf whose mark is unreadable are all l
 the key here (the audit, `coordinator/scripts/scratch_audit.py`, reports what this leaves).
 
 Invariants: only the leaf depth `<root>/<repo>/<tool>/<run_id>` is considered, so nothing at the root
-or repo level is touched; a symlink or junction is unlinked as a link and never followed; a root that
+or repo level is touched; a `<tool>` folder goes only when this pass emptied it, since an empty one it
+did not empty may be another session's new folder; a symlink or junction is unlinked as a link and never followed; a root that
 is itself a link is skipped. Bounded by a visit cap and a deadline. In-process stdlib only (no spawn,
-no console window). Fail-open: any exception is swallowed and `main` returns 0.
+no console window). Fail-open: any exception is swallowed and `main` returns 0. Each removal is appended,
+as it happens, to the engine's `<settings-home>/disk-budget/deletions.log`.
 """
 from __future__ import annotations
 
@@ -63,8 +65,22 @@ def _subdirs(path: str) -> list[str]:
     return names
 
 
+def _log_removal(path: str, reason: str) -> None:
+    """Append one line in the engine's `append_deletion_log` format; bytes are 0 because no size is measured."""
+    stamp = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    name = path.replace("\n", " ")
+    try:
+        log = _sroot._settings_home() / "disk-budget" / "deletions.log"
+        log.parent.mkdir(parents=True, exist_ok=True)
+        with open(log, "a", encoding="utf-8") as fh:
+            fh.write(f"{stamp}\t0\tscratch-owner-sweep:{reason}\t{name}\n")
+    except (OSError, UnicodeError):
+        pass
+
+
 def sweep(root: Path | None = None) -> list[str]:
-    """Delete dead-owner leaves under `root` (default `paths.scratch_root`); return `repo/tool/run_id` names."""
+    """Delete dead-owner leaves under `root` (default `paths.scratch_root`); return `repo/tool/run_id` names,
+    plus `repo/tool` for each folder that emptied."""
     resolved = _sroot._root_from_registry() if root is None else Path(root)
     if resolved is None:
         return []
@@ -81,6 +97,7 @@ def sweep(root: Path | None = None) -> list[str]:
     for repo in _subdirs(base):
         for tool in _subdirs(os.path.join(base, repo)):
             tool_dir = os.path.join(base, repo, tool)
+            removed_leaf = False
             for run_id in _subdirs(tool_dir):
                 visits -= 1
                 if visits <= 0 or time.monotonic() > deadline:
@@ -92,10 +109,16 @@ def sweep(root: Path | None = None) -> list[str]:
                 try:
                     prune._remove(leaf)
                     removed.append(f"{repo}/{tool}/{run_id}")
+                    removed_leaf = True
+                    _log_removal(leaf, "dead-owner")
                 except OSError:
                     continue
+            if not removed_leaf:
+                continue
             try:
                 os.rmdir(tool_dir)
+                removed.append(f"{repo}/{tool}")
+                _log_removal(tool_dir, "emptied-tool-dir")
             except OSError:
                 pass
     return removed

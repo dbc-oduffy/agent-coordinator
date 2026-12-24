@@ -13,9 +13,9 @@ related:
 
 ## Overview
 
-When you have multiple unrelated failures (different test files, different subsystems, different bugs), investigating them sequentially wastes time. Each investigation is independent and can happen in parallel.
+When you have multiple unrelated failures (distinct test files, subsystems, or bugs), sequential investigation wastes time; independent domains run in parallel.
 
-**Core principle:** Dispatch one agent per independent problem domain. Let them work concurrently.
+**Core principle:** Dispatch one agent per independent problem domain to work concurrently.
 
 ## Concurrency Budget
 
@@ -33,13 +33,22 @@ When you have multiple unrelated failures (different test files, different subsy
 
 Web-tool research fan-out carries no ceiling of its own beneath the Workflow cap. A uniform `429 "Server is temporarily limiting requests (not your usage limit)"` across a fan-out is a server-side throttle, not a platform gate: lower the concurrency before any re-fire (`coordinator/docs/wiki/coordinator-tripwires/` § RE-FIRE-INTO-THROTTLE). Drive research through the pipeline routes (`emit-dispatch-workflow --pipeline`), never a hand-authored harness.
 
-**Maximize utilization; memory is the real ceiling, not cores.** Because we optimize for speed, the target is to **maximize** hardware utilization without degrading the machine — not to stay under some agent count. Core count is not a cap: a CPU time-slices far more than `cores` concurrent tasks, so past `~n` agents you do not stop, you begin paying a scheduling-contention tax (returns taper, they don't cliff). CPU and GPU parallelize gracefully under that tax; the dimension that actually degrades the machine is **memory commit (RAM and VRAM)**. So the resource to be careful about is memory, and CPU/GPU saturation is fine. The cores-scaled threshold below is a first-cut proxy for "where parallel returns start tapering"; its higher-value successor — a memory-commit-aware signal — now ships as the engine repo's `coordinator/bin/probe-memory-headroom.py` (cross-platform best-effort RAM/VRAM read), wired into `fan-out-dispatch.py` as the "headroom tight" NOTE below.
+**Maximize utilization; memory is the real ceiling, not cores.** Because we optimize for speed, the target is to **maximize** hardware utilization without degrading the machine — not to stay under some agent count. Core count is not a cap: a CPU time-slices far more than `cores` concurrent tasks, so past `~n` agents you do not stop, you begin paying a scheduling-contention tax (returns taper, they don't cliff). CPU and GPU parallelize gracefully under that tax; the dimension that actually degrades the machine is **memory commit (RAM and VRAM)**. So memory is what admission is measured on: fill the box up to it, and queue only for a named, measured conflict. A CPU held at 100% is never a reason to queue; it is a sign to find the tree causing it and cap that tree's threads. The cores-scaled threshold below is a first-cut proxy for "where parallel returns start tapering"; its higher-value successor — a memory-commit-aware signal — now ships as the engine repo's `coordinator/bin/probe-memory-headroom.py` (cross-platform best-effort RAM/VRAM read), wired into `fan-out-dispatch.py` as the "headroom tight" NOTE below.
 
 **Large-wave NOTE (a speed-taper advisory, not a gate).** When a wave reaches the machine-local `fan_out.large_wave_threshold` (set once at `coordinator:install` as `3 × logical_cores`, overridable via `LARGE_WAVE_THRESHOLD` env var, fallback `16` pre-setup), `fan-out-dispatch.py` emits a soft NOTE recommending the pilot→expand ramp and reminding the EM to count orchestrator fanout. **The threshold is an advisory, not a cap** — it marks where parallel returns *may start tapering* (per the principle above), a prompt to watch throughput (and memory), not a ceiling to stop at. On the manual fan-out path — which has no automatic structural backstop — this NOTE is the sole hardware-legible signal the EM gets; framed as an offer-shaped nudge (design-as-offers — lead with the alternative, don't just flag the violation), never a HARD STOP demanding PM authorisation. The **only** HARD GATE in the fan-out path is the file-overlap collision (§ EM File-Overlap Pre-Dispatch Pass) — a real correctness gate unrelated to concurrency.
 
 **Headroom-tight NOTE (the memory-commit-aware successor signal).** Alongside the cores-proxy NOTE, `fan-out-dispatch.py` runs `probe-memory-headroom.py` and emits a *distinct* soft NOTE — phrased "memory headroom is tight", never "large wave" — whenever free RAM or free VRAM is below a floor (`fan_out.min_ram_headroom_mb` / `fan_out.min_vram_headroom_mb`, env-overridable via `FAN_OUT_MIN_{RAM,VRAM}_HEADROOM_MB`; defaults 4096 / 2048 MB). This is the higher-value signal because it fires on what *actually* degrades the machine — a loaded machine trips it regardless of wave size, so a 2-agent wave on a memory-starved box gets the nudge a core-count proxy would miss.
 
 *Why no setup-time capture for the floor keys (unlike `large_wave_threshold`):* the cores threshold is `3 × logical_cores`, so it must be machine-derived at `coordinator:install`. The memory floors are *absolute* safety margins — a healthy machine should keep ~4 GB RAM / ~2 GB VRAM free no matter how big it is — so a hardcoded universal default is correct and a per-machine capture helper would be ceremony. Operators tune via the env vars or a one-line `machine-local set` only if their workload's per-agent footprint differs. When the cores-proxy NOTE fires, it now also appends the live headroom readout. The probe degrades gracefully: an unsupported platform or absent GPU yields `unknown` and the path falls back to the cores proxy alone. VRAM is NVIDIA-only (`nvidia-smi`); the two NOTE phrasings are kept disjoint by design so the cores-proxy regression net stays valid on a tight CI runner.
+
+**Establish the dispatch shape before calling a fan-out number host-bound.** Two numbers on different dispatch paths do not measure the same thing:
+
+- A batch size handed to one in-session `Workflow({...})` script (plan-blitz takes at most 8 batons per fire) is not by itself a count of concurrent processes.
+- The detached-fire path has its own optional cross-process cap, the engine's `concurrency_cap` parameter to `workflow.fire`. It is unset by default; when a caller sets it, a fire at or above it refuses with `ConcurrencyCapExceededError`.
+
+When classifying a concurrency rule, a text-class rule names peers but computes no wrong number. A threshold-class rule is a number calibrated against a large host's headroom that is wrong on a small one. The plane that owns a number (DoE or engine) does not determine its class, and an engine-plane threshold is filed and memoed to its owner, not fixed from this repo.
+
+_Source dated 2026-09-07; only its names were checked against current code._
 
 ## Anti-Pattern: Dedicated Mechanical-Merge Slots
 

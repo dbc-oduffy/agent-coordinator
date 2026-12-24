@@ -85,6 +85,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "lib"))
+import output_tree_layout  # noqa: E402
 from frontmatter_scan import read_text, scan_frontmatter  # noqa: E402
 
 EXIT_CLEAN, EXIT_RECYCLED, EXIT_USAGE = 0, 1, 2
@@ -222,6 +223,15 @@ def _slot_order(run_dir: Path, rec: Path) -> tuple[int, int, str]:
     return (1, int(m.group(1)), slot) if m else (2, 0, slot)
 
 
+def _trail_dirs(root: Path) -> list[Path]:
+    """Run trail dirs under `root`, flat or one month folder down, in run-name order."""
+    dirs: list[Path] = []
+    for p in root.iterdir():
+        if p.is_dir():
+            dirs.extend((c for c in p.iterdir() if c.is_dir()) if output_tree_layout._MONTH_DIR.match(p.name) else (p,))
+    return sorted(dirs, key=lambda d: (d.name, str(d)))
+
+
 def scan(repo_root: Path, baton_ids, trail_root: str, exclude_run: str | None, live=None) -> tuple[list | None, str | None]:
     root = repo_root / trail_root
     if not root.is_dir():
@@ -239,7 +249,7 @@ def scan(repo_root: Path, baton_ids, trail_root: str, exclude_run: str | None, l
     # records sit in per-fire slot directories and `_slot_order` puts those in wave order, because
     # a re-plan of one baton in a later wave of the SAME run is now a second record too.
     latest: dict = {}
-    for run_dir in sorted(p for p in root.iterdir() if p.is_dir()):
+    for run_dir in _trail_dirs(root):
         if exclude_run and run_dir.name == exclude_run:
             continue
         for rec in sorted(run_dir.rglob("*.execution.md"), key=lambda r: _slot_order(run_dir, r)):

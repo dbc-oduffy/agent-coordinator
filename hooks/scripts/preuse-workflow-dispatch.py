@@ -6,8 +6,9 @@ plugin's `engine-ask` stub (`workflows/engine-ask.js`) or `bug-blitz` stub
 (`workflows/bug-blitz.js`) is the EM's submission: it is handed to the engine op the
 SUBMISSIONS table maps the stub to (`hooks.submit_engine_ask`, `hooks.submit_bug_blitz`)
 through the settings-home `hook-run` door, which emits the warp run and answers allow + a
-rewrite to the emitted script. Each stub's deny carries its own tail: retry once, then the
-hand route (engine-ask: do the work by hand; bug-blitz: run the grind by hand), filing the failure to the engine owner. Its rewrite IS the payload every leg below judges, so the receipt legs verify the
+rewrite to the emitted script. Each stub's deny carries its own next step, because an engine that was cut off may
+already have made a run: engine-ask looks in state/warp and the ask spool, retries once, then works by
+hand; bug-blitz re-submits the identical call from the same session and never goes to hand-work. Its rewrite IS the payload every leg below judges, so the receipt legs verify the
 script the call will actually fire; its envelope composes first. Any other call skips the
 stage without a spawn. Engine denies and queued receipts pass through as final replies.
 Unanswered submissions (no launcher, spawn failure, timeout, no envelope) and other answers
@@ -131,15 +132,31 @@ SUBMISSIONS: Mapping[str, str] = {
     "engine-ask": "hooks.submit_engine_ask",
     "bug-blitz": "hooks.submit_bug_blitz",
 }
-#: The hand route a denied submission names after one retry, per stub.
+#: What a denied submission names once the next step has failed too, per stub.
 _DENY_TAILS: Mapping[str, str] = {
     "hooks.submit_engine_ask": (
         "do the work by hand (dispatch the agents yourself, scoped commits) "
         "and file this failure to the engine EM."
     ),
+    "hooks.submit_bug_blitz": "file this failure to the engine EM.",
+}
+#: The next step after a submission the engine did not answer; a run may exist, so it never says "none".
+_UNREACHED_STEPS: Mapping[str, str] = {
+    "hooks.submit_engine_ask": (
+        "). Look at recent runs in state/warp and the ask spool first; if neither has it, retry once, "
+        "then do the work by hand and file this failure to the engine EM."
+    ),
     "hooks.submit_bug_blitz": (
-        "run the grind by hand (dispatch the agents yourself, scoped commits) "
-        "and file this failure to the engine EM."
+        "). Re-submit the identical call from the same session; bug rows may already exist. "
+        "If it fails again, " + _DENY_TAILS["hooks.submit_bug_blitz"]
+    ),
+}
+#: The next step after an answer that carries no run, per stub.
+_REFUSAL_REMEDIES: Mapping[str, str] = {
+    "hooks.submit_engine_ask": " Fix the args and retry once; if it still refuses, ",
+    "hooks.submit_bug_blitz": (
+        " Fix any args fault it names, else re-submit the identical call from the same session; "
+        "if it still refuses, "
     ),
 }
 #: Well under the registration's own 60s: a warm emit measures ~0.4s, but a loaded box has
@@ -336,11 +353,9 @@ def _deny(reason: str) -> dict:
     }
 
 
-def _unreached(crumb: str, deny_tail: str) -> dict:
+def _unreached(crumb: str, op: str) -> dict:
     """The fail-closed deny for a submission the engine did not answer."""
-    lead, tail = "The engine did not take this submission (", (
-        "). Check warm.request_status, retry once, then " + deny_tail
-    )
+    lead, tail = "The engine did not take this submission (", _UNREACHED_STEPS[op]
     room = 280 - len(lead) - len(tail)
     if len(crumb) > room:
         crumb = crumb[: room - 3] + "..."
@@ -348,15 +363,14 @@ def _unreached(crumb: str, deny_tail: str) -> dict:
 
 
 _REFUSAL_LEAD = "The engine took this submission but emitted no run: "
-#: The longest deny tail bounds the words room, so every stub's refusal fits the cap.
-_REFUSAL_REMEDY = " Fix the args and retry once; if it still refuses, "
-_REFUSAL_WORDS_CAP = 280 - len(_REFUSAL_LEAD) - len(_REFUSAL_REMEDY) - max(
-    len(t) for t in _DENY_TAILS.values()
+#: The longest next step bounds the words room, so every stub's refusal fits the cap.
+_REFUSAL_WORDS_CAP = 280 - len(_REFUSAL_LEAD) - max(
+    len(_REFUSAL_REMEDIES[op] + _DENY_TAILS[op]) for op in SUBMISSIONS.values()
 )
 _SPOOL_RECEIPT_RE = re.compile(r"(?:coordinator: )?SPOOLED as [0-9a-fA-F]{16}\b")
 
 
-def _refused(env: dict, deny_tail: str) -> dict:
+def _refused(env: dict, op: str) -> dict:
     """The deny for an answer with no rewrite, carrying the engine's own words."""
     hso = _hso(env)
     # The engine's own deny reason leads: advisories in the other fields can fill the
@@ -373,7 +387,7 @@ def _refused(env: dict, deny_tail: str) -> dict:
     said = " ".join(" ".join(words).split()) or "it said nothing."
     if len(said) > _REFUSAL_WORDS_CAP:
         said = said[: _REFUSAL_WORDS_CAP - 3] + "..."
-    return _deny(_REFUSAL_LEAD + said + _REFUSAL_REMEDY + deny_tail)
+    return _deny(_REFUSAL_LEAD + said + _REFUSAL_REMEDIES[op] + _DENY_TAILS[op])
 
 
 #: What this call wrote to stdout, for the per-call log line.
@@ -515,7 +529,7 @@ def main() -> int:
             raise
         _write_bytes(
             sys.stdout,
-            json.dumps(_unreached(f"hook failed: {type(exc).__name__}: {exc}", _DENY_TAILS[op])) + "\n",
+            json.dumps(_unreached(f"hook failed: {type(exc).__name__}: {exc}", op)) + "\n",
         )
         rc = 0
     _log_call(raw)
@@ -547,15 +561,14 @@ def _dispatch(raw: str) -> int:
     if op is not None and not isinstance(payload, dict):
         _write_bytes(
             sys.stdout,
-            json.dumps(_unreached("the call payload was not a JSON object", _DENY_TAILS[op])) + "\n",
+            json.dumps(_unreached("the call payload was not a JSON object", op)) + "\n",
         )
         return 0
     if op is not None:
-        deny_tail = _DENY_TAILS[op]
         _log_call(raw, f"submitting op={op}")
         submitted, crumb = _engine_submission(op, raw, payload)
         if submitted is None:
-            submitted = _unreached(crumb, deny_tail)
+            submitted = _unreached(crumb, op)
         hso = _hso(submitted)
         fired = hso.get("updatedInput")
         # A submission refusal is a floor guard: it denies at every guard level, so no
@@ -569,7 +582,7 @@ def _dispatch(raw: str) -> int:
             if reason is None:
                 reason = submitted.get("systemMessage")
             if not (isinstance(reason, str) and _SPOOL_RECEIPT_RE.match(reason)):
-                submitted = _refused(submitted, deny_tail)
+                submitted = _refused(submitted, op)
             _write_bytes(sys.stdout, json.dumps(submitted) + "\n")
             return 0
         _log_call(raw, f"submitted script={fired['scriptPath']}")

@@ -10,8 +10,11 @@ stat, two `git` subprocess calls); no pwsh-only primitive exists anywhere in
 the pair, so there is nothing here that requires the stays-bash fallback.
 
 The doctrine plane owns only this thin PLUMBING shim (same shape as preuse-write-dispatch.py):
-resolve the engine repo, hand it the cwd, relay its stdout banner verbatim.
-The engine repo owns the detection LOGIC (`coordinator_core.hooks.project_rag_detect`).
+resolve the engine repo, hand it the cwd, relay the session-start lines it composes.
+The engine repo owns the detection LOGIC (`compose_session_context`: banner or freshness line,
+the "not connected" line, whether a nudge is due). Only the nudge's wording is local: the engine's
+generic nudge line is replaced by `_project_rag_nudge.nudge_text`, which names the layer's tools
+and the host's loader.
 The engine is imported and run IN-PROCESS - no bash, no pwsh, no `python3 -m`
 subprocess re-spawn - collapsing the old wrapper's "try pwsh, fall through to
 bash" two-process race into a single interpreter start.
@@ -28,9 +31,9 @@ Contract (mirrors the bash/ps1 wrapper it replaces):
             resolve/import/detection error, identical philosophy to
             preuse-write-dispatch.py's fail-open ALLOW)
 
-Registered in hooks.json as its own SessionStart entry. When it has nothing
-else to say and project-rag is absent (no CLI on PATH, no `repos.project_rag`
-registry entry) it prints one line: "project-rag not connected".
+Registered in hooks.json as its own SessionStart entry. With no engine it prints the nudge alone,
+or "project-rag not connected" when project-rag is absent (no CLI on PATH, no `repos.project_rag`
+registry entry).
 """
 
 from __future__ import annotations
@@ -60,9 +63,6 @@ def _read_stdin(timeout: float = 2.0) -> str:
 
 
 _ENC = "utf-8"
-# The stale-index fallback; the tier-1 nudge is withheld when the freshness line routes here.
-_FALLBACK = "use Grep/Read"
-
 
 _HOOKS_DIR = str(Path(__file__).resolve().parent)
 if _HOOKS_DIR not in sys.path:
@@ -76,53 +76,7 @@ except Exception:
         return None
 
 
-_CACHE_REL = Path(".coordinator-local") / "index-freshness-verdict.json"
-_CACHE_VERSION = 1
 _CLI = "project-rag"
-
-
-def _age(seconds: float) -> str:
-    seconds = max(0, int(seconds))
-    if seconds < 3600:
-        return f"{max(1, seconds // 60)}m"
-    if seconds < 86400:
-        return f"{seconds // 3600}h"
-    return f"{seconds // 86400}d"
-
-
-def staleness_line(cwd: str, now: float | None = None) -> str | None:
-    """One line from the verdict cache `session-start-index-freshness.py` writes (verdict, reason,
-    commits behind, cache age). Reads the file only and never invokes the CLI; None
-    when no repo root or cache is found or the cache is unreadable."""
-    import json
-    import time
-    try:
-        for candidate in (Path(cwd), *Path(cwd).parents):
-            if (candidate / ".git").exists():
-                break
-        else:
-            return None
-        data = json.loads((candidate / _CACHE_REL).read_text(encoding=_ENC))
-        if not isinstance(data, dict) or data.get("cache_version") != _CACHE_VERSION:
-            return None
-        verdict = data.get("verdict")
-        epoch = data.get("checked_epoch")
-        if not isinstance(verdict, str) or not isinstance(epoch, (int, float)):
-            return None
-        raw_row = data.get("row")
-        row = raw_row if isinstance(raw_row, dict) else {}
-        reason = data.get("reason")
-        parts = [f"Index freshness ({_CLI}): {verdict}"]
-        if reason:
-            parts[0] += f" ({reason}"
-            behind = row.get("index_behind_head")
-            parts[0] += f", {behind} commits behind HEAD)" if isinstance(behind, int) else ")"
-        parts.append(f"checked {_age((time.time() if now is None else now) - epoch)} ago")
-        if verdict != "current":
-            parts.append(_FALLBACK)
-        return "; ".join(parts) + "."
-    except Exception:
-        return None
 
 
 def project_rag_present() -> bool:
@@ -164,51 +118,58 @@ def _resolve_cwd(raw_stdin: str) -> str:
     return os.getcwd()
 
 
+def _engine_module():
+    """The engine's detect module, or None. The published mirror renames it; the authoring tree
+    keeps the original name."""
+    root = _resolve_agent_klabauter_root()
+    if not root:
+        return None
+    try:
+        import importlib
+        from _engine_root import place_engine_root_on_path
+        place_engine_root_on_path(root)
+        for name in ("example_retrieval_repo_detect", "project_rag_detect"):
+            try:
+                return importlib.import_module(f"coordinator_core.hooks.{name}")
+            except ImportError:
+                continue
+    except Exception:
+        pass  # engine unimportable -> fail open
+    return None
+
+
+def session_lines(cwd: str, payload: dict | None = None) -> list[str]:
+    """The lines to print: the engine's composed ones, with its nudge in our wording."""
+    try:
+        import _project_rag_nudge as nudge
+    except Exception:
+        nudge = None
+    engine = _engine_module()
+    if engine is not None:
+        try:
+            lines = engine.compose_session_context(cwd).splitlines()
+            generic = engine.nudge_text(cwd)
+            if generic in lines and nudge is not None:
+                lines[lines.index(generic)] = nudge.nudge_text(cwd, payload)
+            return lines
+        except Exception:
+            pass  # any detection failure -> the engine-free lines below
+    lines = [] if project_rag_present() else ["project-rag not connected"]
+    if nudge is not None and nudge.rag_present(cwd):
+        lines.append(nudge.nudge_text(cwd, payload))
+    return lines
+
+
 def main() -> int:
     raw = _read_stdin()
-    payload = _parse_payload(raw)
-    target_cwd = _resolve_cwd(raw)
-
-    banner = None
-    root = _resolve_agent_klabauter_root()
-    if root:
-        from _engine_root import place_engine_root_on_path as _place_engine_root_on_path
-        _place_engine_root_on_path(root)
-
-        # The published engine mirror renames this module; the engine's authoring
-        # tree (live-tree override) keeps the original name. Published name first.
-        detect_banner = None
-        try:
-            from coordinator_core.hooks.example_retrieval_repo_detect import detect_banner
-        except Exception:
-            try:
-                from coordinator_core.hooks.project_rag_detect import detect_banner
-            except Exception:
-                pass  # engine unimportable -> fail-open, no engine banner
-        if detect_banner is not None:
-            try:
-                banner = detect_banner(target_cwd)
-            except Exception:
-                banner = None  # any detection failure -> fail-open, silent
-
+    try:
+        lines = session_lines(_resolve_cwd(raw), _parse_payload(raw))
+    except Exception:
+        lines = []
     # Binary buffer, not text-mode stdout.write(): text mode translates
     # "\n" to the platform separator, which would force CRLF on Windows.
-    if banner:
-        sys.stdout.buffer.write(banner.encode(_ENC))
-        sys.stdout.buffer.write(b"\n")
-    line = staleness_line(target_cwd)
-    if line:
-        sys.stdout.buffer.write(line.encode(_ENC))
-        sys.stdout.buffer.write(b"\n")
-    if not banner and not line and not project_rag_present():
-        sys.stdout.buffer.write(b"project-rag not connected\n")
-    try:
-        import _project_rag_nudge
-        if _project_rag_nudge.rag_present(target_cwd) and not (line and _FALLBACK in line):
-            sys.stdout.buffer.write(_project_rag_nudge.nudge_text(target_cwd, payload).encode(_ENC))
-            sys.stdout.buffer.write(b"\n")
-    except Exception:
-        pass  # fail open: the nudge is advisory
+    if lines:
+        sys.stdout.buffer.write("\n".join(lines).encode(_ENC) + b"\n")
     return 0
 
 

@@ -35,14 +35,14 @@ Prior sidecar: rename, inserting `.<UTC-mtime>` before `.md` (hyphens for colons
 
 **Oracle detection** — priority order below. `## Acceptance Criteria` (and any table under it) is never an oracle.
 
-0. **Ratified problem-set** — only when `problem_set:` literally present. `<path>` with `status: ratified` → its `## Problems` items are primary. `inline (§ ...)` → primary if a `> Ratified by PM <name> <date>` blockquote validates it. Otherwise (incl. `none`) fall through.
-0b. **Sizing object** — only when `sizing_object:` literally present. Oracle = its structured scope field, else `=== SCOPE — IN ===` in `premise.evidence`. `=== SCOPE — OUT ===`/`=== GATES ===` are Lens-2's DEFERRAL RECORD, not MISSED. No scope → fall through.
-1. A heading matching `/^#+\s*(Audit|Findings|Issues|Known.*Issues|Substrate.*Findings|Bugs|Gaps|Items)\b/i` with a list underneath.
-2. A heading containing "found"/"discovered"/"scan results" followed by a list.
-3. A table (frontmatter or body) with a column named `id`/`item`/`issue`/`finding`/`gap`.
-4. An explicit `**Oracle:**` marker.
+0. **Ratified problem-set (`problem_set:` literal):** `<path>` with `status: ratified` → `## Problems` items are primary; `inline (§ ...)` → primary if `> Ratified by PM <name> <date>` blockquote present; else fall through.
+0b. **Sizing object (`sizing_object:` literal):** structured scope field, else `=== SCOPE — IN ===` in `premise.evidence` (`=== SCOPE — OUT ===`/`=== GATES ===` feed Lens-2 DEFERRAL RECORD, not MISSED); else fall through.
+1. Heading `/^#+\s*(Audit|Findings|Issues|Known.*Issues|Substrate.*Findings|Bugs|Gaps|Items)\b/i` + list.
+2. Heading containing "found"/"discovered"/"scan results" + list.
+3. Table (frontmatter/body) with `id`/`item`/`issue`/`finding`/`gap` column.
+4. Explicit `**Oracle:**` marker.
 
-**No oracle found:** first, if `scope_mode` != `production-patch` (or absent) and 0/0b fell through, emit the advisory *"no PM-ratified problem-set found; EM, confirm problem understanding with the PM before dispatch."* (never forces INCOMPLETE); then **skip every oracle-keyed lens** — Lens 1 (Phase 2) and Lens 6 (Phase 3.8) — and run the rest (a task-spine plan still gets Lenses 2–2d, 7, 9, 11, 3, 4 and 5, Open-row and body-absent checks included; zero counts for skipped lenses). Emit `SCOPE-MISMATCH`, reason "no audit/findings oracle found," only if no task-spine exists either, then stop.
+**No oracle found:** if `scope_mode` != `production-patch` (or absent) and 0/0b fell through, emit advisory *"no PM-ratified problem-set found; EM, confirm problem understanding with the PM before dispatch."* (never forces INCOMPLETE); skip every oracle-keyed lens — Lens 1 (Phase 2) and Lens 6 (Phase 3.8) — and run all remaining lenses on task-spine plans (Open-row and body-absent checks included; zero counts for skipped lenses). Emit `SCOPE-MISMATCH` ("no audit/findings oracle found") and stop only if no task-spine exists either.
 
 **Slate** — a heading matching `/^#+\s*(Fix.*Slate|Chunks|Tasks|Dispatch.*Plan|Work.*Items|Implementation.*Plan)\b/i`, or a table with a `task`/`chunk`/`fix`/`action` column. None → all oracle items MISSED.
 
@@ -89,7 +89,7 @@ Findings only when `status` is `landed` (D9) or `implemented`. Reuse Phase 3.5 S
 
 **Open-row check.** A well-formed row with no `disposition` is `open` unless `deferred: true`. `open` → **"row unresolved on a landed plan — every chunk's code has shipped but this row was never dispositioned."** Quote `id`/`title`/`disposition`/`deferred`. Never flip `status`.
 
-**Body-absent rows, any status.** Run `coordinator-invoke plan.prep_gate '{"repo_root":"<repo>","plan":"<plan-path>"}'`. SPINE kind `body-absent` with non-empty `withheld_rows` → **"row has no executable body — `body-absent` per `plan.prep_gate`'s SPINE class."** Quote the row id(s).
+**Body-absent rows, any status.** Run `coordinator-invoke --repo <repo> plan.prep_gate '{"plan":"<plan-path>"}'`. SPINE kind `body-absent` with non-empty `withheld_rows` → **"row has no executable body — `body-absent` per `plan.prep_gate`'s SPINE class."** Quote the row id(s).
 
 ### Phase 3.7: Lens 2d — Spine Emittability Gate (AC9)
 
@@ -182,15 +182,11 @@ or degraded result.
 
 ### Phase 4.5: Lens 4 — Anti-scope Vehicle-Naming
 
-Flag any `## Anti-scope` item naming an execution *mechanism* ("do not execute this as a fan-out") rather than a must-not-change boundary.
-
-**Finding:** quote it, cite `A-PLAN-DOES-NOT-PICK-THE-EXECUTION-VEHICLE`. Shared write target → "re-express as a `depends_on` edge." A shape a Workflow can't express → "re-express as a named carve-out per `coordinator/docs/wiki/em-operating-model/workflow-orchestration.md`." No `## Anti-scope` → silent.
+Flag any `## Anti-scope` item naming an execution *mechanism* ("do not execute this as a fan-out") rather than a boundary: quote it, cite `A-PLAN-DOES-NOT-PICK-THE-EXECUTION-VEHICLE`, and suggest `depends_on` (shared write target) or a named carve-out (`coordinator/docs/wiki/em-operating-model/workflow-orchestration.md`). Silent when no `## Anti-scope`.
 
 ### Phase 4.6: Lens 5 — Hook Registration Liveness
 
-A cited hook must be **registered**, not merely on disk. Extract every cited `hooks/scripts/*.py` path (none → silent). Registration lives in `effective-delivery.json`'s `x-effective-delivery.carriers.*.guards[].script` (cross-check `coordinator/hooks/hooks.json` `hooks.*[].hooks[].args`); drop the citation's leading `hooks/` first.
-
-Absent → **Unregistered-hook finding**: quote the citation, note on-disk existence, quote the `hook-registration-roster.json` `deregistered` reason if listed, else "not in the roster's `deregistered` list either."
+Every cited `hooks/scripts/*.py` path (drop leading `hooks/`) must appear in `effective-delivery.json` `x-effective-delivery.carriers.*.guards[].script` (cross-check `coordinator/hooks/hooks.json`); if absent, emit **Unregistered-hook** quoting the citation, on-disk status, and `hook-registration-roster.json` `deregistered` reason (or note absent from `deregistered`).
 
 ### Phase 5: Produce the Sidecar
 

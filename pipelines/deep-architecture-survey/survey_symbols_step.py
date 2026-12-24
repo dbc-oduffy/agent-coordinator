@@ -18,7 +18,6 @@ import sys
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from types import ModuleType
 
-INSTALL_LINE = 'python3 -m pip install ".[tree-sitter]"'
 SUBCHUNK_SIZE = 10
 EXIT_CODES = {
     "symbol-extract-missing": 3,
@@ -39,6 +38,8 @@ def _select_step_module() -> ModuleType:
     if spec is None or spec.loader is None:
         raise ImportError(f"survey_select_step.py not loadable: {path}")
     mod = importlib.util.module_from_spec(spec)
+    # external-constraint: dataclasses looks its module up in sys.modules while the body runs.
+    sys.modules[spec.name] = mod
     spec.loader.exec_module(mod)
     return mod
 
@@ -54,8 +55,29 @@ def _scratch_root_module() -> ModuleType:
     if spec is None or spec.loader is None:
         raise ImportError(f"_scratch_root.py not loadable: {path}")
     mod = importlib.util.module_from_spec(spec)
+    # external-constraint: dataclasses looks its module up in sys.modules while the body runs.
+    sys.modules[spec.name] = mod
     spec.loader.exec_module(mod)
     return mod
+
+
+def extractor_python() -> str:
+    """The interpreter install provisions with symbol_extract, whichever Python runs this step:
+    COORDINATOR_PYTHON, else the registered coordinator.python, else this one."""
+    return (os.environ.get("COORDINATOR_PYTHON")
+            or _scratch_root_module().registry_value("coordinator.python")
+            or sys.executable)
+
+
+def _install_line() -> str:
+    return f'"{extractor_python()}" -m pip install ".[tree-sitter]"'
+
+
+def _engine_run(engine_root: Path) -> dict:
+    """subprocess options that import the engine from `engine_root` alone."""
+    # trap: `python -m` and `-c` put the working directory first, ahead of PYTHONPATH, so a run from an
+    # engine source checkout would import that checkout instead of the published engine.
+    return {"env": _env(engine_root), "cwd": engine_root}
 
 
 def _env(engine_root: Path) -> dict:
@@ -63,6 +85,8 @@ def _env(engine_root: Path) -> dict:
     prior = env.get("PYTHONPATH")
     env["PYTHONPATH"] = str(engine_root) + (os.pathsep + prior if prior else "")
     env["PYTHONIOENCODING"] = "utf-8"
+    # trap: a warm engine answers from its own interpreter, not the one the preflight checked.
+    env["COORDINATOR_WARM"] = "0"
     return env
 
 
@@ -88,18 +112,22 @@ def _receipt_path(run_directory: Path, preflight_only: bool) -> Path:
 
 def preflight(engine_root: Path) -> subprocess.CompletedProcess:
     """Probe the interpreter and PYTHONPATH the cartography invoke will import from."""
-    return subprocess.run(
-        [sys.executable, "-c", "import symbol_extract"],
-        env=_env(engine_root),
-        capture_output=True,
-        encoding="utf-8",
-        errors="replace",
-        creationflags=_no_console(),
-    )
+    cmd = [extractor_python(), "-c", "import symbol_extract"]
+    try:
+        return subprocess.run(
+            cmd,
+            **_engine_run(engine_root),
+            capture_output=True,
+            encoding="utf-8",
+            errors="replace",
+            creationflags=_no_console(),
+        )
+    except OSError as exc:
+        return subprocess.CompletedProcess(cmd, 1, "", f"{cmd[0]} does not start: {exc}\n")
 
 
 def _cartography_command(params: Path) -> list[str]:
-    return [sys.executable, "-m", "coordinator_core.invoke", "cartography.symbols",
+    return [extractor_python(), "-m", "coordinator_core.invoke", "cartography.symbols",
             "--params-file", str(params), "--bare"]
 
 
@@ -161,11 +189,11 @@ def _probe_extraction(repo_root: Path, engine_root: Path, run_id: str) -> str | 
                                    encoding="utf-8")
         params = tmp / "params.json"
         params.write_text(json.dumps({"target_root": str(tmp), "files": [fixture]}), encoding="utf-8")
-        proc = subprocess.run(_cartography_command(params), env=_env(engine_root),
+        proc = subprocess.run(_cartography_command(params), **_engine_run(engine_root),
                               capture_output=True, encoding="utf-8", errors="replace",
                               creationflags=_no_console())
     if proc.returncode:
-        return (proc.stderr.strip() or proc.stdout.strip() or f"cartography.symbols exited {proc.returncode}")[:1000]
+        return (proc.stderr.strip() or proc.stdout.strip() or f"cartography.symbols exited {proc.returncode}")[-1000:]
     try:
         files = json.loads(proc.stdout)["files"]
         [entry] = files
@@ -252,8 +280,8 @@ def summarize_artifact(artifact: Path) -> dict:
 
 def run_step(args: argparse.Namespace) -> tuple[int, dict, str]:
     """Returns (exit_code, receipt, stderr_text). Writes the receipt file."""
-    repo_root = Path(args.repo_root)
-    engine_root = Path(args.engine_root)
+    repo_root = Path(args.repo_root).resolve()
+    engine_root = Path(args.engine_root).resolve()
     sdir = run_dir(repo_root, args.run_id)
     artifact = sdir / f"cartography-symbols-{args.run_id}.json"
     chunk_path = sdir / "chunk-table.json"
@@ -271,16 +299,17 @@ def run_step(args: argparse.Namespace) -> tuple[int, dict, str]:
     probe = preflight(engine_root)
     if probe.returncode != 0:
         stderr = (
-            "symbol_extract is not importable; install it from the symbol-extract package:\n"
-            f"  {INSTALL_LINE}\n{probe.stderr}"
+            f"symbol_extract is not importable in {extractor_python()}, the coordinator's interpreter.\n"
+            "The engine install provides it; by hand, from project-rag's packaging/symbol-extract:\n"
+            f"  {_install_line()}\n{probe.stderr}"
         )
         return finish("symbol-extract-missing", EXIT_CODES["symbol-extract-missing"])
     if args.preflight_only:
         detail = _probe_extraction(repo_root, engine_root, args.run_id)
         if detail:
-            stderr = (f"symbol_extract imports in {sys.executable}, but cartography.symbols "
+            stderr = (f"symbol_extract imports in {extractor_python()}, but cartography.symbols "
                       f"failed the TypeScript probe: {detail}\n"
-                      f"Verify Symbol Extract in the interpreter serving cartography.symbols: {INSTALL_LINE}\n")
+                      f"Verify Symbol Extract in the interpreter serving cartography.symbols: {_install_line()}\n")
             return finish("symbols-extractor-unavailable", OTHER_HALT_EXIT)
         return 0, receipt, ""
 
@@ -319,7 +348,7 @@ def run_step(args: argparse.Namespace) -> tuple[int, dict, str]:
         with artifact.open("wb") as out:
             proc = subprocess.run(
                 _cartography_command(params),
-                env=_env(engine_root),
+                **_engine_run(engine_root),
                 stdout=out,
                 stderr=subprocess.PIPE,
                 creationflags=_no_console(),
@@ -340,7 +369,7 @@ def run_step(args: argparse.Namespace) -> tuple[int, dict, str]:
         return finish("symbols-coverage-truncated", OTHER_HALT_EXIT)
     if receipt["unavailable_count"] > 0:
         stderr = (f"{receipt['unavailable_count']} file(s) unattemptable: extractor unavailable; "
-                  f"install: {INSTALL_LINE}\n")
+                  f"install: {_install_line()}\n")
         return finish("symbols-extractor-unavailable", OTHER_HALT_EXIT)
     return finish(None, 0)
 

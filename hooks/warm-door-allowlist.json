@@ -2,7 +2,6 @@
   "dispatched": "Every entry's script runs in-process behind the single hook-dispatch.py registration for its event (hooks/dispatch-manifest.json), one python per event, none per handler; `pending-port` still means the script has no hooks.* door op yet.",
   "entries": [
     {"event": "ConfigChange", "matcher": "*", "script": "guard-config-change-hookstack-selfdefence.py", "kind": "cannot", "reason": "Flags an out-of-band edit or disableAllHooks flip of the session's own hook stack; it must fire independent of any engine process whose hosting is configured by that same stack."},
-    {"event": "CwdChanged", "matcher": "*", "script": "nudge-cross-repo-cwd-boundary.py", "kind": "pending-port", "reason": "Advisory nudge with no cold-start dependency; needs a hooks.* door op."},
     {"event": "PostToolUse", "matcher": "*", "script": "postuse-subagent-compaction-warning.py", "kind": "pending-port", "reason": "Advisory warning on tool output; needs a hooks.* door op."},
     {"event": "PostToolUse", "matcher": "Agent", "script": "postuse-agent-dispatch.py", "kind": "pending-port", "reason": "Agent post-dispatch fan-in; needs a hooks.* door op."},
     {"event": "PostToolUse", "matcher": "SendMessage", "script": "postuse-sendmessage-unimatrix-route.py", "kind": "pending-port", "reason": "Forwards a no-local-leg SendMessage over Unimatrix and waits on the 35 s relay settle; needs a hooks.* door op."},
@@ -39,6 +38,7 @@
     {"event": "PreToolUse", "matcher": "mcp__.*example-game-repo.*", "script": "guard-p4-no-submit-mcp.py", "kind": "pending-port", "reason": "Perforce no-submit guard on example-game-repo MCP calls; needs a hooks.* door op."},
     {"event": "PreToolUse", "matcher": "WebSearch|WebFetch|Workflow|mcp__project-rag__.*|mcp__project_rag__.*", "script": "guard-corpus-first.py", "kind": "pending-port", "reason": "Corpus-first advisory on web and corpus-search calls; needs a hooks.* door op."},
     {"event": "SessionEnd", "matcher": "*", "script": "claude_external_registry.py", "kind": "cannot", "reason": "The warm service cannot see the Claude client ancestor; the host-process proof (PID and birth time of the observed claude ancestor) must run in this hook's own process."},
+    {"event": "SessionStart", "matcher": "startup|resume", "script": "hook-launch-select.py", "kind": "cannot", "reason": "Decides whether the engine can serve the direct launches at all, so it cannot depend on the engine."},
     {"event": "SessionStart", "matcher": "startup|resume|clear", "script": "project-rag-detect.py", "kind": "pending-port", "reason": "Thin shim that imports the engine in-process; needs a hooks.* door op."},
     {"event": "SessionStart", "matcher": "startup|resume|clear", "script": "session-start-group-em-autoenter.py", "kind": "pending-port", "reason": "Shim to the engine group-em entry op; needs a hooks.* door op."},
     {"event": "SessionStart", "matcher": "startup|resume|clear|compact|fork", "script": "assert-em-role.py", "kind": "pending-port", "reason": "EM role assertion and role marker write; needs a hooks.* door op."},
@@ -52,8 +52,6 @@
     {"event": "SubagentStart", "matcher": "*", "script": "track-dispatched-agents.py", "kind": "pending-port", "reason": "Dispatched-agent tracking write; needs a hooks.* door op."},
     {"event": "SubagentStop", "matcher": "*", "script": "subagent-zero-tool-use-detect.py", "kind": "pending-port", "reason": "Zero-tool-use detector on subagent stop; needs a hooks.* door op."},
     {"event": "UserPromptExpansion", "matcher": "*", "script": "userpromptexpansion-dispatch.py", "kind": "pending-port", "reason": "Prompt-expansion fan-in; needs a hooks.* door op."},
-    {"event": "UserPromptSubmit", "matcher": "*", "script": "runtime-tripwire-em-check.py", "kind": "pending-port", "reason": "EM runtime tripwire check on prompt submit; needs a hooks.* door op."},
-    {"event": "UserPromptSubmit", "matcher": "*", "script": "em-engine-nag.py", "kind": "cannot", "reason": "Advisory-only context nudge whose whole purpose is to steer a hand-doing EM toward the engine; routing it through a warm-engine door op would be circular, and it must fire independent of any engine process being up."},
-    {"event": "PreToolUse", "matcher": "Read|Grep|Glob|Bash|PowerShell|Workflow", "script": "em-presubmit-advisory.py", "kind": "cannot", "reason": "Local probe telemetry write; it must count independent of any engine process being up, so it cannot route through a warm-engine door op."}
+    {"event": "UserPromptSubmit", "matcher": "*", "script": "runtime-tripwire-em-check.py", "kind": "pending-port", "reason": "EM runtime tripwire check on prompt submit; needs a hooks.* door op."}
   ]
 }

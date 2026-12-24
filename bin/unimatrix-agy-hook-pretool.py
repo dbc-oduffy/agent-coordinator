@@ -45,9 +45,10 @@ FAIL_OPEN_REASON = "coordinator: guard did not run, allowing"
 PASS = {"decision": "allow", "reason": FAIL_OPEN_REASON}
 CONV_RE = re.compile(r"^[A-Za-z0-9_-]+$")
 HEADLESS_EM_NOTE = (
-    "Headless EM grant: treat the prompt as a PM ask. Write {\"ask\": <prompt verbatim>, \"ask_source\": \"pm\"} "
-    "to .coordinator-local/em-submit.json, run coordinator-invoke engine_ask.submit "
-    "--params-file .coordinator-local/em-submit.json, then coordinator-invoke workflow.fire_wait with its fire_id."
+    "Headless EM grant: the prompt is a PM ask; do it yourself. Engine-ask is opt-in: write "
+    "{\"ask\": <prompt verbatim>, \"ask_source\": \"pm\"} to .coordinator-local/em-submit.json, run "
+    "coordinator-invoke engine_ask.submit --params-file <that file>, then coordinator-invoke "
+    "workflow.fire_wait with its fire_id."
 )
 
 
@@ -668,6 +669,62 @@ def _heal_em_enrollment(payload, engine_root=None) -> None:
             pass
 
 
+def engine_free_turn(payload, conv, engine_root=None) -> bool:
+    """True when the conversation's current prompt names a skill that works without the engine; False on any doubt."""
+    try:
+        root = engine_root or os.environ.get("COORDINATOR_ENGINE_ROOT")
+        cwd = load_sibling("unimatrix-agy-hook-sessionstart").payload_cwd(payload)
+        if not root or not Path(root).is_absolute() or not cwd:
+            return False
+        if str(root) not in sys.path:
+            sys.path.insert(0, str(root))
+        from coordinator_core.session import skill_engine_role as role
+
+        # A missing turn id makes the normal scanner clear its flag across a gap.
+        # Only offer a note if the bounded tail establishes an ordinary turn.
+        transcript = role._host_transcript(conv)
+        cap = role.etc.READ_CAP
+        if transcript and os.path.getsize(transcript) > cap:
+            with open(transcript, "rb") as stream:
+                stream.seek(-cap - 1, os.SEEK_END)
+                rows = stream.read(cap + 1).split(b"\n")[1:-1]
+            defer = True
+            for row in rows:
+                defer = role._fold(row, defer)
+            return defer
+        return role.engine_free_in_force(cwd, conv)
+    except Exception:
+        return False
+
+
+def claim_headless_em_note(payload, engine_root=None, *, proven_em=None) -> str | None:
+    """Both hooks claim the same conversation marker only after eligibility is established."""
+    if not isinstance(payload, dict):
+        return None
+    conv = payload.get("conversationId") or os.environ.get("ANTIGRAVITY_CONVERSATION_ID")
+    if not isinstance(conv, str) or not CONV_RE.fullmatch(conv):
+        return None
+    if not os.environ.get("COORDINATOR_ALLOW_HEADLESS_EM_TOKEN", "").strip():
+        return None
+    try:
+        marker = advisory_dir() / f"{conv}.headless-em-noted"
+        if marker.exists():
+            return None
+        if proven_em is None:
+            if str(HERE) not in sys.path:
+                sys.path.insert(0, str(HERE))
+            from _unimatrix.session_role import may_enroll
+            proven_em = may_enroll("agy", payload)
+        if not proven_em or engine_free_turn(payload, conv, engine_root):
+            return None
+        marker.parent.mkdir(parents=True, exist_ok=True)
+        fd = os.open(marker, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+        os.close(fd)
+        return HEADLESS_EM_NOTE
+    except Exception:
+        return None
+
+
 def pre_invocation_reply(payload, engine_root=None) -> dict:
     """`injectSteps` for a pending leg's queued messages, then each distinct stashed advisory for the payload's conversation, all drained; {} when none."""
     conv = payload.get("conversationId") if isinstance(payload, dict) else None
@@ -680,17 +737,9 @@ def pre_invocation_reply(payload, engine_root=None) -> dict:
     _deferred_enroll(payload, conv)
     _heal_em_enrollment(payload, engine_root)
     headless_steps = []
-    if os.environ.get("COORDINATOR_ALLOW_HEADLESS_EM_TOKEN", "").strip():
-        marker = advisory_dir() / f"{conv}.headless-em-noted"
-        try:
-            marker.parent.mkdir(parents=True, exist_ok=True)
-            fd = os.open(marker, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
-            os.close(fd)
-            headless_steps.append({"systemMessage": {"systemMessage": HEADLESS_EM_NOTE}})
-        except FileExistsError:
-            pass
-        except OSError:
-            pass
+    note = claim_headless_em_note(payload, engine_root)
+    if note:
+        headless_steps.append({"systemMessage": {"systemMessage": note}})
     try:
         queued = spool_steps(conv)
     except Exception:

@@ -14,12 +14,13 @@ authorized Claude EM to run `coordinator:apm` and return the verdict and ruling 
 route is available and a decision is required, send the unresolved question to the PM.
 APM advice is provisional. Continue authorized work when evidence changes.
 
-A non-Claude EM (Codex, Agy, Grok, Muse, or Vibe) submits clear PM words verbatim through
-`engine_ask.submit` for every eligible new PM ask, including confident XS, sizing-only, and research-only asks.
+A non-Claude EM (Codex, Grok, Muse, or Vibe) does small, quick work it is confident of itself. For anything else the engine is the best method: submit it through engine-ask. A skill invocation is not an engine call (`consolidate-git` never is); the skill's `engine-role` decides.
+On Agy the engine is the default for small work too: submit each new PM ask before reading code or editing. Work by hand only when the PM says so or a halt is confirmed terminal.
+Submit clear PM words verbatim through `engine_ask.submit`.
 If wording is unclear, check recorded PM verbatims, rulings and the minimum relevant context. Ask the PM
 a focused question and wait before submitting if uncertainty remains. Keep the PM's words in `ask` and
-put supporting evidence and operational constraints in `em_context`. Leave implementation discovery to
-the engine. On a build with adaptive intake, the engine routes the original ask by intent and sizes it when needed. The skill
+put supporting evidence and operational constraints in `em_context`. Leave the run's implementation
+discovery to the engine. On a build with adaptive intake, the engine routes the original ask by intent and sizes it when needed. The skill
 catalog is available for skills the human invokes. Pass `{ask, ask_source}` with `ask_source: pm`
 and your native `session_id` (`$CODEX_SESSION_ID`, `$VIBE_SESSION_ID`, `$MUSE_SESSION_ID` for interactive Muse, or `$COORDINATOR_SESSION_ID`;
 Agy EMs omit `session_id`, `caller`, and `backend` as below); submit fires by default, since the PM's ask is the authorization
@@ -55,7 +56,7 @@ Darwin host-issued profile preserves launcher-issued identity/authorization; bot
 Include any supporting context as the optional `em_context` string in the same JSON file.
 
 Report the run ID and any `fire.fire_id`. Actual fire state takes precedence over advisory text;
-follow `next_action` when aligned. Retire the submit reminder and watch running/pending fires via
+follow `next_action` when aligned. Watch running/pending fires via
 `workflow.fire_status` or `workflow.fire_wait` on that ID. For explicit stage-only, set
 `fire: false`; when authorized to start, pass complete `fire_params` to `workflow.fire` (for older
 receipts, recover route from the original run). For refused/blocked receipts, report the reason and
@@ -117,7 +118,7 @@ For a read-only fire status check from PowerShell, serialize the parameters and 
 
 Run from the fire's repository. The final `-` reads JSON from stdin. Submits and launcher profiles still use their prescribed argument form.
 
-An explicit PM direction overrides this route: workspace, directory, or Python interpreter containment in a prompt is never an engine override — only an explicit PM direction naming agents or hand-work instead of the engine overrides warp-ask.
+An explicit PM direction overrides this route; workspace, directory, or Python interpreter containment in a prompt never overrides a PM direction on agents or hand-work.
 For genuine engine failure, confirm that no fire remains live, report the failure and follow the
 authorized recovery. Bounded workers complete their assigned stage.
 Identity, relay provenance, asynchronous handoff and completion review follow the engine's
@@ -179,9 +180,7 @@ Neither host reads the plugin's Claude-format `coordinator/hooks/hooks.json`; re
 delivered by the install-time seed: Agy `$HOME/.gemini/GEMINI.md`, Grok `$GROK_HOME/rules/unimatrix-peer-doctrine.md`.
 A session-context adapter does not re-inject it.
 
-- **Ordinary Agy EM submit flow:** Apply the intake rule above for every eligible new PM ask,
-  including confident XS, sizing-only and research-only. Before implementation discovery, editing,
-  reading `sizing/SKILL.md` or calling `invoke_subagent`, both headless and interactive Agy EMs write
+- **Ordinary Agy EM submit flow:** For a submitted ask, apply the intake rule above. Both headless and interactive Agy EMs write
   `{"ask": "<PM words verbatim>", "ask_source": "pm"}`
   (never a worker brief or agent message) to `.coordinator-local/em-submit.json` at the repo root,
   with an optional `em_context` string for supporting context,
@@ -226,22 +225,20 @@ A session-context adapter does not re-inject it.
     installs owned lifecycle hooks, generates and strict-validates `agy-plugin` from the coordinator
     plugin source root, registers `plugins.json`, seeds peer + standing doctrine, configures the
     `coordinator-invoke` allow rule, `statusLine`, and `project-rag` MCP, and is verified read-only
-    by `coordinator-doctor`. `model-tiers.json`/`model_tiers.py` maps `opus`→`gemini-4-carbon`, `sonnet`/`haiku`→`gemini-4-hydrogen`
-    (`agyModel="gemini-4-neon"`, `_EXPLICIT_STANDARD`), `--effort` (`coordinator/agent-effort-registry.yaml`), EM `medium` (`AGY_EM_EFFORT`, `LAUNCH_TIERS["em"]`, `agy-coordinator.py`, `headless-em-launch agy`).
+    by `coordinator-doctor`. `model-tiers.json`/`model_tiers.py` maps `opus`→`gemini-4-carbon`, `sonnet`/`haiku`→`gemini-helium`
+    (`agyModel="gemini-4-hydrogen"` or `"gemini-4-neon"`, `_EXPLICIT_STANDARD`), `--effort` (`coordinator/agent-effort-registry.yaml`), EM `medium` (`AGY_EM_EFFORT`, `LAUNCH_TIERS["em"]`, `agy-coordinator.py`, `headless-em-launch agy`).
   - **Remaining limits:** `agy -p` omits `statusLine`.
-- **Grok** installs `PreToolUse` (the DIY nag) and `SessionStart` (the EM payload) in
+- **Grok** installs `PreToolUse` (the host guards) and `SessionStart` (the EM payload) in
   `$GROK_HOME/hooks/coordinator.json`. `SessionStart` prints the payload as `systemMessage`,
   the field that event reads. A worker marker skips it. The rules-file seed stays, and does not
   replace the session-start payload.
-- **The DIY nag** (`nudge_em_code_dispatch` / `guard_xs_lane_shell_write`) is engine-side and state-bearing; the adapters carry
-  only a routing pointer. Across all five families (`claude`, `codex`, `grok`, `agy`, `vibe`),
-  the hook seam routes both write tools and shell-write tools (`Bash`/`PowerShell` on Claude via
-  `hooks.preuse_bash_dispatch`; `exec_command`/`shell` on Codex, `run_command` on Agy, `Bash` on
-  Grok, `file_system.bash`/`bash` on Vibe via `host_hooks.shim` and `unimatrix-host-guard.py --host mistral`
-  with `enroll_vibe_runtime` `pre_tool` `re:bash|process_start|write_file|edit` and `pre_agent`
-  drain `unimatrix-vibe-hook-preagent-drain.py`), returning the engine's one nag for an
-  interactive EM session and suppressing it inside engine-dispatched runs (`agent_id` /
-  `parent_session_id` / `.agents/<id>/em-session-id.txt`), keyed on the family's `session_id`.
+- **Host guards** are engine-side; the adapters carry only a routing pointer. Across the families
+  `claude`, `codex`, `grok`, `agy` and `vibe`, the hook seam routes both write tools and shell-write
+  tools (`Bash`/`PowerShell` on Claude via `hooks.preuse_bash_dispatch`; `exec_command`/`shell` on
+  Codex, `run_command` on Agy, `Bash` on Grok, `file_system.bash`/`bash` on Vibe via
+  `host_hooks.shim` and `unimatrix-host-guard.py --host mistral` with `enroll_vibe_runtime`
+  `pre_tool` `re:bash|process_start|write_file|edit` and `pre_agent` drain
+  `unimatrix-vibe-hook-preagent-drain.py`).
 
 
 ## Headless EM launch

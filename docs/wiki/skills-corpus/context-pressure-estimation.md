@@ -82,6 +82,10 @@ That path and record shape are a **cross-plane contract**: this repo holds them 
 reads them. Renaming either breaks the advisory silently — see
 `docs/wiki/coordinator-tripwires/producer-and-consumer-each-resolve-their-own-path.md`.
 
+Worked case, observed 2026-10-27: the DoE compaction-default helpers wrote `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE=40` into a settings env block when the key was absent, while agent-klabauter set `autoCompactWindow=400000`. A percentage default would have overridden that window, so DoE had to stop writing any percentage. The threshold readers were to keep honouring a user-set percentage.
+
+_Source dated 2026-10-27; only its names were checked against current code._
+
 ## Coverage
 
 Interactive sessions are measured. **Headless sessions are not, by design** — no statusline

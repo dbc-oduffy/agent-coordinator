@@ -25,7 +25,7 @@ review mode: artifact path).
 
 Generate run ID (`YYYY-MM-DD-HHhMM`), spawn timestamp, topic slug from input. Create
 `docs/research/{run-id}-workdir/`. Output path: plan mode → `docs/plans/YYYY-MM-DD-{topic-slug}.md`; review
-mode → `state/review-findings/YYYY-MM-DD-{topic-slug}-staff-review.md`. Advisory path:
+mode → `state/review-findings/<YYYY-MM>/YYYY-MM-DD-{topic-slug}-staff-review.md`. Advisory path:
 `{scratch-dir}/advisory.md`. Announce: "Running `/staff-session --mode {mode} --tier {tier}` on '{topic}'."
 
 ## Step 2 — Tier Routing

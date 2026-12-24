@@ -24,9 +24,16 @@ of the fleet: it holds no product code, and its git history records only its own
     template back.
   - **Every slot ask starts with an all-box resource check, then routes.** Before admitting
     anything, run `coordinator-invoke groupem.fleet_capacity '{}'` for live headroom on every
-    fleet box, and offer the box that is idle and capable. Never queue work behind one busy box
-    while another idles. Jobs are spread evenly across all boxes (`docs/pm-rulings.md` #97). The
-    requester judges whether a box is valid for its evidence; placement is the G-EM's.
+    fleet box, and offer a capable box with room. **Fill every box side by side by default**, up to
+    its measured free RAM and card memory after the expected growth of the jobs already running.
+    Queue a job only for a conflict you name and have checked: two jobs writing the same files, a
+    same-engine build or editor lock, stale or missing telemetry, or no capable box with room for
+    the job's budget (name the need and the free amount;
+    `A-GPU-JOB-WAITS-ONLY-ON-A-MEASURED-SHORTFALL`). The kernel and commit check still runs at GO.
+    "The box is busy", "one at a time to be safe" and "a timing run is on" are not conflicts: a
+    timing run shares the box and nobody waits for it. Jobs are spread evenly across all boxes
+    (`docs/pm-rulings.md` #97). The requester judges whether a box is valid for its evidence;
+    placement is the G-EM's.
   - Air-traffic control: sequencing contended work, routing messages to their owners, finding the
     owner of orphaned work, crash-recovery batons, and keeping every EM and the PM informed.
   - Elevated powers (break glass): full SSH on every box, killing or trimming processes, and

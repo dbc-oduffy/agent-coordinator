@@ -549,3 +549,13 @@ When other workstreams have landed commits on a plan's write files between draft
 A publish that reads the working tree and requires it to be clean needs a quiet window that concurrent sessions may never leave. In one case on 2026-08-04, an attempt began with 4 dirty paths and ended with 30. Overriding the guard ships uncommitted work, and narrowing the gate to publish-relevant paths still did not make the window catchable.
 
 The remedy adopted was to materialize the publish from `git archive` of committed HEAD for each contributing root, which turns a window that has to be won into a state that can be reached.
+
+## Git maintenance: what reaps what with gc.auto 0
+
+Measured 2026-08-30 on git 2.55.0.windows.5:
+
+- `git gc --prune=now` does not remove a stale `.tmp-*-pack-*` file that has no `.idx`. Setting `gc.auto 0` removes the producer of this class, not a reaper, so orphan tmp packs need their own sweep.
+- `git gc` does prune unreachable objects (after `gc.pruneExpire`). The incremental strategy only packs and repacks them, so it needs an explicit prune leg or unreachable history accumulates.
+- The orphan-pack sweep lives in the engine's git-maintenance operation, on the daily and weekly tiers; the prune is weekly. Both stay off the commit path.
+
+_Source dated 2026-08-30; the tiers were checked against the engine 2026-12-23._

@@ -75,7 +75,7 @@ SECOND DETECTOR (C4, `docs/plans/2026-08-19-vehicle-prohibition-caught-by-a-mech
 -- a plan cannot pick its execution vehicle
 (`coordinator/docs/wiki/coordinator-tripwires/a-plan-does-not-pick-the-execution-vehicle.md`,
 token `A-PLAN-DOES-NOT-PICK-THE-EXECUTION-VEHICLE`). C1/C2 (a dispatch-time detector) were
-CUT on a measured zero fire rate (`state/audits/2026-08-19-vehicle-advisory-baseline.md`) --
+CUT on a measured zero fire rate (`state/audits/2026-08/2026-08-19-vehicle-advisory-baseline.md`) --
 this is the one authorship-time leg that ships. NARROW OR NOTHING: this detector matches
 `_VEHICLE_PHRASE_PATTERNS` (kept as one named constant so a reader can diff this guard's
 vocabulary against the `plan-coverage-checker` Anti-scope lens's finding text) ONLY inside a

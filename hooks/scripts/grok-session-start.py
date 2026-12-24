@@ -13,9 +13,9 @@ from types import ModuleType
 
 _WORKER_ROLES = {"worker", "reviewer", "workflow-agent"}
 _STEER = (
-    "Dispatch goes through the engine: submit work with "
-    "`coordinator-invoke engine_ask.submit --params-file <file>` "
-    "(the engine-ask skill), not native spawn_agent."
+    "Do small, quick work you are confident of yourself. For anything else the engine is the best "
+    "method; a skill invocation is not an engine call: "
+    "`coordinator-invoke engine_ask.submit --params-file <file>` (the engine-ask skill)."
 )
 
 

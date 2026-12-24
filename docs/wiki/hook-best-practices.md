@@ -66,7 +66,7 @@ Async-hook stdout/stderr is best-effort — the harness may drop it, and a non-z
 
 The discriminator is the load-bearing value of the design: applying the convention to advisory or self-healing hooks adds boot noise for no value. Guards match conditions, not containers.
 
-**Worked counter-example — `hooks/scripts/session-heartbeat.py` (EXEMPT).** `session-heartbeat.py` is arguably load-bearing (it drives liveness / claim-staleness), yet it is correctly exempt. It fires on every UserPromptSubmit (×2 across PreToolUse and PostToolUse Bash), so a transient failure self-corrects on the next beat before any persistent harm accumulates — prong (b) is not met. One-shot boot hooks (`coordinator/templates/bin/platform-localize.py`, and the now-removed `bootstrap-substrate` hook) fail both prongs: they are load-bearing AND have no self-correction opportunity before the session that depends on their output begins. The remaining async hooks — `coordinator-reminder.py` (×2), `session-heartbeat.py` (×2), `runtime-tripwire-stop-watcher.py` (asyncRewake ×1) — are advisory nudges or self-healing machinery; all correctly exempt. (`ue-knowledge-distrust.sh` does not exist — it and the rest of the SessionStart guardrail cohort were removed from `hooks.json` per PM directive; see `hooks/REGISTRATIONS.md`'s SessionStart sections. Its naked-Python port, `ue-knowledge-distrust.py`, exists but is not wired.)
+**Worked counter-example — the former Bash heartbeat registrations.** The PreToolUse and PostToolUse Bash fires refreshed session liveness. A subsequent successful beat could repair a missed refresh before it affected the session, so a transient failure did not meet prong (b). A one-shot async boot hook that leaves required setup incomplete for the session meets both prongs. See [hook registrations](../../hooks/REGISTRATIONS.md) for current async handlers.
 
 **Distinguish from the orphan-sweep append-rotate pattern.** The boot-time SessionStart hook also carried an unrelated marker pattern: it appends to `tasks/orphan-sweep-notes.md` (git-tracked, consumed by `/workday-start` Step 0.8, rotated by that ceremony). These two patterns are architecturally distinct — do not conflate them:
 
@@ -156,6 +156,21 @@ The exit-code channels, for the hooks that may still speak:
 A *block* (PreToolUse deny / `exit 2`) gated on an unreliable signal fails **CLOSED** — it denies authorized work and trains the EM to reflexively reach for the override, defeating the point. The same unreliable signal used to SUPPRESS a *non-blocking nudge* (PostToolUse `exit 2`) fails **OPEN** — at worst the EM reads one extra nudge and proceeds.
 
 When the detection cannot be made reliable, don't harden the signal — lower the consequence of its being wrong (block → nudge). The original block-hook detected "is an authoring skill active" by scraping the transcript for `<command-name>` tags / `/spinoff` strings; the Skill tool emits no `<command-name>`, and large tool outputs bury the invocation past any grep window. Two patches tried to make the *scrape* window-independent and it still false-blocked a PM-authorized `/spinoff`. The third rework left the scrape exactly as unreliable as before and instead moved it from gating-a-block to suppressing-a-nudge (now folded into the engine's `hooks.postuse_advisory_dispatch` op, predicate logic owned by `coordinator_core.hooks.nudge_unauthorized_handoff`). That is the design-as-offers principle applied to hook altitude: the signal didn't get better, the blast radius of its being wrong got cheap.
+
+**A Bash-write guard classifies only the write target.** The target is the destination operand of `cp`, `mv`, `install` or `rsync`, the redirect target, and the `-i` file of `sed` or `perl`.
+
+- A read-only source operand, or text inside a quoted argument, is never classified.
+- `git add` and `git commit` with a pathspec stage and commit; they are not shell writes.
+- The deny text says what a legitimate read-only copy looks like.
+- Matcher evasion stays forbidden. A CLI's own `--params-file` is the sanctioned channel.
+
+Falsifier cases: a copy from a protected path into `scratch/` is allowed; a copy into `state/sizings/` is denied; a JSON argument that only quotes a copy command is allowed.
+
+_Source dated 2026-10-25; not checked against current code._
+
+Worked case, observed 2026-10-13: an EM ended its report on "waiting on your go" while a Group EM and APM were live. The stop check planned for that tail advised the EM to edit it and never blocked the stop. The PM's reason: a hard refusal forces the EM to rewrite the whole message instead of editing it down.
+
+_Source dated 2026-10-13; not checked against current code._
 
 ## Plugin-owned hooks belong in hooks/hooks.json, not user-scope settings
 
@@ -301,3 +316,13 @@ Cutting file sizes does not by itself improve boot-payload delivery: the payload
 - A tier split moves what is delivered, not what exists. Do not delete doctrine to meet a cap.
 
 _Source dated 2026-08-29._
+
+## A hook cannot wake another session
+
+Recorded 2026-09-02:
+
+- A hook process has no channel into another session's context, so a Stop-family hook that records an event cannot also be what wakes a watcher.
+- `Monitor` takes an arbitrary shell command, not only a subprocess the session spawned. `tail -f` over an append-only spool is a legal arm that wakes on each appended line, with no poll and no new code.
+- A held poller is itself a clock. The Group EM watch measured its interval once at arm time, floored at 5 s and capped at 300 s, so a park could be heard up to five minutes late.
+
+_Source dated 2026-09-02; not checked against current code._

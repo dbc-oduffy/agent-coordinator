@@ -130,6 +130,6 @@ after. Note manual-flagged stubs and any needing PM decision.
 
 Report: stubs enriched, stubs reviewed (and by whom), outstanding flags/PM decisions, which stubs
 are ready for executor dispatch, and — when this ran unattended — the accepted losses at
-`state/audits/2026-09-07-em-carried-obligations-census/accepted-losses.md`, named, not summarised:
+`state/audits/2026-09/2026-09-07-em-carried-obligations-census/accepted-losses.md`, named, not summarised:
 four duties on this path have no carrier once no EM is in the loop, and the report is where an
 operator learns the run did not perform them.

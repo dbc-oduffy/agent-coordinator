@@ -8,8 +8,13 @@ from __future__ import annotations
 import json
 import re
 import subprocess
+import sys
 from pathlib import Path
 from typing import Callable, Dict, List, Optional, Tuple
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))  # sibling modules, however this file is loaded
+
+import path_bounds  # noqa: E402
 
 OP_NAME = "distill.assemble_disposal_manifest"
 
@@ -85,11 +90,12 @@ def _preserve_reason(path: str, cls: str, log_roots: List[str]) -> Optional[str]
     return None
 
 
-def cross_repo_rows_from(files: List[Path]) -> List[dict]:
+def cross_repo_rows_from(files: List[Path], bounds: path_bounds.Bounds) -> List[dict]:
     """Rows from the cross-repo specialist's scratch files.
 
     ROUTINE gives a DELETE row; every other class, and every dropped memo, gives a BLOCKED row so that
-    no other input can delete it. Raises ValueError, naming the file, on anything that does not parse.
+    no other input can delete it. Raises ValueError, naming the file, on anything that does not parse,
+    and path_bounds.PathRefusal for a file or memo_path outside `bounds`.
     """
     import yaml
 
@@ -98,7 +104,7 @@ def cross_repo_rows_from(files: List[Path]) -> List[dict]:
         def bad(why: str) -> ValueError:
             return ValueError(f"{file}: {why}")
 
-        text = Path(file).read_text(encoding="utf-8")
+        text = bounds.check(file, "--cross-repo-dispositions").read_text(encoding="utf-8")
         match = re.search(r"^[ \t]*---[ \t]*\n(.*?)^[ \t]*---[ \t]*$", text, re.S | re.M)
         if not match:
             raise bad("no fenced cross_repo_dispositions block")
@@ -117,6 +123,9 @@ def cross_repo_rows_from(files: List[Path]) -> List[dict]:
         for entry, is_dropped in [(e, False) for e in entries] + [(e, True) for e in dropped]:
             if not isinstance(entry, dict) or not isinstance(entry.get("memo_path"), str):
                 raise bad(f"entry without memo_path: {entry!r}")
+            bounds.check(entry["memo_path"], f"memo_path in {file}")
+            if path_bounds.from_refused_sender(bounds.repo, entry["memo_path"]):
+                raise bad(f"{entry['memo_path']} is from a repo /distill leaves out")
             kind = "dropped" if is_dropped else entry.get("classification")
             if not is_dropped and kind not in _CLASSIFICATIONS:
                 raise bad(f"unknown classification {kind!r} for {entry['memo_path']}")
@@ -140,7 +149,7 @@ def engine_op(invoke: Optional[List[str]], repo: Path,
     def call(params: dict) -> dict:
         # Params go on stdin: a long candidate list overflows the Windows command line.
         proc = run([*invoke, OP_NAME, "--params-file", "-"], input=json.dumps(params), cwd=str(repo),
-                   capture_output=True, text=True, encoding="utf-8", timeout=600,
+                   capture_output=True, text=True, encoding="utf-8", timeout=600, env=path_bounds.child_env(),
                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         if proc.returncode != 0:
             raise RuntimeError(f"{OP_NAME} exited {proc.returncode}: {proc.stderr.strip()[:300]}")
@@ -153,17 +162,17 @@ def engine_op(invoke: Optional[List[str]], repo: Path,
     return call
 
 
-def _ask_op(op: Optional[Callable], repo: Path, run_id: str,
-            candidates: List[str]) -> Tuple[Optional[Dict[str, Tuple[bool, str]]], Optional[str], bool]:
+def _ask_op(op: Optional[Callable], repo: Path, run_id: str, candidates: List[str],
+            bounds: path_bounds.Bounds) -> Tuple[Optional[Dict[str, Tuple[bool, str]]], Optional[str], bool]:
     """(normalised path -> (eligible, retention reason), manifest path, mass_throttle); None verdicts when
-    the op did not answer in the known shape."""
+    the op did not answer in the known shape. A manifest path outside `bounds` raises PathRefusal."""
     failed = (None, None, False)
     if op is None:
         return failed
     try:
         reply = op({"run_id": run_id, "candidates": candidates})
         where, throttle = reply["disposal_manifest_path"], reply["mass_throttle"]
-        manifest = json.loads((repo / where).read_text(encoding="utf-8"))
+        manifest = json.loads(bounds.check(where, "disposal_manifest_path").read_text(encoding="utf-8"))
         if not isinstance(throttle, bool) or manifest["run_id"] != run_id or not isinstance(manifest["rows"], list):
             return failed
         verdicts: Dict[str, Tuple[bool, str]] = {}
@@ -175,15 +184,22 @@ def _ask_op(op: Optional[Callable], repo: Path, run_id: str,
             if key in verdicts and not verdicts[key][0]:
                 continue
             verdicts[key] = (eligible, str(row.get("retention_reason") or ""))
+    except path_bounds.PathRefusal:
+        raise
     except Exception:  # any failure of the guard means nothing is deleted
         return failed
     return verdicts, where, throttle
 
 
-def _texts_under(repo: Path, rel: str, pattern: str) -> List[Tuple[str, str]]:
-    root = repo / rel
-    return [(f.relative_to(repo).as_posix(), f.read_text(encoding="utf-8", errors="replace").replace("\\", "/"))
-            for f in sorted(root.rglob(pattern)) if f.is_file()]
+def _texts_under(repo: Path, rel: str, pattern: str, bounds: path_bounds.Bounds) -> List[Tuple[str, str]]:
+    out: List[Tuple[str, str]] = []
+    for f in sorted((repo / rel).rglob(pattern)):
+        if not f.is_file():
+            continue
+        name = f.relative_to(repo).as_posix()
+        text = bounds.check(f.absolute(), name).read_text(encoding="utf-8", errors="replace")
+        out.append((name, text.replace("\\", "/")))
+    return out
 
 
 def _mentions(text: str, needle: str) -> bool:
@@ -215,7 +231,8 @@ def _join(files: List[str], dispositions: List[dict]) -> Tuple[Dict[str, List[di
 
 
 def assemble(repo: Path, run_id: str, files: List, dispositions: List[dict], scanned, log_roots,
-             cross_repo_rows: List[dict], unresolved_sources, op: Optional[Callable[[dict], dict]]) -> dict:
+             cross_repo_rows: List[dict], unresolved_sources, op: Optional[Callable[[dict], dict]],
+             bounds: path_bounds.Bounds) -> dict:
     """{status, rows, log_rows, op_manifest, mass_throttle} for one run.
 
     `files`: the scope's repo-relative paths, each a str or {path, fate}. `dispositions`: one
@@ -225,7 +242,8 @@ def assemble(repo: Path, run_id: str, files: List, dispositions: List[dict], sca
     candidate, so an earlier assembly's file is replaced.
 
     A row is {artifact_path, disposition, reason, source_nugget_ids, citation_target?, citation_written?}.
-    status is `ran`, `suppressed` (join integrity failed) or `guard-unavailable`.
+    status is `ran`, `suppressed` (join integrity failed) or `guard-unavailable`. Raises
+    path_bounds.PathRefusal for a scope file, cross-repo path, read page or op manifest outside `bounds`.
     """
     repo = Path(repo)
     fates: Dict[str, str] = {}
@@ -236,6 +254,10 @@ def assemble(repo: Path, run_id: str, files: List, dispositions: List[dict], sca
         if isinstance(entry, dict) and entry.get("fate"):
             fates[path] = entry["fate"]
     paths = list(dict.fromkeys(paths))
+    for path in paths:
+        bounds.check(path, "scope file")
+    for row in cross_repo_rows:
+        bounds.check(row["artifact_path"], "cross-repo memo_path")
     roots = resolve_log_roots(log_roots)
     scanned = {str(p).replace("\\", "/") for p in scanned}
     nuggets, join_failed = _join(paths, dispositions)
@@ -258,8 +280,8 @@ def assemble(repo: Path, run_id: str, files: List, dispositions: List[dict], sca
         counts[1] += 1
     thin = {cls for cls, (read, total) in cohorts.items() if read / total < _COHORT_MIN_SCANNED}
 
-    citing = [entry for d in _CITING_DIRS for entry in _texts_under(repo, d, "*.md")]
-    handoffs = _texts_under(repo, _HANDOFF_DIR, "*")
+    citing = [entry for d in _CITING_DIRS for entry in _texts_under(repo, d, "*.md", bounds)]
+    handoffs = _texts_under(repo, _HANDOFF_DIR, "*", bounds)
 
     rows: List[dict] = []
     log_rows: List[dict] = []
@@ -269,6 +291,9 @@ def assemble(repo: Path, run_id: str, files: List, dispositions: List[dict], sca
         rows.append({"artifact_path": path, "disposition": disposition, "reason": reason, "source_nugget_ids": []})
 
     for path in everything:
+        if path_bounds.from_refused_sender(repo, path):
+            settle(path, "PRESERVE", "left-out: on this machine /distill leaves this document out")
+            continue
         own = nuggets.get(path, [])
         states = [str(n.get("disposition")) for n in own]
         cited = any(s in _CITED for s in states)
@@ -282,7 +307,12 @@ def assemble(repo: Path, run_id: str, files: List, dispositions: List[dict], sca
                 fate_kind, cause = "SKIP", "nuggets-not-harvested"
             else:
                 fate_kind, cause = "EPHEMERAL", None
-            log_rows.append({"path": path, "disposition": fate_kind, "fate": fates.get(path, _NO_FATE),
+            fate = fates.get(path, _NO_FATE)
+            if cited:
+                # external-constraint: warp.consumed_cleanup holds a DISTILLED run whose fate names no docs/wiki page.
+                pages = [name for name, text in citing if name.startswith("docs/wiki/") and _mentions(text, path)]
+                fate += f" Wiki: {', '.join(pages)}" if pages else ""
+            log_rows.append({"path": path, "disposition": fate_kind, "fate": fate,
                              **({"skip_cause": cause} if cause else {})})
 
         cls = artifact_class_of(path, roots)
@@ -318,7 +348,7 @@ def assemble(repo: Path, run_id: str, files: List, dispositions: List[dict], sca
                     "citation_target": page, "citation_written": True}
                 rows.append(pending[path])
 
-    verdicts, op_manifest, mass_throttle = _ask_op(op, repo, run_id, list(pending))
+    verdicts, op_manifest, mass_throttle = _ask_op(op, repo, run_id, list(pending), bounds)
     for path, row in pending.items():
         eligible, why = (verdicts or {}).get(_norm(path), (False, None))
         if eligible:

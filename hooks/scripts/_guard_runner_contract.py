@@ -321,9 +321,7 @@ ENROLLED_GUARD_MODULES: Tuple[str, ...] = (
     "guard-canvas-citation-needs-harvest.py",
     "guard-research-layout-write.py",
     "guard-decision-record-authority.py",
-    "guard-abs-path-literal-on-write.py",
     "guard-state-binary-write.py",
-    "em-presubmit-advisory.py",
 )
 
 #: `guard-doctrine-changelog-prose.py`'s `GuardScopeDescriptor` (C3b). Lives

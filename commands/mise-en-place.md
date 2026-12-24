@@ -38,12 +38,11 @@ error**, and a PARTIAL-FIRE forces CONTINUANCE at Phase 6. Contract: wiki.
 
 ## Resolving the scripts this ceremony runs
 
-These live in the doctrine repo's `setup/doe-tools/` or the engine's `coordinator/bin/` and get no settings-home launcher. Open every fence below with the fence in
-`snippets/resolve-coordinator-bin.md` § CLIs with no launcher (`_content_root` does not survive between Bash calls).
+Scripts in `setup/doe-tools/` or `coordinator/bin/` lack a settings-home launcher; open every fence below with `snippets/resolve-coordinator-bin.md` § CLIs with no launcher (`_content_root` does not persist across Bash calls).
 
 ## Phase 0: Readiness Gate
 
-**Stranded-run sweep — first on a resume.** Each `state/mise-inventory/*.workflow.mjs` with no completion receipt: settled waves are landed. A run that reached review lands via
+**Stranded-run sweep — first on a resume.** Each `state/mise-inventory/*/*.workflow.mjs` with no completion receipt: settled waves are landed. A run that reached review lands via
 `dispatch.land_run` (`script_path`, `task_output_path`). One that died before review: same session, `resumeFromRunId`; new
 session, `emit-dispatch-workflow --inventory <inv> --review-only --rows <ids> --run-base <sha>` lands its DONE rows (digest yields `terminal_commit_cli`), then re-emit the
 rest with `--only-incomplete` (plan) or `--resume-from <run-id>-continuance.md` (inventory). Never hand-stage a dead run's files. `a-dead-run-strands-its-done-rows-uncommitted`.
@@ -95,7 +94,7 @@ if the hook didn't fire on either entry path). **`mint-run-id` is a subcommand o
 `backlog-grind-assemble`, never a CLI of its own.** Two minted run ids in context → use the first.
 Capture `git rev-parse HEAD` as start SHA before dispatching.
 
->3 items → backgrounded Sonnet scout writes `state/mise-inventory/<run-id>.md` (frontmatter
+>3 items → backgrounded Sonnet scout writes `state/mise-inventory/<YYYY-MM>/<run-id>.md` (frontmatter
 `run_id`, `start_sha`; one row/item under a literal `## Chunk table` heading, first column named
 exactly `id`, then: spec path | summary | footprint | deps | verification | complexity |
 disposition), sourced from `tasks/*/todo.md`, enriched stubs,
@@ -165,7 +164,7 @@ Proceeding.
 ONE background Workflow for the whole run carries the Phase 2 DAG across every wave: executors, verifiers and the one terminal commit. No hand-dispatch, no single-wave carve-out, no worktrees. `model: 'zai-glm-5-3'` on every `agent()` whose `subagent_type` is UNPINNED, never beside a `coordinator:*` type (its pin guard refuses it). Width is the spine's DAG; admission is measured load (`dispatch_emit/admission.py :: await_admission`), not a count. Verifiers ride inside it (`provision-sidecar --agent-type <type>` where `report_type_map` is not `run-report`).
 
 Pre-fire: primary cwd outside the target repo → `cd <abs repoRoot>` as its own Bash call. Enable the sentinel: `misc-session-and-guards autonomous-sentinel enable --mode mise-en-place`. Never hand-author the script; mint and emit:
-`COORDINATOR_AGENT_TYPE_HOST=coordinator <settings-home>/bin/emit-dispatch-workflow --inventory state/mise-inventory/<run-id>.md --out state/mise-inventory/<run-id>.workflow.mjs --repo-root <abs repo> --row-budget 100`
+`COORDINATOR_AGENT_TYPE_HOST=coordinator <settings-home>/bin/emit-dispatch-workflow --inventory state/mise-inventory/<YYYY-MM>/<run-id>.md --out state/mise-inventory/<YYYY-MM>/<run-id>.workflow.mjs --repo-root <abs repo> --row-budget 100`
 and fire the `Workflow({scriptPath, args: {repoRoot}})` call it prints on stderr. A plan row expands into its chunk DAG in this same Workflow. The env var is not optional: omitted, every `coordinator:*` agent degrades to `general-purpose`. Tranches, limit deaths, residue, keep-alive: [execution appendix](../pipelines/mise-en-place/execute.md).
 
 **Halt routing.** A chunk whose stop rule fires, or that returns `decision_required`, halts its
@@ -211,14 +210,14 @@ check, anti-vacuity, diff freeze, inventory archival (COMPLETE only), tracker sw
   space**: sourcing it from the run diff or an executor report widens the adjudicator's authority
   silently. Empty → `NO-CANDIDATES`, no dispatch, recorded. Else one `subtractive-adjudicator` dispatch, landed
   under the seven landing rules in the wiki. Every candidate — revoked, accepted, refused,
-  unadjudicated — lands in `state/mise-inventory/<run-id>-adjudication.md`; any `unadjudicated`
+  unadjudicated — lands in `state/mise-inventory/<YYYY-MM>/<run-id>-adjudication.md`; any `unadjudicated`
   makes the phase INCOMPLETE and the verdict line may not read COMPLETE.
   Enforcement detail: `coordinator/docs/wiki/test-design-discipline/subtractive-adjudication.md`.
 - **Baton-claim exit check:** rerun the Phase 0a pipe with `--check-intake --exit`; exit 2
   (`zero-batons-claimed-with-open-spool`) makes the verdict line INCOMPLETE and is named in the tail summary.
 - **Exhaustion check** (live disposition ledger): COMPLETE if every item terminal
   (PASSed/routed-out/already-fixed/dropped), else CONTINUANCE — wording only, tail always runs
-  full. An aggregate PARTIAL-FIRE, an unlanded item from a partial wave, and an INCOMPLETE adjudication force CONTINUANCE. CONTINUANCE → `state/mise-inventory/<run-id>-continuance.md`
+  full. An aggregate PARTIAL-FIRE, an unlanded item from a partial wave, and an INCOMPLETE adjudication force CONTINUANCE. CONTINUANCE → `state/mise-inventory/<YYYY-MM>/<run-id>-continuance.md`
   naming the resume invocation, a Phase-0-bypass assertion, the wave map — committed+pushed before
   hibernating. That record IS the discharge; `/handoff` is the PM's follow-up, named in the tail summary.
 - **Anti-vacuity:** scoped `git status --porcelain -- <this run's footprint paths>`, never bare

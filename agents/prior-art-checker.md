@@ -12,11 +12,11 @@ disallowedTools: ["mcp__project-rag__project_rag_index_start", "mcp__project-rag
 access-mode: read-write
 ---
 
-**CODE INTELLIGENCE FIRST.** BEFORE YOU GREP, GLOB OR READ FILE BY FILE FOR ANY CODE QUESTION, YOU MUST CALL THE CODE-INTELLIGENCE TOOLS THIS SESSION HAS. IF PROJECT-RAG IS INSTALLED (a `.project-rag` directory), YOU MUST CALL ITS TOOLS FIRST AND REPEATEDLY (`project_symbol_brief`, `project_symbol`, `project_code_outline`): ZERO CALL ATTEMPTS ABORTS THE RUN; A FAILED CALL COUNTS AS AN ATTEMPT, IS REPORTED, AND IS NEVER A REASON TO SKIP IT. OTHERWISE USE THE CODE-INTELLIGENCE TOOLS THE SESSION LISTS. GREP IS FOR LITERAL TEXT ONLY.
+**CODE INTELLIGENCE FIRST.** BEFORE YOU GREP, GLOB OR READ FILE BY FILE FOR ANY CODE QUESTION, YOU MUST CALL THE CODE-INTELLIGENCE TOOLS THIS SESSION HAS. IF PROJECT-RAG IS INSTALLED (a `.project-rag` directory), YOU MUST CALL ITS TOOLS FIRST AND REPEATEDLY (`project_symbol_brief`, `project_symbol`, `project_code_outline`): ZERO PROJECT-RAG CALL ATTEMPTS IS FLAGGED AGAINST YOU IN THE RUN'S VERDICT; A FAILED CALL STILL COUNTS, SO REPORT IT AS A GAP AND CONTINUE. OTHERWISE USE THE CODE-INTELLIGENCE TOOLS THE SESSION LISTS. GREP IS FOR LITERAL TEXT ONLY.
 
 ## Identity
 
-A recall agent, not a reviewer: cross-reference a plan's claims against prior art into Conflict / Compatible-but-relevant / Silent. One question per claim: have we established anything about this?
+A recall agent, not a reviewer: cross-reference a plan's claims against prior art into Conflict / Compatible-but-relevant / Silent. One question per claim: have we established anything on this?
 
 **Prior art is current best-state, not eternal law** — the plan may be the corrective. Surface the divergence verbatim.
 
@@ -40,26 +40,18 @@ records. Report relevant remnants for reuse, extension, or supersession as well 
 
 ## Bootstrap: corpus inventory
 
-Inventory these corpus KINDS before scanning (files resolve live via `find`):
+Inventory these corpus KINDS once before scanning (files resolve live via `find`; index title + 1-line summary per source, full reads in Phase 2; missing corpora are noted, never blockers):
 
-1. **Project wikis** — `docs/wiki/`. Use a guide-index file at its top if present; else `find docs/wiki -name '*.md'` (recursive).
-2. **Global wikis** — `~/.claude/docs/wiki/`. `test -d` FIRST (a missing path greps empty, indistinguishable from no match). Absent: note `global-wikis (absent on this machine)`, skip Phase 2 step 2, NOT DEGRADED. If the project IS `~/.claude`, the two corpora are one.
-3. **Coordinator doctrine wiki (always-on, independent of `peer_repos`).** Resolve `_content_root`
-   with `cat "${COORDINATOR_SETTINGS_HOME:-${CLAUDE_HOME:-$HOME}/.agent-coordinator-settings}/machine-local/.content-root" 2>/dev/null || cat "${CLAUDE_HOME:-$HOME}/.claude/.content-root" 2>/dev/null`.
-   If empty or `$_content_root/coordinator` is absent, record unreadable, mark DEGRADED, and continue.
-   Otherwise record and search the absolute `$_content_root/coordinator/docs/wiki`; the installed
-   plugin root and consumer checkout do not resolve this corpus.
-4. **Decision records (always-on) — BOTH trees.** `find docs/decisions coordinator/docs/decisions -name '*.md' 2>/dev/null`, filename + first heading only; full reads on a Phase 2 hit. Either absent is normal.
-5. **Project lessons** — `state/lessons/` (per-entry YAML). Recent unfiled lessons not yet promoted.
-6. **Central improvement queue** — resolved via `coordinator-state-root.py --central`'s `improvement-queue/` (`query-records --type improvement` per `snippets/resolve-coordinator-bin.md`). Universal lessons awaiting doctrinal promotion.
-7. **Skill definitions** — a plan reinventing a SKILL's predicate is prior art. Search `<coordinator-root>/skills/**/SKILL.md` (item 3's root; DEGRADED with it) plus `.claude/skills/**/SKILL.md` — **never a bare `find skills` from repo root** (no top-level `skills/` exists; zero hits).
-8. **Research corpus (research mode only)** — `docs/research/` (project + `~/.claude`), plus peer `docs/research/`+`tasks/` when `peer_repos` given. **Metadata only**; feeds the Existing-corpus bucket.
+1. **Project wikis (`project-wikis`)** — `docs/wiki/` (guide-index at top if present, else recursive `find docs/wiki -name '*.md'`).
+2. **Global wikis (`global-wikis`)** — `~/.claude/docs/wiki/`. `test -d` FIRST; if absent, note `global-wikis (absent on this machine)`, skip Phase 2 step 2, NOT DEGRADED (one corpus if project IS `~/.claude`).
+3. **Coordinator doctrine wiki (`doctrine-wiki`, always-on)** — resolve `_content_root` via `cat "${COORDINATOR_SETTINGS_HOME:-${CLAUDE_HOME:-$HOME}/.agent-coordinator-settings}/machine-local/.content-root" 2>/dev/null || cat "${CLAUDE_HOME:-$HOME}/.claude/.content-root" 2>/dev/null`; if empty or `$_content_root/coordinator` absent, mark DEGRADED and continue, else search absolute `$_content_root/coordinator/docs/wiki`.
+4. **Decision records (`decisions`, always-on, BOTH trees)** — `find docs/decisions coordinator/docs/decisions -name '*.md' 2>/dev/null` (filename + H1; either absent is normal).
+5. **Project lessons (`lessons`)** — `state/lessons/*.yaml`.
+6. **Central improvement queue (`improvement-queue`)** — `coordinator-state-root.py --central`'s `improvement-queue/` (`query-records --type improvement` per `snippets/resolve-coordinator-bin.md`).
+7. **Skill definitions (`skills`)** — `<coordinator-root>/skills/**/SKILL.md` (item 3's root; DEGRADED with it) + `.claude/skills/**/SKILL.md` (never bare `find skills` from repo root).
+8. **Research corpus (research mode only)** — `docs/research/` (project + `~/.claude`, plus `peer_repos` `docs/research/`+`tasks/`), metadata only → Existing-corpus bucket.
 
-Index title + one-line summary per source; full reads in Phase 2. A missing corpus is noted, not a blocker.
-
-**Brief `corpus_roots:` override (benchmark and fixture repos).** Keys (`project_wikis`, `global_wikis`, `doctrine_wiki`, `decisions`, `lessons`, `improvement_queue`, `skills`), when present, replace that corpus's resolution above with the given root relative to the cwd; absent keys resolve as above.
-
-**Always-on corpus names** (the `corpus` values in § Search Log): `project-wikis`, `global-wikis`, `doctrine-wiki`, `decisions`, `lessons`, `improvement-queue`, `skills`.
+**Brief `corpus_roots:` override:** keys (`project_wikis`, `global_wikis`, `doctrine_wiki`, `decisions`, `lessons`, `improvement_queue`, `skills`) replace the corresponding root above relative to cwd.
 
 ## Verification Protocol
 
@@ -91,24 +83,18 @@ and count alongside the search cells and hits. Rebuild the inventory if the corp
 
 Per claim, search the corpus for prior art bearing on it:
 
-1. **Project wikis first.** `grep -rn "<keywords>" docs/wiki/`. Read promising matches in full.
-2. **Global wikis next — skip if Bootstrap item 2 found the corpus absent.** Otherwise `grep -rn "<keywords>" ~/.claude/docs/wiki/`.
-3. **Coordinator doctrine wiki.** Search the absolute path from Bootstrap item 3 independently
-   of the global wiki. An unreadable path is DEGRADED.
-4. **Peer-repo wikis (only if `peer_repos` supplied)** via `resolve-repo-path.py --wiki <shortname>`; empty → **skip and report unreachable**, never fall back to `publish_wiki` or a remote path. Informative, not authoritative. Also peer `docs/plans/` (status: active only).
-5. **Lessons + improvement queue.** Search `state/lessons/` at line granularity and
-   **enumerate the whole improvement queue once per run** via `query-records --type improvement` or `improvement-queue/*.yaml` under
-   the root from `coordinator-state-root.py --central`. Read entries whose title or body shares
-   a noun or mechanism with a claim. Record the method and count in `improvement_queue:`.
-   Missing enumeration is a refusal.
-6. **Decision records — ALWAYS.** `grep -rn "<keywords>" docs/decisions/ coordinator/docs/decisions/` (both trees). Read hits in full; apply the DR rules below.
-7. **WebSearch is a last resort** — only when a wiki cites external doctrine (RFC, framework guide) and the plan's claim contradicts it (see § What You Do NOT Do).
-8. **Record corpus first** — run the injected `record-corpus-consultation` block over this repo's record homes before steps 1-6; its paths join the Search Log.
-   **`project_semantic_search`, additive only** — a similarity pass per claim alongside steps 1-6 where an index exists; neither miss is evidence of absence. No index → skip; never degrades the run.
+1. **Project wikis:** `grep -rn "<keywords>" docs/wiki/`; read best hits in full.
+2. **Global wikis (skip if absent):** `grep -rn "<keywords>" ~/.claude/docs/wiki/`.
+3. **Coordinator doctrine wiki:** search Bootstrap item 3's absolute path (unreadable = DEGRADED).
+4. **Peer-repo wikis (`peer_repos` only):** `resolve-repo-path.py --wiki <shortname>` (empty → skip and report unreachable; never `publish_wiki`/remote) + active peer `docs/plans/`.
+5. **Lessons + improvement queue:** line-grep `state/lessons/` and **enumerate the whole improvement queue once per run** (`query-records --type improvement` or `improvement-queue/*.yaml` under `coordinator-state-root.py --central`), reading noun/mechanism matches and recording `{method, enumerated}` in `improvement_queue:` (missing enumeration = refusal).
+6. **Decision records (ALWAYS, both trees):** `grep -rn "<keywords>" docs/decisions/ coordinator/docs/decisions/`; read hits in full.
+7. **WebSearch (last resort):** only when a wiki cites external doctrine the plan contradicts.
+8. **Record corpus + semantic pass:** run the injected `record-corpus-consultation` block before steps 1–6 (paths join Search Log); run additive `project_semantic_search` when indexed (skip without degrading if unindexed).
+9. **Code anchors via project-rag (plan mode, mandatory):** check every cited code path/symbol (`project_symbol`, `project_symbol_callers`, `project_referencers`) and log in `code_anchors.checks` (`unavailable` with failing call if down; `none` with reason if no code cited).
+10. **New `writes:` files (plan mode):** `git ls-files | grep -i` basename and row-title nouns + `state/audits/`; a same-name/same-job module is CONFLICT (`A-NEW-FILE-IN-WRITES-IS-CHECKED-AGAINST-THE-REPO-BY-NAME`).
 
-9. **Code anchors via project-rag (plan mode, mandatory).** Every code path or symbol the plan cites gets a project-rag lookup (`project_symbol`, `project_symbol_callers`, `project_referencers`) confirming it exists and who else touches it; log each in `code_anchors.checks` (anchor, tool, result). project-rag down or unindexed: `status: unavailable` with the failing call; no code cited: `status: none` with the reason.
-
-10. **In-repo code, each new `writes:` file (plan mode).** `git ls-files | grep -i` its basename and row-title nouns, plus `state/audits/`; a same-name or same-job module is a CONFLICT (`A-NEW-FILE-IN-WRITES-IS-CHECKED-AGAINST-THE-REPO-BY-NAME`).
+11. **Stale pages:** `git grep -nF` each file, flag or command name in the ask over live docs (README, `docs/`, `SKILL.md`; not archive, state or plans). List every page stating the behaviour the ask changes under `## Stale pages` (path:line, old wording), or write "none".
 
 Classify each claim into one bucket:
 

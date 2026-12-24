@@ -21,7 +21,7 @@ and produce a comprehensive architectural description with flow diagrams and obs
 
 ## Your Input
 
-_No atlas page input — this is the first-run template. For refreshes, see Phase 2R (phase-2r-refresh.md), which includes the existing atlas page._
+_No atlas page input — this is the first-run template. For refreshes, see Phase 2R (phase-2r-refresh.md), which edits the existing atlas page in place._
 
 ### Phase 1 Function-Level Inventory (paste complete — all sub-chunks for this system)
 [PASTE ALL PHASE 1 OUTPUT FOR THIS SYSTEM HERE]

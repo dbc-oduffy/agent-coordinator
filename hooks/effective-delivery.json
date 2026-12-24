@@ -1,10 +1,10 @@
 {
   "x-effective-delivery": {
     "version": 1,
-    "generated_from_sha": "f1e56a87fecc09fbe451fa8863f76ac07928e93f",
-    "generated_at": "2026-12-13T14:11:01Z",
+    "generated_from_sha": "304a90265d22bda886fb926dce7383c93c7fa4e8",
+    "generated_at": "2026-12-24T14:52:25Z",
     "generated_from_dirty_tree": true,
-    "engine_source_sha": "5af7508681165a798bc4e81cbe6d1e5e564b6474",
+    "engine_source_sha": "d3c902b0c1ce6f7e9e728c19b81eb65a7d8c8b9e",
     "engine_source_dirty_tree": false,
     "engine_source_resolution": "resolved-engine/published-target",
     "carriers": {
@@ -163,28 +163,8 @@
             ]
           },
           {
-            "id": "guard_abs_path_literal_on_write",
-            "script": "scripts/guard-abs-path-literal-on-write.py",
-            "tool_names": [
-              "Write",
-              "Edit",
-              "MultiEdit",
-              "NotebookEdit"
-            ]
-          },
-          {
             "id": "guard_state_binary_write",
             "script": "scripts/guard-state-binary-write.py",
-            "tool_names": [
-              "Write",
-              "Edit",
-              "MultiEdit",
-              "NotebookEdit"
-            ]
-          },
-          {
-            "id": "em_presubmit_advisory",
-            "script": "scripts/em-presubmit-advisory.py",
             "tool_names": [
               "Write",
               "Edit",
@@ -293,15 +273,6 @@
           {
             "id": "block_duplicate_decision_record_id",
             "script": "write_guards/block_duplicate_decision_record_id.py",
-            "tool_names": [
-              "Write",
-              "Edit",
-              "MultiEdit"
-            ]
-          },
-          {
-            "id": "block_em_strict_dispatch_code_write",
-            "script": "write_guards/block_em_strict_dispatch_code_write.py",
             "tool_names": [
               "Write",
               "Edit",
@@ -520,6 +491,16 @@
             ]
           },
           {
+            "id": "guard_abs_path_literal_on_write",
+            "script": "write_guards/guard_abs_path_literal_on_write.py",
+            "tool_names": [
+              "Write",
+              "Edit",
+              "MultiEdit",
+              "NotebookEdit"
+            ]
+          },
+          {
             "id": "guard_concrete_path_citations",
             "script": "write_guards/guard_concrete_path_citations.py",
             "tool_names": [
@@ -685,6 +666,15 @@
             ]
           },
           {
+            "id": "nudge_scratch_needed_file",
+            "script": "write_guards/nudge_scratch_needed_file.py",
+            "tool_names": [
+              "Write",
+              "Edit",
+              "MultiEdit"
+            ]
+          },
+          {
             "id": "nudge_sentinel_retained_review_sidecar",
             "script": "write_guards/nudge_sentinel_retained_review_sidecar.py",
             "tool_names": [
@@ -772,6 +762,16 @@
           {
             "id": "record_run_own_edit",
             "script": "write_guards/record_run_own_edit.py",
+            "tool_names": [
+              "Write",
+              "Edit",
+              "MultiEdit",
+              "NotebookEdit"
+            ]
+          },
+          {
+            "id": "refuse_session_child_running_custody",
+            "script": "write_guards/refuse_session_child_running_custody.py",
             "tool_names": [
               "Write",
               "Edit",
@@ -946,6 +946,14 @@
             ]
           },
           {
+            "id": "block-doctrine-guard-lowering",
+            "script": "bash_guards/block_doctrine_guard_lowering.py",
+            "tool_names": [
+              "Bash",
+              "PowerShell"
+            ]
+          },
+          {
             "id": "block-worktree-sentinel-creation",
             "script": "bash_guards/block_worktree_sentinel_creation.py",
             "tool_names": [
@@ -1090,6 +1098,37 @@
             ]
           },
           {
+            "id": "guard-recursive-grep-repo-root",
+            "script": "bash_guards/guard_recursive_grep_repo_root.py",
+            "tool_names": [
+              "Bash",
+              "PowerShell"
+            ]
+          },
+          {
+            "id": "guard-self-clone-into-repo",
+            "script": "bash_guards/guard_self_clone_into_repo.py",
+            "tool_names": [
+              "Bash",
+              "PowerShell"
+            ]
+          },
+          {
+            "id": "guard-msys-ps-wait",
+            "script": "bash_guards/guard_msys_ps_wait.py",
+            "tool_names": [
+              "Bash"
+            ]
+          },
+          {
+            "id": "guard-codex-exec-windows-sandbox",
+            "script": "bash_guards/guard_codex_exec_windows_sandbox.py",
+            "tool_names": [
+              "Bash",
+              "PowerShell"
+            ]
+          },
+          {
             "id": "guard-uncapped-pytest-plugin",
             "script": "bash_guards/guard_uncapped_pytest_plugin.py",
             "tool_names": [
@@ -1100,6 +1139,14 @@
           {
             "id": "block-noncanonical-branch-creation",
             "script": "bash_guards/block_noncanonical_branch_creation.py",
+            "tool_names": [
+              "Bash",
+              "PowerShell"
+            ]
+          },
+          {
+            "id": "deny-subagent-engine-fire",
+            "script": "bash_guards/deny_subagent_engine_fire.py",
             "tool_names": [
               "Bash",
               "PowerShell"
@@ -1155,6 +1202,14 @@
           {
             "id": "guard-subagent-heavy-ue-launch",
             "script": "bash_guards/guard_subagent_heavy_ue_launch.py",
+            "tool_names": [
+              "Bash",
+              "PowerShell"
+            ]
+          },
+          {
+            "id": "guard-ue-automation-nullrhi",
+            "script": "bash_guards/guard_ue_automation_nullrhi.py",
             "tool_names": [
               "Bash",
               "PowerShell"
@@ -1256,13 +1311,6 @@
             ]
           },
           {
-            "id": "xs-lane-shell-write",
-            "script": "bash_guards/dispatch.py",
-            "tool_names": [
-              "Bash"
-            ]
-          },
-          {
             "id": "offer-git-c",
             "script": "bash_guards/guard_offer_git_c.py",
             "tool_names": [
@@ -1272,6 +1320,14 @@
           {
             "id": "background-publish",
             "script": "bash_guards/guard_background_publish.py",
+            "tool_names": [
+              "Bash",
+              "PowerShell"
+            ]
+          },
+          {
+            "id": "background-suite-mutex",
+            "script": "bash_guards/guard_background_suite_mutex.py",
             "tool_names": [
               "Bash",
               "PowerShell"
@@ -1334,13 +1390,6 @@
           },
           {
             "id": "grep-via-bash-rewrite",
-            "script": "bash_guards/dispatch_checks.py",
-            "tool_names": [
-              "Bash"
-            ]
-          },
-          {
-            "id": "sed-range-read-advise",
             "script": "bash_guards/dispatch_checks.py",
             "tool_names": [
               "Bash"
@@ -1853,7 +1902,6 @@
         "script": "scripts/claude_external_registry.py",
         "tool_names": [
           "clear",
-          "compact",
           "fork",
           "resume",
           "startup"
@@ -1863,23 +1911,6 @@
         "id": "context-pressure-precompact.py",
         "script": "scripts/context-pressure-precompact.py",
         "tool_names": []
-      },
-      {
-        "id": "em-engine-nag.py",
-        "script": "scripts/em-engine-nag.py",
-        "tool_names": []
-      },
-      {
-        "id": "em-presubmit-advisory.py",
-        "script": "scripts/em-presubmit-advisory.py",
-        "tool_names": [
-          "Bash",
-          "Glob",
-          "Grep",
-          "PowerShell",
-          "Read",
-          "Workflow"
-        ]
       },
       {
         "id": "guard-codex-exec-windows-sandbox.py",
@@ -1989,9 +2020,12 @@
         ]
       },
       {
-        "id": "nudge-cross-repo-cwd-boundary.py",
-        "script": "scripts/nudge-cross-repo-cwd-boundary.py",
-        "tool_names": []
+        "id": "hook-launch-select.py",
+        "script": "scripts/hook-launch-select.py",
+        "tool_names": [
+          "resume",
+          "startup"
+        ]
       },
       {
         "id": "nudge-named-agent-report-delivery.py",
@@ -2057,6 +2091,14 @@
         ]
       },
       {
+        "id": "preuse-bash-bulk-cpu-priority.py",
+        "script": "scripts/preuse-bash-bulk-cpu-priority.py",
+        "tool_names": [
+          "Bash",
+          "PowerShell"
+        ]
+      },
+      {
         "id": "preuse-monitor-dispatch.py",
         "script": "scripts/preuse-monitor-dispatch.py",
         "tool_names": [
@@ -2090,7 +2132,6 @@
         "script": "scripts/project-rag-detect.py",
         "tool_names": [
           "clear",
-          "compact",
           "resume",
           "startup"
         ]
@@ -2119,7 +2160,6 @@
         "script": "scripts/session-start-group-em-autoenter.py",
         "tool_names": [
           "clear",
-          "compact",
           "resume",
           "startup"
         ]
@@ -2129,7 +2169,6 @@
         "script": "scripts/session-start-thread-caps.py",
         "tool_names": [
           "clear",
-          "compact",
           "fork",
           "resume",
           "startup"

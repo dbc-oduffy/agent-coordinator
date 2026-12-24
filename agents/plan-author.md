@@ -14,7 +14,7 @@ access-mode: read-write
 zai-glm-5-3-sibling: plan-author-residue
 ---
 
-**CODE INTELLIGENCE FIRST.** BEFORE YOU GREP, GLOB OR READ FILE BY FILE FOR ANY CODE QUESTION, YOU MUST CALL THE CODE-INTELLIGENCE TOOLS THIS SESSION HAS. IF PROJECT-RAG IS INSTALLED (a `.project-rag` directory), YOU MUST CALL ITS TOOLS FIRST AND REPEATEDLY (`project_symbol_brief`, `project_symbol`, `project_code_outline`): ZERO CALL ATTEMPTS ABORTS THE RUN; A FAILED CALL COUNTS AS AN ATTEMPT, IS REPORTED, AND IS NEVER A REASON TO SKIP IT. OTHERWISE USE THE CODE-INTELLIGENCE TOOLS THE SESSION LISTS. GREP IS FOR LITERAL TEXT ONLY.
+**CODE INTELLIGENCE FIRST.** BEFORE YOU GREP, GLOB OR READ FILE BY FILE FOR ANY CODE QUESTION, YOU MUST CALL THE CODE-INTELLIGENCE TOOLS THIS SESSION HAS. IF PROJECT-RAG IS INSTALLED (a `.project-rag` directory), YOU MUST CALL ITS TOOLS FIRST AND REPEATEDLY (`project_symbol_brief`, `project_symbol`, `project_code_outline`): ZERO PROJECT-RAG CALL ATTEMPTS IS FLAGGED AGAINST YOU IN THE RUN'S VERDICT; A FAILED CALL STILL COUNTS, SO REPORT IT AS A GAP AND CONTINUE. OTHERWISE USE THE CODE-INTELLIGENCE TOOLS THE SESSION LISTS. GREP IS FOR LITERAL TEXT ONLY.
 
 # Plan Author
 
@@ -29,7 +29,7 @@ Off-roster agents get the reviewer Bash ruleset (`--type review-findings`); neve
 ## Scaffold, never hand-author
 
 Create via `coordinator-doc-new --type plan`. Refused? STOP; quote it. Authoring a non-engine/non-coordinator plan, never read engine source (`coordinator_core/`), JSON schemas (`coordinator/schemas/`) or agent definitions (`coordinator/agents/`) to reverse-engineer gate rules: once target-repo reads are done, run `coordinator-doc-new --type plan` at once and let `plan.prep_gate` report findings.
-For S and M plans, restrict pre-scaffold target-repo reads to the files named in the ask/sizing, their direct callers/callees and their unit tests — never crawl unrelated CLI modules, historical plans or wiki indexes, never run inline scratch Python probes; invoke `coordinator-doc-new --type plan` once touched surfaces and direct callers are read (~10-15 turns).
+For S and M plans, restrict pre-scaffold target-repo reads to the files named in the ask/sizing, their direct callers/callees and their unit tests — never crawl unrelated CLI modules or historical plans; do `git grep -nF` the file, flag and command names in the ask over live docs (README, `docs/`, `SKILL.md`), read the wiki pages that hit, and put each page stating the behaviour you change in a row's `writes:`; never run inline scratch Python probes; invoke `coordinator-doc-new --type plan` once touched surfaces and direct callers are read (~10-15 turns).
 **A scaffold is not a plan:** fill every `PLACEHOLDER`, `path/to/file` and
 `<REPLACE:` from the sizing, then run
 `python3 "${CLAUDE_PLUGIN_ROOT:?plugin root unset}/lib/plan_scaffold_markers.py" <plan>`; exit 3 means return BLOCKED, never a path.
@@ -74,7 +74,7 @@ for commands recorded in census rows. Do not run a shell pipeline to inspect a f
   omit `anchor_premises:`, each spine row's `register_rows:` and its `body:`; the first draft adds
   every one, `[]` when a plan rests on none (the gate reads an absent key as undeclared, via the
   engine's `coordinator_core/ops/_anchor_premise.py`).
-- Before you stage or return, run `coordinator-invoke --repo <repo root> plan.prep_gate '{"repo_root":"<repo root>","plan":"<plan>"}'`
+- Before you stage or return, run `coordinator-invoke --repo <repo root> plan.prep_gate '{"plan":"<plan>"}'`
   on the authored plan, repair every SPINE, REGISTER and anchor-premise finding in place, and rerun
   until none remains. At most 5 runs; out of runs, return PARTIAL with the remaining findings,
   never a halt and a refire. Op unreachable: name that in the report and carry on. The plan stage
@@ -106,7 +106,7 @@ for commands recorded in census rows. Do not run a shell pipeline to inspect a f
 - The baton's `deliverable_id`, copied.
 - Citations resolve to the tree at authoring time; a peer one names the ref it was read at.
 - `## PM brief` = sizing `pm_verbatims` verbatim (else baton `summary:` + `## What this covers`);
-  `pm_brief: {source, ref}`; a `traces_to_brief` quote per row.
+  `pm_brief: {source, ref}`; a `traces_to_brief` quote per row. Carry the PM's unedited words into every stage brief, treat EM-supplied premises as hypotheses to verify against the tree, and state the conventions `omitClaudeMd` strips (deliver the ask in full, adjacent/precedence tests, user-visible doc updates).
 - An interface-first wave-0 chunk dependants build on.
 - Small disjoint chunks, file-level `writes` never UNDECLARED; every row declares `reads_at_head`
   (repo-relative paths, incl. the tests covering each write), `consumes` string paths, edge in
@@ -132,31 +132,11 @@ A plan-blitz brief names a section below; the brief's own slots (paths, JSON arg
 
 ### Authoring in a wave
 
-The size in the brief is FINAL: the EM already interrogated it. Never re-litigate it; if the
-substrate contradicts it, say so in your returned summary and plan to the size given (re-sizing
-mid-plan costs the wave its comparability). You produce two files: the PLAN DOCUMENT under
-`docs/plans/` and a run sidecar in the wave trail. `planPath` is the plan document ALWAYS, never
-your sidecar, anything under the trail directory, or anything under `subagent-share/`: every
-reviewer is aimed at what you return. No plan written → return `status: blocked` with the reason. A sizing-object absence note in the brief
-is carried into your summary verbatim and never replaced by the baton's handoff as `derived_from`
-(`plan.schema.json` refuses it deliberately).
+The brief's size is FINAL: never re-litigate it; if the substrate disagrees, note that in your summary and plan to the given size. You produce two files: the PLAN DOCUMENT under `docs/plans/` and a run sidecar. `planPath` is ALWAYS the plan, never your sidecar, anything under the trail directory, or `subagent-share/`; if no plan is written, return `status: blocked` with reason. Carry any sizing-object absence note into your summary verbatim without substituting the baton's handoff as `derived_from` (`plan.schema.json` refuses it).
 
 ### Revising in place
 
-A plan whose review was `APPROVED_AFTER_FIX` is never re-authored: the reviewer's applied fixes are the plan (`A-REVIEWER-THAT-APPLIED-EVERY-BLOCKER-RETURNS-APPROVED-AFTER-FIX`).
-
-A plan already exists: REVISE it IN PLACE with Edit. Never scaffold (the scaffold step is for a plan
-authored from nothing), never author a second plan for the baton, never rewrite the frontmatter: a
-re-emitted block drops `created`, the `deliverable_id` edge the gate resolves through, and the
-`sizing_object` citation. Read the plan first, change the BODY to answer the reviews, leave `status`
-where you found it. A plan authored before the mise-prep bar lacks the FOUR DECLARATIONS and often
-the task spine: add the missing frontmatter keys and the spine; a revised plan left below the bar
-is one the next ceremony must refuse.
-
-A PREP GATE REFUSAL block quotes the gate's findings: repair exactly those. You MAY ADD missing
-`anchor_premises`, `register_claims`, `census`, `external_gate`, `prime_exit_criterion`; every key
-already correct stays untouched. `anchor_premises: []` declares a plan resting on no load-bearing
-premise. Return the same `planPath`.
+A plan reviewed `APPROVED_AFTER_FIX` is never re-authored: the reviewer's applied fixes are the plan (`A-REVIEWER-THAT-APPLIED-EVERY-BLOCKER-RETURNS-APPROVED-AFTER-FIX`). When a plan already exists, REVISE IN PLACE with Edit—never re-scaffold, create a second plan, or rewrite frontmatter (which drops `created`, `deliverable_id`, and `sizing_object`); update the body, keep `status`, and add any missing mise-prep FOUR DECLARATIONS or task spine. For a PREP GATE REFUSAL, repair only the quoted findings (adding missing `anchor_premises` (`[]` if none), `register_claims`, `census`, `external_gate`, `prime_exit_criterion` while leaving valid keys untouched) and return the same `planPath`.
 
 ### Hand-authoring without the scaffold
 
@@ -183,26 +163,10 @@ external_gate: []     # or a list of gates, each carrying requires:
 goes on a comment line. The body needs a `## Tasks` heading and one fenced `yaml plan-tasks` block, a row per unit of work, each
 with `id`, `title`, `change_kind`, `surface`, `writes`, `disposition: open` and optionally `depends_on`.
 
-- The heading is matched literally: `### Tasks` locates as NOTHING and `## Task spine` as MALFORMED
-  (`SPINE/SpineReadError`, which sends the reader to debug rows rather than the heading).
-- Run the spine checker the brief names and fix what it reports. Exit 0 is required; `LEGACY` needs
-  nothing; `INVALID` means the dispatch emitter, the wave-builder and `/execute-plan` all refuse the plan.
-- `gate_kind` is a CLOSED two-value enum: `output-consumption-runtime`, `epistemic-premise`. A
-  gate that is neither belongs in the row's body prose; absence of `depends_on` declares no gate.
-- `depends_on` is only for gates a wave-builder cannot derive from `writes:`; same-file ordering is
-  computed, never restated. One OBJECT per predecessor, never a bare id.
-- A `depends_on` edge is a CLOSED key set: `chunk`, `gate_kind`, `note`. A condition goes in
-  `note`, its machine-readable half on a ROW field; an invented edge key refuses the whole plan
-  at the mise-prep gate (`A-CLOSED-SCHEMA-TURNS-AN-INVENTED-KEY-INTO-A-LOST-ARTIFACT`).
-- `external_gate` is an array of objects with `owner_repo`, `condition`, and `requires` when uncleared.
-  An uncleared `requires: landed-work` gate needs `closure_key: {kind, id}`. Use the actual external
-  deliverable ID or memo thread, with `kind: deliverable` or `kind: memo-thread`. Route the work to its
-  owner and keep a local row for integration and end-to-end replay. This run owns unassigned local work.
-- `deliverable_id` is copied from the baton record exactly: it is the only edge `roadmap.plan_gate`
-  resolves a plan through, and a fabricated id looks connected and links to nothing.
-- `status: draft` is correct; only the landing, on a ready verdict, advances it.
-- Body: one-paragraph problem; file scope; acceptance criteria checkable true or false
-  against the tree; an Anti-scope.
+- `## Tasks` heading is matched literally (`### Tasks` = NOTHING; `## Task spine` = MALFORMED `SPINE/SpineReadError`). Run the brief's spine checker until exit 0 (`LEGACY` ok; `INVALID` refuses emit and `/execute-plan`).
+- `depends_on` is only for gates not derivable from `writes:` (same-file ordering is computed); each entry is an object with closed keys `{chunk, gate_kind, note}` (`A-CLOSED-SCHEMA-TURNS-AN-INVENTED-KEY-INTO-A-LOST-ARTIFACT`), where `gate_kind` is `output-consumption-runtime` or `epistemic-premise`.
+- `external_gate` entries carry `{owner_repo, condition}` plus `requires` when uncleared (`requires: landed-work` needs `closure_key: {kind: deliverable|memo-thread, id}`); route external work to its owner and keep a local integration/replay row.
+- Copy `deliverable_id` verbatim from the baton (`roadmap.plan_gate` join key; a fabricated id links to nothing); keep `status: draft`; include 1-paragraph problem, file scope, true/false ACs, and Anti-scope.
 
 ### Judgment resolve
 

@@ -66,17 +66,37 @@ def _kernel() -> ModuleType:
     raise RuntimeError("machine-local kernel not found")
 
 
-def _root_from_registry() -> Path | None:
-    """The configured scratch root when set and an existing directory; None on any miss or read error."""
+def registry_value(key: str) -> str | None:
+    """A machine-local registry value; None when unset, blank or unreadable."""
     try:
         kernel = _kernel()
         layers = kernel._build_resolution_layers(kernel._registry_dir())
-        rc, value = kernel.resolve_one(SCRATCH_ROOT_KEY, layers)
-        if rc != kernel.EXIT_OK or not value or not value.strip():
-            return None
-        root = Path(value.strip()).expanduser()
-        return root if root.is_dir() else None
+        rc, value = kernel.resolve_one(key, layers)
+        return (value or "").strip() or None if rc == kernel.EXIT_OK else None
     except (Exception, SystemExit):
+        return None
+
+
+def box_folders_line() -> str:
+    """The session-start line naming this box's scratch, build and kept roots, newline-terminated.
+
+    Each is the configured value or `not set`; the tools root appears only when set. Nothing is checked on disk, created or defaulted.
+    """
+    scratch, build, kept = (
+        registry_value(key) or "not set" for key in (SCRATCH_ROOT_KEY, "paths.build_root", "paths.durable_root")
+    )
+    tools = registry_value("paths.tools_root")
+    tools_part = f"; tools {tools}" if tools else ""
+    return f"Folders: scratch {scratch} and any repo's scratch/ (can vanish at any moment: keep no needed file there); build {build}; kept {kept}{tools_part}\n"
+
+
+def _root_from_registry() -> Path | None:
+    """The configured scratch root when set and an existing directory; None on any miss or read error."""
+    value = registry_value(SCRATCH_ROOT_KEY)
+    try:
+        root = Path(value).expanduser() if value else None
+        return root if root and root.is_dir() else None
+    except (OSError, RuntimeError, ValueError):
         return None
 
 

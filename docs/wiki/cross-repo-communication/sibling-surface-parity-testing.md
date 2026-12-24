@@ -142,6 +142,10 @@ second member, not retroactively.
 **Do NOT file speculatively** for surfaces with only one implementation — parity tests have no
 meaning until there are two things to compare.
 
+**Compaction-default helpers.** `coordinator/lib/compaction_defaults.py` (agent-klabauter's file, mirrored here and not DoE's to edit) and `coordinator/hooks/scripts/_compaction_defaults.py` derive the same threshold and are not byte-identical. Both write `autoCompactWindow` only when the key is absent, write no percentage default, and never overwrite an operator's value.
+
+_Source dated 2026-10-27; corrected against current code 2026-12-24._
+
 ## Lifecycle
 
 1. **New sibling added** → author writes parity test for the pair in the same commit.

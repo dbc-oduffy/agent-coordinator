@@ -19,15 +19,15 @@ Value classes and the tier-to-manifest map:
 
 ## The research door
 
-Submit new research, sizing and implementation asks verbatim through the engine entry in
+Do quick new research, sizing or implementation work yourself; submit everything else verbatim through the engine entry in
 [When the PM addresses you as EM](../templates/unimatrix/peer-doctrine.md#when-the-pm-addresses-you-as-em)
 on Codex or Agy, or `coordinator:engine-ask` on Claude Code. Apply the same entry to new relayed work
 with its provenance intact. On builds with adaptive intake, the engine selects the research lane
 from the original ask. A mixed ask holds its build sibling `after` the research run until
 `research.close`.
 
-`coordinator:engine-ask` is the one front door for research, build and mixed asks: the EM submits
-every ask there and never pre-classifies it (non-Claude EMs submit via `coordinator-invoke engine_ask.submit --params-file <em-submit.json>` and wait on `workflow.fire_wait`; see `coordinator/docs/wiki/non-claude-workers/non-claude-em-path.md`). The sizing's research block picks the research lane;
+`coordinator:engine-ask` is the one engine front door for research, build and mixed asks: the EM submits
+every such ask there and never pre-classifies it (non-Claude EMs submit via `coordinator-invoke engine_ask.submit --params-file <em-submit.json>` and wait on `workflow.fire_wait`; see `coordinator/docs/wiki/non-claude-workers/non-claude-em-path.md`). The sizing's research block picks the research lane;
 a mixed ask splits into a research sibling run and a build sibling run held `after` it until
 `research.close`. This command is the research lane's executor, entered through the engine's
 `fire` list; the EM enters it directly only to fire a sizing it already wrote or a bare `--ask`.

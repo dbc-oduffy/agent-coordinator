@@ -103,7 +103,7 @@ One disposition per mid-execution residual. **Default is fix it now**; routing e
 
 ## Final Summary
 
-**Report by exception.** One line always; the rest only when *not* clean. A Group EM session also follows `coordinator/snippets/group-em-output-contract.md`.
+**Report by exception.** Two lines always; the rest only when *not* clean. A Group EM session also follows `coordinator/snippets/group-em-output-contract.md`.
 **A leg parked on a sibling repo carries its exchange, or it is not parked** (`coordinator/snippets/cross-repo-block-exchange.md`; `A-SENT-MEMO-IS-NOT-AN-EXCHANGE`). **An in-session park or hold names its blocker in a durable record and surfaces it to the PM** (`A-PARK-NAMES-ITS-BLOCKER-IN-A-DURABLE-RECORD`).
 <!-- engine-gap: field=park.resume_on_blocker_clear producer=unknown memo=park-resume-on-blocker-clear-engine-gap.md -->
 
@@ -111,6 +111,7 @@ One disposition per mid-execution residual. **Default is fix it now**; routing e
 ## Session Complete
 
 **Work done:** [1-2 sentence summary]
+**Not checked:** [what, or "nothing" plus why; never blank]
 ```
 
 Append a line **only** if its condition holds: `**Completeness checklist:**` (WARN; name the N unverified items); `**Consumed-handoff completeness:**` (`blocks`/`indeterminate`); `**Deferral harvest:**` (N ≥ 1 queued); `**Execution residuals:**` (`<residual> -> fixed <sha>` or `-> <queue id | memo | spine row> (<reason-class>)`); `**Post-summary reconcile:**` (folded commits); `**Pushed:**` (the push did **not** land); `**Publish lag:**` (`compute_publish_lag_advisory` reports one); `**PM ask:**` (the closing plan resolves ≥1 PM verbatim, `pm-brief render <closing-plan>`; each `met` or its residue verb, `A-ROUTED-SIZING-IS-NOT-A-LIVE-ASK`); `**Flag to PM:**` (direction-class only).

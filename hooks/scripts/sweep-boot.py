@@ -92,7 +92,7 @@ env-opt-out convention used elsewhere in this codebase (e.g.
 `COORDINATOR_OVERRIDE_*` guard hatches).
 
 Spec backlink: state/handoffs/2026-07-29-orientation-cache-stale-by-construction.md
-Spec backlink: state/audits/2026-07-29-orientation-cache-boot-facts.md § "Proposed fix" item 2
+Spec backlink: state/audits/2026-07/2026-07-29-orientation-cache-boot-facts.md § "Proposed fix" item 2
 
 Global-doctrine mirror leg: a third, independent leg,
 `_derive_global_doctrine_mirror()`, runs the engine body

@@ -199,6 +199,7 @@ drift on run one is doing its job, not miscalibrated.
 
 ## Gotchas
 
+- **A name-existence check does not catch a stale behaviour claim.** A harvested passage can name files, ops and flags that all still resolve while what it says they do is false. Read the named code before landing a claim about behaviour; cut the claim if the code disagrees.
 - **Don't trust `status:` fields over derived signal when they can drift** — e.g. bug-backlog `OPEN` status vs. header SHA attribution; SHA attribution wins.
 - **`## Deviations` sections are a dead surface** — do not harvest from them even if present in older archived plans.
 - **`status: consumed` is effectively unused** (0/117 plans observed) — don't build harvest logic that assumes it's a live signal.

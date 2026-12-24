@@ -144,6 +144,35 @@ NATIVE_DOOR_LAUNCHER = "door_launch.py"
 NATIVE_DOOR_OP_PREFIX = "hooks."
 
 
+#: The native binary a direct registration names, and the script every dispatcher registration runs.
+DIRECT_DOOR = "hook-run"
+DISPATCHER_SCRIPT = "hook-dispatch.py"
+_WHEN_APPLIES = "--when-applies="
+
+
+def direct_shape(hook) -> tuple | None:
+    """Parse a direct ``hook-run`` registration, else ``None``.
+
+    Returns ``("op", "hooks.<name>", advisory)`` for ``--stdin-hook [--advisory] hooks.<name>``, or
+    ``("when-applies", legs, command_args)`` for ``--stdin-hook --advisory --when-applies=<legs> --
+    python3 <command_args>``. Any other argv is ``None``.
+    """
+    if not isinstance(hook, dict) or hook.get("command") != DIRECT_DOOR or hook.get("shell"):
+        return None
+    args = hook.get("args")
+    if not isinstance(args, list) or not args or args[0] != "--stdin-hook":
+        return None
+    rest = args[1:]
+    advisory = rest[:1] == ["--advisory"]
+    rest = rest[1:] if advisory else rest
+    if len(rest) == 1 and str(rest[0]).startswith(NATIVE_DOOR_OP_PREFIX):
+        return ("op", rest[0], advisory)
+    if (advisory and len(rest) > 3 and str(rest[0]).startswith(_WHEN_APPLIES)
+            and rest[1:3] == ["--", "python3"]):
+        return ("when-applies", rest[0][len(_WHEN_APPLIES):].split(","), rest[3:])
+    return None
+
+
 def native_door_op(hook) -> str | None:
     """The ``hooks.<op>`` token of a native-door registration, else ``None``.
 
@@ -152,9 +181,15 @@ def native_door_op(hook) -> str | None:
     resolves ``hook-run``, declares stdin hook mode, applies ``--quiet`` / ``--pass-2``, and
     fails OPEN (exit 0 + banner) when the binary is absent, so the harness only has to resolve
     ``python3``.
+
+    A direct registration (``hook-run --stdin-hook [--advisory] hooks.<op>``) counts too. It has no
+    Python launcher, so an absent binary is a non-blocking harness error with no banner.
     """
     if not isinstance(hook, dict) or hook.get("type") != "command" or hook.get("shell"):
         return None
+    shape = direct_shape(hook)
+    if shape:
+        return shape[1] if shape[0] == "op" else None
     args = hook.get("args")
     if hook.get("command") != "python3" or not isinstance(args, list) or len(args) < 4:
         return None

@@ -773,3 +773,12 @@ The remedy across all three is the one already stated above — pathspec on both
 - **A red full suite on a shared branch: attribute before self-blame.** Group failures by file, confirm each failing test's subject is outside your scope, and verify your own slice green in isolation.
 - **After pickup on a shared branch, check that HEAD builds.** A peer's broad add can commit your new import/mount lines without the new module; your tree stays green while HEAD is broken and `git status` shows nothing.
 - **A directory pathspec is not a scoped add.** `git add -- <dir>` stages every untracked file beneath it; enumerate paths from `git diff --name-only` / `git status --porcelain`.
+
+## Plan `writes:` entries feed the wave commit pathspec
+
+A plan-task row's `writes:` list decides what its wave commits, so repairing one has two limits:
+
+- **Never just strip a trailing separator from a directory-shaped entry.** A bare directory such as `state/memo-outbox/sent` still names no file, and the spine's shape check does not catch it. Name the files, or use `writes_under:` when a tool picks the names at run time.
+- **Never set `writes: []` on a row that may write.** `commit_pathspec` excludes such a row from its wave's commit, so any file it did write is left uncommitted.
+
+_Source dated 2026-09-11; only its names were checked against current code._

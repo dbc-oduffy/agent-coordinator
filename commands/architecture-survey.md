@@ -27,21 +27,27 @@ Announce the resolved mode before starting.
 
 0. Choose the run ID and resolve the published engine root before preflight. From the repo root, run
    `python3 <plugin-root>/pipelines/deep-architecture-survey/survey_symbols_step.py --repo-root . --engine-root <published-engine-root> --run-id <run-id> --preflight-only`.
-   Preflight checks both import and TypeScript extraction through the published engine. Exit 3
-   means `symbol_extract` cannot import. Exit 5 means the extraction probe failed, with the reason
-   on stderr. A failed preflight reports its `symbols-preflight-receipt.json` path on stdout.
-   Follow project-rag's `packaging/symbol-extract/README.md` and run
-   `python3 -m pip install ".[tree-sitter]"` from its package directory. Check the interpreter
-   running this step and the interpreter serving `cartography.symbols`, then repeat preflight.
+   Any `python3` can run it: the step extracts with the interpreter registered as
+   `coordinator.python`, which install provisions with `symbol_extract`. Exit 3 means that
+   interpreter lacks the package; exit 5 means the TypeScript extraction probe failed. Either
+   prints the interpreter and the fix on stderr, and its `symbols-preflight-receipt.json` path on
+   stdout. Apply the fix, then repeat preflight.
 1. Read `DIRECTORY.md` if present; proceed silently if absent.
 2. Discriminate scope from PM phrasing — targeted single-system / atlas-wide refresh /
    bootstrap. Classification rules: `coordinator/docs/wiki/skills-corpus/architecture-survey-residue.md` § Scope-calibration detail.
 3. Derive system boundaries and the Workflow's `censusBuckets`. Chunking rules: `coordinator/docs/wiki/skills-corpus/architecture-survey-residue.md` § Chunking rules.
 4. Refresh: after step 6, run
-   `python3 ${CLAUDE_PLUGIN_ROOT}/pipelines/deep-architecture-survey/survey_select_step.py --repo-root . --run-id {run-id}`
-   (`--since` defaults to `systems-index.md`'s `last_mapped`). Its JSON (changed systems, their
+   `python3 ${CLAUDE_PLUGIN_ROOT}/pipelines/deep-architecture-survey/survey_select_step.py --repo-root . --run-id {run-id}`.
+   The base is the later of the `--since` day (default: `last_mapped`) and the index's
+   `mapped_commit`; read `base_source` and `base_reason`. `--ignore-mapped-commit` compares from the
+   date. If `base_reason` says to rerun with an earlier `--since`, do so before `survey-input.json`.
+   Its JSON (changed systems, their
    plans, ~10k-character previews by path, stable systems) goes into `survey-input.json` as
-   `selection`; no hand churn-marking. Only changed systems are analysed, synthesised and reviewed.
+   `selection`, unedited; no hand churn-marking. Only changed systems are worked and reviewed: one
+   in-place editing agent per `paged` system, analyst plus synthesis per unpaged one. Each entry also
+   carries `paged`, `all_unsure`, `system_files`, `offered_files`, `removed_files`, `page_path`,
+   `reasons_path` (the full reasons; the JSON's `reasons` is capped), `page_before_path` and
+   `outcome_path`.
    Changed means content the page describes changed, or the selector is unsure. Read each
    `reasons`, `undescribed_changes`, `described_files_passed_over`, `retired_systems` and `unpaged_systems`; report the unsure and
    passed-over ones.
@@ -52,6 +58,9 @@ Announce the resolved mode before starting.
    `python3 ${CLAUDE_PLUGIN_ROOT}/pipelines/deep-architecture-survey/atlas_hold.py acquire --repo-root . --system <name> ...`
    Exit 3 stops the survey: report the holder. Exit 2 or 4 stops it as a hold failure. A survey
    that halts or is abandoned runs the same script with `release` and the same `--system` names.
+   Bootstrap only, before step 7: run step 4's script as
+   `--repo-root . --run-id {run-id} --capture-only --system <name> ...` with the same names, plus
+   `--census-commit <full-sha>` when step 8 will pin `--source-commit`.
 7. Run the consume-gate script through its settings-home launcher (`snippets/resolve-coordinator-bin.md`):
    `"${COORDINATOR_SETTINGS_HOME:-$HOME/.agent-coordinator-settings}/bin/survey-consume-gate"` (PowerShell: `& "$env:COORDINATOR_SETTINGS_HOME\bin\survey-consume-gate.exe"`, same arguments), feeding it the JSON config
    (`repo_root`, `agent_klabauter_root`, `run_id`, `census_buckets`, `mode`, `since`, `system_dirs`,
@@ -72,8 +81,8 @@ Announce the resolved mode before starting.
    The analyst manifest supplies the discovery census counts independently of the generated index.
    Write `survey-input.json`
    under the scratch dir — the consume-gate output verbatim (its `structure_path`, or null plus
-   `structure_unavailable_reason`, reaches the synthesis agents from there), the receipt as
-   `symbolsReceipt`, and `existingAtlas` — in a per-leg directory `<run-dir>/leg-N/survey-input.json`,
+   `structure_unavailable_reason`, reaches the synthesis agents from there), and the receipt as
+   `symbolsReceipt` — in a per-leg directory `<run-dir>/leg-N/survey-input.json`,
    immutable once written. A receipt `halt` stops the run under that label.
 
 Emergent-set/chunk-K detection is engine-owned. An escalation flag in the Workflow's returned
@@ -110,14 +119,19 @@ census-fallback first leg), run `survey_symbols_step.py` with `--census-dir` set
 `census_dir`, then generate `analystInventory` from the new receipt and launch leg 2 from a new
 `leg-N` file (fresh hash, no `resumeFromRunId`). Resume a
 rate-limit wipe on the same leg, script and args: `resumeFromRunId` stays a top-level Workflow argument. Read the returned manifest (paths plus counts); it writes every atlas
-artifact. Mechanism detail: `coordinator/docs/wiki/skills-corpus/architecture-survey-residue.md` § What the Workflow actually does, phase by phase.
+artifact. Save the final manifest unedited as `<run-dir>/manifest.json`. Mechanism detail: `coordinator/docs/wiki/skills-corpus/architecture-survey-residue.md` § What the Workflow actually does, phase by phase.
 
 ## Phase 4: Accuracy and Clarity Review (YOU)
 
 EM-side, after the Workflow returns — its runtime has no filesystem/subprocess primitive, so
 neither stage can run inside it. Why: `coordinator/docs/wiki/em-operating-model/workflow-orchestration.md`.
 
-1. Check the emitted atlas pages' citations with the engine-side `check-doctrine-citations` CLI,
+1. Refresh with manifest `agent_calls.refresh` above 0: run
+   `python3 ${CLAUDE_PLUGIN_ROOT}/pipelines/deep-architecture-survey/survey_refresh_check.py --repo-root . --run-id {run-id}`.
+   On exit 1 fix the named page, or restore the undeclared section from its `page_before_path`, and
+   rerun. Exit 1 or 2 stops the commit: do not commit until it exits 0. At 0 calls no paged system was
+   selected (no reason files): skip it and say so in the report.
+2. Check the emitted atlas pages' citations with the engine-side `check-doctrine-citations` CLI,
    which HAS a settings-home launcher — Shape W shown, Shape A/B on a POSIX host:
    `& "$env:COORDINATOR_SETTINGS_HOME\bin\check-doctrine-citations.exe" --corpus docs/architecture`
    If default trees are unresolved, rerun with `--no-default-trees`, explicit `--tree` roots for
@@ -130,19 +144,20 @@ neither stage can run inside it. Why: `coordinator/docs/wiki/em-operating-model/
    verbatim quoted spans, coverage bookkeeping) is `"${COORDINATOR_SETTINGS_HOME:-$HOME/.agent-coordinator-settings}/bin/atlas-citation-check"` (PowerShell: `& "$env:COORDINATOR_SETTINGS_HOME\bin\atlas-citation-check.exe"`, same arguments)
    Run it and record its counts; a non-zero exit is not a stop condition, but the number must
    shrink run over run.
-2. Run `python3 ${CLAUDE_PLUGIN_ROOT}/pipelines/deep-architecture-survey/atlas_anchor_write.py --repo-root . --check`
-   (refresh: add `--changed <names>`); on exit 1 run it again without `--check`. Then run
+3. Run `python3 ${CLAUDE_PLUGIN_ROOT}/pipelines/deep-architecture-survey/atlas_anchor_write.py --repo-root . --check`
+   (refresh: add `--changed` with the manifest's `pages_written`; leave the flag out when it is empty); on exit 1 run it again without `--check`. Then run
    `python3 ${CLAUDE_PLUGIN_ROOT}/pipelines/deep-architecture-survey/atlas_anchor_reciprocity.py --repo-root .`;
    a non-zero exit from it, or writer exit 2, means the run does not report clean — record the
    listed lines in the Phase 5 report.
-3. Citation and drift, script first, over the CHANGED pages (all pages on bootstrap), by CLI
+4. Citation and drift, script first, over the CHANGED pages (refresh: `pages_written`, skipping this
+   step and step 5 when it is empty; all pages on bootstrap), by CLI
    (no import, no daemon; contract: project-rag `cli-daemonless-access.md` § Doc-ceremony verbs):
    `project-rag-cli verify-citations --json --project-root "$(pwd)" <pages>` and `project-rag-cli doc-drift --json --project-root "$(pwd)" <pages>`
    (CLI: on PATH, else `machine-local get project_rag.bin.project_rag_cli`; both missing is a refusal naming that key).
    Only a page with a moved/dead citation or a drifted span goes to a model. Exit 1/2 is a
    procedure bug: report it. Exit 3 means the index is missing: report it in Phase 5, never fall
    back to a corpus fan-out.
-4. Dispatch `atlas-clarity-reviewer` once per CHANGED page, from step 3's flagged set; stable
+5. Dispatch `atlas-clarity-reviewer` once per CHANGED page, from step 4's flagged set; stable
    pages are not reviewed (bootstrap reviews every page). Collect verdicts to the sidecar.
 
 ## Phase 5: Integration and Report (YOU)
@@ -153,7 +168,8 @@ Out of scope for every agent here: `gh pr create/merge`, `git push origin main`,
 1. Verify completeness (every system has a page + index row, atlas-wide artifacts present,
    frontmatter complete — including that `last_attested` was left untouched, checked by step 5).
 2. RAG drift (RAG-present only): `project_subsystem_profile` vs. `systems-index.md`.
-3. Flag any `last_mapped` >90 days old as narrative-drift risk.
+3. Flag any `last_mapped` >90 days old as narrative-drift risk. A page checked and left alone keeps
+   its old `last_mapped`; say so beside the flag.
 4. Write `Last full audit` in `state/health-ledger.md` — full passes only, never the targeted
    path.
 5. Run the step 6 `acquire` again to claim the script-written pages; exit non-zero stops the
@@ -164,6 +180,12 @@ Out of scope for every agent here: `gh pr create/merge`, `git push origin main`,
    (exit 1 lists pages; exit 2 is could-not-check). It diffs the worktree against `HEAD`. A listed
    page means this run wrote or bumped the audit clock: restore a modified page's `last_attested`
    line to its `HEAD` value, remove it from a new page, re-stage and re-run before committing.
+   Then record the mapped commit (also on a refresh with no changed system):
+   `python3 ${CLAUDE_PLUGIN_ROOT}/pipelines/deep-architecture-survey/atlas_mapped_commit.py --repo-root . --run-id {run-id} --manifest <run-dir>/manifest.json`.
+   Exit 1 wrote nothing: fix what `reasons` names and rerun; report any left. It does not by itself
+   stop the commit, though the check it names may. Exit 2 is a usage error: report it. A targeted
+   single-system run does no capture and no recording. Never edit `mapped_commit` by hand. Why:
+   `coordinator/docs/wiki/skills-corpus/architecture-survey-residue.md` § Refresh base and mapped commit.
    `git commit -m "deep-architecture-survey: [first run|refresh] — [N] systems mapped; Last full audit bumped" -- docs/architecture/ state/health-ledger.md`
    After the commit, run `atlas_hold.py release --repo-root .` with the same `--system` names.
 6. Rotation target (Shape W, `${CLAUDE_PLUGIN_ROOT}/snippets/resolve-coordinator-bin.md`):
@@ -185,6 +207,10 @@ Out of scope for every agent here: `gh pr create/merge`, `git push origin main`,
    **Atlas citation check:** [exit 0 clean / exit N — unresolvable citations listed]
    **Clarity review:** [N pages reviewed; flagged verdicts / none]
    **Changed / stable systems:** [N / M]
+   **Base used:** [`base_source` — `base_reason`; N/A on bootstrap]
+   **Mapped commit:** [recorded sha / refused — reasons]
+   **Files offered / in system:** [system — offered_files / system_files, per `refresh_files` row]
+   **Checked and still true:** [`checked_stable_systems` / none]
    **Unsure selections:** [system — reason / none]
    **Measured token cost:** [N tokens — `session-spend-report <session>.jsonl`, subagents included, via its settings-home launcher; unavailable transcript → `unmeasured: <reason>`, never a guess]
    ```

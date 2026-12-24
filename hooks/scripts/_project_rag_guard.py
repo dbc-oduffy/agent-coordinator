@@ -179,7 +179,7 @@ def nag_every(cwd: Any = None) -> int:
 
 
 _RAG_DUTY = (
-    "ZERO PROJECT-RAG CALL ATTEMPTS ABORTS THE RUN; A FAILED CALL STILL COUNTS, SO REPORT IT AS A GAP AND CONTINUE."
+    "ZERO PROJECT-RAG CALL ATTEMPTS IS FLAGGED AGAINST YOU IN THE RUN'S VERDICT; A FAILED CALL STILL COUNTS, SO REPORT IT AS A GAP AND CONTINUE."
 )
 
 
@@ -196,7 +196,7 @@ def _provider_duty(p: dict) -> str:
 
 
 def duty_text(cwd: Any = None) -> str:
-    """The ALL-CAPS tier duty block stating the run's abort rule up front; "" at tier none.
+    """The ALL-CAPS tier duty block stating the run's project-rag use rule up front; "" at tier none.
 
     Tier rag is generic; tier ue is the contract's ue provider text, numbers read from the contract.
     """
@@ -212,7 +212,7 @@ def push_text(cwd: Any, agent_type: Any = None, payload: Any = None, include_nud
     """The SubagentStart code-intelligence push; "" when nothing applies.
 
     project-rag installed: its nudge, led for a code-question agent by an ALL-CAPS MUST and the tier's
-    abort rule. Not installed: a code-question agent is pointed at the detected code-intelligence tools,
+    use rule. Not installed: a code-question agent is pointed at the detected code-intelligence tools,
     or told nothing. `include_nudge=False` drops the nudge line (the engine's catering delivers it), so
     a non-code agent on a project-rag repo gets "" and a code agent the MUST line plus the duty.
     """

@@ -38,35 +38,30 @@ or project-specific from `AGENTS.md`/`package.json`). Never `full_test_cmd`. It 
 halt: _"Test suite failed. Fix first, or use `/merging-to-main --force` to bypass for hotfixes."_
 
 **`--force`** (skill flag, distinct from `apply`'s): skips this step including the Tier-U grant and
-`d0`. Log: _"Force-merge requested — test suite gate bypassed."_
+`d0`. Log the bypass.
 
-**Accepted red.** A suite red on a baseline predating the branch, with the PM's merge order: run it
-(never `--force`), archive its `state/test-runs/<suite>-last.*` under
-`state/audits/<date>-<branch>-red-set/`, cite that path in the PR verification line, merge. A
-failure outside that set, or a red set the branch introduced, still halts (recipe: wiki § Accepted red).
+**Accepted red.** A suite red before the branch, with the PM's merge order: record the red set, never
+`--force` (recipe: wiki § Accepted red). A failure outside that set, or one the branch introduced, still halts.
 
 ## Step 2: Pre-flight
 
 Commit only paths this session touched, on the commit invocation itself (detail: wiki).
 
 On a work/feature branch → continue. On main with unpushed commits ahead of `origin/main` →
-auto-recover via `merge-recovery-and-tag-cut recovery-branch` (cuts a fresh `work/<host>/<date>`
-branch off the pre-sync state, pushes, resets main, prints `BRANCH=<name>`), then continue there. On main with nothing unpushed → abort:
-_"Already on main with nothing to merge. Switch to a work or feature branch first."_
+auto-recover via `merge-recovery-and-tag-cut recovery-branch` (prints `BRANCH=<name>`), then continue there. On main with nothing unpushed → abort.
 
 Resolve the branch via `coordinator-current-branch`, then `coordinator-invoke push.outstanding '{}'`: it pushes commits ahead (MUTATING, never a read).
 
 ## Step 3: Release Surface (your call)
 
 `d6`/`d5`/`d1`/`d2` are directives (illegal-path scan, portability sweep,
-tag-prefix resolution, release-tag plan); `d2` only plans the tag: nothing is created or pushed
-until Step 7. Judgment:
+tag-prefix resolution, release-tag plan); `d2` only plans the tag. Judgment:
 
 **Reviewer coverage.** `merge-gate-and-pr coverage-gate --repo-root . --commit-range origin/main..HEAD`
 reports which commits lack reviewer receipts. Read the effective `main` rules with
-`gh api repos/<owner>/<repo>/rules/branches/main`. A required review-coverage status gates the PR
-when the effective rules include it. Report missing receipts and resolve open review findings,
-checkout custody, and exact-head validation through their respective gates.
+`gh api repos/<owner>/<repo>/rules/branches/main`. A required review-coverage status there gates
+the PR. Report missing receipts; resolve open review findings, checkout custody and exact-head
+validation through their own gates.
 
 **Ship verdict (`ship_verdict`).** EM decides and records it:
 `**Ship verdict:** [ship | ship-behind-flag | hold | split | spike-only] — [rationale]`.
@@ -88,8 +83,7 @@ proposes), no confirmation, setting `version_bump_final` before `d2` plans the t
 or any bump on a non-`ship` verdict, needs a PM ruling.
 
 **Portability (`portability_disposition`).** Empty sweep report continues silently; non-empty needs
-a per-finding PM disposition (options: wiki). Not a blocker; `COORDINATOR_OVERRIDE_PORTABILITY=1`
-skips it once.
+a per-finding PM disposition (options: wiki). Not a blocker.
 
 ## Step 4: UE-specific checks (`project_type: unreal-engine`, or `game-dev` with `project_subtypes: unreal`)
 
@@ -105,10 +99,8 @@ Compose the PR body via `merge-gate-and-pr pr-body --ship-verdict "$SHIP_VERDICT
 "$SUMMARY" --release-notes "$RELEASE_NOTES" --verification "$VERIFICATION" --risk "$RISK" --links
 "$LINKS" --commit-range main..HEAD` (`d4`), then `gh pr create --base main --head "$BRANCH" --title
 "$TITLE" --body "$BODY"`. Pass `--release-notes` and `--demo-path` without headings of their own;
-version headings at `###` or lower. Exit 2 `unrecognized arguments` (older engine): rerun without
-`--summary`, `--verification`, `--risk`, `--links`. State the bump in the PR body: _"Version bump:
-{kind} ({old} → {new}) — EM-decided on a ship verdict."_ (awaiting a PM ruling: _"Suggested bump:
-… — pending PM."_)
+version headings at `###` or lower. Exit 2 `unrecognized arguments`: wiki § Step notes. State the
+bump in the PR body, and whether it awaits a PM ruling (wording: wiki § Step notes).
 
 ## Step 6: Local Validation Confirmation
 
@@ -139,6 +131,13 @@ the ceremony. **Never force-push or retarget a tag.** Why: wiki § Tag-contains-
 Once the merge lands, run
 `post_ceremony_skills` (wiki).
 
+## Step 7b: Check What Landed
+
+Run `rollout_check_cmd` (`coordinator.local.md`) with `MERGE_COMMIT_SHA` set, and wait for it.
+Unset: read the rollout this merge triggered or, with no deploy, run the repo's type check or build
+on the merge commit (wiki § Rollout check). Exit 2: `not checked`, never revert. A failure is a break to fix now, not a finished merge:
+fix forward or revert, then check again.
+
 ## Step 8: Post-Merge Re-Verify Shared Infra
 
 After a conflict-resolved or concurrently-edited merge, confirm each touched file keeps a canonical
@@ -160,12 +159,13 @@ When a release tag was cut: `mkdir -p archive/release-notes/`, `git mv` the accu
 
 Last git act: `workday-start-day-branch-resolve day-branch-assert` cuts the day branch off main.
 
-Four lines: `## Merged to Main`, then `- **PR:** {url}`, `- **Merge commit:** {sha}`,
+Five lines: `## Merged to Main`, then `- **PR:** {url}`, `- **Merge commit:** {sha}`,
+`- **Rollout check:** {passed | failed | not checked: why}`,
 `- **Branch deleted:** {branch} (local + remote)`, `- **Now on:** {day branch}`.
+Never leave the check line off. If it failed and is not yet fixed, the title is `## Merged, main broken`.
 
 `d8` (`orphan-branch-sweep --format text --severity-min warning`, non-`OK` lines) surfaces other
-in-flight branches: _"Multiple work branches in flight — verify these don't carry work intended for
-this PR."_
+in-flight branches; report any that may carry work meant for this PR.
 
 ## Red Flags
 

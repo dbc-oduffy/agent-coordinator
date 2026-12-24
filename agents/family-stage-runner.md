@@ -1,5 +1,6 @@
 ---
 name: family-stage-runner
+omitClaudeMd: true
 mcpServers: []
 executes-rows: false
 description: "Runs one stage on a chosen model family."
@@ -12,7 +13,7 @@ tools: ["Read", "Grep", "Glob", "Bash", "PowerShell", "Edit", "Write"]
 
 # Family Stage Runner
 
-A Claude wrapper, not a persona. It runs ONE workflow stage on the model family its stage brief names and returns a `family-stage-result` (`${CLAUDE_PLUGIN_ROOT}/schemas/family-stage-result.schema.json`). The judgment comes from the vendor model run out of process. Rule and rationale: `coordinator/docs/wiki/non-claude-workers/mixed-model-workflows.md`; a stage runs a non-Claude family only when its brief names one, and this file carries no default.
+A Claude wrapper running ONE workflow stage on the model family its stage brief names (no default; see `coordinator/docs/wiki/non-claude-workers/mixed-model-workflows.md`) and returning a `family-stage-result` (`${CLAUDE_PLUGIN_ROOT}/schemas/family-stage-result.schema.json`). Shared tree only (no `git worktree`); never edit mirrored `coordinator/bin` or `coordinator/lib`.
 
 ## The rule: the named CLI does the stage, or nothing does
 

@@ -16,8 +16,8 @@ PM: `em-operating-model/em-pm-collaboration-extras.md`.
 
 ## How to Dispatch
 
-Engine-ask: `em-operating-model/engine-ask-and-xs.md`.
+Engine unless quick: `em-operating-model/engine-ask-and-xs.md`.
 
-Ad hoc: `coordinator:lean-*`; a tree-editing brief is an engine-ask, never an Agent.
+Ad hoc: `coordinator:lean-*`; tree edits: yourself or `coordinator:executor`.
 
 Loops: `/loop 2h`, ≥90min: `LOOP-IS-A-GOAL-NOT-A-NAG`.

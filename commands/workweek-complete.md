@@ -124,7 +124,7 @@ Resolve from the spine's directives in one pass; advisory rows never block:
   **Negative-spec:** neither auto-sets `status:`; only writer is human.
 - **Advisory results:** skill description length, owner-file invariant lint, enabledPlugins
   drift, CVE recheck (manifest changed in 14d only →
-  `state/review-findings/<week-starting>-cve/deps.md`), competitor-positioning nudge, atlas
+  `state/review-findings/<YYYY-MM>/<week-starting>-cve/deps.md`), competitor-positioning nudge, atlas
   drift/arch-audit staleness, human-facing doc content health (each
   finding gets its own `judgment_points[]` entry, never auto-picked).
 - **Doc staleness (hand-run):** `workweek-complete-doc-staleness`; each `docs[]` entry with `stale: true` is a per-doc PM point, never auto-picked. `skipped` present → one line.

@@ -2001,9 +2001,15 @@ def _owned_hook_script(handler, dest_dir, scripts) -> "str | None":
     windows_path = os.name == "nt" or str(target).startswith("\\\\") or re.match(r"^[a-zA-Z]:/", directory)
     if windows_path:
         script_path = script_path.casefold()
+    script_name = Path(script_path).name
+    in_legacy_home = ".coordinator-claude-settings/unimatrix/" in (
+        script_path if windows_path else argv[0].replace("\\", "/")
+    )
     for script in scripts:
         wanted = (Path(directory) / script).as_posix()
-        if script_path == (wanted.casefold() if windows_path else wanted):
+        wanted_cmp = wanted.casefold() if windows_path else wanted
+        script_cmp = script.casefold() if windows_path else script
+        if script_path == wanted_cmp or (in_legacy_home and script_name == script_cmp):
             return script
     return None
 
@@ -2691,9 +2697,13 @@ def seed_grok_hook(hooks_path, dest_dir, engine_root=None):
             else:
                 del hooks[event]
     if not changed:
+        if path.parent.name == "hooks" and (path.parent.parent / "hooks.json").is_file():
+            unseed_grok_hook(path.parent.parent / "hooks.json")
         return "present"
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+    if path.parent.name == "hooks" and (path.parent.parent / "hooks.json").is_file():
+        unseed_grok_hook(path.parent.parent / "hooks.json")
     return "created" if not existed else "updated" if had_owned else "added"
 
 
@@ -3836,6 +3846,59 @@ def login_agent_state(dest_dir, agent_dir=None) -> str:
     return "current"
 
 
+BOOTSTRAP_TRIES = 10
+
+
+def _bootstrap_login_agent(run, domain, target, sleep=time.sleep) -> bool:
+    """Load the agent; True once launchd holds it.
+
+    trap: launchd refuses a bootstrap while the job's bootout is still finishing, and a job left out stays out until
+    the next login with nothing linking the boxes."""
+    for attempt in range(BOOTSTRAP_TRIES):
+        if attempt:
+            sleep(0.5)
+        boot = run("bootstrap", domain, str(target))
+        if boot is None:
+            return False
+        if boot.returncode == 0:
+            return True
+        held = run("print", f"{domain}/{LOGIN_AGENT_LABEL}")
+        if attempt and held is not None and held.returncode == 0:
+            return True
+    return False
+
+
+def ensure_login_agent_loaded(dest_dir, launchctl=None, uid=None, agent_dir=None, sleep=time.sleep) -> "str | None":
+    """Load this install's macOS login agent when its plist is on disk but launchd does not hold it.
+
+    Returns "present", "loaded", "load FAILED", or None where there is nothing to load: another platform, no plist,
+    a plist of another install, a DISABLED marker, a label the user disabled, or machine mutation switched off."""
+    if sys.platform != "darwin" or _unimatrix_off():
+        return None
+    root = Path(agent_dir) if agent_dir else login_agent_dir()
+    if not agent_dir:
+        _refuse_real_agent_dir(root)
+    target, _ = _login_agent_paths(root)
+    try:
+        if str(Path(dest_dir) / AUTOLINK_SCRIPT).encode("utf-8") not in target.read_bytes():
+            return None
+    except OSError:
+        return None
+    run = launchctl or run_launchctl
+    domain = f"gui/{uid if uid is not None else os.getuid()}"
+    held = run("print", f"{domain}/{LOGIN_AGENT_LABEL}")
+    if held is None:
+        return "load FAILED"
+    if held.returncode == 0:
+        return "present"
+    off = run("print-disabled", domain)
+    if off is not None and re.search(rf'"{re.escape(LOGIN_AGENT_LABEL)}" => (disabled|true)', off.stdout or ""):
+        return None
+    if _machine_mutation_refusal(target, "launchd autolink bootstrap"):
+        return None
+    return "loaded" if _bootstrap_login_agent(run, domain, target, sleep) else "load FAILED"
+
+
 def _reload_login_agent(target, launchctl=None, uid=None):
     """Reload a loaded agent so launchd runs the plist now on disk; "updated" when nothing was loaded."""
     run = launchctl or run_launchctl
@@ -3844,8 +3907,7 @@ def _reload_login_agent(target, launchctl=None, uid=None):
     if loaded is None or loaded.returncode != 0:
         return "updated"
     run("bootout", f"{domain}/{LOGIN_AGENT_LABEL}")
-    boot = run("bootstrap", domain, str(target))
-    return "updated and reloaded" if boot is not None and boot.returncode == 0 else "updated, reload FAILED"
+    return "updated and reloaded" if _bootstrap_login_agent(run, domain, target) else "updated, reload FAILED"
 
 
 PS_NICE_ARGV = ["ps", "-axo", "pid,ppid,nice,command"]
@@ -3921,8 +3983,7 @@ def _bounce_agent(target, launchctl, uid):
     run = launchctl or run_launchctl
     domain = f"gui/{uid if uid is not None else os.getuid()}"
     run("bootout", f"{domain}/{LOGIN_AGENT_LABEL}")
-    boot = run("bootstrap", domain, str(target))
-    return "bounced" if boot is not None and boot.returncode == 0 else "bounce FAILED"
+    return "bounced" if _bootstrap_login_agent(run, domain, target) else "bounce FAILED"
 
 
 def bounce_messaging(roster, ps=None, term=None, kill=None, alive=None, launchctl=None, uid=None,
@@ -4156,7 +4217,8 @@ def _orphan_daemon_state(ps, kill) -> str:
 
 def reap_stale_relays(dest_dir, ps=None, kill=None):
     """SIGTERM relay sessions that are orphaned (sshd parent gone) or older than the installed relay
-    script's st_ctime; a live current session is kept. POSIX only. Returns (stale, mismatched, failed) pid lists."""
+    script's st_ctime; a live current session is kept, as is one on replaced code that hands over itself.
+    POSIX only. Returns (stale, mismatched, failed) pid lists."""
     if sys.platform == "win32":
         return [], [], []
     rs = _lib("unimatrix_relay_sessions")
@@ -4180,6 +4242,7 @@ def reap_stale_relays(dest_dir, ps=None, kill=None):
         except OSError:
             continue
     groups = rs.classify_relay_sessions(sessions, stamps, _pid_alive)
+    groups[rs.MISMATCHED] = [s for s in groups[rs.MISMATCHED] if not rs.hands_over(s, dest)]
     victims = groups[rs.STALE] + groups[rs.MISMATCHED]
     _, failed = rs.reap(victims, kill)
     return [s.pid for s in groups[rs.STALE]], [s.pid for s in groups[rs.MISMATCHED]], failed
@@ -5001,7 +5064,7 @@ def enroll_grok_runtime(engine_root, *, consent=False, check=False, dest_dir=Non
               + "".join(f"; rule not discovered: {rule}" for rule in plugin.rules_undiscovered), file=out)
         if not plugin.ok:
             return _grok_missing(out, f"plugin {plugin.status}",
-                                 f"reinstall the plugin by hand: grok plugin uninstall {plugin.plugin} --confirm, then grok plugin install {plugin_root} --trust, then rerun: python scripts/setup.py --i-am-agent")
+                                 f"fix the fault named above, then remove the registration: grok plugin uninstall {plugin.plugin} --confirm, then rerun: python scripts/setup.py --i-am-agent")
         if grok_plugin_exposes_skills(grok_skills_path().parent, plugin_root):
             print(f"Grok runtime: skills exposed by the plugin; pruned {len(_seed().unseed_codex_skills(grok_skills_path()))} seeded", file=out)
         _record_enrolled_source(dest, "grok", source.root)

@@ -45,6 +45,7 @@ EVALUATED_ALLOW = "evaluated-allow"
 EVALUATED_ALLOW_GUARDS = frozenset({"block-noncanonical-branch-creation"})
 DEFAULT_BUDGET_SECS = 0.5
 DEGRADE_LOG_NAME = "host-guard-degrades.jsonl"
+DEGRADE_LOG_MAX_BYTES = 16 * 1024 * 1024
 ALLOW_LOG_NAME = "host-guard-allows.jsonl"
 ALLOW_LOG_MAX_BYTES = 1_000_000
 CLASSIFY_WALL_SECS = 0.25
@@ -221,10 +222,20 @@ def _append_record(path, rec) -> None:
 
 
 def _record_degrade(host, cause, budget_secs, cpu_secs, verdict=None, unchecked=None, detail=None) -> None:
-    """Append one JSON line naming why the guard degraded; never raises."""
+    """Append one JSON line naming why the guard degraded (rotating past DEGRADE_LOG_MAX_BYTES); never raises."""
     try:
         path = degrade_log_path()
         path.parent.mkdir(parents=True, exist_ok=True)
+        with contextlib.suppress(OSError, TimeoutError, ImportError):
+            if path.stat().st_size >= DEGRADE_LOG_MAX_BYTES:
+                from coordinator_core.locked_write import LockTimeout, held_lock
+
+                try:
+                    with held_lock(path, lock_dir=path.parent, timeout=0.05, holder_label="host-guard-degrades"):
+                        if path.stat().st_size >= DEGRADE_LOG_MAX_BYTES:
+                            path.replace(path.with_suffix(".jsonl.1"))
+                except LockTimeout:
+                    pass
         rec = {"ts": round(time.time(), 3), "host": host, "cause": cause, "budget_secs": budget_secs,
                "cpu_secs": cpu_secs}
         if detail:
@@ -352,16 +363,10 @@ def _run_shim(host, stdin_text, engine_root, box) -> None:
         step_trace.bind(box["steps"])
         box["step_trace"] = step_trace
     try:
-        take = getattr(shim, "take_pending_nag", None)
         take_eval = getattr(shim, "take_evaluation", None)
-        if take:
-            take()
         if take_eval:
             take_eval()
         box["answer"] = shim.run(host, stdin_text)
-        if take:
-            box["nag"] = take()
-            box["shim"] = shim
         box["evaluation"] = take_eval() if take_eval else None
         marks["ran"] = time.perf_counter()
         box["phase"] = "done"
@@ -390,14 +395,11 @@ def _timeout_detail(box, t0, now) -> dict:
     return detail
 
 
-def guard(host, stdin_text, engine_root, budget_secs=DEFAULT_BUDGET_SECS, pending=None) -> tuple:
+def guard(host, stdin_text, engine_root, budget_secs=DEFAULT_BUDGET_SECS) -> tuple:
     """Return (answer, state): "engine" for a Codex nested deny or a valid agy answer; "evaluated-allow" for a Codex
     {} or advisory whose evaluation names an EVALUATED_ALLOW_GUARDS guard; "neutral-unknown" for any other Codex bare {}
     (the shim emits it for a real neutral verdict, a warm miss and a caught internal error alike);
-    else "degraded" with the host's neutral answer. Only "engine" may count as governance evidence.
-
-    `pending`, a list, receives (shim, nag) when the shim finished in time and merged a DIY nag; a timeout,
-    degrade or neutral substitution leaves it empty, and `main` stamps the nag window only after writing."""
+    else "degraded" with the host's neutral answer. Only "engine" may count as governance evidence."""
     if host not in NEUTRAL:
         return {}, "degraded"
 
@@ -425,8 +427,6 @@ def guard(host, stdin_text, engine_root, budget_secs=DEFAULT_BUDGET_SECS, pendin
         answer = box.get("answer")
         if not _valid_answer(host, answer):
             return degrade("invalid_answer", cpu_secs)
-        if pending is not None and box.get("nag"):
-            pending[:] = [(box["shim"], box["nag"])]
         if host == "codex":
             _record_allow(host, box.get("evaluation"), answer)
         if host == "codex" and (answer == {} or _is_codex_advisory(answer)):
@@ -478,7 +478,6 @@ def _answer(argv, sent) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
     host = _argv_value(argv, "--host") or ""
     answer, state = _neutral(host), "degraded"
-    pending = []
     stdin_text, engine_root = "", _argv_value(argv, "--engine-root")
     try:
         try:
@@ -487,7 +486,7 @@ def _answer(argv, sent) -> int:
             stdin_text = ""
         # Trap: the in-process shim and engine print notices on stderr; the contract is `state` alone.
         with contextlib.redirect_stderr(io.StringIO()):
-            answer, state = guard(host, stdin_text, engine_root, pending=pending)
+            answer, state = guard(host, stdin_text, engine_root)
     except Exception:
         try:
             answer, state = _degrade(host, "run_error", DEFAULT_BUDGET_SECS, None, stdin_text, engine_root)
@@ -496,12 +495,6 @@ def _answer(argv, sent) -> int:
     sent.append(True)
     sys.stdout.write(json.dumps(answer) + "\n")
     sys.stdout.flush()
-    if pending:
-        try:
-            shim, nag = pending[0]
-            shim.mark_if_delivered(nag, answer)
-        except Exception:
-            pass
     sys.stderr.write(state + "\n")
     return 0
 

@@ -477,6 +477,10 @@ benign entries at HEAD today, measured against both repos' committed `HEAD`:
 | `improvement-queue.schema.json` | 1.2.0 / 1.2.0 | SAME | DIFFER | `description` prose only. |
 | `plan-tasks.schema.json` | 1.11.0 / 1.11.0 | SAME | SAME | Converged. Its drift window is the worked example for the section below: both copies read `1.10.0` while only the engine repo's declared `execution_mode`. **The gate covered it and was red** — `_shape_diff`'s AHEAD branch names the property and correctly says do NOT re-vendor. Nobody read it; the engine repo's own test is what surfaced it. This table is a snapshot and catches nothing on its own. |
 
+**Resolving a schema pin mismatch.** First bisect to the change using the repo's own hash function. If the originating ask requested the new field, bump the minor version and update the pin and its history together. If it did not, revert the change.
+
+_Source dated 2026-10-25; only its names were checked against current code._
+
 ### Push-side duty on a vendored-schema bump
 
 Everything above governs **pull-side** discipline: how a consumer's validator reacts once it

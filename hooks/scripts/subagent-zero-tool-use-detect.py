@@ -43,14 +43,15 @@ EM, on a later `UserPromptSubmit` turn.
 
 RAG STOP-CHECK FOLD: after gate 2, a finishing research/sizing/planning/review agent
 (`CODE_QUESTION_AGENTS`; executor never) with zero project-rag calls in the machine-local
-ledger (`_rag_call_ledger.state_for`) is blocked with a `decision: block` reason that names
-the engine halt reason `project_rag_unused`; the engine alone aborts the run, and the reason
+ledger (`_rag_call_ledger.state_for`) is recorded to `hook-friction.jsonl` (blocked with `decision: block`
+only if the roster gives this hook a protected act; it has none) with a reason that names
+the engine verdict `rag_not_used`; the engine flags zero use and never halts for it, and the reason
 text carries no stop/abort directive. A repo where a research-rules layer applies, or any
 `.project-rag` repo, is gated. The ledger is fed by real PostToolUse events,
 so it never reads a transcript (the transport-seam boundary holds) and a tool name in a prompt never
 counts. A recorded `down` row counts as having used project-rag: only zero attempted calls
-aborts. `stop_hook_active` skips the check, so the block fires once per stop, never loops.
-This is the ONE stdout emission on any path; on a block the engine ops are not relayed (the
+is flagged. `stop_hook_active` skips the check, so it fires once per stop, never loops.
+A block would be the ONE stdout emission on any path; when the check fires the engine ops are not relayed (the
 agent keeps running and they relay at its real stop).
 
 Contract:
@@ -220,12 +221,12 @@ _LAYER_GATED_AGENTS = frozenset({
     "research-scout", "research-synthesizer", "structured-synthesizer",
 })
 
-# Engine halt reason for zero attempted calls; must equal the contract's halted_by value.
-HALT_REASON_UNUSED = "project_rag_unused"
+# external-constraint: the engine's verdict for zero attempted calls (`rag_use.RAG_NOT_USED`).
+VERDICT_UNUSED = "rag_not_used"
 
 _UNUSED_REASON = (
     "project-rag usage record: this agent has made zero project-rag tool calls. The engine "
-    "halts the run with reason " + HALT_REASON_UNUSED + " when a sizing, planning, research or "
+    "flags the run's verdict " + VERDICT_UNUSED + " when a sizing, planning, research or "
     "review agent finishes with none; grep, Read and web search do not substitute. One call "
     "avoids it, and a failed call (error, stale, degraded) counts as an attempt. Call "
     "project_symbol_brief or project_semantic_search (ToolSearch "
@@ -250,7 +251,7 @@ def _layer_applies(git_root: str) -> bool:
         return False
 
 
-def _rag_abort_reason(payload: dict, agent_type: str, session_id: str, agent_id: str,
+def _rag_unused_reason(payload: dict, agent_type: str, session_id: str, agent_id: str,
                       cwd: str, git_root: str) -> str:
     """The block reason for a finishing agent with zero project-rag ledger rows, else "".
 
@@ -404,14 +405,14 @@ def main() -> int:
     if not _is_dispatched_this_session(git_root, session_id, agent_id):
         return 0
 
-    abort = _rag_abort_reason(payload, agent_type, session_id, agent_id, cwd, git_root)
-    if abort:
+    unused = _rag_unused_reason(payload, agent_type, session_id, agent_id, cwd, git_root)
+    if unused:
         from _protected_act import advise_and_record, protected_act_for
 
         if protected_act_for("subagent-zero-tool-use-detect") is None:
-            advise_and_record("subagent-zero-tool-use-detect", abort, "SubagentStop")
+            advise_and_record("subagent-zero-tool-use-detect", unused, "SubagentStop")
             return 0
-        sys.stdout.write(json.dumps({"decision": "block", "reason": abort}))
+        sys.stdout.write(json.dumps({"decision": "block", "reason": unused}))
         return 0
 
     # agent_transcript_path is authoritative; transcript_path is a decoy (the PARENT

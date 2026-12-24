@@ -44,7 +44,7 @@ No producer automates reviewer selection yet:
 
 ### A.3 — Sequencing
 
-**Code review (a diff): per executor group in plan runs; reviewers apply their own findings** in place with exact-text `Edit`s. Kira (`overengineering-reviewer`) edits shipped code only, runs only when named, and only a rebuild verdict goes back to the EM. **Multi-reviewer review is parallel:** all reviewers in one message, then one fix pass over the union (Branch B once).
+**Code review (a diff): fresh-eyes behaviour check against the PM's unedited ask and the final tree; one reviewer editing in place** per executor group by default, returning `OK`/`WARN` (or `APPROVED_AFTER_FIX` on plans) after applying its own fixes—1 round through L, at most 2 rounds at XL+. Kira (`overengineering-reviewer`) edits shipped code only when named; only a rebuild verdict returns to the EM. **Multi-reviewer review is parallel:** all reviewers in one message, then one fix pass (Branch B once).
 
 **Plan review:** one parallel wave; regions claimed by mail (`CLAIM <region>`; review-integration-doctrine.md); a post-wave ledger verify catches lost edits. The Sonnet pre-flights (`docs-checker`, `prior-art-checker`, `plan-coverage-checker`) gate before the Opus reviewer, their sidecars consumed alongside the plan; accepted-XL adds a `plan-reviewer` pass ahead. `plan-coverage-checker` has no EM opt-out.
 

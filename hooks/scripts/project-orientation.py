@@ -2382,7 +2382,7 @@ def _read_current_full_sha_boot(repo_root: Optional[str]) -> str:
     """Zero-subprocess full-HEAD-SHA resolution for the boot/`--lightweight` fast-path.
 
     Cost contract (spinoff acceptance criterion — see
-    `state/audits/2026-07-29-orientation-cache-boot-facts.md`): the audit's own proposal was one
+    `state/audits/2026-07/2026-07-29-orientation-cache-boot-facts.md`): the audit's own proposal was one
     `git status --porcelain=v2 --branch` spawn, parsed for the `# branch.oid` line. We do
     better than that on purpose. `git status` scans the ENTIRE working tree to produce that one
     field, which on a large dirty tree is far from free — and this hook's boot-time contract
@@ -3107,6 +3107,15 @@ def full_mode(repo_root: Optional[str], state_root: str, rag_state: str) -> None
     _w("\n")
 
 
+# Contract: writes the one line naming this box's scratch, build and kept roots.
+def box_folders_banner() -> None:
+    if _SCRIPTS_DIR_STR not in sys.path:
+        sys.path.append(_SCRIPTS_DIR_STR)
+    from _scratch_root import box_folders_line
+
+    _w(box_folders_line())
+
+
 def _run_banners(banners: list) -> None:
     """Run each banner fail-open, folding staleness-class lines into one counted line.
 
@@ -3194,6 +3203,7 @@ def _main(argv: list) -> int:
 
         _run_banners(
             [
+                box_folders_banner,
                 lambda: _rag_maintenance_banner(repo_root, rag_state, rag_detail),
                 lambda: exec_summary_staleness_banner(repo_root),
                 lambda: peer_recheck_staleness_banner(repo_root),
@@ -3234,6 +3244,7 @@ def _main(argv: list) -> int:
 
     _run_banners(
         [
+            box_folders_banner,
             lambda: _rag_maintenance_banner(repo_root, rag_state, rag_detail),
             lambda: exec_summary_staleness_banner(repo_root),
             lambda: peer_recheck_staleness_banner(repo_root),

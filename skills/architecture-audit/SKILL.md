@@ -46,7 +46,7 @@ background context. Absent → reviewer discovers from scratch.
 ## Step 2.75: Emit Ground-Truth File-Enumeration Artifact
 
 `cartography.file_index`: `cartography file_index --target-root <repo-root> --params '{"scope": ["<system-dir>", ...]}'`
-→ write the keys of `index` (the paths) to `state/audits/{run-id}/ground-truth-files.txt`, commit it. Pass the path in every analysis-agent prompt;
+→ write the keys of `index` (the paths) to `state/audits/<YYYY-MM>/{run-id}/ground-truth-files.txt`, commit it. Pass the path in every analysis-agent prompt;
 the Opus reviewer diffs any "fabricated"/"non-existent" claim against it before issuing a verdict.
 On a slice, the file holds `slice.paths` instead of the `index` keys.
 
